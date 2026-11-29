@@ -42,3 +42,33 @@ async fn google_cdm_issues_a_licence_request() {
     helper.close_session(&session).await.unwrap();
     let _: Vec<Key> = helper.keys();
 }
+
+/// Three clear H.264 frames (FFmpeg's test pattern, 64×48, x264 baseline) through Google's decoder, as a stream's
+/// clear lead goes.
+#[tokio::test]
+async fn google_cdm_decodes_clear_h264() {
+    use nightglass_drm::decode::{AnnexB, VideoConfig};
+    use nightglass_drm::mp4::{Init, Segment};
+    let Some(cdm) = std::env::var_os("NIGHTGLASS_WIDEVINE_CDM") else {
+        eprintln!("NIGHTGLASS_WIDEVINE_CDM unset: skipped");
+        return;
+    };
+    let file = include_bytes!("data/testsrc-64x48.mp4");
+    let init = Init::parse(file).unwrap();
+    let media = init.tracks[0].media.clone().unwrap();
+    let segment = Segment::parse(file, &init, 0).unwrap();
+    let helper = Helper::start(&Backend::native(env!("CARGO_BIN_EXE_nightglass-cdm"), cdm)).await.unwrap();
+    helper.initialize().await.unwrap();
+    let annex_b = AnnexB::of(&media.config).unwrap();
+    let mut decoder = helper.open_decoder(VideoConfig::of(&media, None).unwrap()).await.unwrap();
+    let mut pictures = Vec::new();
+    for (i, sample) in segment.samples.iter().enumerate() {
+        let data = annex_b.convert(&file[sample.offset..sample.offset + sample.size], sample.sync, None).unwrap();
+        pictures.extend(decoder.decode(None, data, 40_000 * i as i64).await.unwrap());
+    }
+    while let Some(picture) = decoder.decode(None, Vec::new(), 0).await.unwrap() {
+        pictures.push(picture);
+    }
+    assert_eq!(pictures.iter().map(|p| (p.width, p.height, p.timestamp, p.data.len())).collect::<Vec<_>>(), (0..3).map(|i| (64, 48, 40_000 * i, 64 * 48 * 3 / 2)).collect::<Vec<_>>());
+    assert!(pictures[0].data[..64 * 48].iter().any(|&y| y > 128) && pictures[0].data[..64 * 48].iter().any(|&y| y < 64), "a test pattern, not a blank picture");
+}
