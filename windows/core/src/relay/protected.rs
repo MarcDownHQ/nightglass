@@ -911,4 +911,138 @@ mod tests {
         let mpd = String::from_utf8(get(opened.url.as_str(), None).await.2).unwrap();
         assert!(!mpd.contains(r#"id="hd""#) && mpd.contains(r#"id="sd""#) && mpd.contains(r#"id="a""#), "the video its key can't decrypt goes, the audio with the same key stays: {mpd}");
     }
+
+    /// Clear Key, refusing video-shaped samples as Google's desktop CDM does, and "decoding" them instead: each picture
+    /// is filled with the last byte of its sample decrypted.
+    struct Decoding(ClearKeys);
+
+    struct Pictures;
+
+    impl nightglass_drm::decode::VideoDecoder for Pictures {
+        fn decode(&mut self, sample: Option<nightglass_drm::protocol::Sample>, mut data: Vec<u8>, timestamp: i64) -> BoxFuture<'_, std::result::Result<Option<nightglass_drm::decode::Frame>, DrmError>> {
+            Box::pin(async move {
+                if data.is_empty() {
+                    return Ok(None);
+                }
+                if let Some(sample) = &sample {
+                    nightglass_drm::cenc::decrypt_sample(&KEY, sample, &mut data)?;
+                }
+                let (width, height) = (u32::from(VIDEO_SIZE.0), u32::from(VIDEO_SIZE.1));
+                Ok(Some(nightglass_drm::decode::Frame { width, height, timestamp, data: vec![*data.last().unwrap(); (width * height * 3 / 2) as usize] }))
+            })
+        }
+        fn reset(&mut self) -> BoxFuture<'_, std::result::Result<(), DrmError>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    impl Cdm for Decoding {
+        fn decrypt(&self, samples: Vec<nightglass_drm::protocol::Sample>, data: Vec<u8>) -> BoxFuture<'_, std::result::Result<Vec<u8>, DrmError>> {
+            self.0.decrypt(samples, data)
+        }
+        fn license(&self, pssh: Pssh, exchange: Exchange) -> BoxFuture<'_, std::result::Result<Vec<Key>, DrmError>> {
+            self.0.license(pssh, exchange)
+        }
+        fn probe<'a>(&'a self, kid: &'a [u8], video: bool) -> BoxFuture<'a, std::result::Result<(), DrmError>> {
+            Box::pin(async move { if video { Err(DrmError::DecoderOnly { kid: hex(kid) }) } else { self.0.probe(kid, video).await } })
+        }
+        fn keys(&self) -> Vec<Key> {
+            self.0.keys()
+        }
+        fn decodes(&self) -> bool {
+            true
+        }
+        fn open_decoder(&self, _config: nightglass_drm::decode::VideoConfig) -> BoxFuture<'_, std::result::Result<Box<dyn nightglass_drm::decode::VideoDecoder>, DrmError>> {
+            Box::pin(async { Ok(Box::new(Pictures) as Box<dyn nightglass_drm::decode::VideoDecoder>) })
+        }
+    }
+
+    /// The clusters of a decoded stream, as (track, frame), read to its end.
+    fn clusters(data: &[u8]) -> Vec<(u8, Vec<u8>)> {
+        fn vint(data: &[u8], at: &mut usize, marker: bool) -> u64 {
+            let length = data[*at].leading_zeros() as usize + 1;
+            let mut value = u64::from(if marker { data[*at] } else { data[*at] & (0xff >> length) });
+            for i in 1..length {
+                value = (value << 8) | u64::from(data[*at + i]);
+            }
+            *at += length;
+            value
+        }
+        let mut at = 0;
+        let mut found = Vec::new();
+        while at < data.len() {
+            let id = vint(data, &mut at, true);
+            if id == 0x18538067 {
+                at += 8;
+                continue;
+            }
+            let size = vint(data, &mut at, false) as usize;
+            if id == 0x1F43B675 {
+                let (mut inner, end) = (at, at + size);
+                while inner < end {
+                    let id = vint(data, &mut inner, true);
+                    let size = vint(data, &mut inner, false) as usize;
+                    if id == 0xA3 {
+                        found.push((data[inner] & 0x7f, data[inner + 4..inner + size].to_vec()));
+                    }
+                    inner += size;
+                }
+            }
+            at += size;
+        }
+        found
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn video_the_cdm_only_decodes_plays_decoded_with_its_sound() {
+        let server = MockServer::start().await;
+        let video = TrackSpec { id: 1, audio: false, scheme: *b"cenc", crypto: crypto(KID, 8, None, (0, 0)) };
+        let audio = TrackSpec { id: 2, audio: true, scheme: *b"cenc", crypto: crypto(KID, 8, None, (0, 0)) };
+        let picture = |last: u8| SampleSpec { data: [&[0, 0, 0, 21, 0x65][..], &[3; 19], &[last]].concat(), iv: vec![last; 8], subsamples: vec![(5, 20)] };
+        let sound = |n: u8| SampleSpec { data: vec![n; 24], iv: vec![n; 8], subsamples: vec![] };
+        let mount = |name: &'static str, body: Vec<u8>| Mock::given(path(name)).respond_with(ResponseTemplate::new(200).set_body_bytes(body)).mount(&server);
+        mount("/d/vi.mp4", init_segment(std::slice::from_ref(&video), &[])).await;
+        mount("/d/ai.mp4", init_segment(std::slice::from_ref(&audio), &[])).await;
+        let decoded_at = |mut segment: Vec<u8>, time: u64| {
+            let at = segment.windows(4).position(|w| w == b"tfdt").unwrap() + 8;
+            segment[at..at + 8].copy_from_slice(&time.to_be_bytes());
+            segment
+        };
+        for (n, name) in [(1u8, "/d/v1.m4s"), (2, "/d/v2.m4s")] {
+            let segment = media_segment(&video, &encrypt(&video, &KEY, &[picture(10 * n), picture(10 * n + 1)]), Aux::Senc, &[]);
+            mount(name, decoded_at(segment, 2 * u64::from(VIDEO_TIMESCALE) * u64::from(n - 1))).await;
+        }
+        for (n, name) in [(1u8, "/d/a1.m4s"), (2, "/d/a2.m4s")] {
+            let segment = media_segment(&audio, &encrypt(&audio, &KEY, &[sound(n)]), Aux::Senc, &[]);
+            mount(name, decoded_at(segment, 2 * u64::from(AUDIO_TIMESCALE) * u64::from(n - 1))).await;
+        }
+        let pssh = "AAAAMnBzc2gAAAAA7e+LqXnWSs6jyCfc1R0h7QAAABISEAUFBQUFBQUFBQUFBQUFBQU=";
+        let set = |kind: &str, prefix: &str| format!(r#"<AdaptationSet contentType="{kind}" lang="fr"><ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" default_KID="05050505-0505-0505-0505-050505050505"/><ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"><pssh>{pssh}</pssh></ContentProtection><SegmentTemplate timescale="1" media="{prefix}$Number$.m4s" initialization="{prefix}i.mp4"><SegmentTimeline><S d="2" r="1"/></SegmentTimeline></SegmentTemplate><Representation id="{prefix}" bandwidth="1" height="16"/></AdaptationSet>"#);
+        let mpd = format!(r#"<MPD type="static" mediaPresentationDuration="PT4S"><Period>{}{}</Period></MPD>"#, set("video", "v"), set("audio", "a"));
+        Mock::given(path("/d/m.mpd")).respond_with(ResponseTemplate::new(200).set_body_string(mpd)).mount(&server).await;
+
+        let relay = RelayServer::new(Http::new());
+        let opened = relay.open_protected_shown(licensed(Ok(LICENSE)), Config::new(), playback(&server, "/d/m.mpd"), Arc::new(Decoding(ClearKeys::default())), Some(400)).await.unwrap();
+        assert_eq!(opened.url.scheme(), "nightglass-cdm");
+        let address = opened.url.to_string();
+        let data = tokio::task::spawn_blocking(move || {
+            let stream = decoded::open_stream(&address).unwrap();
+            let (mut data, mut buf) = (Vec::new(), [0; 4096]);
+            loop {
+                match stream.read(&mut buf).unwrap() {
+                    0 => return data,
+                    n => data.extend_from_slice(&buf[..n]),
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert!(data.windows(14).any(|w| w == b"V_UNCOMPRESSED") && data.windows(5).any(|w| w == b"A_AAC"));
+        let blocks = clusters(&data);
+        assert_eq!(blocks.iter().map(|(t, f)| (*t, f[0])).collect::<Vec<_>>(), vec![(1, 10), (1, 11), (2, 1), (1, 20), (1, 21), (2, 2)], "in timestamp order");
+        let pictures: Vec<u8> = blocks.iter().filter(|(t, _)| *t == 1).map(|(_, f)| f[0]).collect();
+        assert_eq!(pictures, vec![10, 11, 20, 21], "every picture, decrypted through the decoder");
+        let sounds: Vec<Vec<u8>> = blocks.iter().filter(|(t, _)| *t == 2).map(|(_, f)| f.clone()).collect();
+        assert_eq!(sounds, vec![vec![1; 24], vec![2; 24]], "the sound decrypted");
+    }
 }

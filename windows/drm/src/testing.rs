@@ -81,7 +81,7 @@ fn sample_entry(track: &TrackSpec) -> Vec<u8> {
 
 /// What `init_segment` says of its tracks' media.
 pub const VIDEO_SIZE: (u16, u16) = (32, 16);
-pub const VIDEO_CONFIG: [u8; 3] = [1, 100, 3];
+pub const VIDEO_CONFIG: [u8; 15] = [1, 100, 0, 40, 0xff, 0xe1, 0, 2, 0x67, 0x64, 1, 0, 2, 0x68, 0xee];
 pub const AUDIO_CONFIG: [u8; 2] = [0x11, 0x90];
 pub const VIDEO_TIMESCALE: u32 = 90000;
 pub const AUDIO_TIMESCALE: u32 = 48000;
