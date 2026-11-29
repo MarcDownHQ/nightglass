@@ -1,5 +1,5 @@
-//! The parts of Chromium's CDM interface (`media/cdm/api/content_decryption_module.h`) a decrypt-only host uses:
-//! CDM interface 10, host interface 10, module version 4.
+//! The parts of Chromium's CDM interface (`media/cdm/api/content_decryption_module.h`) this host uses, decryption
+//! and video decoding: CDM interface 10, host interface 10, module version 4.
 //!
 //! Ported from that header, Copyright (c) 2012 The Chromium Authors, under the BSD-3-Clause licence
 //! reproduced in `licenses/chromium-cdm.txt`.
@@ -47,6 +47,58 @@ pub const SESSION_TEMPORARY: u32 = 0;
 /// `cdm::QueryResult`.
 pub const QUERY_SUCCEEDED: u32 = 0;
 pub const QUERY_FAILED: u32 = 1;
+
+/// `cdm::VideoCodec`.
+pub mod codec {
+    pub const H264: u32 = 2;
+    pub const VP9: u32 = 3;
+    pub const AV1: u32 = 4;
+}
+
+/// `cdm::VideoCodecProfile`.
+pub mod profile {
+    pub const NOT_NEEDED: u32 = 1;
+    pub const H264_BASELINE: u32 = 2;
+    pub const H264_MAIN: u32 = 3;
+    pub const H264_EXTENDED: u32 = 4;
+    pub const H264_HIGH: u32 = 5;
+    pub const H264_HIGH10: u32 = 6;
+    pub const H264_HIGH422: u32 = 7;
+    pub const H264_HIGH444: u32 = 8;
+    pub const VP9_0: u32 = 9;
+    pub const AV1_MAIN: u32 = 13;
+}
+
+/// `cdm::VideoFormat`.
+pub mod format {
+    pub const YV12: u32 = 1;
+    pub const I420: u32 = 2;
+}
+
+/// `cdm::StreamType`.
+pub const STREAM_VIDEO: u32 = 1;
+
+/// `cdm::VideoPlane`: Y, U, V.
+pub const PLANES: usize = 3;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Size {
+    pub width: i32,
+    pub height: i32,
+}
+
+#[repr(C)]
+pub struct VideoDecoderConfig2 {
+    pub codec: u32,
+    pub profile: u32,
+    pub format: u32,
+    pub _pad: u32,
+    pub coded_size: Size,
+    pub extra_data: *const u8,
+    pub extra_data_size: u32,
+    pub encryption_scheme: u32,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -108,6 +160,7 @@ const _: () = {
     assert!(size_of::<InputBuffer2>() == if pointer == 8 { 80 } else { 64 });
     assert!(size_of::<KeyInformation>() == if pointer == 8 { 24 } else { 16 });
     assert!(size_of::<PlatformChallengeResponse>() == if pointer == 8 { 48 } else { 24 });
+    assert!(size_of::<VideoDecoderConfig2>() == if pointer == 8 { 40 } else { 36 });
     assert!(size_of::<Pattern>() == 8 && size_of::<SubsampleEntry>() == 8 && size_of::<Policy>() == 4);
 };
 
@@ -135,10 +188,10 @@ pub struct Cdm10Vtable {
     pub timer_expired: unsafe extern "C" fn(*mut Cdm10, *mut c_void),
     pub decrypt: unsafe extern "C" fn(*mut Cdm10, *const InputBuffer2, *mut DecryptedBlock) -> u32,
     pub initialize_audio_decoder: unsafe extern "C" fn(*mut Cdm10, *const c_void) -> u32,
-    pub initialize_video_decoder: unsafe extern "C" fn(*mut Cdm10, *const c_void) -> u32,
+    pub initialize_video_decoder: unsafe extern "C" fn(*mut Cdm10, *const VideoDecoderConfig2) -> u32,
     pub deinitialize_decoder: unsafe extern "C" fn(*mut Cdm10, u32),
     pub reset_decoder: unsafe extern "C" fn(*mut Cdm10, u32),
-    pub decrypt_and_decode_frame: unsafe extern "C" fn(*mut Cdm10, *const InputBuffer2, *mut c_void) -> u32,
+    pub decrypt_and_decode_frame: unsafe extern "C" fn(*mut Cdm10, *const InputBuffer2, *mut VideoFrame) -> u32,
     pub decrypt_and_decode_samples: unsafe extern "C" fn(*mut Cdm10, *const InputBuffer2, *mut c_void) -> u32,
     pub on_platform_challenge_response: unsafe extern "C" fn(*mut Cdm10, *const PlatformChallengeResponse),
     pub on_query_output_protection_status: unsafe extern "C" fn(*mut Cdm10, u32, u32, u32),
@@ -202,3 +255,32 @@ pub struct DecryptedBlockVtable {
 }
 
 pub extern "C" fn never_destroyed(_: *mut c_void) {}
+
+/// `cdm::VideoFrame`, handed to `DecryptAndDecodeFrame` by the host.
+#[repr(C)]
+pub struct VideoFrame {
+    pub vtable: *const VideoFrameVtable,
+}
+
+/// MSVC returns a struct from a C++ method through a hidden pointer after `this`, whatever its size.
+#[cfg(windows)]
+pub type SizeGetter = extern "C" fn(*const VideoFrame, *mut Size) -> *mut Size;
+#[cfg(not(windows))]
+pub type SizeGetter = extern "C" fn(*const VideoFrame) -> Size;
+
+#[repr(C)]
+pub struct VideoFrameVtable {
+    pub set_format: extern "C" fn(*mut VideoFrame, u32),
+    pub format: extern "C" fn(*const VideoFrame) -> u32,
+    pub set_size: extern "C" fn(*mut VideoFrame, Size),
+    pub size: SizeGetter,
+    pub set_frame_buffer: extern "C" fn(*mut VideoFrame, *mut Buffer),
+    pub frame_buffer: extern "C" fn(*mut VideoFrame) -> *mut Buffer,
+    pub set_plane_offset: extern "C" fn(*mut VideoFrame, u32, u32),
+    pub plane_offset: extern "C" fn(*mut VideoFrame, u32) -> u32,
+    pub set_stride: extern "C" fn(*mut VideoFrame, u32, u32),
+    pub stride: extern "C" fn(*mut VideoFrame, u32) -> u32,
+    pub set_timestamp: extern "C" fn(*mut VideoFrame, i64),
+    pub timestamp: extern "C" fn(*const VideoFrame) -> i64,
+    pub destructors: Destructors,
+}

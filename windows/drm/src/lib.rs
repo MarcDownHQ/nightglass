@@ -6,6 +6,7 @@
 pub mod cenc;
 #[cfg(feature = "client")]
 pub mod client;
+pub mod decode;
 pub mod mp4;
 pub mod protocol;
 pub mod pssh;

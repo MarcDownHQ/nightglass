@@ -8,9 +8,10 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use nightglass_drm::protocol::{self, Envelope, Failure, FailureKind, Key, Message, MessageKind, Reply, Request, Sample, Scheme};
+use nightglass_drm::protocol::{self, Codec, Envelope, Failure, FailureKind, Key, Message, MessageKind, Picture, Reply, Request, Sample, Scheme};
+use nightglass_drm::shm::Shared;
 
-use crate::ffi::{Pattern, SubsampleEntry, scheme, status};
+use crate::ffi::{Pattern, Size, SubsampleEntry, codec, profile, scheme, status};
 use crate::host::{Callbacks, Deferred, Encrypted, Host, Instance, KeyStatus, Module};
 
 pub fn run(module: Module) -> ExitCode {
@@ -36,6 +37,7 @@ pub fn run(module: Module) -> ExitCode {
     });
 
     let mut promises = 0u32;
+    let mut memory: Option<Shared> = None;
     loop {
         events.run_due(&instance);
         let wait = events.next_timer().map_or(Duration::from_secs(3600), |at| at.saturating_duration_since(Instant::now()));
@@ -64,6 +66,44 @@ pub fn run(module: Module) -> ExitCode {
                 Ok(clear) => events.send(&Message::Reply { id, reply: Reply::Decrypted }, &clear),
                 Err(failure) => events.send(&Message::Failed { id, failure }, &[]),
             },
+            Request::OpenDecoder { codec, profile, width, height, scheme, memory: name, size } => {
+                if memory.take().is_some() {
+                    instance.deinitialize_video_decoder();
+                }
+                match Shared::open(&name, size as usize) {
+                    Ok(shared) => {
+                        memory = Some(shared);
+                        lock(&events.state).decoder = Some((id, codec));
+                        let (cdm_codec, cdm_profile) = cdm_codec(codec, profile);
+                        let size = Size { width: width as i32, height: height as i32 };
+                        let code = instance.initialize_video_decoder(cdm_codec, cdm_profile, size, &payload, cdm_scheme(scheme));
+                        if code != status::DEFERRED_INITIALIZATION {
+                            Relay(events.clone()).decoder_ready(code);
+                        }
+                    }
+                    Err(e) => events.send(&Message::Failed { id, failure: malformed(format!("shared memory {name}: {e}")) }, &[]),
+                }
+            }
+            Request::Decode { sample, timestamp } => {
+                let answer = match memory.as_ref() {
+                    Some(memory) => decode(&instance, memory, sample.as_ref(), &payload, timestamp),
+                    None => Err(malformed("no decoder open".into())),
+                };
+                match answer {
+                    Ok(picture) => events.send(&Message::Reply { id, reply: Reply::Picture { picture } }, &[]),
+                    Err(failure) => events.send(&Message::Failed { id, failure }, &[]),
+                }
+            }
+            Request::ResetDecoder => {
+                instance.reset_video_decoder();
+                events.send(&Message::Reply { id, reply: Reply::Done }, &[]);
+            }
+            Request::CloseDecoder => {
+                if memory.take().is_some() {
+                    instance.deinitialize_video_decoder();
+                }
+                events.send(&Message::Reply { id, reply: Reply::Done }, &[]);
+            }
         }
         events.run_due(&instance);
     }
@@ -79,6 +119,8 @@ struct State {
     timers: Vec<(Instant, usize)>,
     promises: HashMap<u32, u64>,
     initialize: Option<u64>,
+    /// An `OpenDecoder` waiting for the CDM to say whether its decoder is ready.
+    decoder: Option<(u64, Codec)>,
     deferred: Vec<Deferred>,
     /// Answers to promises, sent once the CDM call that settled them has returned: the CDM may report a session's
     /// keys after resolving its update, and the protocol puts events before the answer they belong to.
@@ -195,6 +237,108 @@ impl Callbacks for Relay {
     fn deferred(&self, call: Deferred) {
         lock(&self.0.state).deferred.push(call);
     }
+
+    fn decoder_ready(&self, code: u32) {
+        let Some((id, codec)) = lock(&self.0.state).decoder.take() else { return };
+        if code == status::SUCCESS {
+            self.0.answer_later(Message::Reply { id, reply: Reply::Done });
+        } else {
+            let failure = Failure { kind: FailureKind::Initialization, message: format!("the CDM has no {codec:?} decoder for this stream (status {code})"), system_code: Some(code), sample: None, kid: None };
+            self.0.answer_later(Message::Failed { id, failure });
+        }
+    }
+}
+
+fn malformed(message: String) -> Failure {
+    Failure { kind: FailureKind::Malformed, message, system_code: None, sample: None, kid: None }
+}
+
+fn cdm_scheme(scheme: Option<Scheme>) -> u32 {
+    match scheme {
+        None => scheme::UNENCRYPTED,
+        Some(Scheme::Cenc) => scheme::CENC,
+        Some(Scheme::Cbcs) => scheme::CBCS,
+    }
+}
+
+/// The CDM's codec and profile for a configuration record's own profile.
+fn cdm_codec(codec: Codec, record_profile: u8) -> (u32, u32) {
+    match codec {
+        Codec::H264 => (
+            codec::H264,
+            match record_profile {
+                66 => profile::H264_BASELINE,
+                77 => profile::H264_MAIN,
+                88 => profile::H264_EXTENDED,
+                110 => profile::H264_HIGH10,
+                122 => profile::H264_HIGH422,
+                244 => profile::H264_HIGH444,
+                _ => profile::H264_HIGH,
+            },
+        ),
+        Codec::Vp9 => (codec::VP9, profile::VP9_0 + u32::from(record_profile.min(3))),
+        Codec::Av1 => (codec::AV1, profile::AV1_MAIN + u32::from(record_profile.min(2))),
+    }
+}
+
+/// One sample through the decoder, its picture packed at the start of `memory`.
+fn decode(instance: &Instance, memory: &Shared, sample: Option<&Sample>, data: &[u8], timestamp: i64) -> Result<Option<Picture>, Failure> {
+    let decoded = match (sample, data.is_empty()) {
+        (_, true) => instance.decode(None, timestamp),
+        (None, false) => {
+            let input = Encrypted { data, scheme: scheme::UNENCRYPTED, kid: &[], iv: &[], subsamples: &[], pattern: Pattern::default() };
+            instance.decode(Some(&input), timestamp)
+        }
+        (Some(sample), false) => {
+            let Some(subsamples) = for_decoder(&sample.subsamples, data.len()) else {
+                return Err(malformed("subsamples larger than their sample".into()));
+            };
+            let (crypt, skip) = sample.pattern.unwrap_or((0, 0));
+            let input = Encrypted {
+                data,
+                scheme: cdm_scheme(Some(sample.scheme)),
+                kid: &sample.kid,
+                iv: &sample.iv,
+                subsamples: &subsamples,
+                pattern: Pattern { crypt_byte_block: crypt.into(), skip_byte_block: skip.into() },
+            };
+            instance.decode(Some(&input), timestamp)
+        }
+    };
+    match decoded {
+        Ok(None) => Ok(None),
+        Ok(Some(picture)) => {
+            let size = picture.pack(unsafe { memory.bytes_mut() }).map_err(malformed)?;
+            Ok(Some(Picture { width: picture.width, height: picture.height, timestamp: picture.timestamp, size: size as u32 }))
+        }
+        Err(code) => {
+            let kind = if code == status::NO_KEY { FailureKind::NoKey } else { FailureKind::Decode };
+            Err(Failure { kind, message: format!("DecryptAndDecodeFrame answered status {code}"), system_code: Some(code), sample: None, kid: sample.map(|s| s.kid.clone()) })
+        }
+    }
+}
+
+/// The subsamples of a whole sample as the decoder takes them: an entry with no protected bytes joins the next
+/// entry's clear bytes, and whatever follows the last protected run is one more clear entry, so that they add up to
+/// the sample.
+fn for_decoder(subsamples: &[(u32, u32)], size: usize) -> Option<Vec<SubsampleEntry>> {
+    if subsamples.is_empty() {
+        return Some(Vec::new());
+    }
+    let (mut entries, mut clear, mut total) = (Vec::new(), 0u64, 0u64);
+    for &(clear_bytes, cipher_bytes) in subsamples {
+        total += u64::from(clear_bytes) + u64::from(cipher_bytes);
+        clear += u64::from(clear_bytes);
+        if cipher_bytes > 0 {
+            entries.push(SubsampleEntry { clear_bytes: u32::try_from(clear).ok()?, cipher_bytes });
+            clear = 0;
+        }
+    }
+    clear += (size as u64).checked_sub(total)?;
+    if clear > 0 {
+        entries.push(SubsampleEntry { clear_bytes: u32::try_from(clear).ok()?, cipher_bytes: 0 });
+    }
+    Some(entries)
 }
 
 fn decrypt(instance: &Instance, events: &Events, samples: &[Sample], payload: &[u8]) -> Result<Vec<u8>, Failure> {
@@ -280,5 +424,21 @@ mod tests {
         assert_eq!(for_cdm(&[(5, 16), (7, 0), (3, 16), (9, 0)], 56), Some((entries(&[(5, 16), (10, 16)]), 47)));
         assert_eq!(for_cdm(&[(10, 0), (6, 0)], 16), Some((Vec::new(), 0)), "nothing protected");
         assert_eq!(for_cdm(&[(10, 32)], 40), None, "larger than the sample");
+    }
+
+    #[test]
+    fn decoder_subsamples_cover_the_whole_sample() {
+        assert_eq!(for_decoder(&[], 40), Some(Vec::new()), "a whole-sample encryption");
+        assert_eq!(for_decoder(&[(5, 16), (7, 0), (3, 16), (9, 0)], 60), Some(entries(&[(5, 16), (10, 16), (13, 0)])));
+        assert_eq!(for_decoder(&[(5, 16), (3, 16)], 40), Some(entries(&[(5, 16), (3, 16)])), "several protected runs stay apart");
+        assert_eq!(for_decoder(&[(10, 32)], 40), None, "larger than the sample");
+    }
+
+    #[test]
+    fn record_profiles_name_the_cdm_s() {
+        assert_eq!(cdm_codec(Codec::H264, 100), (codec::H264, profile::H264_HIGH));
+        assert_eq!(cdm_codec(Codec::H264, 66), (codec::H264, profile::H264_BASELINE));
+        assert_eq!(cdm_codec(Codec::Vp9, 2), (codec::VP9, profile::VP9_0 + 2));
+        assert_eq!(cdm_codec(Codec::Av1, 0), (codec::AV1, profile::AV1_MAIN));
     }
 }

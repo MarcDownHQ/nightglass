@@ -14,6 +14,8 @@ use tokio::sync::{Notify, oneshot};
 
 use crate::protocol::{self, Envelope, Failure, FailureKind, Key, Message, MessageKind, Reply, Request, Sample};
 use crate::cenc::Cdm;
+use crate::decode::{Frame, VideoConfig, VideoDecoder};
+use crate::shm::Shared as SharedMemory;
 use crate::pssh::Pssh;
 use crate::{BoxFuture, DrmError, Exchange, Result, hex};
 
@@ -197,6 +199,25 @@ impl Helper {
         self.decrypt(vec![sample], vec![0; size as usize]).await.map(drop)
     }
 
+    /// The CDM's decoder for one video stream. A helper holds one at a time.
+    pub async fn open_decoder(&self, config: VideoConfig) -> Result<Decoder> {
+        let room = config.picture_room();
+        let mut memory = SharedMemory::create(room).map_err(|e| DrmError::Helper(format!("shared memory: {e}")))?;
+        let request = Request::OpenDecoder {
+            codec: config.codec,
+            profile: config.profile,
+            width: config.width,
+            height: config.height,
+            scheme: config.scheme,
+            memory: memory.name().to_string(),
+            size: room as u64,
+        };
+        let opened = self.call(request, config.record).await;
+        memory.unlink();
+        opened?;
+        Ok(Decoder { helper: self.clone(), memory })
+    }
+
     async fn call(&self, request: Request, payload: Vec<u8>) -> Result<Answer> {
         let shared = &self.0.shared;
         let id = shared.next.fetch_add(1, Ordering::Relaxed);
@@ -269,6 +290,52 @@ fn inherit_nothing() -> std::io::Result<()> {
     Ok(())
 }
 
+/// The helper's video decoder, its pictures read from the memory it shares with the app.
+pub struct Decoder {
+    helper: Helper,
+    memory: SharedMemory,
+}
+
+impl Decoder {
+    pub async fn decode(&mut self, sample: Option<Sample>, data: Vec<u8>, timestamp: i64) -> Result<Option<Frame>> {
+        match self.helper.call(Request::Decode { sample, timestamp }, data).await? {
+            (Reply::Picture { picture: None }, _) => Ok(None),
+            (Reply::Picture { picture: Some(p) }, _) => {
+                let size = p.size as usize;
+                if size > self.memory.len() || (p.width as usize * p.height as usize) > size {
+                    return Err(DrmError::Helper(format!("a picture of {size} bytes for {} of shared memory", self.memory.len())));
+                }
+                let data = unsafe { self.memory.bytes()[..size].to_vec() };
+                Ok(Some(Frame { width: p.width, height: p.height, timestamp: p.timestamp, data }))
+            }
+            (other, _) => Err(DrmError::Helper(format!("answered {other:?} to a sample to decode"))),
+        }
+    }
+
+    pub async fn reset(&mut self) -> Result<()> {
+        self.helper.call(Request::ResetDecoder, Vec::new()).await.map(drop)
+    }
+}
+
+impl Drop for Decoder {
+    fn drop(&mut self) {
+        let helper = self.helper.clone();
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move { helper.call(Request::CloseDecoder, Vec::new()).await });
+        }
+    }
+}
+
+impl VideoDecoder for Decoder {
+    fn decode(&mut self, sample: Option<Sample>, data: Vec<u8>, timestamp: i64) -> BoxFuture<'_, Result<Option<Frame>>> {
+        Box::pin(Decoder::decode(self, sample, data, timestamp))
+    }
+
+    fn reset(&mut self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(Decoder::reset(self))
+    }
+}
+
 impl Cdm for Helper {
     fn decrypt(&self, samples: Vec<Sample>, data: Vec<u8>) -> BoxFuture<'_, Result<Vec<u8>>> {
         Box::pin(Helper::decrypt(self, samples, data))
@@ -284,6 +351,10 @@ impl Cdm for Helper {
 
     fn keys(&self) -> Vec<Key> {
         Helper::keys(self)
+    }
+
+    fn open_decoder(&self, config: VideoConfig) -> BoxFuture<'_, Result<Box<dyn VideoDecoder>>> {
+        Box::pin(async move { Ok(Box::new(Helper::open_decoder(self, config).await?) as Box<dyn VideoDecoder>) })
     }
 }
 
@@ -340,6 +411,7 @@ impl Shared {
             FailureKind::DecryptError if failure.kid.as_deref().is_some_and(|k| self.key_usable(k)) => DrmError::SecureDecodeRequired { kid },
             FailureKind::DecryptError => DrmError::Cdm(format!("{} ({kid})", failure.message)),
             FailureKind::Malformed => DrmError::Malformed(failure.message),
+            FailureKind::Decode => DrmError::Cdm(failure.message),
         }
     }
 

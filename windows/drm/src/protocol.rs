@@ -7,12 +7,15 @@
 //! events about sessions (`SessionMessage`, `Keys`, `Expiration`, `Closed`) come whenever the CDM has them. The
 //! helper answers a request only once the CDM call has returned, so the events that call caused come first; a CDM
 //! may still report a session's keys later, which the client waits for after `UpdateSession`.
+//!
+//! Video the CDM only releases decoded goes through its decoder: `OpenDecoder`, then one `Decode` per sample. The
+//! pictures come back through shared memory (`crate::shm`) the app created, too large for the pipe.
 
 use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// A frame larger than this is refused: a segment's samples fit many times over.
 pub const FRAME_LIMIT: usize = 256 << 20;
@@ -40,6 +43,16 @@ pub enum Request {
     /// Payload: the samples back to back, in `samples` order. Answered `Decrypted`, whose payload is the same
     /// samples clear, at the same sizes.
     Decrypt { samples: Vec<Sample> },
+    /// Payload: the codec's configuration record, the body of `avcC`, `vpcC` or `av1C`. `profile` is the record's
+    /// own. Pictures come back at the start of the shared memory `memory` names, `size` bytes long. Answered `Done`.
+    #[serde(rename_all = "camelCase")]
+    OpenDecoder { codec: Codec, profile: u8, width: u32, height: u32, scheme: Option<Scheme>, memory: String, size: u64 },
+    /// Payload: one whole sample, `sample` saying how it is protected (none when clear), `timestamp` coming back with
+    /// its picture. No payload drains the decoder. Answered `Picture`, none while the decoder needs more samples.
+    Decode { sample: Option<Sample>, timestamp: i64 },
+    /// Pictures pending in the decoder are dropped, before a jump. Answered `Done`.
+    ResetDecoder,
+    CloseDecoder,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -63,6 +76,26 @@ pub enum Reply {
     Session { session: String },
     Done,
     Decrypted,
+    Picture { picture: Option<Picture> },
+}
+
+/// A decoded picture in the shared memory: planar 4:2:0 with 8 bits a sample, Y then U then V, each row as wide as
+/// the picture.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub timestamp: i64,
+    pub size: u32,
+}
+
+/// A video codec the CDM may decode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Codec {
+    H264,
+    Vp9,
+    Av1,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +183,8 @@ pub enum FailureKind {
     NoKey,
     /// `Decrypt` refused a key it holds: the licence asks for the CDM's own decoder.
     DecryptError,
+    /// The decoder refused a sample.
+    Decode,
     /// The request made no sense (unknown session, payload of the wrong size…).
     Malformed,
 }
@@ -286,6 +321,17 @@ mod tests {
         assert_eq!(keys, Message::Keys { session: "s".into(), keys: vec![Key { kid: vec![0, 0xff], status: 3, system_code: 0 }] });
         let failed = serde_json::to_value(Message::Failed { id: 2, failure: Failure { kind: FailureKind::NoKey, message: "m".into(), system_code: None, sample: Some(4), kid: Some(vec![0xab]) } }).unwrap();
         assert_eq!(failed, serde_json::json!({"type": "failed", "id": 2, "failure": {"kind": "noKey", "message": "m", "sample": 4, "kid": "ab"}}));
+    }
+
+    #[test]
+    fn decoder_requests_read_as_documented() {
+        let open = Request::OpenDecoder { codec: Codec::H264, profile: 100, width: 1920, height: 1080, scheme: Some(Scheme::Cenc), memory: "/ng-1".into(), size: 6 };
+        let header = serde_json::to_value(Envelope { id: 3, request: open }).unwrap();
+        assert_eq!(header, serde_json::json!({"id": 3, "op": "openDecoder", "codec": "h264", "profile": 100, "width": 1920, "height": 1080, "scheme": "cenc", "memory": "/ng-1", "size": 6}));
+        let decode = serde_json::to_value(Envelope { id: 4, request: Request::Decode { sample: None, timestamp: -40 } }).unwrap();
+        assert_eq!(decode, serde_json::json!({"id": 4, "op": "decode", "sample": null, "timestamp": -40}));
+        let picture: Message = serde_json::from_value(serde_json::json!({"type": "reply", "id": 4, "reply": {"kind": "picture", "picture": {"width": 2, "height": 2, "timestamp": 40, "size": 6}}})).unwrap();
+        assert_eq!(picture, Message::Reply { id: 4, reply: Reply::Picture { picture: Some(Picture { width: 2, height: 2, timestamp: 40, size: 6 }) } });
     }
 
     #[test]

@@ -19,6 +19,7 @@ pub trait Callbacks {
     fn expiration(&self, session: String, time: f64);
     fn closed(&self, session: String);
     fn deferred(&self, call: Deferred);
+    fn decoder_ready(&self, status: u32);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,7 +144,11 @@ extern "C" fn host_query_output_protection(host: *mut Host) {
     callbacks(host).deferred(Deferred::OutputProtection);
 }
 
-extern "C" fn host_deferred_initialization_done(_: *mut Host, _: u32, _: u32) {}
+extern "C" fn host_deferred_initialization_done(host: *mut Host, stream: u32, status: u32) {
+    if stream == STREAM_VIDEO {
+        callbacks(host).decoder_ready(status);
+    }
+}
 
 extern "C" fn host_create_file_io(_: *mut Host, _: *mut c_void) -> *mut c_void {
     null_mut()
@@ -240,6 +245,170 @@ extern "C" fn block_set_timestamp(block: *mut DecryptedBlock, timestamp: i64) {
 
 extern "C" fn block_timestamp(block: *const DecryptedBlock) -> i64 {
     unsafe { (*block.cast::<Block>()).timestamp }
+}
+
+/// `cdm::VideoFrame` for one `DecryptAndDecodeFrame` call.
+#[repr(C)]
+pub struct Frame {
+    base: VideoFrame,
+    format: u32,
+    size: Size,
+    buffer: *mut Buffer,
+    offsets: [u32; PLANES],
+    strides: [u32; PLANES],
+    timestamp: i64,
+}
+
+static FRAME_VTABLE: VideoFrameVtable = VideoFrameVtable {
+    set_format: frame_set_format,
+    format: frame_format,
+    set_size: frame_set_size,
+    size: frame_size,
+    set_frame_buffer: frame_set_buffer,
+    frame_buffer: frame_get_buffer,
+    set_plane_offset: frame_set_offset,
+    plane_offset: frame_offset,
+    set_stride: frame_set_stride,
+    stride: frame_stride,
+    set_timestamp: frame_set_timestamp,
+    timestamp: frame_timestamp,
+    destructors: [never_destroyed; size_of::<Destructors>() / size_of::<usize>()],
+};
+
+fn frame<'a>(frame: *const VideoFrame) -> &'a mut Frame {
+    unsafe { &mut *frame.cast::<Frame>().cast_mut() }
+}
+
+extern "C" fn frame_set_format(f: *mut VideoFrame, format: u32) {
+    frame(f).format = format;
+}
+
+extern "C" fn frame_format(f: *const VideoFrame) -> u32 {
+    frame(f).format
+}
+
+extern "C" fn frame_set_size(f: *mut VideoFrame, size: Size) {
+    frame(f).size = size;
+}
+
+#[cfg(windows)]
+extern "C" fn frame_size(f: *const VideoFrame, out: *mut Size) -> *mut Size {
+    unsafe { out.write(frame(f).size) };
+    out
+}
+
+#[cfg(not(windows))]
+extern "C" fn frame_size(f: *const VideoFrame) -> Size {
+    frame(f).size
+}
+
+extern "C" fn frame_set_buffer(f: *mut VideoFrame, buffer: *mut Buffer) {
+    let f = frame(f);
+    if !f.buffer.is_null() && f.buffer != buffer {
+        drop(HeapBuffer::take(f.buffer));
+    }
+    f.buffer = buffer;
+}
+
+extern "C" fn frame_get_buffer(f: *mut VideoFrame) -> *mut Buffer {
+    frame(f).buffer
+}
+
+extern "C" fn frame_set_offset(f: *mut VideoFrame, plane: u32, offset: u32) {
+    if let Some(slot) = frame(f).offsets.get_mut(plane as usize) {
+        *slot = offset;
+    }
+}
+
+extern "C" fn frame_offset(f: *mut VideoFrame, plane: u32) -> u32 {
+    frame(f).offsets.get(plane as usize).copied().unwrap_or(0)
+}
+
+extern "C" fn frame_set_stride(f: *mut VideoFrame, plane: u32, stride: u32) {
+    if let Some(slot) = frame(f).strides.get_mut(plane as usize) {
+        *slot = stride;
+    }
+}
+
+extern "C" fn frame_stride(f: *mut VideoFrame, plane: u32) -> u32 {
+    frame(f).strides.get(plane as usize).copied().unwrap_or(0)
+}
+
+extern "C" fn frame_set_timestamp(f: *mut VideoFrame, timestamp: i64) {
+    frame(f).timestamp = timestamp;
+}
+
+extern "C" fn frame_timestamp(f: *const VideoFrame) -> i64 {
+    frame(f).timestamp
+}
+
+/// A decoded picture, out of the CDM.
+pub struct Picture {
+    pub format: u32,
+    pub width: u32,
+    pub height: u32,
+    pub timestamp: i64,
+    data: Vec<u8>,
+    offsets: [u32; PLANES],
+    strides: [u32; PLANES],
+}
+
+impl Frame {
+    fn new() -> Frame {
+        Frame { base: VideoFrame { vtable: &FRAME_VTABLE }, format: 0, size: Size::default(), buffer: null_mut(), offsets: [0; PLANES], strides: [0; PLANES], timestamp: 0 }
+    }
+
+    fn picture(mut self) -> Option<Picture> {
+        let buffer = std::mem::replace(&mut self.buffer, null_mut());
+        if buffer.is_null() {
+            return None;
+        }
+        let data = HeapBuffer::take(buffer);
+        let (width, height) = (u32::try_from(self.size.width).ok()?, u32::try_from(self.size.height).ok()?);
+        Some(Picture { format: self.format, width, height, timestamp: self.timestamp, data, offsets: self.offsets, strides: self.strides })
+    }
+}
+
+impl Drop for Frame {
+    fn drop(&mut self) {
+        if !self.buffer.is_null() {
+            drop(HeapBuffer::take(self.buffer));
+        }
+    }
+}
+
+impl Picture {
+    /// Bytes of the picture as planar 4:2:0, Y then U then V, each row as wide as the picture.
+    pub fn packed_size(&self) -> usize {
+        let (w, h) = (self.width as usize, self.height as usize);
+        w * h + 2 * w.div_ceil(2) * h.div_ceil(2)
+    }
+
+    /// The picture as `packed_size` says into `out`, whichever order the CDM laid its planes in. An error when its
+    /// format is not 8-bit 4:2:0 or its planes overrun its buffer.
+    pub fn pack(&self, out: &mut [u8]) -> Result<usize, String> {
+        if !matches!(self.format, format::I420 | format::YV12) {
+            return Err(format!("the CDM decoded to format {}, not 8-bit 4:2:0", self.format));
+        }
+        let size = self.packed_size();
+        if size > out.len() {
+            return Err(format!("a picture of {size} bytes for {} of shared memory", out.len()));
+        }
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut at = 0;
+        for (plane, (pw, ph)) in [(w, h), (w.div_ceil(2), h.div_ceil(2)), (w.div_ceil(2), h.div_ceil(2))].into_iter().enumerate() {
+            let (offset, stride) = (self.offsets[plane] as usize, self.strides[plane] as usize);
+            if ph > 0 && (stride < pw || offset + stride * (ph - 1) + pw > self.data.len()) {
+                return Err(format!("plane {plane} overruns the picture's buffer"));
+            }
+            for row in 0..ph {
+                let from = offset + row * stride;
+                out[at..at + pw].copy_from_slice(&self.data[from..from + pw]);
+                at += pw;
+            }
+        }
+        Ok(size)
+    }
 }
 
 /// The CDM library, loaded and initialised once for the process.
@@ -351,16 +520,70 @@ impl Instance {
         }
     }
 
+    pub fn initialize_video_decoder(&self, codec: u32, profile: u32, size: Size, extra: &[u8], scheme: u32) -> u32 {
+        let config = VideoDecoderConfig2 {
+            codec,
+            profile,
+            format: format::I420,
+            _pad: 0,
+            coded_size: size,
+            extra_data: if extra.is_empty() { std::ptr::null() } else { extra.as_ptr() },
+            extra_data_size: extra.len() as u32,
+            encryption_scheme: scheme,
+        };
+        unsafe { (self.vtable().initialize_video_decoder)(self.0, &config) }
+    }
+
+    pub fn reset_video_decoder(&self) {
+        unsafe { (self.vtable().reset_decoder)(self.0, STREAM_VIDEO) }
+    }
+
+    pub fn deinitialize_video_decoder(&self) {
+        unsafe { (self.vtable().deinitialize_decoder)(self.0, STREAM_VIDEO) }
+    }
+
+    /// The picture the decoder gives back for one more sample (none drains it), none while it needs more, or the
+    /// CDM's status.
+    pub fn decode(&self, sample: Option<&Encrypted>, timestamp: i64) -> Result<Option<Picture>, u32> {
+        let input = match sample {
+            Some(sample) => Self::input(sample, timestamp),
+            None => InputBuffer2 {
+                data: std::ptr::null(),
+                data_size: 0,
+                encryption_scheme: scheme::UNENCRYPTED,
+                key_id: std::ptr::null(),
+                key_id_size: 0,
+                _pad0: 0,
+                iv: std::ptr::null(),
+                iv_size: 0,
+                _pad1: 0,
+                subsamples: std::ptr::null(),
+                num_subsamples: 0,
+                _pad2: 0,
+                pattern: Pattern::default(),
+                timestamp,
+            },
+        };
+        let mut frame = Frame::new();
+        let status = unsafe { (self.vtable().decrypt_and_decode_frame)(self.0, &input, (&mut frame as *mut Frame).cast()) };
+        match status {
+            status::SUCCESS => frame.picture().map(Some).ok_or(status::DECODE_ERROR),
+            status::NEED_MORE_DATA => Ok(None),
+            status => Err(status),
+        }
+    }
+
     fn input(sample: &Encrypted, timestamp: i64) -> InputBuffer2 {
+        let clear = sample.scheme == scheme::UNENCRYPTED;
         InputBuffer2 {
             data: sample.data.as_ptr(),
             data_size: sample.data.len() as u32,
             encryption_scheme: sample.scheme,
-            key_id: sample.kid.as_ptr(),
-            key_id_size: sample.kid.len() as u32,
+            key_id: if clear { std::ptr::null() } else { sample.kid.as_ptr() },
+            key_id_size: if clear { 0 } else { sample.kid.len() as u32 },
             _pad0: 0,
-            iv: sample.iv.as_ptr(),
-            iv_size: sample.iv.len() as u32,
+            iv: if clear { std::ptr::null() } else { sample.iv.as_ptr() },
+            iv_size: if clear { 0 } else { sample.iv.len() as u32 },
             _pad1: 0,
             subsamples: if sample.subsamples.is_empty() { std::ptr::null() } else { sample.subsamples.as_ptr() },
             num_subsamples: sample.subsamples.len() as u32,
