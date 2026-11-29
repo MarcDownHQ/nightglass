@@ -351,9 +351,8 @@ impl Instance {
         }
     }
 
-    /// The clear sample, or the CDM's status.
-    pub fn decrypt(&self, sample: &Encrypted) -> Result<Vec<u8>, u32> {
-        let input = InputBuffer2 {
+    fn input(sample: &Encrypted, timestamp: i64) -> InputBuffer2 {
+        InputBuffer2 {
             data: sample.data.as_ptr(),
             data_size: sample.data.len() as u32,
             encryption_scheme: sample.scheme,
@@ -367,8 +366,13 @@ impl Instance {
             num_subsamples: sample.subsamples.len() as u32,
             _pad2: 0,
             pattern: sample.pattern,
-            timestamp: 0,
-        };
+            timestamp,
+        }
+    }
+
+    /// The clear sample, or the CDM's status.
+    pub fn decrypt(&self, sample: &Encrypted) -> Result<Vec<u8>, u32> {
+        let input = Self::input(sample, 0);
         let mut block = Block { base: DecryptedBlock { vtable: &BLOCK_VTABLE }, buffer: null_mut(), timestamp: 0 };
         let status = unsafe { (self.vtable().decrypt)(self.0, &input, (&mut block as *mut Block).cast()) };
         let clear = (!block.buffer.is_null()).then(|| HeapBuffer::take(block.buffer));
