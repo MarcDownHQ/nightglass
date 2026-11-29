@@ -157,6 +157,41 @@ pub struct Track {
     /// `trex` defaults.
     pub default_description: u32,
     pub default_size: u32,
+    pub default_duration: u32,
+    pub default_flags: u32,
+    /// `mdhd`: ticks per second of its samples' times.
+    pub timescale: u32,
+    /// `hdlr`: `vide`, `soun`, `text`…
+    pub handler: [u8; 4],
+    /// Its first sample entry, as it was before protection.
+    pub media: Option<Media>,
+}
+
+/// What a decoder needs of a sample entry.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Media {
+    /// The entry's own type, `frma`'s for a protected one: `avc1`, `vp09`, `av01`, `mp4a`, `ec-3`…
+    pub format: [u8; 4],
+    pub width: u16,
+    pub height: u16,
+    pub channels: u16,
+    pub rate: u32,
+    /// The body of `avcC`, `hvcC`, `vpcC` or `av1C`; the AudioSpecificConfig of `esds`; the body of `dac3` or `dec3`.
+    pub config: Vec<u8>,
+}
+
+/// A sample of a media segment: where it is, and when.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Timed {
+    pub track: u32,
+    pub offset: usize,
+    pub size: usize,
+    /// Decode time, in the track's timescale.
+    pub decode: u64,
+    /// Presentation time minus decode time.
+    pub composition: i64,
+    pub duration: u32,
+    pub sync: bool,
 }
 
 /// An init segment (`moov`) and what makes it protected.
@@ -188,16 +223,16 @@ impl Init {
                     for t in children(data, b.body..b.end)?.into_iter().filter(|t| &t.kind == b"trex") {
                         let mut r = Reader::of(data, &t);
                         r.full()?;
-                        let (id, description, _duration, size) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
-                        trex.push((id, description, size));
+                        let (id, description, duration, size, flags) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?);
+                        trex.push((id, description, duration, size, flags));
                     }
                 }
                 _ => {}
             }
         }
         for track in &mut init.tracks {
-            if let Some(&(_, description, size)) = trex.iter().find(|(id, ..)| *id == track.id) {
-                (track.default_description, track.default_size) = (description, size);
+            if let Some(&(_, description, duration, size, flags)) = trex.iter().find(|(id, ..)| *id == track.id) {
+                (track.default_description, track.default_duration, track.default_size, track.default_flags) = (description, duration, size, flags);
             }
         }
         Ok(init)
@@ -237,11 +272,26 @@ impl Init {
                 }
                 b"pssh" => self.pssh_at(data, &b),
                 b"mdia" => {
+                    if let Some(mdhd) = child(data, &b, b"mdhd")? {
+                        let mut r = Reader::of(data, &mdhd);
+                        let (version, _) = r.full()?;
+                        r.skip(if version == 1 { 16 } else { 8 })?;
+                        track.timescale = r.u32()?;
+                    }
+                    if let Some(hdlr) = child(data, &b, b"hdlr")? {
+                        let mut r = Reader::of(data, &hdlr);
+                        r.full()?;
+                        r.skip(4)?;
+                        track.handler = r.array()?;
+                    }
                     let stbl = child(data, &b, b"minf")?.map(|minf| child(data, &minf, b"stbl")).transpose()?.flatten();
                     let Some(stbl) = stbl else { continue };
                     for s in children(data, stbl.body..stbl.end)? {
                         match &s.kind {
-                            b"stsd" => track.entries = self.parse_stsd(data, &s)?,
+                            b"stsd" => {
+                                track.entries = self.parse_stsd(data, &s)?;
+                                track.media = media(data, &s, &track.handler)?;
+                            }
                             b"sgpd" => {
                                 if let Some(groups) = seig_groups(data, &s)? {
                                     track.groups = groups;
@@ -311,6 +361,88 @@ impl Init {
     }
 }
 
+/// The first entry of `stsd`, for a video or sound track.
+fn media(data: &[u8], stsd: &Bx, handler: &[u8; 4]) -> Result<Option<Media>> {
+    let Some(entry) = children(data, (stsd.body + 8).min(stsd.end)..stsd.end)?.into_iter().next() else { return Ok(None) };
+    let mut media = Media { format: entry.kind, ..Media::default() };
+    let mut r = Reader::new(data, entry.body..entry.end);
+    let fixed = match handler {
+        b"vide" => {
+            r.skip(24)?;
+            (media.width, media.height) = (r.u16()?, r.u16()?);
+            78
+        }
+        b"soun" => {
+            r.skip(8)?;
+            let version = r.u16()?;
+            r.skip(6)?;
+            media.channels = r.u16()?;
+            r.skip(6)?;
+            media.rate = r.u32()? >> 16;
+            match version {
+                0 => 28,
+                1 => 44,
+                _ => 64,
+            }
+        }
+        _ => return Ok(None),
+    };
+    for b in children(data, (entry.body + fixed).min(entry.end)..entry.end)? {
+        match &b.kind {
+            b"sinf" => {
+                if let Some(frma) = child(data, &b, b"frma")? {
+                    media.format = Reader::of(data, &frma).array()?;
+                }
+            }
+            b"avcC" | b"hvcC" | b"vpcC" | b"av1C" | b"dac3" | b"dec3" => media.config = data[b.body..b.end].to_vec(),
+            b"esds" => media.config = audio_specific_config(data, &b).ok().flatten().unwrap_or_default(),
+            _ => {}
+        }
+    }
+    Ok(Some(media))
+}
+
+/// The DecoderSpecificInfo of an `esds` box (ISO/IEC 14496-1 descriptors), the AudioSpecificConfig for AAC.
+fn audio_specific_config(data: &[u8], esds: &Bx) -> Result<Option<Vec<u8>>> {
+    let mut r = Reader::of(data, esds);
+    r.full()?;
+    let descriptor = |r: &mut Reader| -> Result<(u8, usize)> {
+        let tag = r.u8()?;
+        let mut size = 0usize;
+        for _ in 0..4 {
+            let byte = r.u8()?;
+            size = (size << 7) | usize::from(byte & 0x7f);
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        Ok((tag, size))
+    };
+    if descriptor(&mut r)?.0 != 3 {
+        return Ok(None);
+    }
+    r.skip(2)?;
+    let flags = r.u8()?;
+    if flags & 0x80 != 0 {
+        r.skip(2)?;
+    }
+    if flags & 0x40 != 0 {
+        let length = r.u8()?;
+        r.skip(length.into())?;
+    }
+    if flags & 0x20 != 0 {
+        r.skip(2)?;
+    }
+    if descriptor(&mut r)?.0 != 4 {
+        return Ok(None);
+    }
+    r.skip(13)?;
+    match descriptor(&mut r)? {
+        (5, size) => Ok(Some(r.take(size)?.to_vec())),
+        _ => Ok(None),
+    }
+}
+
 fn is_seig(data: &[u8], b: &Bx) -> bool {
     data.get(b.body + 4..b.body + 8) == Some(b"seig")
 }
@@ -351,6 +483,8 @@ pub struct Encrypted {
 /// What a media segment holds that matters for its decryption.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Segment {
+    /// Every sample, in the order of its `trun`s.
+    pub samples: Vec<Timed>,
     pub encrypted: Vec<Encrypted>,
     /// `pssh` boxes of its `moof`s: keys that change along the stream.
     pub pssh: Vec<Pssh>,
@@ -394,10 +528,16 @@ impl Segment {
         let Some(track) = init.track(track_id) else { return Err(malformed(format!("track {track_id} is not in the init segment"))) };
         let base_offset = if flags & 0x1 != 0 { Some(r.u64()?) } else { None };
         let description = if flags & 0x2 != 0 { r.u32()? } else { track.default_description.max(1) };
-        if flags & 0x8 != 0 {
-            r.skip(4)?;
-        }
+        let default_duration = if flags & 0x8 != 0 { r.u32()? } else { track.default_duration };
         let default_size = if flags & 0x10 != 0 { r.u32()? } else { track.default_size };
+        let default_flags = if flags & 0x20 != 0 { r.u32()? } else { track.default_flags };
+        let mut decode = match boxes.iter().find(|b| &b.kind == b"tfdt") {
+            Some(tfdt) => {
+                let mut r = Reader::of(data, tfdt);
+                if r.full()?.0 == 1 { r.u64()? } else { u64::from(r.u32()?) }
+            }
+            None => 0,
+        };
         let base = match base_offset {
             Some(offset) => offset.checked_sub(origin).and_then(|o| usize::try_from(o).ok()).ok_or_else(|| malformed("base data offset before the segment"))?,
             None if flags & 0x20000 != 0 || first => moof.start,
@@ -408,27 +548,26 @@ impl Segment {
         let mut next = base;
         for trun in boxes.iter().filter(|b| &b.kind == b"trun") {
             let mut r = Reader::of(data, trun);
-            let (_, flags) = r.full()?;
+            let (version, flags) = r.full()?;
             let count = r.u32()?;
             if flags & 0x1 != 0 {
                 next = base.checked_add_signed(r.u32()? as i32 as isize).ok_or_else(|| malformed("data offset before the segment"))?;
             }
-            if flags & 0x4 != 0 {
-                r.skip(4)?;
-            }
-            for _ in 0..count {
-                if flags & 0x100 != 0 {
-                    r.skip(4)?;
-                }
+            let first_flags = if flags & 0x4 != 0 { Some(r.u32()?) } else { None };
+            for i in 0..count {
+                let duration = if flags & 0x100 != 0 { r.u32()? } else { default_duration };
                 let size = if flags & 0x200 != 0 { r.u32()? } else { default_size } as usize;
-                if flags & 0x400 != 0 {
-                    r.skip(4)?;
-                }
-                if flags & 0x800 != 0 {
-                    r.skip(4)?;
-                }
+                let sample_flags = if flags & 0x400 != 0 { r.u32()? } else { first_flags.filter(|_| i == 0).unwrap_or(default_flags) };
+                let composition = match flags & 0x800 != 0 {
+                    true if version == 0 => i64::from(r.u32()?),
+                    true => i64::from(r.u32()? as i32),
+                    false => 0,
+                };
                 let end = next.checked_add(size).filter(|end| *end <= data.len()).ok_or_else(|| malformed("sample beyond the segment"))?;
                 samples.push(next..end);
+                let sync = sample_flags & 0x0001_0000 == 0;
+                self.samples.push(Timed { track: track_id, offset: next, size, decode, composition, duration, sync });
+                decode += u64::from(duration);
                 next = end;
             }
         }
@@ -730,6 +869,49 @@ mod tests {
         let kids: Vec<_> = segment.encrypted.iter().map(|e| (e.sample.kid[0], e.sample.iv[0], e.sample.pattern)).collect();
         assert_eq!(kids, vec![(5, 3, Some((1, 9))), (8, 4, Some((1, 9)))], "the third sample is clear");
         assert_eq!(segment.neutral.len(), 3, "sgpd, sbgp and senc");
+    }
+
+    #[test]
+    fn init_segments_describe_each_track_for_its_decoder() {
+        let video = TrackSpec { id: 1, audio: false, scheme: *b"cenc", crypto: crypto([5; 16], 8, None, (0, 0)) };
+        let audio = TrackSpec { id: 2, audio: true, scheme: *b"cenc", crypto: crypto([6; 16], 8, None, (0, 0)) };
+        let init = Init::parse(&init_segment(&[video, audio], &[])).unwrap();
+        let video = init.track(1).unwrap();
+        assert_eq!((video.handler, video.timescale), (*b"vide", VIDEO_TIMESCALE));
+        let media = Media { format: *b"avc1", width: VIDEO_SIZE.0, height: VIDEO_SIZE.1, channels: 0, rate: 0, config: VIDEO_CONFIG.to_vec() };
+        assert_eq!(video.media.as_ref(), Some(&media));
+        let audio = init.track(2).unwrap();
+        assert_eq!((audio.handler, audio.timescale), (*b"soun", AUDIO_TIMESCALE));
+        let media = Media { format: *b"mp4a", width: 0, height: 0, channels: 2, rate: 48000, config: AUDIO_CONFIG.to_vec() };
+        assert_eq!(audio.media.as_ref(), Some(&media));
+    }
+
+    #[test]
+    fn segments_time_every_sample() {
+        let spec = TrackSpec { id: 1, audio: false, scheme: *b"cenc", crypto: crypto([5; 16], 8, None, (0, 0)) };
+        let mut init = Init::parse(&init_segment(std::slice::from_ref(&spec), &[])).unwrap();
+        init.tracks[0].default_flags = 0x0001_0000;
+        init.tracks[0].entries = vec![None];
+        let mut tfhd = 1u32.to_be_bytes().to_vec();
+        tfhd.extend_from_slice(&3000u32.to_be_bytes());
+        let tfdt = full(b"tfdt", 1, 0, &90_000u64.to_be_bytes());
+        let trun = |offset: u32| {
+            let mut body = 3u32.to_be_bytes().to_vec();
+            body.extend_from_slice(&offset.to_be_bytes());
+            body.extend_from_slice(&0u32.to_be_bytes());
+            for (size, composition) in [(4u32, 6000i32), (2, -3000), (3, 0)] {
+                body.extend_from_slice(&size.to_be_bytes());
+                body.extend_from_slice(&composition.to_be_bytes());
+            }
+            full(b"trun", 1, 0x1 | 0x4 | 0x200 | 0x800, &body)
+        };
+        let moof = |offset| bx(b"moof", &[full(b"mfhd", 0, 0, &[0, 0, 0, 1]), bx(b"traf", &[full(b"tfhd", 0, 0x20008, &tfhd), tfdt.clone(), trun(offset)].concat())].concat());
+        let size = moof(0).len() as u32;
+        let data = [moof(size + 8), bx(b"mdat", &[0; 9])].concat();
+        let segment = Segment::parse(&data, &init, 0).unwrap();
+        let at = size as usize + 8;
+        let timed = |offset, size, decode, composition, sync| Timed { track: 1, offset, size, decode, composition, duration: 3000, sync };
+        assert_eq!(segment.samples, vec![timed(at, 4, 90_000, 6000, true), timed(at + 4, 2, 93_000, -3000, false), timed(at + 6, 3, 96_000, 0, false)]);
     }
 
     #[test]

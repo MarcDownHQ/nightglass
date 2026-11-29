@@ -65,11 +65,26 @@ fn sample_entry(track: &TrackSpec) -> Vec<u8> {
     let format = if track.audio { b"mp4a" } else { b"avc1" };
     let sinf = bx(b"sinf", &[bx(b"frma", format), full(b"schm", 0, 0, &schm), bx(b"schi", &tenc)].concat());
     if track.audio {
-        bx(b"enca", &[vec![0; 28], bx(b"esds", &[0; 4]), sinf].concat())
+        let mut fixed = vec![0; 28];
+        fixed[16..18].copy_from_slice(&2u16.to_be_bytes());
+        fixed[24..28].copy_from_slice(&(48000u32 << 16).to_be_bytes());
+        let config = [&[0x04, 17, 0x40, 0x15][..], &[0; 11], &[0x05, 2], &AUDIO_CONFIG].concat();
+        let es = [&[0x03, 25, 0, 1, 0][..], &config, &[0x06, 1, 2]].concat();
+        bx(b"enca", &[fixed, full(b"esds", 0, 0, &es), sinf].concat())
     } else {
-        bx(b"encv", &[vec![0; 78], bx(b"avcC", &[1, 2, 3]), sinf].concat())
+        let mut fixed = vec![0; 78];
+        fixed[24..26].copy_from_slice(&VIDEO_SIZE.0.to_be_bytes());
+        fixed[26..28].copy_from_slice(&VIDEO_SIZE.1.to_be_bytes());
+        bx(b"encv", &[fixed, bx(b"avcC", &VIDEO_CONFIG), sinf].concat())
     }
 }
+
+/// What `init_segment` says of its tracks' media.
+pub const VIDEO_SIZE: (u16, u16) = (32, 16);
+pub const VIDEO_CONFIG: [u8; 3] = [1, 100, 3];
+pub const AUDIO_CONFIG: [u8; 2] = [0x11, 0x90];
+pub const VIDEO_TIMESCALE: u32 = 90000;
+pub const AUDIO_TIMESCALE: u32 = 48000;
 
 pub fn init_segment(tracks: &[TrackSpec], pssh: &[Pssh]) -> Vec<u8> {
     let mut moov = full(b"mvhd", 0, 0, &[0; 96]);
@@ -80,7 +95,11 @@ pub fn init_segment(tracks: &[TrackSpec], pssh: &[Pssh]) -> Vec<u8> {
         tkhd.extend_from_slice(&[0; 68]);
         let stsd = full(b"stsd", 0, 0, &[1u32.to_be_bytes().to_vec(), sample_entry(track)].concat());
         let stbl = bx(b"stbl", &stsd);
-        let mdia = bx(b"mdia", &[full(b"mdhd", 0, 0, &[0; 20]), bx(b"minf", &stbl)].concat());
+        let mut mdhd = [0; 20];
+        mdhd[8..12].copy_from_slice(&if track.audio { AUDIO_TIMESCALE } else { VIDEO_TIMESCALE }.to_be_bytes());
+        let mut hdlr = [0; 21];
+        hdlr[4..8].copy_from_slice(if track.audio { b"soun" } else { b"vide" });
+        let mdia = bx(b"mdia", &[full(b"mdhd", 0, 0, &mdhd), full(b"hdlr", 0, 0, &hdlr), bx(b"minf", &stbl)].concat());
         moov.extend_from_slice(&bx(b"trak", &[full(b"tkhd", 0, 7, &tkhd), mdia].concat()));
         let mut trex = track.id.to_be_bytes().to_vec();
         trex.extend_from_slice(&1u32.to_be_bytes());
