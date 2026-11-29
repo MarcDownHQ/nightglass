@@ -25,7 +25,7 @@ tokio = { version = "1.54.1", features = ["io-util", "macros", "process", "rt", 
 libc = { version = "0.2.191", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Memory"], optional = true }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Memory"], optional = true }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
