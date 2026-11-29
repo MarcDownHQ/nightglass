@@ -358,6 +358,17 @@ impl Protection {
         Ok(index)
     }
 
+    /// Licences for the keys of `segment` that none so far brought, through its `pssh` boxes or its init's.
+    async fn license_new(&self, segment: &Segment, init: &Init) -> Result<()> {
+        let known = self.cdm.keys();
+        if segment.kids().iter().any(|kid| !known.iter().any(|k| &k.kid == kid)) {
+            for pssh in segment.pssh.iter().chain(&init.pssh).filter(|p| p.is_widevine()) {
+                self.license(pssh).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// `body` made clear in place, whether it is an init or a media segment of `track`. Anything else is left.
     async fn clear(&self, session: &Session, http: &Http, track: &str, body: &mut [u8], origin: u64) -> Result<()> {
         let Ok(boxes) = mp4::children(body, 0..body.len()) else { return Ok(()) };
@@ -371,14 +382,8 @@ impl Protection {
         }
         let init = self.init(session, http, track).await?;
         let segment = Segment::parse(body, &init, origin).map_err(drm_error)?;
-        let kids = segment.kids();
-        let known = self.cdm.keys();
-        if kids.iter().any(|kid| !known.iter().any(|k| &k.kid == kid)) {
-            for pssh in segment.pssh.iter().chain(&init.pssh).filter(|p| p.is_widevine()) {
-                self.license(pssh).await?;
-            }
-        }
-        if let Some(e) = kids.iter().find_map(|k| lock(&self.decode_only).get(k).cloned()) {
+        self.license_new(&segment, &init).await?;
+        if let Some(e) = segment.kids().iter().find_map(|k| lock(&self.decode_only).get(k).cloned()) {
             return Err(drm_error(e));
         }
         cenc::clear_segment(body, &segment, &*self.cdm).await.map_err(|e| self.error(e))
