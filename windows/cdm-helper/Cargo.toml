@@ -8,7 +8,7 @@ license = "MIT"
 
 [dependencies]
 libloading = "0.9.0"
-nightglass-drm = { path = "../drm", default-features = false }
+nightglass-drm = { path = "../drm", default-features = false, features = ["shm"] }
 
 [dev-dependencies]
 nightglass-drm = { path = "../drm" }

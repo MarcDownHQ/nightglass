@@ -9,6 +9,8 @@ pub mod client;
 pub mod mp4;
 pub mod protocol;
 pub mod pssh;
+#[cfg(feature = "shm")]
+pub mod shm;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
