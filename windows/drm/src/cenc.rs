@@ -29,6 +29,11 @@ pub trait Cdm: Send + Sync {
     /// Every key the licences so far named, with its status.
     fn keys(&self) -> Vec<Key>;
 
+    /// Whether `open_decoder` gives a decoder.
+    fn decodes(&self) -> bool {
+        false
+    }
+
     /// The CDM's own decoder for a video stream, for keys it releases only through it.
     fn open_decoder(&self, config: VideoConfig) -> BoxFuture<'_, Result<Box<dyn VideoDecoder>>> {
         Box::pin(async move { Err(DrmError::Unsupported(format!("{:?} decoding in this CDM", config.codec))) })

@@ -353,6 +353,10 @@ impl Cdm for Helper {
         Helper::keys(self)
     }
 
+    fn decodes(&self) -> bool {
+        true
+    }
+
     fn open_decoder(&self, config: VideoConfig) -> BoxFuture<'_, Result<Box<dyn VideoDecoder>>> {
         Box::pin(async move { Ok(Box::new(Helper::open_decoder(self, config).await?) as Box<dyn VideoDecoder>) })
     }

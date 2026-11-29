@@ -86,7 +86,7 @@ class MultiView {
     const item = this.tiles[index].item;
     if (!rect || !item || !this.pending.delete(index)) return;
     try {
-      const p = await store.playable(item);
+      const p = await store.playable(item, rect[3]);
       await invoke('tile_play', { index, url: p.url, headers: p.headers ?? {}, rect, muted: index !== this.active });
     } catch (e) {
       this.tiles[index] = { item, loading: false, error: errorText(e) };

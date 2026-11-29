@@ -74,6 +74,62 @@ const OBSERVED: &[(&str, c_int)] = &[
     ("demuxer-cache-state", FORMAT_STRING),
 ];
 
+/// `mpv_stream_cb_info`.
+#[repr(C)]
+struct StreamCbInfo {
+    cookie: *mut c_void,
+    read: Option<extern "C" fn(*mut c_void, *mut c_char, u64) -> i64>,
+    seek: Option<extern "C" fn(*mut c_void, i64) -> i64>,
+    size: Option<extern "C" fn(*mut c_void) -> i64>,
+    close: Option<extern "C" fn(*mut c_void)>,
+    cancel: Option<extern "C" fn(*mut c_void)>,
+}
+
+type StreamCbOpen = extern "C" fn(*mut c_void, *mut c_char, *mut StreamCbInfo) -> c_int;
+
+const ERROR_LOADING_FAILED: c_int = -13;
+
+/// A stream the CDM decodes, opened by mpv at its `nightglass-cdm://` address.
+extern "C" fn open_decoded(_: *mut c_void, uri: *mut c_char, info: *mut StreamCbInfo) -> c_int {
+    let uri = unsafe { CStr::from_ptr(uri) }.to_string_lossy();
+    let Some(stream) = nightglass_core::decoded::open_stream(&uri) else { return ERROR_LOADING_FAILED };
+    let cookie = Box::into_raw(Box::new(stream)).cast();
+    unsafe { info.write(StreamCbInfo { cookie, read: Some(read_decoded), seek: None, size: None, close: Some(close_decoded), cancel: Some(cancel_decoded) }) };
+    0
+}
+
+extern "C" fn read_decoded(cookie: *mut c_void, buf: *mut c_char, size: u64) -> i64 {
+    let stream = unsafe { &*cookie.cast::<nightglass_core::decoded::Stream>() };
+    let buf = unsafe { std::slice::from_raw_parts_mut(buf.cast::<u8>(), size as usize) };
+    match stream.read(buf) {
+        Ok(n) => n as i64,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::Interrupted {
+                log::warn!("decoded stream: {e}");
+            }
+            -1
+        }
+    }
+}
+
+extern "C" fn close_decoded(cookie: *mut c_void) {
+    drop(unsafe { Box::from_raw(cookie.cast::<nightglass_core::decoded::Stream>()) });
+}
+
+extern "C" fn cancel_decoded(cookie: *mut c_void) {
+    unsafe { &*cookie.cast::<nightglass_core::decoded::Stream>() }.cancel();
+}
+
+/// `options` for loading `url`, with the smaller cache a stream of decoded pictures wants: a second of them weighs
+/// what minutes of compressed video do.
+pub fn with_decoded_options(url: &str, options: &str, tile: bool) -> String {
+    if !url.starts_with(&format!("{}://", nightglass_core::decoded::SCHEME)) {
+        return options.to_string();
+    }
+    let cache = if tile { "demuxer-max-bytes=48MiB,demuxer-max-back-bytes=0" } else { "demuxer-max-bytes=96MiB,demuxer-max-back-bytes=96MiB" };
+    if options.is_empty() { cache.to_string() } else { format!("{options},{cache}") }
+}
+
 struct Api {
     create: unsafe extern "C" fn() -> Handle,
     initialize: unsafe extern "C" fn(Handle) -> c_int,
@@ -85,6 +141,7 @@ struct Api {
     wait_event: unsafe extern "C" fn(Handle, f64) -> *mut Event,
     error_string: unsafe extern "C" fn(c_int) -> *const c_char,
     terminate_destroy: unsafe extern "C" fn(Handle),
+    stream_cb_add_ro: Option<unsafe extern "C" fn(Handle, *const c_char, *mut c_void, StreamCbOpen) -> c_int>,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     render: Option<RenderFns>,
     _lib: Library,
@@ -109,6 +166,7 @@ impl Api {
             wait_event: symbol(&lib, "mpv_wait_event")?,
             error_string: symbol(&lib, "mpv_error_string")?,
             terminate_destroy: symbol(&lib, "mpv_terminate_destroy")?,
+            stream_cb_add_ro: symbol(&lib, "mpv_stream_cb_add_ro").ok(),
             #[cfg(target_os = "macos")]
             render: Some(RenderFns {
                 create: symbol(&lib, "mpv_render_context_create")?,
@@ -199,6 +257,15 @@ impl Mpv {
             }
         }
         mpv.check(unsafe { (mpv.api.initialize)(handle) })?;
+        match mpv.api.stream_cb_add_ro {
+            Some(add) => {
+                let scheme = c(nightglass_core::decoded::SCHEME);
+                if let Err(e) = mpv.check(unsafe { add(handle, scheme.as_ptr(), std::ptr::null_mut(), open_decoded) }) {
+                    log::warn!("mpv: {}:// streams: {e}", nightglass_core::decoded::SCHEME);
+                }
+            }
+            None => log::warn!("mpv: no stream callbacks, so no video Widevine decodes itself"),
+        }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Some(fns) = render {
             mpv.renderer = Some(attach(wid.parse().unwrap_or(0), handle, fns)?);
@@ -445,6 +512,13 @@ pub fn resize_host(host: isize, width: u32, height: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decoded_streams_load_with_a_smaller_cache() {
+        assert_eq!(with_decoded_options("https://s.test/a.m3u8", "start=3", false), "start=3");
+        assert_eq!(with_decoded_options("nightglass-cdm://t", "", true), "demuxer-max-bytes=48MiB,demuxer-max-back-bytes=0");
+        assert_eq!(with_decoded_options("nightglass-cdm://t", "sid=no", false), "sid=no,demuxer-max-bytes=96MiB,demuxer-max-back-bytes=96MiB");
+    }
 
     #[test]
     fn cache_start_is_that_of_the_range_reaching_furthest() {

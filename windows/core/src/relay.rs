@@ -23,7 +23,10 @@ use uuid::Uuid;
 use crate::{Config, Http, IptvError, Media, Playback, Provider, Relay, Request, Result, Track};
 
 mod dash;
+pub mod decoded;
 mod hls;
+mod matroska;
+mod pull;
 mod protected;
 
 pub use protected::widevine_helper;

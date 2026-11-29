@@ -1,0 +1,150 @@
+//! A live Matroska stream (EBML, matroska.org): uncompressed pictures and compressed sound, each block in a cluster of
+//! its own, the segment of unknown size. What mpv demuxes when the CDM has decoded the video itself.
+
+/// One track of the stream, numbered from 1 in the order given.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Track {
+    /// Planar 4:2:0 pictures, 8 bits a sample.
+    Video { width: u32, height: u32 },
+    Audio { codec: &'static str, private: Vec<u8>, channels: u16, rate: u32, language: Option<String>, name: Option<String>, default: bool },
+}
+
+impl Track {
+    /// The Matroska codec of an MP4 sound sample entry, with its private data, when it can go in as is.
+    pub fn audio_codec(format: &[u8; 4], config: &[u8]) -> Option<(&'static str, Vec<u8>)> {
+        match format {
+            b"mp4a" if !config.is_empty() => Some(("A_AAC", config.to_vec())),
+            b"ac-3" => Some(("A_AC3", Vec::new())),
+            b"ec-3" => Some(("A_EAC3", Vec::new())),
+            _ => None,
+        }
+    }
+}
+
+/// Microseconds: every timestamp below counts in them.
+const TIMESTAMP_SCALE: u64 = 1000;
+
+fn vint_size(size: u64) -> Vec<u8> {
+    let length = (1..=8).find(|&n| size < (1u64 << (7 * n)) - 1).unwrap_or(8);
+    let mut out = vec![0; length];
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = (size >> (8 * (length - 1 - i))) as u8;
+    }
+    out[0] |= 0x80 >> (length - 1);
+    out
+}
+
+fn element(id: u32, body: &[u8]) -> Vec<u8> {
+    let mut out = id_bytes(id);
+    out.extend_from_slice(&vint_size(body.len() as u64));
+    out.extend_from_slice(body);
+    out
+}
+
+fn id_bytes(id: u32) -> Vec<u8> {
+    let bytes = id.to_be_bytes();
+    let skip = bytes.iter().position(|&b| b != 0).unwrap_or(3);
+    bytes[skip..].to_vec()
+}
+
+fn uint(id: u32, value: u64) -> Vec<u8> {
+    let bytes = value.to_be_bytes();
+    let skip = bytes.iter().position(|&b| b != 0).unwrap_or(7);
+    element(id, &bytes[skip..])
+}
+
+fn float(id: u32, value: f64) -> Vec<u8> {
+    element(id, &value.to_be_bytes())
+}
+
+fn text(id: u32, value: &str) -> Vec<u8> {
+    element(id, value.as_bytes())
+}
+
+/// The EBML header, the segment's start and its tracks.
+pub(super) fn header(tracks: &[Track]) -> Vec<u8> {
+    let ebml = [uint(0x4286, 1), uint(0x42F7, 1), uint(0x42F2, 4), uint(0x42F3, 8), text(0x4282, "matroska"), uint(0x4287, 4), uint(0x4285, 2)].concat();
+    let info = [uint(0x2AD7B1, TIMESTAMP_SCALE), text(0x4D80, "nightglass"), text(0x5741, "nightglass")].concat();
+    let mut entries = Vec::new();
+    for (i, track) in tracks.iter().enumerate() {
+        let number = i as u64 + 1;
+        let mut entry = [uint(0xD7, number), uint(0x73C5, number), uint(0x9C, 0)].concat();
+        match track {
+            Track::Video { width, height } => {
+                entry.extend([uint(0x83, 1), text(0x86, "V_UNCOMPRESSED"), uint(0x88, 1)].concat());
+                entry.extend(element(0xE0, &[uint(0xB0, (*width).into()), uint(0xBA, (*height).into()), element(0x2EB524, b"I420")].concat()));
+            }
+            Track::Audio { codec, private, channels, rate, language, name, default } => {
+                entry.extend([uint(0x83, 2), text(0x86, codec), uint(0x88, u64::from(*default))].concat());
+                if !private.is_empty() {
+                    entry.extend(element(0x63A2, private));
+                }
+                if let Some(language) = language {
+                    entry.extend(text(0x22B59C, language));
+                }
+                if let Some(name) = name {
+                    entry.extend(text(0x536E, name));
+                }
+                entry.extend(element(0xE1, &[float(0xB5, f64::from(*rate)), uint(0x9F, (*channels).into())].concat()));
+            }
+        }
+        entries.extend(element(0xAE, &entry));
+    }
+    let mut out = element(0x1A45DFA3, &ebml);
+    out.extend_from_slice(&id_bytes(0x18538067));
+    out.extend_from_slice(&[0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+    out.extend(element(0x1549A966, &info));
+    out.extend(element(0x1654AE6B, &entries));
+    out
+}
+
+/// One frame of `track` (from 1) at `timestamp` microseconds, as a cluster of its own.
+pub(super) fn block(track: usize, timestamp: u64, data: &[u8]) -> Vec<u8> {
+    let mut simple = vint_size(track as u64);
+    simple.extend_from_slice(&[0, 0, 0x80]);
+    let mut cluster = uint(0xE7, timestamp);
+    cluster.extend_from_slice(&id_bytes(0xA3));
+    cluster.extend_from_slice(&vint_size((simple.len() + data.len()) as u64));
+    cluster.extend_from_slice(&simple);
+    let mut out = id_bytes(0x1F43B675);
+    out.extend_from_slice(&vint_size((cluster.len() + data.len()) as u64));
+    out.extend_from_slice(&cluster);
+    out.extend_from_slice(data);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_take_the_fewest_bytes() {
+        assert_eq!(vint_size(0), [0x80]);
+        assert_eq!(vint_size(126), [0xFE]);
+        assert_eq!(vint_size(127), [0x40, 0x7F], "all ones in one byte means unknown");
+        assert_eq!(vint_size(3_110_400), [0x10, 0x2F, 0x76, 0x00]);
+        assert_eq!(id_bytes(0x1A45DFA3), [0x1A, 0x45, 0xDF, 0xA3]);
+        assert_eq!(id_bytes(0xA3), [0xA3]);
+        assert_eq!(uint(0xD7, 0), [0xD7, 0x81, 0]);
+    }
+
+    #[test]
+    fn blocks_stand_in_clusters_of_their_own() {
+        let data = [9; 5];
+        let out = block(2, 40_000, &data);
+        let cluster_body = [&[0xE7, 0x82, 0x9C, 0x40][..], &[0xA3, 0x89, 0x82, 0, 0, 0x80], &data].concat();
+        assert_eq!(out, [&[0x1F, 0x43, 0xB6, 0x75, 0x80 | cluster_body.len() as u8][..], &cluster_body].concat());
+    }
+
+    #[test]
+    fn the_header_names_each_track() {
+        let video = Track::Video { width: 1920, height: 1080 };
+        let audio = Track::Audio { codec: "A_AAC", private: vec![0x11, 0x90], channels: 2, rate: 48000, language: Some("fra".into()), name: None, default: true };
+        let out = header(&[video, audio]);
+        assert!(out.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]));
+        let find = |needle: &[u8]| out.windows(needle.len()).any(|w| w == needle);
+        assert!(find(b"V_UNCOMPRESSED") && find(&[0x2E, 0xB5, 0x24, 0x84, b'I', b'4', b'2', b'0']));
+        assert!(find(&[0x63, 0xA2, 0x82, 0x11, 0x90]) && find(b"fra"));
+        assert!(find(&[0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]), "a live segment, of unknown size");
+    }
+}

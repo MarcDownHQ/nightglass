@@ -28,11 +28,11 @@ impl Widevine {
         widevine::installed(&self.dir)
     }
 
-    /// `playback`, whose `drm` is set, handed to the CDM host.
-    pub async fn open(&self, cdm: &Cdm, provider: Arc<dyn Provider>, config: Config, playback: Playback) -> CoreResult<Playback> {
+    /// `playback`, whose `drm` is set, handed to the CDM host, for a picture `shown` pixels high (none: the player).
+    pub async fn open(&self, cdm: &Cdm, provider: Arc<dyn Provider>, config: Config, playback: Playback, shown: Option<u32>) -> CoreResult<Playback> {
         let checked = cdm.clone();
         tauri::async_runtime::spawn_blocking(move || checked.verify()).await.map_err(|e| nightglass_core::IptvError::Drm(e.to_string()))??;
-        self.decryptor.open(cdm, provider, config, playback).await
+        self.decryptor.open(cdm, provider, config, playback, shown).await
     }
 }
 

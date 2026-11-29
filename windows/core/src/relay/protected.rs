@@ -21,6 +21,7 @@ use url::Url;
 use uuid::Uuid;
 
 use super::dash::{Addressing, Manifest, Rep, Source};
+use super::decoded;
 use super::hls::{self, Named};
 use super::{Body, RelayServer, Session, Urls, lock, status};
 use crate::{BoxFuture, Config, Decryptor, Http, IptvError, LicenseKind, LicenseRequest, Media, Playback, Provider, Result, Track, widevine};
@@ -44,9 +45,16 @@ fn helper_in(dir: Option<&Path>) -> PathBuf {
 }
 
 impl Decryptor for RelayServer {
-    fn open<'a>(&'a self, cdm: &'a widevine::Cdm, provider: Arc<dyn Provider>, config: Config, playback: Playback) -> BoxFuture<'a, Result<Playback>> {
-        Box::pin(self.open_widevine(provider, config, playback, &cdm.library))
+    fn open<'a>(&'a self, cdm: &'a widevine::Cdm, provider: Arc<dyn Provider>, config: Config, playback: Playback, shown: Option<u32>) -> BoxFuture<'a, Result<Playback>> {
+        Box::pin(self.open_widevine(provider, config, playback, &cdm.library, shown))
     }
+}
+
+/// What a protected address became.
+enum Opened {
+    Relayed(Url),
+    /// A DASH manifest whose video the CDM only releases decoded, and the session to fetch it with.
+    Decoded(Url, Arc<Session>),
 }
 
 fn drm_error(e: DrmError) -> IptvError {
@@ -56,33 +64,52 @@ fn drm_error(e: DrmError) -> IptvError {
 impl RelayServer {
     /// `playback` played through Google's Widevine CDM at `library`, hosted by `widevine_helper()`: the licence is
     /// obtained through `provider.license` before this returns, and the playback that comes back plays clear from
-    /// 127.0.0.1 (`Playback::player_url`).
-    pub async fn open_widevine(&self, provider: Arc<dyn Provider>, config: Config, playback: Playback, library: &Path) -> Result<Playback> {
+    /// 127.0.0.1 (`Playback::player_url`), or decoded by the CDM from a `nightglass-cdm://` address when its video
+    /// is only released that way, decoded no taller than suits a picture `shown` pixels high (none: the full player).
+    pub async fn open_widevine(&self, provider: Arc<dyn Provider>, config: Config, playback: Playback, library: &Path, shown: Option<u32>) -> Result<Playback> {
         let helper = Helper::start(&Backend::native(widevine_helper(), library)).await.map_err(drm_error)?;
         helper.initialize().await.map_err(drm_error)?;
         if let Some(certificate) = playback.drm.as_ref().and_then(|d| d.certificate.clone()) {
             helper.set_server_certificate(certificate).await.map_err(drm_error)?;
         }
-        self.open_protected(provider, config, playback, Arc::new(helper)).await
+        self.open_protected_shown(provider, config, playback, Arc::new(helper), shown).await
     }
 
     /// `playback`, whose `drm` is set, decrypted by `cdm`.
     pub async fn open_protected(&self, provider: Arc<dyn Provider>, config: Config, playback: Playback, cdm: Arc<dyn Cdm>) -> Result<Playback> {
+        self.open_protected_shown(provider, config, playback, cdm, None).await
+    }
+
+    /// `open_protected`, for a picture `shown` pixels high.
+    pub async fn open_protected_shown(&self, provider: Arc<dyn Provider>, config: Config, playback: Playback, cdm: Arc<dyn Cdm>, shown: Option<u32>) -> Result<Playback> {
         let port = *self.0.port.get_or_try_init(|| self.listen()).await?;
         let drm = playback.drm.clone().ok_or_else(|| IptvError::Drm("the playback is not protected".into()))?;
         let protection = Arc::new(Protection::new(cdm, exchange(provider.clone(), config.clone(), playback.url.clone(), drm.context.clone())));
         let given = drm.pssh.as_deref().map(|p| Pssh::parse(p).unwrap_or_else(|_| Pssh::new(WIDEVINE, p)));
-        let url = self.open_one(&provider, &config, &playback, playback.url.clone(), &protection, port, given.as_ref()).await?;
+        let url = match self.open_one(&provider, &config, &playback, playback.url.clone(), &protection, port, given.as_ref()).await? {
+            Opened::Relayed(url) => url,
+            Opened::Decoded(manifest, session) => {
+                if !playback.tracks.is_empty() {
+                    log::warn!("widevine: the playback's own tracks are left out of a stream the CDM decodes");
+                }
+                let url = decoded::start(session, self.0.http.clone(), protection, manifest, decoded::height_cap(shown)).await?;
+                return Ok(Playback { url, tracks: Vec::new(), headers: HashMap::new(), relay: None, chapters: playback.chapters, drm: None });
+            }
+        };
         let mut tracks = Vec::with_capacity(playback.tracks.len());
         for track in &playback.tracks {
-            tracks.push(Track { url: self.open_one(&provider, &config, &playback, track.url.clone(), &protection, port, given.as_ref()).await?, ..track.clone() });
+            let url = match self.open_one(&provider, &config, &playback, track.url.clone(), &protection, port, given.as_ref()).await? {
+                Opened::Relayed(url) => url,
+                Opened::Decoded(..) => return Err(IptvError::Drm("a separate track whose video only Widevine's decoder releases".into())),
+            };
+            tracks.push(Track { url, ..track.clone() });
         }
         protection.check()?;
         Ok(Playback { url, tracks, headers: HashMap::new(), relay: None, chapters: playback.chapters, drm: None })
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn open_one(&self, provider: &Arc<dyn Provider>, config: &Config, playback: &Playback, url: Url, protection: &Arc<Protection>, port: u16, given: Option<&Pssh>) -> Result<Url> {
+    async fn open_one(&self, provider: &Arc<dyn Provider>, config: &Config, playback: &Playback, url: Url, protection: &Arc<Protection>, port: u16, given: Option<&Pssh>) -> Result<Opened> {
         let session = Arc::new(Session {
             provider: provider.clone(),
             config: config.clone(),
@@ -106,7 +133,9 @@ impl RelayServer {
                     pssh = protection.pssh_of_inits(&session, http, manifest.reps.iter().filter_map(|r| r.init.clone())).await?;
                 }
                 protection.license_all(&pssh).await?;
-                protection.probe_video(&manifest.reps).await?;
+                if protection.probe_video(&manifest.reps).await? {
+                    return Ok(Opened::Decoded(url, session));
+                }
                 (Resource::Manifest(url), "mpd")
             }
             None if hls::is_playlist(&text) => {
@@ -132,7 +161,7 @@ impl RelayServer {
         let mut sessions = lock(&self.0.sessions);
         sessions.retain(|_, s| lock(&s.used).elapsed() < super::IDLE);
         sessions.insert(token, session);
-        Ok(local)
+        Ok(Opened::Relayed(local))
     }
 }
 
@@ -277,9 +306,9 @@ impl Protection {
         }
     }
 
-    /// The keys of the video representations tried with a video-shaped sample, and an error when none of them can
-    /// play here.
-    async fn probe_video(&self, reps: &[Rep]) -> Result<()> {
+    /// The keys of the video representations tried with a video-shaped sample: an error when none of them can play
+    /// here, true when they can only through the CDM's own decoder.
+    async fn probe_video(&self, reps: &[Rep]) -> Result<bool> {
         let mut kids: Vec<[u8; 16]> = reps.iter().filter(|r| r.video).filter_map(|r| r.kid).collect();
         kids.dedup();
         for kid in &kids {
@@ -292,13 +321,18 @@ impl Protection {
         }
         let video: Vec<&Rep> = reps.iter().filter(|r| r.video && r.kid.is_some()).collect();
         if video.is_empty() || video.iter().any(|r| self.keep(r)) {
-            return Ok(());
+            return Ok(false);
         }
         let refused = video.iter().find_map(|r| r.kid.and_then(|k| lock(&self.video_refused).get(&k[..]).or(lock(&self.decode_only).get(&k[..])).cloned()));
         match refused {
+            Some(DrmError::DecoderOnly { .. }) if self.cdm.decodes() => Ok(true),
             Some(e) => Err(drm_error(e)),
-            None => self.check(),
+            None => self.check().map(|_| false),
         }
+    }
+
+    pub(super) fn cdm(&self) -> &Arc<dyn Cdm> {
+        &self.cdm
     }
 
     fn playable(&self, kid: &[u8]) -> bool {
@@ -359,7 +393,7 @@ impl Protection {
     }
 
     /// Licences for the keys of `segment` that none so far brought, through its `pssh` boxes or its init's.
-    async fn license_new(&self, segment: &Segment, init: &Init) -> Result<()> {
+    pub(super) async fn license_new(&self, segment: &Segment, init: &Init) -> Result<()> {
         let known = self.cdm.keys();
         if segment.kids().iter().any(|kid| !known.iter().any(|k| &k.kid == kid)) {
             for pssh in segment.pssh.iter().chain(&init.pssh).filter(|p| p.is_widevine()) {

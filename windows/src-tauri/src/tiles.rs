@@ -63,7 +63,12 @@ pub fn tile_play(
     mpv::move_host(tile.host, rect);
     tile.mpv.headers(&headers)?;
     tile.mpv.set("mute", if muted { "yes" } else { "no" })?;
-    tile.mpv.command(&["loadfile", &url, "replace"])
+    let options = mpv::with_decoded_options(&url, "", true);
+    if options.is_empty() {
+        tile.mpv.command(&["loadfile", &url, "replace"])
+    } else {
+        tile.mpv.command(&["loadfile", &url, "replace", "-1", &options]).or_else(|_| tile.mpv.command(&["loadfile", &url, "replace", &options]))
+    }
 }
 
 #[cfg_attr(windows, tauri::command)]
