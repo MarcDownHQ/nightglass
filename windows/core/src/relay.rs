@@ -34,6 +34,9 @@ pub use protected::widevine_helper;
 
 /// A session nobody asked anything of for this long is forgotten.
 const IDLE: Duration = Duration::from_secs(6 * 3600);
+/// A protected session holds a CDM helper: once nobody asks anything of it for this long, the next session opened
+/// lets it go.
+const PROTECTED_IDLE: Duration = Duration::from_secs(120);
 
 /// Passed on from the upstream answer when the body is passed on as is.
 const PASSED_ON: [&str; 5] = ["content-type", "content-length", "content-range", "accept-ranges", "cache-control"];
@@ -109,7 +112,7 @@ impl RelayServer {
         });
         let local = session.local(port, &token, &playback.url);
         let mut sessions = lock(&self.0.sessions);
-        sessions.retain(|_, s| lock(&s.used).elapsed() < IDLE);
+        forget_idle(&mut sessions);
         sessions.insert(token, session);
         Ok(local)
     }
@@ -335,6 +338,10 @@ fn status(code: StatusCode) -> Response<Body> {
     *response.status_mut() = code;
     response.headers_mut().insert(CONTENT_LENGTH, HeaderValue::from_static("0"));
     response
+}
+
+fn forget_idle(sessions: &mut HashMap<String, Arc<Session>>) {
+    sessions.retain(|_, s| lock(&s.used).elapsed() < if s.protected.is_some() { PROTECTED_IDLE } else { IDLE });
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

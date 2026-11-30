@@ -165,7 +165,7 @@ impl RelayServer {
         let token = Uuid::new_v4().simple().to_string();
         let local = session.local_resource(port, &token, &resource, extension);
         let mut sessions = lock(&self.0.sessions);
-        sessions.retain(|_, s| lock(&s.used).elapsed() < super::IDLE);
+        super::forget_idle(&mut sessions);
         sessions.insert(token, session);
         Ok(Opened::Relayed(local))
     }
