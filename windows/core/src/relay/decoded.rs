@@ -951,6 +951,105 @@ mod tests {
         assert!(!runtime.block_on(pipe.push(0, vec![5])), "nobody reads any more");
     }
 
+    const SPLICED: &str = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:7\n#EXT-X-DISCONTINUITY-SEQUENCE:12\n#EXT-X-MAP:URI=\"main.mp4\"\n#EXTINF:5.76,\nm1.m4s\n#EXTINF:5.76,\nm2.m4s\n#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"ad.mp4\"\n#EXTINF:6.12,\na1.m4s\n#EXTINF:5.36,\na2.m4s\n#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"main.mp4\"\n#EXTINF:5.76,\nm3.m4s\n#EXT-X-DISCONTINUITY\n#EXTINF:5.76,\nz1.m4s\n#EXT-X-ENDLIST\n";
+
+    /// For each discontinuity sequence of `SPLICED`: where the pictures' and the sound's media times start, and how
+    /// much longer than listed its last segment runs, in microseconds. Back 611 s, sound 1.2 s off the pictures,
+    /// forward 705 s, overlong by 40 ms, back to zero.
+    const MEDIA: [(i64, i64, i64); 4] = [(1_000_000_000, 999_990_000, 0), (400_000_000, 401_200_000, 0), (1_105_000_000, 1_105_000_000, 40_000), (0, 0, 0)];
+
+    /// One track's samples, `tick` long in `timescale`, cut along the playlist's segments.
+    fn cut(segments: &[(u64, Seg, Source)], track: u32, timescale: u32, tick: u32, sound: bool) -> Vec<Segment> {
+        let ticks = |micros: i64| (i128::from(micros) * i128::from(timescale) / 1_000_000) as u64;
+        let mut cut = Vec::new();
+        let mut at = 0;
+        for (i, (_, seg, _)) in segments.iter().enumerate() {
+            let era = seg.discontinuity.unwrap();
+            let (pictures, sound_start, longer) = MEDIA[(era - 12) as usize];
+            let media = if sound { sound_start } else { pictures };
+            let era_start = segments.iter().find(|(_, s, _)| s.discontinuity == Some(era)).unwrap().1.start;
+            if i == 0 || segments[i - 1].1.discontinuity != Some(era) {
+                at = ticks(media);
+            }
+            let last = segments.get(i + 1).is_none_or(|(_, s, _)| s.discontinuity != Some(era));
+            let end = ticks(media + seg.start + seg.duration - era_start + if last { longer } else { 0 });
+            let mut samples = Vec::new();
+            while at < end {
+                samples.push(nightglass_drm::mp4::Timed { track, offset: 0, size: 0, decode: at, composition: 0, duration: tick, sync: true });
+                at += u64::from(tick);
+            }
+            cut.push(Segment { samples, ..Segment::default() });
+        }
+        cut
+    }
+
+    /// The cluster timestamps of each track in a Matroska stream of blocks.
+    fn timestamps(mut stream: &[u8]) -> [Vec<u64>; 2] {
+        fn vint(bytes: &[u8]) -> (u64, usize) {
+            let length = bytes[0].leading_zeros() as usize + 1;
+            let first = u64::from(bytes[0]) & (0xFF >> length);
+            (bytes[1..length].iter().fold(first, |v, &b| v << 8 | u64::from(b)), length)
+        }
+        let mut found = [Vec::new(), Vec::new()];
+        while !stream.is_empty() {
+            assert_eq!(stream[..4], [0x1F, 0x43, 0xB6, 0x75]);
+            let (size, n) = vint(&stream[4..]);
+            let cluster = &stream[4 + n..4 + n + size as usize];
+            assert_eq!(cluster[0], 0xE7);
+            let (length, n) = vint(&cluster[1..]);
+            let time = cluster[1 + n..1 + n + length as usize].iter().fold(0u64, |v, &b| v << 8 | u64::from(b));
+            let block = &cluster[1 + n + length as usize..];
+            assert_eq!(block[0], 0xA3);
+            let (_, n) = vint(&block[1..]);
+            let (track, _) = vint(&block[1 + n..]);
+            found[track as usize - 1].push(time);
+            stream = &stream[4 + n + size as usize..];
+        }
+        found
+    }
+
+    #[test]
+    fn spliced_sequences_play_on_one_monotonic_timeline_with_the_sound_in_step() {
+        let segments = pull_hls::playlist(SPLICED, &Url::parse("https://cdn.test/v.m3u8").unwrap(), 0, &HashMap::new()).unwrap().segments;
+        let (pictures, sound) = (cut(&segments, 1, 90_000, 3_600, false), cut(&segments, 2, 48_000, 1_024, true));
+        let common = Mutex::default();
+        let (mut video, mut audio) = (Eras::default(), Eras::default());
+        let mut packets = Vec::new();
+        let mut firsts = Vec::new();
+        let mut origin = None;
+        for (i, (_, seg, _)) in segments.iter().enumerate() {
+            let mut first = [0; 2];
+            for (n, (track, eras, timescale)) in [(&pictures[i], &mut video, 90_000), (&sound[i], &mut audio, 48_000)].into_iter().enumerate() {
+                let span = span(seg, track, n as u32 + 1, timescale);
+                let shift = shift(&common, eras, seg, span);
+                let origin = *origin.get_or_insert(span.unwrap().0 + shift);
+                let times: Vec<i64> = track.samples.iter().map(|t| seg.clock.sample(i128::from(t.decode), timescale) + shift - origin).filter(|&pts| pts >= 0).collect();
+                first[n] = times[0];
+                packets.extend(times.into_iter().map(|pts| (pts, n + 1)));
+            }
+            firsts.push(first);
+        }
+        let starts: Vec<i64> = firsts.iter().map(|[v, _]| *v).collect();
+        assert_eq!(starts, vec![0, 5_760_000, 11_520_000, 17_640_000, 23_000_000, 28_800_000], "each sequence where its playlist puts it, the last after the overlong one ends");
+        for (i, [v, a]) in firsts.iter().enumerate() {
+            assert!((v - a).abs() < 50_000, "segment {i}: pictures at {v}, sound at {a}");
+        }
+        packets.sort();
+        let stream: Vec<u8> = packets.iter().flat_map(|&(pts, track)| matroska::block(track, pts as u64, &[0])).collect();
+        for (track, times) in timestamps(&stream).iter().enumerate() {
+            let steps: Vec<u64> = times.windows(2).map(|w| w[1].saturating_sub(w[0])).collect();
+            assert!(times.windows(2).all(|w| w[1] > w[0]), "track {}: monotonic", track + 1);
+            assert!(steps.iter().all(|&s| s <= 40_000 + 50_000), "track {}: no hole across a splice: {:?}", track + 1, steps.iter().max());
+        }
+
+        let replayed = shift(&common, &mut video, &segments[3].1, span(&segments[3].1, &pictures[3], 1, 90_000));
+        assert_eq!(pictures[3].samples[0].decode as i64 * 1_000_000 / 90_000 + replayed, 17_640_000, "a seek back finds a sequence where it was");
+        let (fresh, mut unseen) = (Mutex::default(), Eras::default());
+        let z1 = &segments[5].1;
+        let jumped = shift(&fresh, &mut unseen, z1, span(z1, &pictures[5], 1, 90_000));
+        assert_eq!(jumped, z1.start, "a seek into a sequence never played puts it at its cue");
+    }
+
     #[test]
     fn a_cancelled_read_gives_up() {
         lock(&STREAMS).insert("t".into(), Arc::new(Pipe::new(None)));

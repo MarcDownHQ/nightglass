@@ -316,6 +316,32 @@ big.m4s
     }
 
     #[test]
+    fn discontinuities_count_up_and_keep_their_numbers_across_reloads() {
+        let text = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:10\n#EXT-X-DISCONTINUITY-SEQUENCE:7\n#EXT-X-MAP:URI=\"i.mp4\"\n#EXTINF:6,\na.m4s\n#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"ad.mp4\"\n#EXTINF:6,\nb.m4s\n#EXTINF:6,\nc.m4s\n#EXT-X-DISCONTINUITY\n#EXTINF:6,\nd.m4s\n";
+        let list = playlist(text, &base(), 100 * SECOND, &HashMap::new()).unwrap();
+        let eras = |list: &Playlist| list.segments.iter().map(|(n, s, _)| (*n, s.discontinuity)).collect::<Vec<_>>();
+        assert_eq!(eras(&list), vec![(10, Some(7)), (11, Some(8)), (12, Some(8)), (13, Some(9))]);
+        let known: Known = list.segments.iter().map(|(n, s, _)| (*n, (s.start, s.discontinuity.unwrap()))).collect();
+        let slid = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:12\n#EXT-X-MAP:URI=\"ad.mp4\"\n#EXTINF:6,\nc.m4s\n#EXT-X-DISCONTINUITY\n#EXTINF:6,\nd.m4s\n#EXTINF:6,\ne.m4s\n";
+        let later = playlist(slid, &base(), 106 * SECOND, &known).unwrap();
+        assert_eq!(eras(&later), vec![(12, Some(8)), (13, Some(9)), (14, Some(9))], "no DISCONTINUITY-SEQUENCE: numbered as the last fetch had them");
+        let tagged = slid.replace("SEQUENCE:12\n", "SEQUENCE:12\n#EXT-X-DISCONTINUITY-SEQUENCE:8\n");
+        assert_eq!(eras(&playlist(&tagged, &base(), 106 * SECOND, &HashMap::new()).unwrap()), eras(&later), "or as the tag numbers them");
+        assert_eq!(later.segments.iter().map(|(_, s, _)| s.start).collect::<Vec<_>>(), list.segments[2..].iter().map(|(_, s, _)| s.start).chain([list.segments[3].1.start + 6 * SECOND]).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn tracks_on_one_clock_share_a_sequence_s_shift_and_others_keep_their_own() {
+        let mut common = HashMap::new();
+        let (mut video, mut audio, mut other) = (Eras::default(), Eras::default(), Eras::default());
+        assert_eq!(video.shift(&mut common, 3, 50 * SECOND, (400 * SECOND, 406 * SECOND)), -350 * SECOND);
+        assert_eq!(audio.shift(&mut common, 3, 50 * SECOND, (400 * SECOND - 20_000, 406 * SECOND)), -350 * SECOND, "20 ms apart: one clock");
+        assert_eq!(other.shift(&mut common, 3, 50 * SECOND, (401_200_000, 407 * SECOND)), 50 * SECOND - 401_200_000, "1.2 s apart: its own");
+        assert_eq!(video.shift(&mut common, 3, 56 * SECOND, (406 * SECOND, 412_100_000)), -350 * SECOND, "a sequence keeps its shift");
+        assert_eq!(video.shift(&mut common, 4, 62 * SECOND, (0, 6 * SECOND)), 62_100_000, "never before the sequence before ended");
+    }
+
+    #[test]
     fn transport_streams_and_whole_segment_keys_are_refused_by_name() {
         let ts = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\na.ts\n";
         assert_eq!(playlist(ts, &base(), 0, &HashMap::new()).unwrap_err(), DrmError::Unsupported("HLS in MPEG-TS through Widevine's decoder".into()));
