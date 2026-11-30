@@ -7,6 +7,10 @@ use super::dash::{ByteRange, Source};
 use crate::xml::{self, Element};
 
 const SECOND: i64 = 1_000_000;
+/// How far back a live stream that names no time-shift buffer is offered.
+const LIVE_DEPTH: i64 = 600 * SECOND;
+/// Segments one representation may list.
+const MAX_SEGMENTS: usize = 100_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Mpd {
@@ -73,14 +77,18 @@ impl Clock {
     /// A time in the manifest's timescale.
     pub fn at(&self, media: i128) -> i64 {
         let micros = (media - i128::from(self.offset)) * i128::from(SECOND) / i128::from(self.timescale.max(1));
-        self.origin + micros as i64
+        self.origin.saturating_add(saturate(micros))
     }
 
     /// A sample's time, in its track's own timescale (`mdhd`), which may not be the manifest's.
     pub fn sample(&self, media: i128, timescale: u32) -> i64 {
         let micros = media * i128::from(SECOND) / i128::from(timescale.max(1)) - i128::from(self.offset) * i128::from(SECOND) / i128::from(self.timescale.max(1));
-        self.origin + micros as i64
+        self.origin.saturating_add(saturate(micros))
     }
+}
+
+fn saturate(value: i128) -> i64 {
+    i64::try_from(value).unwrap_or(if value < 0 { i64::MIN } else { i64::MAX })
 }
 
 /// `PnYnMnDTnHnMnS`, in microseconds.
@@ -135,7 +143,7 @@ pub(super) fn date_time(text: &str) -> Option<i64> {
     let (h, mi) = (parts.next()?.parse::<i64>().ok()?, parts.next()?.parse::<i64>().ok()?);
     let seconds: f64 = parts.next().unwrap_or("0").parse().ok()?;
     let whole = crate::xmltv::days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60 - offset;
-    Some(whole * SECOND + (seconds * SECOND as f64).round() as i64)
+    whole.checked_mul(SECOND)?.checked_add((seconds * SECOND as f64).round() as i64)
 }
 
 fn base_of(element: &Element, parent: &Url) -> Url {
@@ -161,7 +169,7 @@ fn expand(template: &str, id: &str, bandwidth: u64, number: u64, time: u64) -> O
     out.push_str(parts.next()?);
     while let Some(name) = parts.next() {
         let (name, format) = name.split_once('%').unwrap_or((name, ""));
-        let width: usize = format.strip_prefix('0').and_then(|f| f.strip_suffix('d')).and_then(|w| w.parse().ok()).unwrap_or(0);
+        let width: usize = format.strip_prefix('0').and_then(|f| f.strip_suffix('d')).and_then(|w| w.parse().ok()).unwrap_or(0).min(20);
         match name {
             "" => out.push('$'),
             "RepresentationID" => out.push_str(id),
@@ -217,9 +225,9 @@ impl Mpd {
         for (i, period) in elements.iter().enumerate() {
             let start = period.attr("start").and_then(|s| duration(&s)).or(previous_end).unwrap_or(0);
             let next_start = elements.get(i + 1).and_then(|p| p.attr("start")).and_then(|s| duration(&s));
-            let end = period.attr("duration").and_then(|d| duration(&d)).map(|d| start + d).or(next_start).or(total.filter(|_| i + 1 == elements.len()));
+            let end = period.attr("duration").and_then(|d| duration(&d)).map(|d| start.saturating_add(d)).or(next_start).or(total.filter(|_| i + 1 == elements.len()));
             previous_end = end;
-            let window = Window { dynamic, now, start: available + start, end: end.map(|e| available + e), depth };
+            let window = Window { dynamic, now, start: available.saturating_add(start), end: end.map(|e| available.saturating_add(e)), depth };
             periods.push(Period { id: period.attr("id").unwrap_or_else(|| i.to_string()), sets: sets(period, &base_of(period, &base0), &window) });
         }
         Some(Mpd { dynamic, refresh: root.attr("minimumUpdatePeriod").and_then(|d| duration(&d)), periods })
@@ -272,8 +280,8 @@ fn segments(template: &Template, id: &str, bandwidth: u64, base: &Url, window: &
         (false, end) => end.unwrap_or(i64::MAX),
     };
     let earliest = match (window.dynamic, window.depth) {
-        (true, Some(depth)) => window.now - depth,
-        _ => i64::MIN,
+        (true, depth) => window.now.saturating_sub(depth.unwrap_or(LIVE_DEPTH)),
+        (false, _) => i64::MIN,
     };
     let mut found = Vec::new();
     let mut push = |number: u64, time: u64, ticks: u64| {
@@ -281,6 +289,9 @@ fn segments(template: &Template, id: &str, bandwidth: u64, base: &Url, window: &
         let end = clock.at(i128::from(time) + i128::from(ticks));
         if end > limit || end <= earliest {
             return end <= limit;
+        }
+        if found.len() >= MAX_SEGMENTS {
+            return false;
         }
         if let Some(url) = expand(&media, id, bandwidth, number, time).and_then(|t| base.join(&t).ok()) {
             found.push(Seg { start, duration: end - start, url, range: None, clock });
@@ -304,26 +315,37 @@ fn segments(template: &Template, id: &str, bandwidth: u64, base: &Url, window: &
                         Some(until) => until.saturating_sub(time).div_ceil(ticks).saturating_sub(1),
                         None if limit == i64::MAX => 0,
                         None => {
-                            let media_limit = i128::from(offset) + i128::from(limit - window.start) * i128::from(timescale) / i128::from(SECOND);
+                            let media_limit = i128::from(offset) + i128::from(limit.saturating_sub(window.start)) * i128::from(timescale) / i128::from(SECOND);
                             u64::try_from((media_limit - i128::from(time)).max(0) / i128::from(ticks)).unwrap_or(0).saturating_sub(1)
                         }
                     }
                 }
             };
-            for _ in 0..=repeat {
+            let skipped = if earliest == i64::MIN {
+                0
+            } else {
+                let media_earliest = i128::from(offset) + i128::from(earliest.saturating_sub(window.start)) * i128::from(timescale) / i128::from(SECOND);
+                u64::try_from((media_earliest - i128::from(time)) / i128::from(ticks)).unwrap_or(0).saturating_sub(1).min(repeat)
+            };
+            let (Some(skipped_time), Some(skipped_number)) = (skipped.checked_mul(ticks).and_then(|t| time.checked_add(t)), number.checked_add(skipped)) else { return found };
+            (time, number) = (skipped_time, skipped_number);
+            for _ in skipped..=repeat {
                 if !push(number, time, ticks) {
                     return found;
                 }
-                time += ticks;
-                number += 1;
+                let (Some(next_time), Some(next_number)) = (time.checked_add(ticks), number.checked_add(1)) else { return found };
+                (time, number) = (next_time, next_number);
             }
         }
     } else if let Some(ticks) = template.number("duration").filter(|d| *d > 0) {
         let length = i128::from(ticks) * i128::from(SECOND) / i128::from(timescale);
-        let first = if earliest == i64::MIN { 0 } else { (i128::from(earliest - window.start) / length.max(1)).max(0) as u64 };
-        let count = if limit == i64::MAX { 0 } else { (i128::from(limit - window.start) / length.max(1)).max(0) as u64 };
+        let first = if earliest == i64::MIN { 0 } else { (i128::from(earliest.saturating_sub(window.start)) / length.max(1)).max(0) as u64 };
+        let count = if limit == i64::MAX { 0 } else { (i128::from(limit.saturating_sub(window.start)) / length.max(1)).max(0) as u64 };
         for k in first..count {
-            push(start_number + k, offset + k * ticks, ticks);
+            let (Some(number), Some(time)) = (start_number.checked_add(k), k.checked_mul(ticks).and_then(|t| offset.checked_add(t))) else { break };
+            if !push(number, time, ticks) {
+                break;
+            }
         }
     }
     found
