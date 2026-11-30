@@ -53,8 +53,8 @@ impl Decryptor for RelayServer {
 /// What a protected address became.
 enum Opened {
     Relayed(Url),
-    /// A DASH manifest whose video the CDM only releases decoded, and the session to fetch it with.
-    Decoded(Url, Arc<Session>),
+    /// A stream whose video the CDM only releases decoded, and the session to fetch it with.
+    Decoded(decoded::Address, Arc<Session>),
 }
 
 fn drm_error(e: DrmError) -> IptvError {
@@ -88,11 +88,11 @@ impl RelayServer {
         let given = drm.pssh.as_deref().map(|p| Pssh::parse(p).unwrap_or_else(|_| Pssh::new(WIDEVINE, p)));
         let url = match self.open_one(&provider, &config, &playback, playback.url.clone(), &protection, port, given.as_ref()).await? {
             Opened::Relayed(url) => url,
-            Opened::Decoded(manifest, session) => {
+            Opened::Decoded(address, session) => {
                 if !playback.tracks.is_empty() {
                     log::warn!("widevine: the playback's own tracks are left out of a stream the CDM decodes");
                 }
-                let url = decoded::start(session, self.0.http.clone(), protection, manifest, decoded::height_cap(shown)).await?;
+                let url = decoded::start(session, self.0.http.clone(), protection, address, decoded::height_cap(shown)).await?;
                 return Ok(Playback { url, tracks: Vec::new(), headers: HashMap::new(), relay: None, chapters: playback.chapters, drm: None });
             }
         };
@@ -134,7 +134,7 @@ impl RelayServer {
                 }
                 protection.license_all(&pssh).await?;
                 if protection.probe_video(&manifest.reps).await? {
-                    return Ok(Opened::Decoded(url, session));
+                    return Ok(Opened::Decoded(decoded::Address::Dash(url), session));
                 }
                 (Resource::Manifest(url), "mpd")
             }
@@ -148,10 +148,15 @@ impl RelayServer {
                     pssh.extend(hls::widevine_pssh(&media.0));
                 }
                 hls::rewrite(&media.0, &media.1, &mut |_| media.1.clone()).map_err(drm_error)?;
+                let inits = hls::maps(&media.0, &media.1);
                 if pssh.is_empty() {
-                    pssh = protection.pssh_of_inits(&session, http, hls::maps(&media.0, &media.1).into_iter()).await?;
+                    pssh = protection.pssh_of_inits(&session, http, inits.clone().into_iter()).await?;
                 }
                 protection.license_all(&pssh).await?;
+                let video = protection.video_of_inits(&session, http, inits.into_iter().take(1)).await;
+                if protection.probe_video(&video).await? {
+                    return Ok(Opened::Decoded(decoded::Address::Hls(url), session));
+                }
                 (Resource::Manifest(url), "m3u8")
             }
             None => (Resource::Plain(url), ""),
@@ -367,6 +372,20 @@ impl Protection {
             }
         }
         Ok(Vec::new())
+    }
+
+    /// The protected video tracks of these init segments, as representations to probe; none when one can't be read.
+    async fn video_of_inits(&self, session: &Session, http: &Http, inits: impl Iterator<Item = Source>) -> Vec<Rep> {
+        let mut reps = Vec::new();
+        for (url, range) in inits {
+            let Ok(fetched) = session.fetch(http, &url, range).await else { continue };
+            let Ok(init) = Init::parse(&fetched.body) else { continue };
+            for track in init.tracks.iter().filter(|t| &t.handler == b"vide") {
+                let Some(entry) = track.entries.iter().flatten().find(|e| e.crypto.protected) else { continue };
+                reps.push(Rep { track: format!("{url}#{}", track.id), base: url.clone(), kid: Some(entry.crypto.kid), init: Some((url.clone(), range)), single: None, whole: false, video: true });
+            }
+        }
+        reps
     }
 
     async fn init(&self, session: &Session, http: &Http, track: &str) -> Result<Arc<Init>> {

@@ -1,5 +1,5 @@
 //! Video that Widevine only releases through its own decoder, as Google's desktop CDM does for video keys. The relay
-//! pulls the DASH stream itself: each video sample goes through the CDM's decoder, each sound sample through its
+//! pulls the DASH or HLS stream itself: each video sample goes through the CDM's decoder, each sound sample through its
 //! decryption, and mpv gets a Matroska stream of the pictures and the sound with their timestamps, in memory, from
 //! a `nightglass-cdm://` address it reads through its stream callbacks.
 
@@ -21,6 +21,7 @@ use super::dash::{ByteRange, Source};
 use super::matroska::{self, Track};
 use super::protected::Protection;
 use super::pull::{Kind, Mpd, Seg};
+use super::pull_hls::{self, Followed};
 use super::{Session, lock};
 use crate::{Http, IptvError, Result};
 
@@ -163,13 +164,28 @@ fn drm_error(e: DrmError) -> IptvError {
     IptvError::Drm(e.to_string())
 }
 
+/// A stream whose video the CDM only releases decoded.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Address {
+    Dash(Url),
+    /// A master or media playlist of fMP4 segments.
+    Hls(Url),
+}
+
+/// Where the segments are listed.
+enum Listing {
+    Dash(Url),
+    /// The media playlists followed, and the start of each segment they listed last, by media sequence number.
+    Hls(Vec<Followed>, Mutex<HashMap<Url, HashMap<u64, i64>>>),
+}
+
 /// What every task of one stream shares.
 struct Shared {
     session: Arc<Session>,
     http: Http,
     protection: Arc<Protection>,
-    manifest: Url,
-    /// Where timestamp 0 lies, in the manifest's microseconds.
+    listing: Listing,
+    /// Where timestamp 0 lies, in the microseconds samples are timed in.
     origin: i64,
     /// Why the stream stopped, when a task failed.
     failure: Mutex<Option<String>>,
@@ -181,8 +197,28 @@ impl Shared {
     }
 
     async fn mpd(&self) -> Result<Mpd> {
-        let body = self.fetch(&self.manifest, None).await?;
-        Mpd::parse(&String::from_utf8_lossy(&body), &self.manifest, now_micros()).ok_or_else(|| IptvError::BadResponse(format!("{}: not a DASH manifest", self.manifest)))
+        match &self.listing {
+            Listing::Dash(manifest) => {
+                let body = self.fetch(manifest, None).await?;
+                Mpd::parse(&String::from_utf8_lossy(&body), manifest, now_micros()).ok_or_else(|| IptvError::BadResponse(format!("{manifest}: not a DASH manifest")))
+            }
+            Listing::Hls(followed, known) => {
+                let mut lists: Vec<(Followed, pull_hls::Playlist)> = Vec::new();
+                for track in followed {
+                    if let Some((_, list)) = lists.iter().find(|(f, _)| f.url == track.url) {
+                        let list = list.clone();
+                        lists.push((track.clone(), list));
+                        continue;
+                    }
+                    let body = self.fetch(&track.url, None).await?;
+                    let previous = lock(known).get(&track.url).cloned().unwrap_or_default();
+                    let list = pull_hls::playlist(&String::from_utf8_lossy(&body), &track.url, now_micros(), &previous).map_err(drm_error)?;
+                    lock(known).insert(track.url.clone(), list.segments.iter().map(|(n, seg, _)| (*n, seg.start)).collect());
+                    lists.push((track.clone(), list));
+                }
+                Ok(pull_hls::manifest(&lists))
+            }
+        }
     }
 
     fn fail(&self, why: String) {
@@ -501,10 +537,31 @@ async fn mux(shared: Arc<Shared>, pipe: Arc<Pipe>, mut inputs: Vec<mpsc::Receive
     }
 }
 
-/// The DASH stream at `manifest` decoded through the CDM, at most `cap` pixels high: the address mpv opens it at.
+/// When the first picture of `segment` shows, in the microseconds its samples are timed in.
+async fn earliest(shared: &Shared, (seg, init): &(Seg, Option<Source>)) -> Result<i64> {
+    let media = media(shared, init.clone(), b"vide").await?;
+    let body = fetch_segment(shared, seg).await.ok_or_else(|| IptvError::BadResponse(format!("{}: unavailable", seg.url)))?;
+    let segment = Segment::parse(&body, &media.init, 0).map_err(drm_error)?;
+    let timescale = media.init.track(media.track).map_or(1, |t| t.timescale);
+    let first = segment.samples.iter().filter(|t| t.track == media.track).map(|t| i128::from(t.decode) + i128::from(t.composition)).min();
+    first.map(|time| seg.clock.sample(time, timescale)).ok_or_else(|| drm_error(DrmError::Malformed(format!("{}: no video sample", seg.url))))
+}
+
+/// The stream at `address` decoded through the CDM, at most `cap` pixels high: the address mpv opens it at.
 /// The decoder and the first segments are set up before this returns, so that what fails early fails here.
-pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Protection>, manifest: Url, cap: u32) -> Result<Url> {
-    let mut shared = Shared { session, http, protection, manifest, origin: 0, failure: Mutex::default() };
+pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Protection>, address: Address, cap: u32) -> Result<Url> {
+    let listing = match address {
+        Address::Dash(manifest) => Listing::Dash(manifest),
+        Address::Hls(playlist) => {
+            let fetched = session.fetch(&http, &playlist, None).await?;
+            let followed = pull_hls::follow(&String::from_utf8_lossy(&fetched.body), &fetched.url, cap);
+            if followed.is_empty() {
+                return Err(IptvError::BadResponse(format!("{playlist}: no variant to play")));
+            }
+            Listing::Hls(followed, Mutex::default())
+        }
+    };
+    let mut shared = Shared { session, http, protection, listing, origin: 0, failure: Mutex::default() };
     let mpd = shared.mpd().await?;
     let period = mpd.periods.iter().rev().find(|p| p.sets.iter().any(|s| s.kind == Kind::Video && s.reps.iter().any(|r| !r.segments.is_empty())));
     let Some(period) = period else { return Err(drm_error(DrmError::Unsupported("a stream whose video Widevine decodes, not addressed by SegmentTemplate".into()))) };
@@ -517,7 +574,11 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
     let colour = config.colour;
     let segments = video_choice.segments(&mpd);
     let first = if mpd.dynamic { segments.len().saturating_sub(LIVE_DELAY) } else { 0 };
-    shared.origin = segments[first].0.start;
+    let begin = segments[first].0.start;
+    shared.origin = match shared.listing {
+        Listing::Dash(_) => segments[first].0.start,
+        Listing::Hls(..) => earliest(&shared, &segments[first]).await?,
+    };
     log::info!("relay: decoded stream: {} ({}p, {:?}, {}) through the CDM's decoder", rep.id, rep.height, config.codec, config.format);
 
     let mut audio = Vec::new();
@@ -552,14 +613,13 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
     let mut inputs = Vec::new();
     let (video_out, video_in) = mpsc::channel(PICTURES_AHEAD);
     inputs.push(video_in);
-    let origin = shared.origin;
     let walker = |choice: Choice, last: i64| Walker { choice, last, mpd: mpd_receiver.clone() };
-    let video = Video { shared: shared.clone(), walker: walker(video_choice, origin - 1001), media: video_media, config, annex_b, decoder, keyframe_wanted: true, refused: 0 };
+    let video = Video { shared: shared.clone(), walker: walker(video_choice, begin - 1001), media: video_media, config, annex_b, decoder, keyframe_wanted: true, refused: 0 };
     tasks.spawn(video.run(video_out));
     let mut audio_tracks = Vec::new();
     for (choice, media, track) in audio {
         let segments = choice.segments(&mpd_receiver.borrow());
-        let start = segments.iter().rev().find(|(s, _)| s.start <= origin).or(segments.first()).map_or(origin, |(s, _)| s.start);
+        let start = segments.iter().rev().find(|(s, _)| s.start <= begin).or(segments.first()).map_or(begin, |(s, _)| s.start);
         let (out, input) = mpsc::channel(256);
         inputs.push(input);
         tasks.spawn(Audio { shared: shared.clone(), walker: walker(choice, start - 1001), media }.run(out));

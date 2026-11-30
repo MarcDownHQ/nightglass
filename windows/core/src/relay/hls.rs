@@ -80,14 +80,14 @@ pub(super) fn maps(text: &str, base: &Url) -> Vec<Source> {
     text.lines().map(str::trim).filter(|l| l.starts_with("#EXT-X-MAP:")).filter_map(|l| map(l, base)).collect()
 }
 
-fn map(line: &str, base: &Url) -> Option<Source> {
+pub(super) fn map(line: &str, base: &Url) -> Option<Source> {
     let url = base.join(&attribute(line, "URI")?).ok()?;
     let range = attribute(line, "BYTERANGE").and_then(|r| byte_range(&r, 0));
     Some((url, range))
 }
 
 /// `n[@o]`, `o` defaulting to `next`.
-fn byte_range(text: &str, next: u64) -> Option<ByteRange> {
+pub(super) fn byte_range(text: &str, next: u64) -> Option<ByteRange> {
     let (length, offset) = match text.split_once('@') {
         Some((length, offset)) => (length.trim().parse::<u64>().ok()?, offset.trim().parse().ok()?),
         None => (text.trim().parse().ok()?, next),

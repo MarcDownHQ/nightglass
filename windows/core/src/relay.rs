@@ -27,6 +27,7 @@ pub mod decoded;
 mod hls;
 mod matroska;
 mod pull;
+mod pull_hls;
 mod protected;
 
 pub use protected::widevine_helper;
