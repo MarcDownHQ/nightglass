@@ -67,6 +67,7 @@ type Answer = (Reply, Vec<u8>);
 #[derive(Default)]
 struct Shared {
     next: AtomicU64,
+    decoder: AtomicU64,
     pending: Mutex<HashMap<u64, oneshot::Sender<Result<Answer>>>>,
     sessions: Mutex<HashMap<String, Session>>,
     changed: Notify,
@@ -214,13 +215,19 @@ impl Helper {
             memory: memory.name().to_string(),
             size: room as u64,
         };
+        let generation = self.0.shared.decoder.fetch_add(1, Ordering::SeqCst) + 1;
         let opened = self.call(request, config.record).await;
         memory.unlink();
         opened?;
-        Ok(Decoder { helper: self.clone(), memory })
+        Ok(Decoder { helper: self.clone(), memory, generation })
     }
 
     async fn call(&self, request: Request, payload: Vec<u8>) -> Result<Answer> {
+        self.call_unless_replaced(request, payload, None).await?.ok_or_else(|| DrmError::Helper("not sent".into()))
+    }
+
+    /// `call`, but nothing is sent once a decoder newer than `decoder` has been opened.
+    async fn call_unless_replaced(&self, request: Request, payload: Vec<u8>, decoder: Option<u64>) -> Result<Option<Answer>> {
         let shared = &self.0.shared;
         let id = shared.next.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = oneshot::channel();
@@ -233,17 +240,27 @@ impl Helper {
         let lengths = protocol::frame_lengths(header.len(), payload.len()).map_err(|e| DrmError::Malformed(e.to_string()))?;
         let written = async {
             let mut stdin = self.0.stdin.lock().await;
+            if decoder.is_some_and(|d| d != shared.decoder.load(Ordering::SeqCst)) {
+                return Ok(false);
+            }
             stdin.write_all(&lengths).await?;
             stdin.write_all(&header).await?;
             stdin.write_all(&payload).await?;
-            stdin.flush().await
+            stdin.flush().await.map(|()| true)
         };
-        if let Err(e) = written.await {
-            lock(&shared.pending).remove(&id);
-            return Err(DrmError::Helper(shared.last_words().unwrap_or_else(|| e.to_string())));
+        match written.await {
+            Ok(true) => {}
+            Ok(false) => {
+                lock(&shared.pending).remove(&id);
+                return Ok(None);
+            }
+            Err(e) => {
+                lock(&shared.pending).remove(&id);
+                return Err(DrmError::Helper(shared.last_words().unwrap_or_else(|| e.to_string())));
+            }
         }
         match tokio::time::timeout(CALL, receiver).await {
-            Ok(Ok(answer)) => answer,
+            Ok(Ok(answer)) => answer.map(Some),
             Ok(Err(_)) => Err(DrmError::Helper(lock(&shared.stopped).clone().unwrap_or_default())),
             Err(_) => {
                 lock(&shared.pending).remove(&id);
@@ -296,6 +313,7 @@ fn inherit_nothing() -> std::io::Result<()> {
 pub struct Decoder {
     helper: Helper,
     memory: SharedMemory,
+    generation: u64,
 }
 
 impl Decoder {
@@ -322,8 +340,9 @@ impl Decoder {
 impl Drop for Decoder {
     fn drop(&mut self) {
         let helper = self.helper.clone();
+        let generation = self.generation;
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move { helper.call(Request::CloseDecoder, Vec::new()).await });
+            runtime.spawn(async move { helper.call_unless_replaced(Request::CloseDecoder, Vec::new(), Some(generation)).await });
         }
     }
 }
