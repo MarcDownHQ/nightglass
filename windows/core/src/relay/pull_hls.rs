@@ -90,7 +90,7 @@ pub(super) fn playlist(text: &str, url: &Url, now: i64, known: &HashMap<u64, i64
     let mut found: Vec<Listed> = Vec::new();
     for line in text.trim_start_matches('\u{feff}').lines().map(str::trim).filter(|l| !l.is_empty()) {
         if let Some(value) = line.strip_prefix("#EXT-X-TARGETDURATION:") {
-            target = value.trim().parse::<i64>().unwrap_or(0) * SECOND;
+            target = value.trim().parse::<i64>().unwrap_or(0).saturating_mul(SECOND);
         } else if let Some(value) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             sequence = value.trim().parse().unwrap_or(0);
         } else if line == "#EXT-X-ENDLIST" || line.strip_prefix("#EXT-X-PLAYLIST-TYPE:").is_some_and(|t| t.trim().eq_ignore_ascii_case("VOD")) {
@@ -113,11 +113,11 @@ pub(super) fn playlist(text: &str, url: &Url, now: i64, known: &HashMap<u64, i64
             let Ok(address) = url.join(line) else { continue };
             let Some(init) = init.clone() else { return Err(DrmError::Unsupported("HLS in MPEG-TS through Widevine's decoder".into())) };
             if let Some((_, end)) = range {
-                next_offset = end + 1;
+                next_offset = end.saturating_add(1);
             }
             let length = duration.take().unwrap_or(target);
             found.push(Listed { number: sequence, date: date.take(), length, url: address, range: range.take(), init, gap: std::mem::take(&mut gap) });
-            sequence += 1;
+            sequence = sequence.saturating_add(1);
         }
     }
     let starts = timeline(&found, live, now, known);
@@ -144,16 +144,16 @@ struct Listed {
 /// When each segment starts: from its `EXT-X-PROGRAM-DATE-TIME` or the one before it; else as a previous fetch had
 /// it; else, live, so that the last ends now; else from 0.
 fn timeline(found: &[Listed], live: bool, now: i64, known: &HashMap<u64, i64>) -> Vec<i64> {
-    let total: i64 = found.iter().map(|l| l.length).sum();
-    let anchor = found.iter().enumerate().find_map(|(i, l)| known.get(&l.number).map(|&start| start - found[..i].iter().map(|l| l.length).sum::<i64>()));
-    let mut at = anchor.unwrap_or(if live { now - total } else { 0 });
+    let sum = |listed: &[Listed]| listed.iter().fold(0i64, |sum, l| sum.saturating_add(l.length));
+    let anchor = found.iter().enumerate().find_map(|(i, l)| known.get(&l.number).map(|&start| start.saturating_sub(sum(&found[..i]))));
+    let mut at = anchor.unwrap_or(if live { now.saturating_sub(sum(found)) } else { 0 });
     let mut starts = Vec::with_capacity(found.len());
     for listed in found {
         if let Some(date) = listed.date {
             at = date;
         }
         starts.push(at);
-        at += listed.length;
+        at = at.saturating_add(listed.length);
     }
     starts
 }

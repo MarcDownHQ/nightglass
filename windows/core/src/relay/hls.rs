@@ -92,7 +92,8 @@ pub(super) fn byte_range(text: &str, next: u64) -> Option<ByteRange> {
         Some((length, offset)) => (length.trim().parse::<u64>().ok()?, offset.trim().parse().ok()?),
         None => (text.trim().parse().ok()?, next),
     };
-    (length > 0).then(|| (offset, offset + length - 1))
+    let end = offset.checked_add(length.checked_sub(1)?)?;
+    Some((offset, end))
 }
 
 /// The playlist without DRM keys, each address it names given by `local`. Byte ranges become addresses of their
@@ -148,7 +149,7 @@ pub(super) fn rewrite(text: &str, base: &Url, local: &mut dyn FnMut(Named) -> Ur
             } else {
                 let range = pending.take().and_then(|r| byte_range(&r, next_offset));
                 if let Some((_, end)) = range {
-                    next_offset = end + 1;
+                    next_offset = end.saturating_add(1);
                 }
                 match &track {
                     Some(track) => Named::Segment { url, range, track: track.clone() },
