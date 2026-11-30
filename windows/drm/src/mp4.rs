@@ -585,6 +585,15 @@ impl Segment {
                 next = base.checked_add_signed(r.u32()? as i32 as isize).ok_or_else(|| malformed("data offset before the segment"))?;
             }
             let first_flags = if flags & 0x4 != 0 { Some(r.u32()?) } else { None };
+            let record = 4 * (flags & 0xF00).count_ones() as usize;
+            let room = match (record, default_size) {
+                (0, 0) => 0,
+                (0, size) => data.len().saturating_sub(next) / size as usize,
+                (record, _) => r.left() / record,
+            };
+            if count as usize > room {
+                return Err(malformed("trun with more samples than the segment holds"));
+            }
             for i in 0..count {
                 let duration = if flags & 0x100 != 0 { r.u32()? } else { default_duration };
                 let size = if flags & 0x200 != 0 { r.u32()? } else { default_size } as usize;
@@ -598,7 +607,7 @@ impl Segment {
                 samples.push(next..end);
                 let sync = sample_flags & 0x0001_0000 == 0;
                 self.samples.push(Timed { track: track_id, offset: next, size, decode, composition, duration, sync });
-                decode += u64::from(duration);
+                decode = decode.checked_add(u64::from(duration)).ok_or_else(|| malformed("decode time overflows"))?;
                 next = end;
             }
         }
@@ -728,7 +737,7 @@ fn read_saio(data: &[u8], boxes: &[Bx], base: usize, iv_sizes: &[usize]) -> Resu
     }
     let default_size = r.u8()?;
     let count = r.u32()? as usize;
-    let sizes: Vec<usize> = if default_size == 0 { (0..count).map(|_| r.u8().map(usize::from)).collect::<Result<_>>()? } else { vec![default_size as usize; count] };
+    let sizes: Vec<usize> = if default_size == 0 { (0..count).map(|_| r.u8().map(usize::from)).collect::<Result<_>>()? } else { vec![default_size as usize; count.min(iv_sizes.len())] };
     let mut r = Reader::of(data, saio);
     let (version, flags) = r.full()?;
     if flags & 0x1 != 0 {
@@ -799,7 +808,8 @@ impl Index {
         let (earliest, first_offset) = if version == 0 { (u64::from(r.u32()?), u64::from(r.u32()?)) } else { (r.u64()?, r.u64()?) };
         r.skip(2)?;
         let count = r.u16()?;
-        let mut next = at + sidx.end as u64 + first_offset;
+        let overflow = || malformed("sidx offsets overflow");
+        let mut next = at.checked_add(sidx.end as u64).and_then(|n| n.checked_add(first_offset)).ok_or_else(overflow)?;
         let mut references = Vec::with_capacity(count as usize);
         for _ in 0..count {
             let size = r.u32()?;
@@ -808,8 +818,9 @@ impl Index {
             }
             let duration = r.u32()?;
             r.skip(4)?;
-            references.push((next..next + u64::from(size), duration));
-            next += u64::from(size);
+            let end = next.checked_add(u64::from(size)).ok_or_else(overflow)?;
+            references.push((next..end, duration));
+            next = end;
         }
         Ok(Index { timescale, earliest, references })
     }
