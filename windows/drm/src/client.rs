@@ -503,8 +503,11 @@ async fn read_messages(shared: Arc<Shared>, mut stdout: impl AsyncRead + Unpin) 
 }
 
 async fn keep_last_words(shared: Weak<Shared>, stderr: impl AsyncRead + Unpin) {
-    let mut lines = BufReader::new(stderr).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
+    let mut stderr = BufReader::new(stderr);
+    let mut bytes = Vec::new();
+    while stderr.read_until(b'\n', &mut bytes).await.is_ok_and(|n| n > 0) {
+        let line = String::from_utf8_lossy(&bytes).trim_end_matches(['\r', '\n']).to_string();
+        bytes.clear();
         log::debug!("nightglass-cdm: {line}");
         let Some(shared) = shared.upgrade() else { return };
         let mut words = lock(&shared.last_words);
