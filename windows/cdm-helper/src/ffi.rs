@@ -174,6 +174,9 @@ pub struct PlatformChallengeResponse {
     pub platform_key_certificate_length: u32,
 }
 
+#[cfg(all(windows, target_arch = "x86"))]
+compile_error!("32-bit Windows calls C++ virtual methods with thiscall, which these extern \"C\" vtables don't declare");
+
 const _: () = {
     let pointer = size_of::<*const u8>();
     assert!(size_of::<InputBuffer2>() == if pointer == 8 { 80 } else { 64 });
