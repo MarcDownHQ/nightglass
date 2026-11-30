@@ -245,8 +245,8 @@ pub(super) enum Address {
 /// Where the segments are listed.
 enum Listing {
     Dash(Url),
-    /// The media playlists followed, and the start of each segment they listed last, by media sequence number.
-    Hls(Vec<Followed>, Mutex<HashMap<Url, HashMap<u64, i64>>>),
+    /// The media playlists followed, and what they said last of each segment, by media sequence number.
+    Hls(Vec<Followed>, Mutex<HashMap<Url, pull_hls::Known>>),
 }
 
 /// What every task of one stream shares.
@@ -283,7 +283,7 @@ impl Shared {
                     let body = self.fetch(&track.url, None).await?;
                     let previous = lock(known).get(&track.url).cloned().unwrap_or_default();
                     let list = pull_hls::playlist(&String::from_utf8_lossy(&body), &track.url, now_micros(), &previous).map_err(drm_error)?;
-                    lock(known).insert(track.url.clone(), list.segments.iter().map(|(n, seg, _)| (*n, seg.start)).collect());
+                    lock(known).insert(track.url.clone(), list.segments.iter().map(|(n, seg, _)| (*n, (seg.start, seg.discontinuity.unwrap_or(0)))).collect());
                     lists.push((track.clone(), list));
                 }
                 Ok(pull_hls::manifest(&lists))

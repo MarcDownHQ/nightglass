@@ -80,11 +80,15 @@ pub(super) struct Playlist {
     pub segments: Vec<(u64, Seg, Source)>,
 }
 
-/// `text`, fetched from `url`, at `now` (microseconds since the epoch). `known` holds the start of the segments a
-/// previous fetch of the same playlist listed, by media sequence number, so that a live playlist keeps one timeline.
-pub(super) fn playlist(text: &str, url: &Url, now: i64, known: &HashMap<u64, i64>) -> Result<Playlist, DrmError> {
+/// Where a previous fetch put a segment: its start and its discontinuity sequence number.
+pub(super) type Known = HashMap<u64, (i64, u64)>;
+
+/// `text`, fetched from `url`, at `now` (microseconds since the epoch). `known` holds what a previous fetch of the
+/// same playlist said of its segments, by media sequence number, so that a live playlist keeps one timeline and one
+/// numbering of its discontinuities.
+pub(super) fn playlist(text: &str, url: &Url, now: i64, known: &Known) -> Result<Playlist, DrmError> {
     let mut live = true;
-    let (mut target, mut sequence) = (0, 0u64);
+    let (mut target, mut sequence, mut era) = (0, 0u64, 0u64);
     let (mut init, mut duration, mut date, mut range, mut gap) = (None::<Source>, None::<i64>, None::<i64>, None, false);
     let mut next_offset = 0;
     let mut found: Vec<Listed> = Vec::new();
@@ -93,6 +97,10 @@ pub(super) fn playlist(text: &str, url: &Url, now: i64, known: &HashMap<u64, i64
             target = value.trim().parse::<i64>().unwrap_or(0).saturating_mul(SECOND);
         } else if let Some(value) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             sequence = value.trim().parse().unwrap_or(0);
+        } else if let Some(value) = line.strip_prefix("#EXT-X-DISCONTINUITY-SEQUENCE:") {
+            era = value.trim().parse().unwrap_or(0);
+        } else if line == "#EXT-X-DISCONTINUITY" {
+            era = era.saturating_add(1);
         } else if line == "#EXT-X-ENDLIST" || line.strip_prefix("#EXT-X-PLAYLIST-TYPE:").is_some_and(|t| t.trim().eq_ignore_ascii_case("VOD")) {
             live = false;
         } else if line.starts_with("#EXT-X-MAP:") {
@@ -116,16 +124,17 @@ pub(super) fn playlist(text: &str, url: &Url, now: i64, known: &HashMap<u64, i64
                 next_offset = end.saturating_add(1);
             }
             let length = duration.take().unwrap_or(target);
-            found.push(Listed { number: sequence, date: date.take(), length, url: address, range: range.take(), init, gap: std::mem::take(&mut gap) });
+            found.push(Listed { number: sequence, era, date: date.take(), length, url: address, range: range.take(), init, gap: std::mem::take(&mut gap) });
             sequence = sequence.saturating_add(1);
         }
     }
     let starts = timeline(&found, live, now, known);
+    let renumbered = found.iter().find_map(|l| known.get(&l.number).map(|&(_, era)| era.wrapping_sub(l.era))).unwrap_or(0);
     let segments = found
         .into_iter()
         .zip(starts)
         .filter(|(listed, _)| !listed.gap)
-        .map(|(l, start)| (l.number, Seg { start, duration: l.length, url: l.url, range: l.range, clock: MEDIA_CLOCK, discontinuity: None }, l.init))
+        .map(|(l, start)| (l.number, Seg { start, duration: l.length, url: l.url, range: l.range, clock: MEDIA_CLOCK, discontinuity: Some(l.era.wrapping_add(renumbered)) }, l.init))
         .collect();
     Ok(Playlist { live, target, segments })
 }
@@ -133,6 +142,7 @@ pub(super) fn playlist(text: &str, url: &Url, now: i64, known: &HashMap<u64, i64
 /// A segment as its playlist lists it.
 struct Listed {
     number: u64,
+    era: u64,
     date: Option<i64>,
     length: i64,
     url: Url,
@@ -143,9 +153,9 @@ struct Listed {
 
 /// When each segment starts: from its `EXT-X-PROGRAM-DATE-TIME` or the one before it; else as a previous fetch had
 /// it; else, live, so that the last ends now; else from 0.
-fn timeline(found: &[Listed], live: bool, now: i64, known: &HashMap<u64, i64>) -> Vec<i64> {
+fn timeline(found: &[Listed], live: bool, now: i64, known: &Known) -> Vec<i64> {
     let sum = |listed: &[Listed]| listed.iter().fold(0i64, |sum, l| sum.saturating_add(l.length));
-    let anchor = found.iter().enumerate().find_map(|(i, l)| known.get(&l.number).map(|&start| start.saturating_sub(sum(&found[..i]))));
+    let anchor = found.iter().enumerate().find_map(|(i, l)| known.get(&l.number).map(|&(start, _)| start.saturating_sub(sum(&found[..i]))));
     let mut at = anchor.unwrap_or(if live { now.saturating_sub(sum(found)) } else { 0 });
     let mut starts = Vec::with_capacity(found.len());
     for listed in found {
@@ -248,7 +258,7 @@ big.m4s
         let got: Vec<_> = list.segments.iter().map(|(n, s, _)| (*n, s.start, s.url.path(), s.range)).collect();
         assert_eq!(got, vec![(100, 80_500_000, "/live/s100.m4s", None), (101, 84_500_000, "/live/s101.m4s", None), (103, 92_500_000, "/live/big.m4s", Some((0, 499))), (104, 96_000_000, "/live/big.m4s", Some((500, 899)))], "a gap is left out, its time kept");
         assert_eq!(list.segments[0].2, (url.join("init.mp4").unwrap(), None));
-        let known: HashMap<u64, i64> = list.segments.iter().map(|(n, s, _)| (*n, s.start)).collect();
+        let known: Known = list.segments.iter().map(|(n, s, _)| (*n, (s.start, s.discontinuity.unwrap()))).collect();
         let slid = LIVE.replace("SEQUENCE:100", "SEQUENCE:101").replacen("#EXTINF:4.0,\ns100.m4s\n", "", 1) + "#EXTINF:4,\nnew.m4s\n";
         let later = playlist(&slid, &url, 107 * SECOND, &known).unwrap();
         assert_eq!(later.segments.iter().map(|(n, s, _)| (*n, s.start)).collect::<Vec<_>>(), vec![(101, 84_500_000), (103, 92_500_000), (104, 96_000_000), (105, 100_000_000)]);
