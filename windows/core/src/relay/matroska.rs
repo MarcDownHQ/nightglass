@@ -27,6 +27,22 @@ impl Track {
 /// Microseconds: every timestamp below counts in them.
 const TIMESTAMP_SCALE: u64 = 1000;
 
+/// How far apart, in the stream's bytes, the places a seek can land on are: one for each cue, far enough apart that
+/// what follows a cue never reaches the next.
+pub(super) const STRIDE: u64 = 1 << 40;
+
+/// What makes a stream seekable: its length, and when each place a seek lands on starts, in microseconds.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Index {
+    pub duration: u64,
+    pub cues: Vec<u64>,
+}
+
+/// Where the clusters that follow cue `k` start, in the bytes of a stream whose header is `header` bytes long.
+pub(super) fn cue_offset(header: u64, k: usize) -> u64 {
+    header + k as u64 * STRIDE
+}
+
 fn vint_size(size: u64) -> Vec<u8> {
     let length = (1..=8).find(|&n| size < (1u64 << (7 * n)) - 1).unwrap_or(8);
     let mut out = vec![0; length];
@@ -64,10 +80,15 @@ fn text(id: u32, value: &str) -> Vec<u8> {
     element(id, value.as_bytes())
 }
 
-/// The EBML header, the segment's start and its tracks.
-pub(super) fn header(tracks: &[Track]) -> Vec<u8> {
+/// The EBML header, the segment's start, its tracks and, for a seekable stream, its duration and cues: cue `k`
+/// points at `cue_offset(header length, k)`, its position written on 8 bytes so that the header's length does not
+/// depend on it.
+pub(super) fn header(tracks: &[Track], index: Option<&Index>) -> Vec<u8> {
     let ebml = [uint(0x4286, 1), uint(0x42F7, 1), uint(0x42F2, 4), uint(0x42F3, 8), text(0x4282, "matroska"), uint(0x4287, 4), uint(0x4285, 2)].concat();
-    let info = [uint(0x2AD7B1, TIMESTAMP_SCALE), text(0x4D80, "nightglass"), text(0x5741, "nightglass")].concat();
+    let mut info = [uint(0x2AD7B1, TIMESTAMP_SCALE), text(0x4D80, "nightglass"), text(0x5741, "nightglass")].concat();
+    if let Some(index) = index {
+        info.extend(float(0x4489, index.duration as f64));
+    }
     let mut entries = Vec::new();
     for (i, track) in tracks.iter().enumerate() {
         let number = i as u64 + 1;
@@ -97,8 +118,17 @@ pub(super) fn header(tracks: &[Track]) -> Vec<u8> {
     let mut out = element(0x1A45DFA3, &ebml);
     out.extend_from_slice(&id_bytes(0x18538067));
     out.extend_from_slice(&[0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+    let data_start = out.len() as u64;
     out.extend(element(0x1549A966, &info));
     out.extend(element(0x1654AE6B, &entries));
+    if let Some(index) = index {
+        let cues = |positions: &dyn Fn(usize) -> u64| {
+            let points = index.cues.iter().enumerate().map(|(k, time)| element(0xBB, &[uint(0xB3, *time), element(0xB7, &[uint(0xF7, 1), element(0xF1, &positions(k).to_be_bytes())].concat())].concat()));
+            element(0x1C53BB6B, &points.collect::<Vec<_>>().concat())
+        };
+        let length = out.len() as u64 + cues(&|_| 0).len() as u64;
+        out.extend(cues(&|k| cue_offset(length, k) - data_start));
+    }
     out
 }
 
@@ -179,7 +209,7 @@ mod tests {
     fn the_header_names_each_track() {
         let video = Track::Video { width: 1920, height: 1080, format: PixelFormat::I420, colour: Colour::default() };
         let audio = Track::Audio { codec: "A_AAC", private: vec![0x11, 0x90], channels: 2, rate: 48000, language: Some("fra".into()), name: None, default: true };
-        let out = header(&[video, audio]);
+        let out = header(&[video, audio], None);
         assert!(out.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]));
         let find = |needle: &[u8]| out.windows(needle.len()).any(|w| w == needle);
         assert!(find(b"V_UNCOMPRESSED") && find(&[0x2E, 0xB5, 0x24, 0x84, b'I', b'4', b'2', b'0']));
@@ -192,11 +222,28 @@ mod tests {
     fn deeper_pictures_name_their_layout_and_colour() {
         let hdr = Colour { primaries: 9, transfer: 16, matrix: 9, full_range: Some(false) };
         let video = Track::Video { width: 64, height: 48, format: PixelFormat { chroma: Chroma::Yuv420, bits: 10 }, colour: hdr };
-        let out = header(&[video]);
+        let out = header(&[video], None);
         let find = |needle: &[u8]| out.windows(needle.len()).any(|w| w == needle);
         assert!(find(&[0x2E, 0xB5, 0x24, 0x84, b'Y', b'3', 11, 10]));
         assert!(find(&[0x55, 0xB0, 0x94, 0x55, 0xB2, 0x81, 10, 0x55, 0xB1, 0x81, 9, 0x55, 0xB9, 0x81, 1, 0x55, 0xBA, 0x81, 16, 0x55, 0xBB, 0x81, 9]));
         assert_eq!(fourcc(PixelFormat { chroma: Chroma::Yuv444, bits: 12 }), [b'Y', b'3', 0, 12]);
         assert_eq!(&fourcc(PixelFormat { chroma: Chroma::Yuv422, bits: 8 }), b"Y42B");
+    }
+
+    #[test]
+    fn cues_point_a_stride_apart_from_the_header_s_end() {
+        let video = Track::Video { width: 16, height: 16, format: PixelFormat::I420, colour: Colour::default() };
+        let index = Index { duration: 6_000_000, cues: vec![0, 2_000_000, 4_000_000] };
+        let out = header(std::slice::from_ref(&video), Some(&index));
+        let find = |needle: &[u8]| out.windows(needle.len()).position(|w| w == needle);
+        assert!(find(&[0x44, 0x89, 0x88, 0x41, 0x56, 0xE3, 0x60, 0, 0, 0, 0]).is_some(), "6 s");
+        let data_start = (find(&[0x18, 0x53, 0x80, 0x67]).unwrap() + 12) as u64;
+        let cues = find(&[0x1C, 0x53, 0xBB, 0x6B]).unwrap();
+        let positions: Vec<u64> = out[cues..].windows(2).enumerate().filter(|(_, w)| w == &[0xF1, 0x88]).map(|(i, _)| u64::from_be_bytes(out[cues + i + 2..cues + i + 10].try_into().unwrap())).collect();
+        let length = out.len() as u64;
+        assert_eq!(positions, (0..3).map(|k| cue_offset(length, k) - data_start).collect::<Vec<_>>());
+        assert_eq!(cue_offset(length, 1) - cue_offset(length, 0), STRIDE);
+        assert!(find(&[0xB3, 0x83, 0x1E, 0x84, 0x80]).is_some(), "the second cue at 2 s");
+        assert_eq!(header(&[video], None).len() + 11, cues, "no duration, no cues without an index");
     }
 }

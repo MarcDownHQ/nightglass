@@ -18,7 +18,7 @@ use url::Url;
 use uuid::Uuid;
 
 use super::dash::{ByteRange, Source};
-use super::matroska::{self, Track};
+use super::matroska::{self, Index, Track};
 use super::protected::Protection;
 use super::pull::{Kind, Mpd, Seg};
 use super::pull_hls::{self, Followed};
@@ -73,6 +73,17 @@ impl Stream {
         state.cancelled = true;
         self.0.changed.notify_all();
     }
+
+    /// Whether `seek` can move it: a stream with an end, not a live one.
+    pub fn seekable(&self) -> bool {
+        lock(&self.0.state).restart.is_some()
+    }
+
+    /// The bytes from `offset` on come next: anywhere in the header, or where a cue points. The pictures and the
+    /// sound start again from that cue's segment.
+    pub fn seek(&self, offset: u64) -> std::io::Result<()> {
+        self.0.seek(offset)
+    }
 }
 
 impl Drop for Stream {
@@ -90,35 +101,62 @@ struct Pipe {
 
 #[derive(Default)]
 struct PipeState {
-    chunks: VecDeque<Bytes>,
+    /// Each with whether it holds a place in `room`.
+    chunks: VecDeque<(Bytes, bool)>,
     finished: Option<Option<String>>,
     cancelled: bool,
     closed: bool,
     opened: bool,
+    /// What the muxer pushes for: anything for an earlier one is dropped.
+    generation: u64,
+    /// The offset of the next byte read.
+    position: u64,
+    header: Option<Bytes>,
+    cues: usize,
+    /// Where seeks go, the new generation and the cue to start from; none for a live stream.
+    restart: Option<mpsc::UnboundedSender<(u64, usize)>>,
 }
 
 impl Pipe {
-    fn new() -> Self {
-        Pipe { state: Mutex::default(), changed: Condvar::new(), room: Semaphore::new(ROOM) }
+    fn new(restart: Option<mpsc::UnboundedSender<(u64, usize)>>) -> Self {
+        Pipe { state: Mutex::new(PipeState { restart, ..PipeState::default() }), changed: Condvar::new(), room: Semaphore::new(ROOM) }
     }
 
-    /// False once the reader has gone.
-    async fn push(&self, chunk: Vec<u8>) -> bool {
+    /// False once the reader has gone or a seek made `generation` stale.
+    async fn push(&self, generation: u64, chunk: Vec<u8>) -> bool {
         let Ok(permit) = self.room.acquire().await else { return false };
         permit.forget();
         let mut state = lock(&self.state);
-        if state.closed {
+        if state.closed || state.generation != generation {
+            self.room.add_permits(1);
             return false;
         }
-        state.chunks.push_back(chunk.into());
+        state.chunks.push_back((chunk.into(), true));
         self.changed.notify_all();
         true
     }
 
-    fn finish(&self, error: Option<String>) {
+    /// The stream's header, kept for seeks into it, with as many cues as it has.
+    async fn push_header(&self, generation: u64, header: Vec<u8>, cues: usize) -> bool {
+        let kept = Bytes::from(header.clone());
+        if !self.push(generation, header).await {
+            return false;
+        }
         let mut state = lock(&self.state);
-        state.finished.get_or_insert(error);
-        self.changed.notify_all();
+        (state.header, state.cues) = (Some(kept), cues);
+        true
+    }
+
+    fn has_header(&self) -> bool {
+        lock(&self.state).header.is_some()
+    }
+
+    fn finish(&self, generation: u64, error: Option<String>) {
+        let mut state = lock(&self.state);
+        if state.generation == generation {
+            state.finished.get_or_insert(error);
+            self.changed.notify_all();
+        }
     }
 
     fn read(&self, buf: &mut [u8]) -> std::io::Result<usize> {
@@ -127,14 +165,17 @@ impl Pipe {
             if state.cancelled {
                 return Err(std::io::ErrorKind::Interrupted.into());
             }
-            if let Some(front) = state.chunks.front_mut() {
+            if let Some((front, held)) = state.chunks.front_mut() {
                 let n = front.len().min(buf.len());
                 buf[..n].copy_from_slice(&front[..n]);
                 front.advance(n);
                 if front.is_empty() {
+                    if *held {
+                        self.room.add_permits(1);
+                    }
                     state.chunks.pop_front();
-                    self.room.add_permits(1);
                 }
+                state.position += n as u64;
                 return Ok(n);
             }
             if let Some(finished) = &state.finished {
@@ -147,10 +188,36 @@ impl Pipe {
         }
     }
 
+    fn seek(&self, offset: u64) -> std::io::Result<()> {
+        let unsupported = || std::io::Error::new(std::io::ErrorKind::Unsupported, format!("no cue at byte {offset}"));
+        let mut state = lock(&self.state);
+        if offset == state.position {
+            return Ok(());
+        }
+        let (Some(header), Some(restart)) = (state.header.clone(), state.restart.clone()) else { return Err(unsupported()) };
+        let length = header.len() as u64;
+        let (cue, lead) = match offset.checked_sub(length) {
+            None => (0, Some(header.slice(offset as usize..))),
+            Some(after) if after % matroska::STRIDE == 0 && ((after / matroska::STRIDE) as usize) < state.cues => ((after / matroska::STRIDE) as usize, None),
+            Some(_) => return Err(unsupported()),
+        };
+        state.generation += 1;
+        let held = state.chunks.iter().filter(|(_, held)| *held).count();
+        self.room.add_permits(held);
+        state.chunks.clear();
+        state.chunks.extend(lead.map(|l| (l, false)));
+        state.finished = None;
+        state.position = offset;
+        restart.send((state.generation, cue)).map_err(|_| std::io::Error::other("the stream has stopped"))?;
+        self.changed.notify_all();
+        Ok(())
+    }
+
     fn close(&self) {
         let mut state = lock(&self.state);
         state.closed = true;
         state.chunks.clear();
+        state.restart = None;
         self.room.close();
         self.changed.notify_all();
     }
@@ -565,12 +632,15 @@ async fn refresh(shared: Arc<Shared>, every: Duration, mpd: watch::Sender<Arc<Mp
     }
 }
 
-/// Packets of every track in timestamp order, as Matroska, into `pipe`. Track 1 is the video: once it ends, what the
-/// other tracks have ready goes, then the stream ends.
-async fn mux(shared: Arc<Shared>, pipe: Arc<Pipe>, mut inputs: Vec<mpsc::Receiver<Packet>>, colour: Colour, audio: Vec<Track>) {
+/// The size and layout of a stream's pictures.
+type Picture = (u32, u32, PixelFormat);
+
+/// Packets of every track in timestamp order, as Matroska, into `pipe` for `generation`; the header first, with
+/// `index` when the stream is seekable, unless `pipe` has it already. Track 1 is the video: once it ends, what the
+/// other tracks have ready goes, then the stream ends. The size and layout of the pictures, once known.
+async fn mux(shared: Arc<Shared>, pipe: Arc<Pipe>, generation: u64, mut inputs: Vec<mpsc::Receiver<Packet>>, stream: Heading, mut picture: Option<Picture>) -> Option<Picture> {
     let mut heads: Vec<Option<Packet>> = inputs.iter().map(|_| None).collect();
     let mut open = vec![true; inputs.len()];
-    let mut picture = None;
     loop {
         for (i, input) in inputs.iter_mut().enumerate() {
             if heads[i].is_none() && open[i] && open[0] {
@@ -579,57 +649,105 @@ async fn mux(shared: Arc<Shared>, pipe: Arc<Pipe>, mut inputs: Vec<mpsc::Receive
             }
         }
         let Some(i) = (0..heads.len()).filter(|&i| heads[i].is_some()).min_by_key(|&i| heads[i].as_ref().map(|p| p.pts)) else {
-            return pipe.finish(lock(&shared.failure).clone());
+            pipe.finish(generation, lock(&shared.failure).clone());
+            return picture;
         };
         let packet = heads[i].take().expect("a head");
         if picture.is_none() {
             let Some((width, height, format)) = packet.picture else { continue };
             picture = packet.picture;
-            let tracks: Vec<Track> = std::iter::once(Track::Video { width, height, format, colour }).chain(audio.iter().cloned()).collect();
-            if !pipe.push(matroska::header(&tracks)).await {
-                return;
+            if !pipe.has_header() {
+                let tracks: Vec<Track> = std::iter::once(Track::Video { width, height, format, colour: stream.colour }).chain(stream.audio.iter().cloned()).collect();
+                let cues = stream.index.as_ref().map_or(0, |i| i.cues.len());
+                if !pipe.push_header(generation, matroska::header(&tracks, stream.index.as_ref()), cues).await {
+                    return picture;
+                }
             }
         }
         if packet.picture.is_some() && packet.picture != picture {
             log::warn!("relay: decoded stream: a {:?} picture in a {picture:?} stream", packet.picture);
             continue;
         }
-        if !pipe.push(matroska::block(i + 1, packet.pts as u64, &packet.data)).await {
-            return;
+        if !pipe.push(generation, matroska::block(i + 1, packet.pts as u64, &packet.data)).await {
+            return picture;
         }
     }
 }
 
-/// A stream's tasks, run by generation.
+/// What a stream's header says beyond its pictures' size.
+#[derive(Clone)]
+struct Heading {
+    colour: Colour,
+    audio: Vec<Track>,
+    index: Option<Index>,
+}
+
+/// A stream's tasks, run by generation: a seek stops one and starts the next from a cue.
 struct Pipeline {
     shared: Arc<Shared>,
     pipe: Arc<Pipe>,
     video: Video,
     audio: Vec<Audio>,
-    colour: Colour,
-    tracks: Vec<Track>,
+    stream: Heading,
+    /// When each cue's segment starts, as the manifest times it.
+    cues: Vec<i64>,
+    restarts: mpsc::UnboundedReceiver<(u64, usize)>,
 }
 
 impl Pipeline {
     async fn run(self) {
-        let Pipeline { shared, pipe, video, audio, colour, tracks } = self;
+        let Pipeline { shared, pipe, mut video, mut audio, stream, cues, mut restarts } = self;
         let (stopping, current) = watch::channel(0);
-        let stop = Stop { generation: 0, current };
-        let mut inputs = Vec::new();
-        let (video_out, video_in) = mpsc::channel(PICTURES_AHEAD);
-        inputs.push(video_in);
-        let video = tokio::spawn(video.run(video_out, stop.clone()));
-        let mut sounds = Vec::new();
-        for sound in audio {
-            let (out, input) = mpsc::channel(256);
-            inputs.push(input);
-            sounds.push(tokio::spawn(sound.run(out, stop.clone())));
-        }
-        mux(shared, pipe, inputs, colour, tracks).await;
-        let _ = stopping.send(1);
-        let _ = video.await;
-        for sound in sounds {
-            let _ = sound.await;
+        let (mut generation, mut picture) = (0, None);
+        loop {
+            let stop = Stop { generation, current: current.clone() };
+            let mut inputs = Vec::new();
+            let (video_out, video_in) = mpsc::channel(PICTURES_AHEAD);
+            inputs.push(video_in);
+            let running_video = tokio::spawn(video.run(video_out, stop.clone()));
+            let mut running_audio = Vec::new();
+            for sound in audio {
+                let (out, input) = mpsc::channel(256);
+                inputs.push(input);
+                running_audio.push(tokio::spawn(sound.run(out, stop.clone())));
+            }
+            let muxing = tokio::spawn(mux(shared.clone(), pipe.clone(), generation, inputs, stream.clone(), picture));
+            let (next, muxed) = match stream.index {
+                Some(_) => {
+                    let mut next = restarts.recv().await;
+                    while let Ok(later) = restarts.try_recv() {
+                        next = Some(later);
+                    }
+                    let _ = stopping.send(next.map_or(u64::MAX, |(g, _)| g));
+                    (next, muxing.await)
+                }
+                None => {
+                    let muxed = muxing.await;
+                    let _ = stopping.send(u64::MAX);
+                    (None, muxed)
+                }
+            };
+            let (Ok(stopped), Ok(muxed)) = (running_video.await, muxed) else { return };
+            (video, picture) = (stopped, muxed);
+            audio = Vec::new();
+            for sound in running_audio {
+                let Ok(sound) = sound.await else { return };
+                audio.push(sound);
+            }
+            let Some((fresh, cue)) = next else { return };
+            let Some(&at) = cues.get(cue) else { return };
+            log::info!("relay: decoded stream: from {} s", (at - cues[0]) / 1_000_000);
+            lock(&shared.failure).take();
+            if let Err(e) = video.decoder.reset().await {
+                shared.fail(e.to_string());
+            }
+            (video.walker.last, video.keyframe_wanted, video.refused) = (at - 1001, true, 0);
+            for sound in &mut audio {
+                let segments = sound.walker.choice.segments(&sound.walker.mpd.borrow());
+                let start = segments.iter().rev().find(|(s, _)| s.start <= at).or(segments.first()).map_or(at, |(s, _)| s.start);
+                sound.walker.last = start - 1001;
+            }
+            generation = fresh;
         }
     }
 }
@@ -672,6 +790,11 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
     let segments = video_choice.segments(&mpd);
     let first = if mpd.dynamic { segments.len().saturating_sub(LIVE_DELAY) } else { 0 };
     let begin = segments[first].0.start;
+    let cues: Vec<i64> = segments[first..].iter().map(|(s, _)| s.start).collect();
+    let index = (!mpd.dynamic).then(|| Index {
+        duration: segments.last().map_or(0, |(s, _)| s.start + s.duration - begin).max(0) as u64,
+        cues: cues.iter().map(|c| (c - begin).max(0) as u64).collect(),
+    });
     shared.origin = match shared.listing {
         Listing::Dash(_) => segments[first].0.start,
         Listing::Hls(..) => earliest(&shared, &segments[first]).await?,
@@ -722,8 +845,9 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
         refreshing.spawn(refresh(shared.clone(), every, mpd_sender));
     }
 
+    let (restart, restarts) = mpsc::unbounded_channel();
     let token = Uuid::new_v4().simple().to_string();
-    let pipe = Arc::new(Pipe::new());
+    let pipe = Arc::new(Pipe::new(index.is_some().then_some(restart)));
     lock(&STREAMS).insert(token.clone(), pipe.clone());
     let unclaimed = (token.clone(), pipe.clone());
     tokio::spawn(async move {
@@ -733,7 +857,7 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
             unclaimed.1.close();
         }
     });
-    let pipeline = Pipeline { shared, pipe, video, audio: sounds, colour, tracks: audio_tracks };
+    let pipeline = Pipeline { shared, pipe, video, audio: sounds, stream: Heading { colour, audio: audio_tracks, index }, cues, restarts };
     tokio::spawn(async move {
         pipeline.run().await;
         refreshing.abort_all();
@@ -757,24 +881,24 @@ mod tests {
     #[test]
     fn the_pipe_hands_its_blocks_over_in_order_then_ends() {
         let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        let pipe = Arc::new(Pipe::new());
+        let pipe = Arc::new(Pipe::new(None));
         runtime.block_on(async {
-            assert!(pipe.push(vec![1, 2, 3]).await);
-            assert!(pipe.push(vec![4]).await);
+            assert!(pipe.push(0, vec![1, 2, 3]).await);
+            assert!(pipe.push(0, vec![4]).await);
         });
-        pipe.finish(None);
+        pipe.finish(0, None);
         let mut buf = [0; 2];
         assert_eq!((pipe.read(&mut buf).unwrap(), buf), (2, [1, 2]));
         assert_eq!(pipe.read(&mut buf).unwrap(), 1);
         assert_eq!(pipe.read(&mut buf).unwrap(), 1);
         assert_eq!(pipe.read(&mut buf).unwrap(), 0, "the end");
         pipe.close();
-        assert!(!runtime.block_on(pipe.push(vec![5])), "nobody reads any more");
+        assert!(!runtime.block_on(pipe.push(0, vec![5])), "nobody reads any more");
     }
 
     #[test]
     fn a_cancelled_read_gives_up() {
-        lock(&STREAMS).insert("t".into(), Arc::new(Pipe::new()));
+        lock(&STREAMS).insert("t".into(), Arc::new(Pipe::new(None)));
         let stream = open_stream("nightglass-cdm://t").unwrap();
         assert!(open_stream("nightglass-cdm://t").is_none(), "one reader");
         stream.cancel();

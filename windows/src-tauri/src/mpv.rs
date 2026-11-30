@@ -88,13 +88,15 @@ struct StreamCbInfo {
 type StreamCbOpen = extern "C" fn(*mut c_void, *mut c_char, *mut StreamCbInfo) -> c_int;
 
 const ERROR_LOADING_FAILED: c_int = -13;
+const ERROR_UNSUPPORTED: i64 = -18;
 
 /// A stream the CDM decodes, opened by mpv at its `nightglass-cdm://` address.
 extern "C" fn open_decoded(_: *mut c_void, uri: *mut c_char, info: *mut StreamCbInfo) -> c_int {
     let uri = unsafe { CStr::from_ptr(uri) }.to_string_lossy();
     let Some(stream) = nightglass_core::decoded::open_stream(&uri) else { return ERROR_LOADING_FAILED };
+    let seek = stream.seekable().then_some(seek_decoded as extern "C" fn(*mut c_void, i64) -> i64);
     let cookie = Box::into_raw(Box::new(stream)).cast();
-    unsafe { info.write(StreamCbInfo { cookie, read: Some(read_decoded), seek: None, size: None, close: Some(close_decoded), cancel: Some(cancel_decoded) }) };
+    unsafe { info.write(StreamCbInfo { cookie, read: Some(read_decoded), seek, size: None, close: Some(close_decoded), cancel: Some(cancel_decoded) }) };
     0
 }
 
@@ -108,6 +110,17 @@ extern "C" fn read_decoded(cookie: *mut c_void, buf: *mut c_char, size: u64) -> 
                 log::warn!("decoded stream: {e}");
             }
             -1
+        }
+    }
+}
+
+extern "C" fn seek_decoded(cookie: *mut c_void, offset: i64) -> i64 {
+    let stream = unsafe { &*cookie.cast::<nightglass_core::decoded::Stream>() };
+    match u64::try_from(offset).map_err(|_| std::io::ErrorKind::InvalidInput.into()).and_then(|o| stream.seek(o)) {
+        Ok(()) => offset,
+        Err(e) => {
+            log::warn!("decoded stream: seek to {offset}: {e}");
+            ERROR_UNSUPPORTED
         }
     }
 }
