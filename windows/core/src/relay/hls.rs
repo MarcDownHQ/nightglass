@@ -250,4 +250,11 @@ mod tests {
         let refused = rewrite(media, &base(), &mut |_| Url::parse("http://127.0.0.1/").unwrap());
         assert_eq!(refused, Err(DrmError::Unsupported("HLS in MPEG-TS with SAMPLE-AES".into())));
     }
+
+    #[test]
+    fn byte_ranges_past_the_largest_offset_are_refused() {
+        assert_eq!(byte_range("10@5", 0), Some((5, 14)));
+        assert_eq!(byte_range("18446744073709551615@2", 0), None);
+        assert_eq!(byte_range("0@5", 0), None);
+    }
 }

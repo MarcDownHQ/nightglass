@@ -422,4 +422,23 @@ mod tests {
         let segments = &mpd.periods[0].sets[0].reps[0].segments;
         assert_eq!(segments.iter().map(|s| (s.start, s.url.path())).collect::<Vec<_>>(), vec![(0, "/1.m4s"), (2 * SECOND, "/2.m4s"), (4 * SECOND, "/3.m4s")]);
     }
+
+    #[test]
+    fn manifests_naming_endless_segments_list_a_bounded_number() {
+        let url = Url::parse("https://cdn.test/live.mpd").unwrap();
+        let rep = |mpd: &Mpd| mpd.periods[0].sets[0].reps[0].segments.clone();
+        let endless = r#"<MPD type="static"><Period><AdaptationSet mimeType="video/mp4"><SegmentTemplate timescale="10" media="$Number%0999999999d$.m4s"><SegmentTimeline><S d="1" r="1000000000000"/></SegmentTimeline></SegmentTemplate><Representation id="v"/></AdaptationSet></Period></MPD>"#;
+        let segments = rep(&Mpd::parse(endless, &url, 0).unwrap());
+        assert_eq!((segments.len(), segments[0].url.path()), (MAX_SEGMENTS, "/00000000000000000001.m4s"));
+
+        let now = 1_700_000_000 * SECOND;
+        let numbered = r#"<MPD type="dynamic" availabilityStartTime="1970-01-01T00:00:00Z"><Period start="PT0S"><AdaptationSet mimeType="video/mp4"><SegmentTemplate timescale="1" duration="2" media="$Number$.m4s"/><Representation id="v"/></AdaptationSet></Period></MPD>"#;
+        let segments = rep(&Mpd::parse(numbered, &url, now).unwrap());
+        assert_eq!(segments.len() as i64, LIVE_DEPTH / (2 * SECOND));
+        assert!(segments.iter().all(|s| s.start + s.duration <= now && s.start + s.duration > now - LIVE_DEPTH));
+
+        let repeated = r#"<MPD type="dynamic" availabilityStartTime="1970-01-01T00:00:00Z"><Period start="PT0S"><AdaptationSet mimeType="video/mp4"><SegmentTemplate timescale="1" media="$Time$.m4s"><SegmentTimeline><S t="0" d="1" r="1000000000000000"/></SegmentTimeline></SegmentTemplate><Representation id="v"/></AdaptationSet></Period></MPD>"#;
+        let segments = rep(&Mpd::parse(repeated, &url, now).unwrap());
+        assert_eq!(segments.len() as i64, LIVE_DEPTH / SECOND);
+    }
 }

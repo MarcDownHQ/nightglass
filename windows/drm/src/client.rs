@@ -614,6 +614,48 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_decoder_replaced_by_another_does_not_close_it() {
+        let (client_out, mut helper_in) = tokio::io::duplex(1 << 16);
+        let (mut helper_out, client_in) = tokio::io::duplex(1 << 16);
+        let (seen, mut requests) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            send(&mut helper_out, &Message::Ready { protocol: protocol::PROTOCOL, cdm_version: "test".into() }, &[]).await;
+            loop {
+                let envelope = request(&mut helper_in).await;
+                let name = match envelope.request {
+                    Request::OpenDecoder { .. } => "open",
+                    Request::CloseDecoder => "close",
+                    _ => "other",
+                };
+                seen.send(name).unwrap();
+                send(&mut helper_out, &Message::Reply { id: envelope.id, reply: Reply::Done }, &[]).await;
+            }
+        });
+        let helper = Helper::connect(Box::new(client_out), client_in, Arc::new(Shared::default())).await.map_err(|_| "not ready").unwrap();
+        let config = VideoConfig {
+            codec: protocol::Codec::H264,
+            profile: 100,
+            width: 64,
+            height: 48,
+            scheme: None,
+            record: Vec::new(),
+            format: crate::decode::PixelFormat { chroma: crate::decode::Chroma::Yuv420, bits: 8 },
+            colour: Default::default(),
+        };
+        let first = helper.open_decoder(config.clone()).await.unwrap();
+        let second = helper.open_decoder(config).await.unwrap();
+        drop(first);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        drop(second);
+        let mut names = Vec::new();
+        while names.len() < 3 {
+            names.push(tokio::time::timeout(Duration::from_secs(5), requests.recv()).await.unwrap().unwrap());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!((names, requests.try_recv().ok()), (vec!["open", "open", "close"], None));
+    }
+
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn the_helper_inherits_only_its_pipes() {

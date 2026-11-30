@@ -194,4 +194,11 @@ mod tests {
         assert_eq!(write(&nodes), r#"<?xml version="1.0"?><!-- c --><MPD xmlns:cenc="urn:mpeg:cenc:2013" a="x&amp;y"><BaseURL>http://127.0.0.1/?q=&lt;1&gt;</BaseURL><P/></MPD>"#);
         assert!(parse("<a><b></a>").is_none());
     }
+
+    #[test]
+    fn documents_nested_too_deep_are_refused() {
+        let nested = |depth: usize| format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth));
+        assert!(parse(&nested(MAX_DEPTH)).is_some());
+        assert!(parse(&nested(50_000)).is_none());
+    }
 }

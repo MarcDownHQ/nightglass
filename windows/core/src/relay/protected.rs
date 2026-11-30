@@ -831,8 +831,24 @@ mod tests {
         let opened = relay.open_protected(licensed(Ok(LICENSE)), Config::new(), playback(&server, "/m.mpd"), Arc::new(ClearKeys::default())).await.unwrap();
         let manifest = String::from_utf8(get(opened.url.as_str(), None).await.2).unwrap();
         let base = between(&manifest, "<BaseURL>", "</BaseURL>").to_string();
-        let (status, content_range, clear) = get(&format!("{base}v.mp4"), Some(&format!("bytes={start}-{end}"))).await;
+        let (status, content_range, clear) = get(&base, Some(&format!("bytes={start}-{end}"))).await;
         assert_eq!((status, content_range), (206, Some(format!("bytes {start}-{end}/{}", file.len()))));
+        assert_eq!(mdat(&clear), mdat(&media_segment(&track(), &plain(), Aux::SaizSaio, &[])));
+    }
+
+    #[tokio::test]
+    async fn a_whole_file_comes_back_clear() {
+        let server = MockServer::start().await;
+        let init = init_segment(&[track()], &[Pssh::new(WIDEVINE, &[[0x12, 16].as_slice(), &KID].concat())]);
+        let segment = media_segment(&track(), &encrypt(&track(), &KEY, &plain()), Aux::SaizSaio, &[]);
+        let mpd = r#"<MPD><Period><AdaptationSet><ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"><pssh>AAAAMnBzc2gAAAAA7e+LqXnWSs6jyCfc1R0h7QAAABISEAUFBQUFBQUFBQUFBQUFBQU=</pssh></ContentProtection><Representation id="v" mimeType="video/mp4"><BaseURL>v.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"#;
+        Mock::given(path("/m.mpd")).respond_with(ResponseTemplate::new(200).set_body_string(mpd)).mount(&server).await;
+        Mock::given(path("/v.mp4")).respond_with(Ranged([init, segment].concat())).mount(&server).await;
+        let relay = RelayServer::new(Http::new());
+        let opened = relay.open_protected(licensed(Ok(LICENSE)), Config::new(), playback(&server, "/m.mpd"), Arc::new(ClearKeys::default())).await.unwrap();
+        let manifest = String::from_utf8(get(opened.url.as_str(), None).await.2).unwrap();
+        let (status, _, clear) = get(between(&manifest, "<BaseURL>", "</BaseURL>"), None).await;
+        assert_eq!(status, 200);
         assert_eq!(mdat(&clear), mdat(&media_segment(&track(), &plain(), Aux::SaizSaio, &[])));
     }
 
