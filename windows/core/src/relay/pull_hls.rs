@@ -125,7 +125,7 @@ pub(super) fn playlist(text: &str, url: &Url, now: i64, known: &HashMap<u64, i64
         .into_iter()
         .zip(starts)
         .filter(|(listed, _)| !listed.gap)
-        .map(|(l, start)| (l.number, Seg { start, duration: l.length, url: l.url, range: l.range, clock: MEDIA_CLOCK }, l.init))
+        .map(|(l, start)| (l.number, Seg { start, duration: l.length, url: l.url, range: l.range, clock: MEDIA_CLOCK, discontinuity: None }, l.init))
         .collect();
     Ok(Playlist { live, target, segments })
 }

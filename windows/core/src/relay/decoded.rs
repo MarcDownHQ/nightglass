@@ -472,14 +472,20 @@ impl Video {
                 }
             }
         }
+        self.drain(&out, &stop).await;
+        self
+    }
+
+    /// The pictures the decoder still holds, out; false once the muxer has gone or `stop` says so.
+    async fn drain(&mut self, out: &mpsc::Sender<Packet>, stop: &Stop) -> bool {
         while !stop.stopped()
             && let Ok(Some(frame)) = self.decoder.decode(None, Vec::new(), 0).await
         {
-            if !send(frame, &out).await {
-                break;
+            if !send(frame, out).await {
+                return false;
             }
         }
-        self
+        !stop.stopped()
     }
 
     /// Another period's init segment: a new decoder when the stream's configuration changed.

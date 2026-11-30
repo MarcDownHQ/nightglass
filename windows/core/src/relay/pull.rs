@@ -63,6 +63,8 @@ pub(super) struct Seg {
     pub url: Url,
     pub range: Option<ByteRange>,
     pub clock: Clock,
+    /// HLS's discontinuity sequence number: segments of different ones are timed apart.
+    pub discontinuity: Option<u64>,
 }
 
 /// What turns a sample's media time into the microseconds `Seg::start` counts in.
@@ -294,7 +296,7 @@ fn segments(template: &Template, id: &str, bandwidth: u64, base: &Url, window: &
             return false;
         }
         if let Some(url) = expand(&media, id, bandwidth, number, time).and_then(|t| base.join(&t).ok()) {
-            found.push(Seg { start, duration: end - start, url, range: None, clock });
+            found.push(Seg { start, duration: end - start, url, range: None, clock, discontinuity: None });
         }
         true
     };
