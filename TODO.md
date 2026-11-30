@@ -6,10 +6,11 @@ Petits chantiers connus, pas encore commencés.
 
 La vidéo que le module Widevine ne rend que décodée passe par `windows/core/src/relay/` ; pour le HLS, il reste :
 
-- [ ] **`EXT-X-DISCONTINUITY`.** Les horodatages sont pris tels que les segments les donnent : à une coupure (pub,
-      changement de programme en direct), ils sautent ou repartent de zéro, et mpv cale ou désynchronise l'image et le
-      son. Décaler les horodatages pour qu'ils restent continus, et réinitialiser le décodeur si la configuration du
-      codec change. Environ une demi-journée à une journée. À faire avant RMC BFM Play.
+- [ ] **Trou dans le son avant une coupure.** Broadpeak raccourcit parfois le dernier segment audio avant une
+      `EXT-X-DISCONTINUITY` (5,55 s au lieu de 5,76 s sur RMC Découverte le 30/11) : le son a un trou de 213 ms que
+      l'image n'a pas. Les horodatages restent justes, mais mpv saute le trou (« Invalid audio PTS ») et l'écart
+      image-son monte à 200 ms puis retombe sous 10 ms en 3 s. Combler le trou par des trames AAC muettes, propres à
+      chaque configuration du son. Environ une demi-journée.
 - [ ] **Débit adaptatif.** Le relais choisit une seule variante, sous le plafond de hauteur, et s'y tient : sur une
       connexion faible, la lecture cale au lieu de baisser de qualité. Changer de variante change la taille des images,
       donc réinitialise le décodeur et relance le flux que lit mpv (courte coupure). Version simple : descendre d'une
