@@ -287,6 +287,28 @@ impl Walker {
     }
 }
 
+/// Tells one generation of a stream's tasks to stop. They stop between two samples, never inside a call to the CDM:
+/// the helper's pipe would lose its framing.
+#[derive(Clone)]
+struct Stop {
+    generation: u64,
+    current: watch::Receiver<u64>,
+}
+
+impl Stop {
+    fn stopped(&self) -> bool {
+        *self.current.borrow() != self.generation
+    }
+
+    async fn wait(&mut self) {
+        while !self.stopped() {
+            if self.current.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+}
+
 /// A segment, asked again while a live edge catches up or the network hiccups; none when it is gone for good.
 async fn fetch_segment(shared: &Shared, seg: &Seg) -> Option<Vec<u8>> {
     for attempt in 0..6 {
@@ -347,28 +369,47 @@ struct Video {
 }
 
 impl Video {
-    async fn run(mut self, out: mpsc::Sender<Packet>) {
-        while let Some((seg, init)) = self.walker.next().await {
+    /// Itself back once its segments are done, the muxer has gone or `stop` says so.
+    async fn run(mut self, out: mpsc::Sender<Packet>, mut stop: Stop) -> Video {
+        loop {
+            let next = tokio::select! {
+                biased;
+                () = stop.wait() => return self,
+                next = self.walker.next() => next,
+            };
+            let Some((seg, init)) = next else { break };
             if init != self.media.url
                 && let Err(e) = self.switch(init).await
             {
-                return self.shared.fail(e.to_string());
+                self.shared.fail(e.to_string());
+                return self;
             }
-            let Some(body) = fetch_segment(&self.shared, &seg).await else {
+            let body = tokio::select! {
+                biased;
+                () = stop.wait() => return self,
+                body = fetch_segment(&self.shared, &seg) => body,
+            };
+            let Some(body) = body else {
                 self.keyframe_wanted = true;
                 continue;
             };
-            match self.segment(&seg, &body, &out).await {
+            match self.segment(&seg, &body, &out, &stop).await {
                 Ok(true) => {}
-                Ok(false) => return,
-                Err(e) => return self.shared.fail(e.to_string()),
+                Ok(false) => return self,
+                Err(e) => {
+                    self.shared.fail(e.to_string());
+                    return self;
+                }
             }
         }
-        while let Ok(Some(frame)) = self.decoder.decode(None, Vec::new(), 0).await {
+        while !stop.stopped()
+            && let Ok(Some(frame)) = self.decoder.decode(None, Vec::new(), 0).await
+        {
             if !send(frame, &out).await {
-                return;
+                break;
             }
         }
+        self
     }
 
     /// Another period's init segment: a new decoder when the stream's configuration changed.
@@ -384,14 +425,17 @@ impl Video {
         Ok(())
     }
 
-    /// False once the muxer has gone.
-    async fn segment(&mut self, seg: &Seg, body: &[u8], out: &mpsc::Sender<Packet>) -> Result<bool> {
+    /// False once the muxer has gone or `stop` says so.
+    async fn segment(&mut self, seg: &Seg, body: &[u8], out: &mpsc::Sender<Packet>, stop: &Stop) -> Result<bool> {
         let segment = Segment::parse(body, &self.media.init, 0).map_err(drm_error)?;
         self.shared.protection.license_new(&segment, &self.media.init).await?;
         let protected: HashMap<usize, &Sample> = segment.encrypted.iter().map(|e| (e.offset, &e.sample)).collect();
         let (track, annex_b) = (self.media.track, self.annex_b.clone());
         let timescale = self.media.init.track(track).map_or(1, |t| t.timescale);
         for timed in segment.samples.iter().filter(|t| t.track == track) {
+            if stop.stopped() {
+                return Ok(false);
+            }
             if self.keyframe_wanted && !timed.sync {
                 continue;
             }
@@ -403,7 +447,7 @@ impl Video {
                 None => raw.to_vec(),
             };
             let pts = seg.clock.sample(i128::from(timed.decode) + i128::from(timed.composition), timescale) - self.shared.origin;
-            match self.decode(sample, data, pts).await {
+            match self.decode(sample, data, pts, stop).await {
                 Ok(Some(frame)) => {
                     self.refused = 0;
                     if !send(frame, out).await {
@@ -426,9 +470,10 @@ impl Video {
     }
 
     /// One sample through the decoder, given a few seconds for a key the licence has yet to bring.
-    async fn decode(&mut self, sample: Option<Sample>, data: Vec<u8>, pts: i64) -> nightglass_drm::Result<Option<Frame>> {
+    async fn decode(&mut self, sample: Option<Sample>, data: Vec<u8>, pts: i64, stop: &Stop) -> nightglass_drm::Result<Option<Frame>> {
         for _ in 0..20 {
             match self.decoder.decode(sample.clone(), data.clone(), pts).await {
+                Err(DrmError::NoKey { .. }) if stop.stopped() => return Ok(None),
                 Err(DrmError::NoKey { .. }) => tokio::time::sleep(Duration::from_millis(250)).await,
                 other => return other,
             }
@@ -452,22 +497,40 @@ struct Audio {
 }
 
 impl Audio {
-    async fn run(mut self, out: mpsc::Sender<Packet>) {
-        while let Some((seg, init)) = self.walker.next().await {
+    /// Itself back once its segments are done, the muxer has gone or `stop` says so.
+    async fn run(mut self, out: mpsc::Sender<Packet>, mut stop: Stop) -> Audio {
+        loop {
+            let next = tokio::select! {
+                biased;
+                () = stop.wait() => return self,
+                next = self.walker.next() => next,
+            };
+            let Some((seg, init)) = next else { return self };
             if init != self.media.url {
                 match media(&self.shared, init, b"soun").await {
                     Ok(media) => self.media = media,
-                    Err(e) => return self.shared.fail(e.to_string()),
+                    Err(e) => {
+                        self.shared.fail(e.to_string());
+                        return self;
+                    }
                 }
             }
-            let Some(mut body) = fetch_segment(&self.shared, &seg).await else { continue };
+            let body = tokio::select! {
+                biased;
+                () = stop.wait() => return self,
+                body = fetch_segment(&self.shared, &seg) => body,
+            };
+            let Some(mut body) = body else { continue };
             let packets = match self.segment(&seg, &mut body).await {
                 Ok(packets) => packets,
-                Err(e) => return self.shared.fail(e.to_string()),
+                Err(e) => {
+                    self.shared.fail(e.to_string());
+                    return self;
+                }
             };
             for packet in packets {
-                if out.send(packet).await.is_err() {
-                    return;
+                if stop.stopped() || out.send(packet).await.is_err() {
+                    return self;
                 }
             }
         }
@@ -533,6 +596,40 @@ async fn mux(shared: Arc<Shared>, pipe: Arc<Pipe>, mut inputs: Vec<mpsc::Receive
         }
         if !pipe.push(matroska::block(i + 1, packet.pts as u64, &packet.data)).await {
             return;
+        }
+    }
+}
+
+/// A stream's tasks, run by generation.
+struct Pipeline {
+    shared: Arc<Shared>,
+    pipe: Arc<Pipe>,
+    video: Video,
+    audio: Vec<Audio>,
+    colour: Colour,
+    tracks: Vec<Track>,
+}
+
+impl Pipeline {
+    async fn run(self) {
+        let Pipeline { shared, pipe, video, audio, colour, tracks } = self;
+        let (stopping, current) = watch::channel(0);
+        let stop = Stop { generation: 0, current };
+        let mut inputs = Vec::new();
+        let (video_out, video_in) = mpsc::channel(PICTURES_AHEAD);
+        inputs.push(video_in);
+        let video = tokio::spawn(video.run(video_out, stop.clone()));
+        let mut sounds = Vec::new();
+        for sound in audio {
+            let (out, input) = mpsc::channel(256);
+            inputs.push(input);
+            sounds.push(tokio::spawn(sound.run(out, stop.clone())));
+        }
+        mux(shared, pipe, inputs, colour, tracks).await;
+        let _ = stopping.send(1);
+        let _ = video.await;
+        for sound in sounds {
+            let _ = sound.await;
         }
     }
 }
@@ -609,25 +706,20 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
 
     let shared = Arc::new(shared);
     let (mpd_sender, mpd_receiver) = watch::channel(Arc::new(mpd));
-    let mut tasks = JoinSet::new();
-    let mut inputs = Vec::new();
-    let (video_out, video_in) = mpsc::channel(PICTURES_AHEAD);
-    inputs.push(video_in);
+    let mut refreshing = JoinSet::new();
     let walker = |choice: Choice, last: i64| Walker { choice, last, mpd: mpd_receiver.clone() };
     let video = Video { shared: shared.clone(), walker: walker(video_choice, begin - 1001), media: video_media, config, annex_b, decoder, keyframe_wanted: true, refused: 0 };
-    tasks.spawn(video.run(video_out));
+    let mut sounds = Vec::new();
     let mut audio_tracks = Vec::new();
     for (choice, media, track) in audio {
         let segments = choice.segments(&mpd_receiver.borrow());
         let start = segments.iter().rev().find(|(s, _)| s.start <= begin).or(segments.first()).map_or(begin, |(s, _)| s.start);
-        let (out, input) = mpsc::channel(256);
-        inputs.push(input);
-        tasks.spawn(Audio { shared: shared.clone(), walker: walker(choice, start - 1001), media }.run(out));
+        sounds.push(Audio { shared: shared.clone(), walker: walker(choice, start - 1001), media });
         audio_tracks.push(track);
     }
     let every = mpd_receiver.borrow().refresh.map_or(Duration::from_secs(2), |r| Duration::from_micros(r.clamp(1_000_000, 10_000_000) as u64));
     if mpd_receiver.borrow().dynamic {
-        tasks.spawn(refresh(shared.clone(), every, mpd_sender));
+        refreshing.spawn(refresh(shared.clone(), every, mpd_sender));
     }
 
     let token = Uuid::new_v4().simple().to_string();
@@ -641,9 +733,10 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
             unclaimed.1.close();
         }
     });
+    let pipeline = Pipeline { shared, pipe, video, audio: sounds, colour, tracks: audio_tracks };
     tokio::spawn(async move {
-        mux(shared, pipe, inputs, colour, audio_tracks).await;
-        tasks.abort_all();
+        pipeline.run().await;
+        refreshing.abort_all();
     });
     Url::parse(&format!("{SCHEME}://{token}")).map_err(|e| IptvError::Drm(e.to_string()))
 }
