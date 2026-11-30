@@ -168,6 +168,44 @@ fn timeline(found: &[Listed], live: bool, now: i64, known: &Known) -> Vec<i64> {
     starts
 }
 
+/// How far apart two tracks may place one discontinuity sequence and still be taken as running on one clock, in
+/// microseconds.
+pub(super) const AGREEING: i64 = 100_000;
+
+/// Where one track puts each discontinuity sequence of an HLS stream on its playlist's timeline: a sequence's samples
+/// keep the times they have among themselves, shifted as a whole.
+#[derive(Debug, Default)]
+pub(super) struct Eras {
+    shifts: HashMap<u64, i64>,
+    ends: HashMap<u64, i64>,
+}
+
+impl Eras {
+    /// What to add to the media times of a segment of sequence `era` listed at `start`, whose samples show from
+    /// `first` to `end` (microseconds): the shift the sequence has already, else the one that puts the segment at its
+    /// start, never before where the sequence before it ended. `common` holds the shift the first track to reach each
+    /// sequence chose; a shift within `AGREEING` of it is taken as it, so that tracks on one clock keep it.
+    pub fn shift(&mut self, common: &mut HashMap<u64, i64>, era: u64, start: i64, (first, end): (i64, i64)) -> i64 {
+        let shift = match self.shifts.get(&era) {
+            Some(&shift) => shift,
+            None => {
+                let floor = era.checked_sub(1).and_then(|before| self.ends.get(&before)).map(|&ended| ended.saturating_sub(first));
+                let own = start.saturating_sub(first).max(floor.unwrap_or(i64::MIN));
+                let shift = match common.get(&era) {
+                    Some(&shared) if shared.abs_diff(own) <= AGREEING as u64 && floor.is_none_or(|f| shared >= f) => shared,
+                    Some(_) => own,
+                    None => *common.entry(era).or_insert(own),
+                };
+                self.shifts.insert(era, shift);
+                shift
+            }
+        };
+        let ended = self.ends.entry(era).or_insert(i64::MIN);
+        *ended = (*ended).max(end.saturating_add(shift));
+        shift
+    }
+}
+
 /// The media playlists a decoded stream follows as one manifest: a period for each run of segments under one
 /// `EXT-X-MAP`, each playlist a set of one representation named by its address.
 pub(super) fn manifest(followed: &[(Followed, Playlist)]) -> Mpd {

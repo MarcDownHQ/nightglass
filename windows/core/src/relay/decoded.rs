@@ -21,7 +21,7 @@ use super::dash::{ByteRange, Source};
 use super::matroska::{self, Index, Track};
 use super::protected::Protection;
 use super::pull::{Kind, Mpd, Seg};
-use super::pull_hls::{self, Followed};
+use super::pull_hls::{self, Eras, Followed};
 use super::{Session, lock};
 use crate::{Http, IptvError, Result};
 
@@ -257,6 +257,8 @@ struct Shared {
     listing: Listing,
     /// Where timestamp 0 lies, in the microseconds samples are timed in.
     origin: i64,
+    /// The shift the first track to reach each HLS discontinuity sequence chose.
+    eras: Mutex<HashMap<u64, i64>>,
     /// Why the stream stopped, when a task failed.
     failure: Mutex<Option<String>>,
 }
@@ -436,6 +438,9 @@ struct Video {
     /// After a refusal or a gap, samples wait for the next keyframe.
     keyframe_wanted: bool,
     refused: u32,
+    eras: Eras,
+    /// The discontinuity sequence of the last segment, none before the first.
+    discontinuity: Option<u64>,
 }
 
 impl Video {
@@ -448,12 +453,17 @@ impl Video {
                 next = self.walker.next() => next,
             };
             let Some((seg, init)) = next else { break };
-            if init != self.media.url
-                && let Err(e) = self.switch(init).await
-            {
-                self.shared.fail(e.to_string());
-                return self;
+            let spliced = self.discontinuity.is_some() && seg.discontinuity != self.discontinuity;
+            if init != self.media.url || spliced {
+                if !self.drain(&out, &stop).await {
+                    return self;
+                }
+                if let Err(e) = self.switch(init).await {
+                    self.shared.fail(e.to_string());
+                    return self;
+                }
             }
+            self.discontinuity = seg.discontinuity;
             let body = tokio::select! {
                 biased;
                 () = stop.wait() => return self,
@@ -488,11 +498,16 @@ impl Video {
         !stop.stopped()
     }
 
-    /// Another period's init segment: a new decoder when the stream's configuration changed.
+    /// Another period's init segment or another discontinuity sequence: a new decoder when the stream's
+    /// configuration changed, the same one emptied otherwise.
     async fn switch(&mut self, init: Option<Source>) -> Result<()> {
-        self.media = media(&self.shared, init, b"vide").await?;
+        if init != self.media.url {
+            self.media = media(&self.shared, init, b"vide").await?;
+        }
         let (config, annex_b) = video_config(&self.media)?;
-        if config != self.config {
+        if config == self.config {
+            self.decoder.reset().await.map_err(drm_error)?;
+        } else {
             self.decoder = self.shared.protection.cdm().open_decoder(config.clone()).await.map_err(drm_error)?;
             self.config = config;
         }
@@ -508,6 +523,7 @@ impl Video {
         let protected: HashMap<usize, &Sample> = segment.encrypted.iter().map(|e| (e.offset, &e.sample)).collect();
         let (track, annex_b) = (self.media.track, self.annex_b.clone());
         let timescale = self.media.init.track(track).map_or(1, |t| t.timescale);
+        let shift = shift(&self.shared.eras, &mut self.eras, seg, span(seg, &segment, track, timescale));
         for timed in segment.samples.iter().filter(|t| t.track == track) {
             if stop.stopped() {
                 return Ok(false);
@@ -522,7 +538,7 @@ impl Video {
                 Some(annex_b) => annex_b.convert(raw, timed.sync, sample.as_mut()).map_err(drm_error)?,
                 None => raw.to_vec(),
             };
-            let pts = seg.clock.sample(i128::from(timed.decode) + i128::from(timed.composition), timescale) - self.shared.origin;
+            let pts = seg.clock.sample(i128::from(timed.decode) + i128::from(timed.composition), timescale) + shift - self.shared.origin;
             match self.decode(sample, data, pts, stop).await {
                 Ok(Some(frame)) => {
                     self.refused = 0;
@@ -570,6 +586,7 @@ struct Audio {
     shared: Arc<Shared>,
     walker: Walker,
     media: Media,
+    eras: Eras,
 }
 
 impl Audio {
@@ -612,13 +629,14 @@ impl Audio {
         }
     }
 
-    async fn segment(&self, seg: &Seg, body: &mut [u8]) -> Result<Vec<Packet>> {
+    async fn segment(&mut self, seg: &Seg, body: &mut [u8]) -> Result<Vec<Packet>> {
         let segment = Segment::parse(body, &self.media.init, 0).map_err(drm_error)?;
         self.shared.protection.license_new(&segment, &self.media.init).await?;
         nightglass_drm::cenc::clear_segment(body, &segment, &**self.shared.protection.cdm()).await.map_err(drm_error)?;
         let timescale = self.media.init.track(self.media.track).map_or(1, |t| t.timescale);
+        let shift = shift(&self.shared.eras, &mut self.eras, seg, span(seg, &segment, self.media.track, timescale));
         let packets = segment.samples.iter().filter(|t| t.track == self.media.track).map(|timed| Packet {
-            pts: seg.clock.sample(i128::from(timed.decode) + i128::from(timed.composition), timescale) - self.shared.origin,
+            pts: seg.clock.sample(i128::from(timed.decode) + i128::from(timed.composition), timescale) + shift - self.shared.origin,
             data: body[timed.offset..timed.offset + timed.size].to_vec(),
             picture: None,
         });
@@ -757,7 +775,7 @@ impl Pipeline {
             if let Err(e) = video.decoder.reset().await {
                 shared.fail(e.to_string());
             }
-            (video.walker.last, video.keyframe_wanted, video.refused) = (at - 1001, true, 0);
+            (video.walker.last, video.keyframe_wanted, video.refused, video.discontinuity) = (at - 1001, true, 0, None);
             for sound in &mut audio {
                 let segments = sound.walker.choice.segments(&sound.walker.mpd.borrow());
                 let start = segments.iter().rev().find(|(s, _)| s.start <= at).or(segments.first()).map_or(at, |(s, _)| s.start);
@@ -768,14 +786,31 @@ impl Pipeline {
     }
 }
 
-/// When the first picture of `segment` shows, in the microseconds its samples are timed in.
-async fn earliest(shared: &Shared, (seg, init): &(Seg, Option<Source>)) -> Result<i64> {
+/// The earliest and the latest a sample of `track` in `segment` shows, in the microseconds `seg`'s clock gives.
+fn span(seg: &Seg, segment: &Segment, track: u32, timescale: u32) -> Option<(i64, i64)> {
+    let times = segment.samples.iter().filter(|t| t.track == track).map(|t| {
+        let at = i128::from(t.decode) + i128::from(t.composition);
+        (seg.clock.sample(at, timescale), seg.clock.sample(at + i128::from(t.duration), timescale))
+    });
+    times.fold(None, |span, (from, to)| Some(span.map_or((from, to), |(first, end): (i64, i64)| (first.min(from), end.max(to)))))
+}
+
+/// What to add to the times of `seg`'s samples, showing over `span`, to put them on their playlist's timeline.
+fn shift(common: &Mutex<HashMap<u64, i64>>, eras: &mut Eras, seg: &Seg, span: Option<(i64, i64)>) -> i64 {
+    match (seg.discontinuity, span) {
+        (Some(era), Some(span)) => eras.shift(&mut lock(common), era, seg.start, span),
+        _ => 0,
+    }
+}
+
+/// When the pictures of `segment` show, from the first to the end of the last, in the microseconds its samples are
+/// timed in.
+async fn earliest(shared: &Shared, (seg, init): &(Seg, Option<Source>)) -> Result<(i64, i64)> {
     let media = media(shared, init.clone(), b"vide").await?;
     let body = fetch_segment(shared, seg).await.ok_or_else(|| IptvError::BadResponse(format!("{}: unavailable", seg.url)))?;
     let segment = Segment::parse(&body, &media.init, 0).map_err(drm_error)?;
     let timescale = media.init.track(media.track).map_or(1, |t| t.timescale);
-    let first = segment.samples.iter().filter(|t| t.track == media.track).map(|t| i128::from(t.decode) + i128::from(t.composition)).min();
-    first.map(|time| seg.clock.sample(time, timescale)).ok_or_else(|| drm_error(DrmError::Malformed(format!("{}: no video sample", seg.url))))
+    span(seg, &segment, media.track, timescale).ok_or_else(|| drm_error(DrmError::Malformed(format!("{}: no video sample", seg.url))))
 }
 
 /// The stream at `address` decoded through the CDM, at most `cap` pixels high: the address mpv opens it at.
@@ -792,7 +827,7 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
             Listing::Hls(followed, Mutex::default())
         }
     };
-    let mut shared = Shared { session, http, protection, listing, origin: 0, failure: Mutex::default() };
+    let mut shared = Shared { session, http, protection, listing, origin: 0, eras: Mutex::default(), failure: Mutex::default() };
     let mpd = shared.mpd().await?;
     let period = mpd.periods.iter().rev().find(|p| p.sets.iter().any(|s| s.kind == Kind::Video && s.reps.iter().any(|r| !r.segments.is_empty())));
     let Some(period) = period else { return Err(drm_error(DrmError::Unsupported("a stream whose video Widevine decodes, not addressed by SegmentTemplate".into()))) };
@@ -811,9 +846,13 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
         duration: segments.last().map_or(0, |(s, _)| s.start + s.duration - begin).max(0) as u64,
         cues: cues.iter().map(|c| (c - begin).max(0) as u64).collect(),
     });
+    let mut video_eras = Eras::default();
     shared.origin = match shared.listing {
         Listing::Dash(_) => segments[first].0.start,
-        Listing::Hls(..) => earliest(&shared, &segments[first]).await?,
+        Listing::Hls(..) => {
+            let span = earliest(&shared, &segments[first]).await?;
+            span.0 + shift(&shared.eras, &mut video_eras, &segments[first].0, Some(span))
+        }
     };
     log::info!("relay: decoded stream: {} ({}p, {:?}, {}) through the CDM's decoder", rep.id, rep.height, config.codec, config.format);
 
@@ -847,13 +886,13 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
     let (mpd_sender, mpd_receiver) = watch::channel(Arc::new(mpd));
     let mut refreshing = JoinSet::new();
     let walker = |choice: Choice, last: i64| Walker { choice, last, mpd: mpd_receiver.clone() };
-    let video = Video { shared: shared.clone(), walker: walker(video_choice, begin - 1001), media: video_media, config, annex_b, decoder, keyframe_wanted: true, refused: 0 };
+    let video = Video { shared: shared.clone(), walker: walker(video_choice, begin - 1001), media: video_media, config, annex_b, decoder, keyframe_wanted: true, refused: 0, eras: video_eras, discontinuity: None };
     let mut sounds = Vec::new();
     let mut audio_tracks = Vec::new();
     for (choice, media, track) in audio {
         let segments = choice.segments(&mpd_receiver.borrow());
         let start = segments.iter().rev().find(|(s, _)| s.start <= begin).or(segments.first()).map_or(begin, |(s, _)| s.start);
-        sounds.push(Audio { shared: shared.clone(), walker: walker(choice, start - 1001), media });
+        sounds.push(Audio { shared: shared.clone(), walker: walker(choice, start - 1001), media, eras: Eras::default() });
         audio_tracks.push(track);
     }
     let every = mpd_receiver.borrow().refresh.map_or(Duration::from_secs(2), |r| Duration::from_micros(r.clamp(1_000_000, 10_000_000) as u64));
