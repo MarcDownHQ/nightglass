@@ -1,5 +1,6 @@
 //! Sources hold provider passwords: the whole list lives in one file encrypted for the current user
-//! (DPAPI on Windows; on macOS with a key kept in the login keychain), never in plain text.
+//! (DPAPI on Windows; with a key kept in the login keychain on macOS, in the desktop's keyring on Linux), never in
+//! plain text.
 
 use std::path::{Path, PathBuf};
 
@@ -21,20 +22,31 @@ pub fn file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join(format!("{account}.bin")))
 }
 
-pub fn load(path: &Path) -> Vec<Source> {
-    let Ok(sealed) = std::fs::read(path) else { return Vec::new() };
-    match protect(&sealed, false).map(|json| serde_json::from_slice(&json)) {
-        Ok(Ok(sources)) => sources,
-        Ok(Err(e)) => {
-            log::error!("{}: {e}", path.display());
-            Vec::new()
-        }
-        Err(e) => {
-            log::error!("{}: {e}", path.display());
-            Vec::new()
-        }
+/// Without the key (keyring locked or not running yet), fails and leaves the file alone; a file the key cannot open
+/// is moved aside.
+pub fn load(path: &Path) -> Result<Vec<Source>, String> {
+    let Ok(sealed) = std::fs::read(path) else { return Ok(Vec::new()) };
+    key_ready()?;
+    let error = match protect(&sealed, false).map(|json| serde_json::from_slice(&json)) {
+        Ok(Ok(sources)) => return Ok(sources),
+        Ok(Err(e)) => e.to_string(),
+        Err(e) => e,
+    };
+    let aside = path.with_extension(format!("unreadable-{}.bin", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())));
+    log::error!("{}: {error}, kept as {}", path.display(), aside.display());
+    if let Err(e) = std::fs::rename(path, &aside) {
+        log::error!("{}: {e}", aside.display());
     }
+    Ok(Vec::new())
 }
+
+#[cfg(windows)]
+fn key_ready() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(unix)]
+use keychain::ready as key_ready;
 
 pub fn save(path: &Path, sources: &[Source]) -> Result<(), String> {
     let json = serde_json::to_vec(sources).map_err(|e| e.to_string())?;
@@ -50,8 +62,8 @@ pub fn save(path: &Path, sources: &[Source]) -> Result<(), String> {
 /// The file holds the passwords in clear: the UI says so before it asks where to save.
 #[tauri::command]
 pub fn settings_export(app: AppHandle, path: PathBuf, prefs: serde_json::Value) -> Result<(), String> {
-    let sources = load(&file(&app)?);
-    let doc = serde_json::json!({ "app": "Nightglass", "version": 1, "sources": sources, "prefs": prefs });
+    let sources = load(&file(&app)?)?;
+    let doc = serde_json::json!({ "app": "Nightglass", "version": 2, "sources": sources, "prefs": prefs });
     let json = serde_json::to_vec_pretty(&doc).map_err(|e| e.to_string())?;
     std::fs::write(&path, json).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -89,27 +101,29 @@ pub fn protect(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub use keychain::protect;
 
-#[cfg(target_os = "android")]
-pub use sandbox::protect;
-
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 mod keychain {
     use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
     use ring::rand::{SecureRandom, SystemRandom};
-    #[cfg(not(debug_assertions))]
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
     use security_framework::passwords::{get_generic_password, set_generic_password};
 
+    #[cfg(not(target_os = "android"))]
     const SERVICE: &str = "com.marcdownhq.nightglass";
-    #[cfg(not(debug_assertions))]
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
     const ACCOUNT: &str = "data-key";
-    #[cfg(not(debug_assertions))]
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
     const NOT_FOUND: i32 = -25300; // errSecItemNotFound
 
     /// Read once per launch: each keychain read may ask the user.
     static KEY: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+
+    pub fn ready() -> Result<(), String> {
+        key().map(|_| ())
+    }
 
     fn key() -> Result<LessSafeKey, String> {
         let bytes = match KEY.get() {
@@ -130,7 +144,7 @@ mod keychain {
     }
 
     /// The user's data key, made on first use. Any other keychain error (access denied…) fails rather than replace it.
-    #[cfg(not(debug_assertions))]
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
     fn stored_key() -> Result<Vec<u8>, String> {
         match get_generic_password(SERVICE, ACCOUNT) {
             Ok(bytes) => Ok(bytes),
@@ -145,7 +159,7 @@ mod keychain {
 
     /// Dev builds: every rebuild is a new unsigned binary to the keychain, which would ask for the password each
     /// time; the key lives instead in a file only the user can read, apart from a release build's data.
-    #[cfg(debug_assertions)]
+    #[cfg(all(target_os = "macos", debug_assertions))]
     fn stored_key() -> Result<Vec<u8>, String> {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
@@ -157,6 +171,41 @@ mod keychain {
         }
         let bytes = new_key()?;
         std::fs::create_dir_all(path.parent().expect("key dir")).map_err(|e| e.to_string())?;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        file.write_all(&bytes).map_err(|e| e.to_string())?;
+        Ok(bytes)
+    }
+
+    /// The user's data key in the desktop's keyring (Secret Service: GNOME Keyring, KWallet…), made on first use.
+    /// Any other error (no keyring running, access denied…) fails rather than replace it.
+    #[cfg(target_os = "linux")]
+    fn stored_key() -> Result<Vec<u8>, String> {
+        let account = if cfg!(debug_assertions) { "dev-data-key" } else { "data-key" };
+        let entry = keyring::Entry::new(SERVICE, account).map_err(|e| format!("Keyring: {e}"))?;
+        match entry.get_secret() {
+            Ok(bytes) => Ok(bytes),
+            Err(keyring::Error::NoEntry) => {
+                let bytes = new_key()?;
+                entry.set_secret(&bytes).map_err(|e| format!("Keyring: {e}"))?;
+                Ok(bytes)
+            }
+            Err(e) => Err(format!("Keyring: {e}")),
+        }
+    }
+
+    /// Android: the key in a file of the app's private storage, made on first use.
+    #[cfg(target_os = "android")]
+    fn stored_key() -> Result<Vec<u8>, String> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+
+        let dir = super::sandbox::dir().ok_or("No data folder")?;
+        let path = dir.join("data-key");
+        if let Ok(bytes) = std::fs::read(&path) {
+            return Ok(bytes);
+        }
+        let bytes = new_key()?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         file.write_all(&bytes).map_err(|e| e.to_string())?;
         Ok(bytes)
@@ -188,85 +237,32 @@ mod keychain {
 #[cfg(target_os = "android")]
 mod sandbox {
     use std::path::{Path, PathBuf};
-    use std::sync::{Mutex, OnceLock};
-
-    use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
-    use ring::rand::{SecureRandom, SystemRandom};
+    use std::sync::Mutex;
 
     static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
-    static KEY: OnceLock<Vec<u8>> = OnceLock::new();
 
     pub fn set_dir(dir: &Path) {
         *DIR.lock().expect("dir lock") = Some(dir.to_path_buf());
     }
 
-    fn stored_key() -> Result<Vec<u8>, String> {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-
-        let dir = DIR.lock().expect("dir lock").clone().ok_or("No data folder")?;
-        let path = dir.join("data-key");
-        if let Ok(bytes) = std::fs::read(&path) {
-            return Ok(bytes);
-        }
-        let mut bytes = vec![0; 32];
-        SystemRandom::new().fill(&mut bytes).map_err(|_| "No randomness".to_string())?;
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        file.write_all(&bytes).map_err(|e| e.to_string())?;
-        Ok(bytes)
-    }
-
-    fn key() -> Result<LessSafeKey, String> {
-        let bytes = match KEY.get() {
-            Some(bytes) => bytes,
-            None => {
-                let bytes = stored_key()?;
-                KEY.get_or_init(|| bytes)
-            }
-        };
-        let key = UnboundKey::new(&CHACHA20_POLY1305, bytes).map_err(|_| "Bad data key".to_string())?;
-        Ok(LessSafeKey::new(key))
-    }
-
-    /// Encrypts (or decrypts) `data`: a random nonce, then the sealed data.
-    pub fn protect(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
-        let key = key()?;
-        if encrypt {
-            let mut nonce = [0; NONCE_LEN];
-            SystemRandom::new().fill(&mut nonce).map_err(|_| "No randomness".to_string())?;
-            let mut out = data.to_vec();
-            key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut out).map_err(|_| "Encryption failed".to_string())?;
-            return Ok([&nonce[..], &out].concat());
-        }
-        if data.len() < NONCE_LEN {
-            return Err("Truncated data".into());
-        }
-        let (nonce, sealed) = data.split_at(NONCE_LEN);
-        let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| "Bad nonce".to_string())?;
-        let mut buf = sealed.to_vec();
-        let plain = key.open_in_place(nonce, Aad::empty(), &mut buf).map_err(|_| "Decryption failed".to_string())?;
-        Ok(plain.to_vec())
+    pub fn dir() -> Option<PathBuf> {
+        DIR.lock().expect("dir lock").clone()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use nightglass_core::SourceKind;
-
     use super::*;
 
     #[test]
     fn round_trip_is_encrypted() {
         let path = std::env::temp_dir().join(format!("nightglass-test-{}.bin", std::process::id()));
-        let sources = vec![Source::new(
-            "Panel",
-            SourceKind::Xtream { server: "http://panel.test".parse().unwrap(), username: "u".into(), password: "s3cret".into() },
-        )];
+        let config = [("server", "http://panel.test"), ("username", "u"), ("password", "s3cret")].map(|(k, v)| (k.to_string(), v.to_string()));
+        let sources = vec![Source::new("Panel", "xtream", config.into())];
         save(&path, &sources).unwrap();
         let raw = std::fs::read(&path).unwrap();
         assert!(!raw.windows(6).any(|w| w == b"s3cret"));
-        assert_eq!(load(&path), sources);
+        assert_eq!(load(&path).unwrap(), sources);
         std::fs::remove_file(path).unwrap();
     }
 }

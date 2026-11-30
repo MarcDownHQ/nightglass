@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { errorText, promptOf } from './errors';
 import type { Catalog, Source } from './models';
 import { nav, type Section } from './nav.svelte';
 import { player } from './player.svelte';
@@ -6,7 +7,7 @@ import { store } from './store.svelte';
 
 /**
  * Debug-only test hooks, driven by environment variables (the same names as the macOS app):
- * - `NG_SEED`: JSON `[Source]`, ids optional, added like the Sources screen does.
+ * - `NG_SEED`: JSON `[Source]` (`{"name", "provider", "config"}`), ids optional, added like the Sources screen does.
  * - `NG_SECTION`: LIVE / GUIDE / MOVIES / SERIES / SOURCES.
  * - `NG_ACTIVE`: name of the source to show.
  * - `NG_PLAY`: part of a channel name to tune; `NG_EXPAND=1` opens it fullscreen.
@@ -24,7 +25,9 @@ export async function runAutomation() {
         store.add(source, await invoke<Catalog>('catalog', { source, reduced: store.reducedArg }));
         log(`seeded ${source.name}`);
       } catch (e) {
-        log(`seed ${source.name} failed: ${e}`);
+        const prompt = promptOf(e);
+        if (prompt) store.addWaiting(source, prompt);
+        log(`seed ${source.name} failed: ${errorText(e)}`);
       }
     }
   }

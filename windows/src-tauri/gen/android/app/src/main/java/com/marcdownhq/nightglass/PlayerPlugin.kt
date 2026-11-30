@@ -73,6 +73,20 @@ class PlaceArgs {
 }
 
 /**
+ * Run by the remote's Back: "leave" when there is nothing to close (no full-screen player, dialog, film or series page,
+ * search) and the focus is on the menu or the Home screen is shown; otherwise the page gets Escape and "page" comes back.
+ */
+private const val BACK = """(() => {
+  const open = document.querySelector('div.screen, [role=dialog], .detail.tv');
+  const focus = document.activeElement;
+  const items = document.querySelectorAll('nav .item');
+  const home = items.length > 0 && items[0].getAttribute('aria-current') === 'page';
+  if (!open && ((focus && focus.closest('nav')) || home)) return 'leave';
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  return 'page';
+})()"""
+
+/**
  * The video player of the Android TV build. The page was written for mpv: it sends mpv commands and properties and listens
  * to mpv events. This plugin takes the same ones (`play`, `command`, `set`, `place`) and sends the same events back
  * (`property`, `end-file`, `playback-restart`) from a Media3 player drawing into a surface behind the transparent webview.
@@ -107,14 +121,17 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun load(webView: WebView) {
         this.webView = webView
-        // The remote's Back is the page's Escape (close the player, leave a menu); Home leaves the app.
+        // The remote's Back is the page's Escape (close the player, leave a menu, go back from a page). With nothing
+        // left to close, on the menu or the Home screen, it leaves the app for the launcher, the video paused.
         (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    webView.evaluateJavascript(
-                        "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))",
-                        null,
-                    )
+                    webView.evaluateJavascript(BACK) { result ->
+                        if (result == "\"leave\"") {
+                            player?.playWhenReady = false
+                            activity.moveTaskToBack(true)
+                        }
+                    }
                 }
             },
         )

@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { errorText } from './errors';
 import type { LiveItem } from './models';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
@@ -85,10 +86,10 @@ class MultiView {
     const item = this.tiles[index].item;
     if (!rect || !item || !this.pending.delete(index)) return;
     try {
-      const p = await store.playable(item);
+      const p = await store.playable(item, rect[3]);
       await invoke('tile_play', { index, url: p.url, headers: p.headers ?? {}, rect, muted: index !== this.active });
     } catch (e) {
-      this.tiles[index] = { item, loading: false, error: String(e) };
+      this.tiles[index] = { item, loading: false, error: errorText(e) };
     }
   }
 

@@ -1,7 +1,7 @@
 import { t } from './i18n.svelte';
 import { invoke } from '@tauri-apps/api/core';
 import { SvelteSet } from 'svelte/reactivity';
-import { episodeKey, library } from './library.svelte';
+import { episodeKey, episodeLabel, episodeLine, library } from './library.svelte';
 import { categoryKey, categoryLabel, channelKey, fold, groupDuplicates, splitCountry } from './lineup';
 import {
   epgKey,
@@ -11,21 +11,32 @@ import {
   type Info,
   type LiveItem,
   type MovieItem,
+  type Playback,
   type Programme,
+  type Prompt,
+  type ProviderInfo,
   type SeriesItem,
   type Source,
 } from './models';
 import { options } from './options.svelte';
 import { player, type Playable } from './player.svelte';
 import { withoutOverlaps } from './epg';
+import { errorText, promptOf, protectedOff } from './errors';
+import { playPrompt } from './playPrompt.svelte';
 import { ANDROID } from './i18n.svelte';
 import { prefs } from './prefs';
+import { locked, widevine } from './widevine.svelte';
 
 class Store {
+  providers = $state.raw<ProviderInfo[]>([]);
   sources = $state.raw<Source[]>([]);
   catalogs = $state.raw<Record<string, Catalog>>({});
   loading = new SvelteSet<string>();
   errors = $state<Record<string, string>>({});
+  /** Sources whose plugin waits for the user (a sign-in on another device), by id. */
+  prompts = $state<Record<string, Prompt>>({});
+  /** Why the saved sources could not be read (keyring locked…): until the next launch, saving would replace them. */
+  sourcesError = $state<string | null>(null);
   /** Programmes per normalised EPG id, sorted by start. */
   guide = $state.raw<Record<string, Programme[]>>({});
   /** Source the screens show; null means every source. */
@@ -150,7 +161,13 @@ class Store {
 
   async init() {
     setInterval(() => (this.now = Date.now() / 1000), 30_000);
-    this.sources = await invoke<Source[]>('sources_load');
+    [this.providers, this.sources] = await Promise.all([
+      invoke<ProviderInfo[]>('providers'),
+      invoke<Source[]>('sources_load').catch((e) => {
+        this.sourcesError = String(e);
+        return [];
+      }),
+    ]);
     // Last launch's catalogs and guides first, so the screens fill at once; then the network.
     await Promise.all(this.sources.map((s) => this.restore(s)));
     for (const s of this.sources) void this.refresh(s);
@@ -175,7 +192,10 @@ class Store {
         invoke<Catalog | null>('catalog_cached', { id: source.id }),
         invoke<Record<string, Programme[]> | null>('guide_cached', { id: source.id }),
       ]);
-      if (catalog && !this.catalogs[source.id]) this.catalogs = { ...this.catalogs, [source.id]: catalog };
+      if (catalog && !this.catalogs[source.id]) {
+        this.catalogs = { ...this.catalogs, [source.id]: catalog };
+        this.mergeProgrammes(catalog);
+      }
       if (guide) this.mergeGuide(guide);
     } catch (e) {
       console.warn(`cache ${source.name}: ${e}`);
@@ -186,10 +206,17 @@ class Store {
     this.loading.add(source.id);
     delete this.errors[source.id];
     try {
-      this.setCatalog(source, await invoke<Catalog>('catalog', { source, reduced: this.reducedArg }));
+      const catalog = await invoke<Catalog>('catalog', { source, reduced: this.reducedArg });
+      delete this.prompts[source.id];
+      this.setCatalog(source, catalog);
       this.refreshed[source.id] = Date.now();
     } catch (e) {
-      this.errors[source.id] = String(e);
+      const prompt = promptOf(e);
+      if (prompt && this.sources.some((s) => s.id === source.id)) this.prompts[source.id] = prompt;
+      else if (!prompt) {
+        delete this.prompts[source.id];
+        this.errors[source.id] = String(e);
+      }
     } finally {
       this.loading.delete(source.id);
     }
@@ -197,7 +224,15 @@ class Store {
 
   private setCatalog(source: Source, catalog: Catalog) {
     this.catalogs = { ...this.catalogs, [source.id]: catalog };
+    this.mergeProgrammes(catalog);
     if (catalog.epgUrl) void this.loadGuide(source, catalog.epgUrl, catalog.channels);
+  }
+
+  private mergeProgrammes(catalog: Catalog) {
+    if (!catalog.programmes?.length) return;
+    const guide: Record<string, Programme[]> = {};
+    for (const p of catalog.programmes) (guide[epgKey(p.channel)] ??= []).push(p);
+    this.mergeGuide(guide);
   }
 
   /** Downloads the source's guide again: after a channel was matched by hand. */
@@ -232,6 +267,13 @@ class Store {
     this.setCatalog(source, catalog);
   }
 
+  /** A source whose plugin first waits for the user: its catalog comes once the prompt is answered. */
+  addWaiting(source: Source, prompt: Prompt) {
+    this.sources = [...this.sources, source];
+    void this.save();
+    this.prompts[source.id] = prompt;
+  }
+
   /** From a settings file: same ids replace, others are added; then everything reloads. */
   async importSources(list: Source[]) {
     const ids = new Set(list.map((s) => s.id));
@@ -243,6 +285,7 @@ class Store {
     this.sources = this.sources.filter((s) => s.id !== source.id);
     const { [source.id]: _, ...rest } = this.catalogs;
     this.catalogs = rest;
+    delete this.prompts[source.id];
     if (this.activeSource === source.id) this.setActive(null);
     if (player.current?.item?.source.id === source.id) player.stop();
     void invoke('cache_drop', { id: source.id });
@@ -250,6 +293,7 @@ class Store {
   }
 
   private async save() {
+    if (this.sourcesError) return;
     try {
       await invoke('sources_save', { sources: this.sources });
     } catch (e) {
@@ -274,15 +318,26 @@ class Store {
     return list[i].start <= at ? { now: list[i], next: list[i + 1] } : { next: list[i] };
   }
 
-  async playable(item: LiveItem): Promise<Playable> {
+  provider(source: Source): ProviderInfo | undefined {
+    return this.providers.find((p) => p.id === source.provider);
+  }
+
+  /** What a player opens: asked at play time for providers whose links are short-lived (Stalker, plugins). `shown` is
+   * the picture's height on screen, in pixels, when smaller than the player: a multi-view tile. */
+  async playback(source: Source, channel: Channel, shown?: number): Promise<Playback> {
+    if (this.provider(source)?.resolvesStreams) return invoke<Playback>('stream_url', { source, channel, shown: shown ?? null });
+    return { url: channel.stream, headers: channel.headers };
+  }
+
+  async playable(item: LiveItem, shown?: number): Promise<Playable> {
     const { source, channel } = item;
-    const url = 'stalker' in source.kind ? await invoke<string>('stream_url', { source, channel }) : channel.stream;
+    const { url, headers } = await this.playback(source, channel, shown);
     return {
       id: item.id,
       title: channel.name,
       subtitle: this.nowNext(channel).now?.title ?? channel.group ?? '',
       url,
-      headers: channel.headers,
+      headers,
       live: true,
       number: channel.number ?? undefined,
       item,
@@ -292,69 +347,127 @@ class Store {
 
   /** A past programme of a channel whose server keeps them, played like a film. */
   async playReplay(item: LiveItem, p: Programme) {
+    const id = `replay:${item.id}:${p.start}`;
+    const again = () => this.playReplay(item, p);
+    if (locked(item.channel)) return widevine.blocked(p.title, again);
+    const token = playPrompt.starting(id);
     try {
-      const url = await invoke<string>('catchup_url', { source: item.source, channel: item.channel, start: p.start, end: p.end });
+      const { url, headers, chapters } = await invoke<Playback>('catchup_url', { source: item.source, channel: item.channel, start: p.start, end: p.end });
+      if (!playPrompt.wanted(token)) return;
+      playPrompt.done(id);
       player.play({
-        id: `replay:${item.id}:${p.start}`,
+        id,
         title: p.title,
         subtitle: t('{channel} · replay', { channel: item.channel.name }),
         url,
-        headers: item.channel.headers,
+        headers,
         live: false,
+        chapters,
       });
       void player.expand();
     } catch (e) {
-      player.notify(t('Replay unavailable: {error}', { error: String(e) }));
+      if (playPrompt.wanted(token)) this.unavailable(e, (error) => t('Replay unavailable: {error}', { error }), id, p.title, again);
     }
   }
 
   /** Whether `p` can be replayed: the channel keeps past programmes and `p` started within that window. */
   canReplay(item: LiveItem, p: Programme): boolean {
-    const days = item.channel.catchupDays;
-    return !!days && p.start <= this.now && p.start > this.now - days * 86_400;
+    const seconds = item.channel.catchupWindow;
+    return !!seconds && p.start <= this.now && p.start > this.now - seconds;
+  }
+
+  /** The last movie or episode asked for: an answer to an earlier one comes too late. */
+  private vodRequest = 0;
+
+  /** Whether an answer still matters: nothing else was asked for or started playing meanwhile. */
+  private stillWanted(request: number, playing: Playable | null): boolean {
+    return request === this.vodRequest && player.current === playing;
+  }
+
+  /** A movie's or an episode's playback, from its provider (which checks a stored link); null once said why not, or when overtaken. */
+  private async vod(ask: () => Promise<Playback>, key: string, title: string, again: () => Promise<void>): Promise<Playback | null> {
+    const request = ++this.vodRequest;
+    const playing = player.current;
+    const token = playPrompt.starting(key);
+    const wanted = () => this.stillWanted(request, playing) && playPrompt.wanted(token);
+    try {
+      const playback = await ask();
+      if (!wanted()) return null;
+      playPrompt.done(key);
+      return playback;
+    } catch (e) {
+      if (wanted()) this.unavailable(e, (error) => t('Playback unavailable: {error}', { error }), key, title, again);
+      return null;
+    }
+  }
+
+  /**
+   * Why `key` can't play. A plugin waiting for the user keeps its prompt on screen and tries `again` until it plays;
+   * an encrypted stream offers to turn protected content on and play `again`.
+   */
+  private unavailable(e: unknown, said: (error: string) => string, key: string, title: string, again: () => Promise<void>) {
+    const prompt = promptOf(e);
+    if (prompt) return playPrompt.show(key, title, prompt, again);
+    playPrompt.done(key);
+    if (protectedOff(e)) widevine.blocked(title, again);
+    else player.notify(said(String(e)));
   }
 
   /** From where it was left, unless `fromStart`. */
-  playMovie({ id, movie }: MovieItem, fromStart = false) {
+  async playMovie(item: MovieItem, fromStart = false) {
+    const { id, source, movie } = item;
+    const again = () => this.playMovie(item, fromStart);
+    if (locked(movie)) return widevine.blocked(movie.name, again);
+    const playback = await this.vod(() => invoke<Playback>('movie_url', { source, movie }), id, movie.name, again);
+    if (!playback) return;
     const resume = { kind: 'movie' as const, id };
     player.play({
       id,
       title: movie.name,
       subtitle: movie.group ?? '',
-      url: movie.stream,
+      url: playback.url,
+      headers: playback.headers,
       live: false,
       start: fromStart ? 0 : library.startAt(id),
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
+      chapters: playback.chapters,
     });
     void player.expand();
   }
 
   /** `list` is the series' episodes, for the next one; asked for when missing (the Continue row). */
   async playEpisode(item: SeriesItem, e: Episode, list?: Episode[], fromStart = false) {
+    const again = () => this.playEpisode(item, e, list, fromStart);
+    if (locked(e)) return widevine.blocked(e.title, again);
     let episodes = list;
     if (!episodes) {
       try {
         episodes = await this.episodes(item);
       } catch (err) {
-        console.warn(`episodes ${item.series.name}: ${err}`);
+        console.warn(`episodes ${item.series.name}: ${errorText(err)}`);
       }
     }
     const id = episodeKey(item.id, e);
     const resume = { kind: 'episode' as const, series: item.id, episode: e };
     const i = episodes?.findIndex((x) => x.id === e.id) ?? -1;
     const next = i >= 0 ? episodes?.[i + 1] : undefined;
+    const { source, series } = item;
+    const playback = await this.vod(() => invoke<Playback>('episode_url', { source, series, episode: e }), id, e.title, again);
+    if (!playback) return;
     player.play({
       id,
       title: e.title,
-      subtitle: `${item.series.name} · S${e.season}E${e.number}`,
-      url: e.stream,
+      subtitle: [item.series.name, episodeLabel(e)].filter(Boolean).join(' · '),
+      url: playback.url,
+      headers: playback.headers,
       live: false,
       start: fromStart ? 0 : library.startAt(id),
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
       next: next && {
-        title: `S${next.season}E${next.number} · ${next.title}`,
+        title: episodeLine(next),
         play: () => void this.playEpisode(item, next, episodes),
       },
+      chapters: playback.chapters,
     });
     void player.expand();
   }
@@ -412,14 +525,29 @@ class Store {
   private tunedAt = 0;
 
   async tune(item: LiveItem) {
+    if (locked(item.channel)) return widevine.blocked(item.channel.name, () => this.tune(item));
     const previous = player.current?.item;
     if (previous && this.tunedAt) library.watched(previous.id, (Date.now() - this.tunedAt) / 1000);
     this.tunedAt = Date.now();
     library.tuned(item.id);
+    await this.startLive(item);
+  }
+
+  /** The channel's stream, played; a plugin waiting for the user keeps its prompt on screen and this is tried again. */
+  private async startLive(item: LiveItem): Promise<void> {
+    const token = playPrompt.starting(item.id);
     try {
-      player.play(await this.playable(item));
+      const playable = await this.playable(item);
+      if (!playPrompt.wanted(token)) return;
+      playPrompt.done(item.id);
+      player.play(playable);
     } catch (e) {
-      player.error = String(e);
+      if (!playPrompt.wanted(token)) return;
+      const prompt = promptOf(e);
+      if (prompt) return playPrompt.show(item.id, item.channel.name, prompt, () => this.startLive(item));
+      playPrompt.done(item.id);
+      if (protectedOff(e)) widevine.blocked(item.channel.name, () => this.tune(item));
+      else player.error = String(e);
     }
   }
 }

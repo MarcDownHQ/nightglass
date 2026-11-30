@@ -2,7 +2,9 @@
   import { plural, t } from './i18n.svelte';
   import AddSource from './AddSource.svelte';
   import HudPanel from './HudPanel.svelte';
-  import { kindLabel, type Source } from './models';
+  import Plugins from './Plugins.svelte';
+  import SignInPrompt from './SignInPrompt.svelte';
+  import type { Source } from './models';
   import { store } from './store.svelte';
   import Tag from './Tag.svelte';
   import { friendly } from './errors';
@@ -39,9 +41,11 @@
 <div class="sources">
   <HudPanel caption={t('Sources')} trailing={String(store.sources.length)}>
     <div class="rows">
-      {#if !store.sources.length}<p class="empty">{t('No source yet.')}</p>{/if}
+      {#if store.sourcesError}
+        <p class="empty unreadable" title={store.sourcesError}>{t('Saved sources could not be read; changes are not saved until the next launch.')}</p>
+      {:else if !store.sources.length}<p class="empty">{t('No source yet.')}</p>{/if}
       {#each store.sources as s (s.id)}
-        {@const kind = kindLabel(s.kind)}
+        {@const kind = store.provider(s)?.name ?? s.provider}
         {@const cat = store.catalogs[s.id]}
         <div
           class="row"
@@ -55,7 +59,9 @@
           <span class="kind"><Tag text={kind} color={neon(kind)} /></span>
           <div class="text">
             <b>{s.name}</b>
-            {#if store.loading.has(s.id)}
+            {#if store.prompts[s.id]}
+              <SignInPrompt prompt={store.prompts[s.id]} busy={store.loading.has(s.id)} retry={() => void store.refresh(s)} />
+            {:else if store.loading.has(s.id)}
               <small class="busy">{t('Loading…')}</small>
             {:else if store.errors[s.id]}
               <small class="error" title={store.errors[s.id]}>{friendly(store.errors[s.id])}</small>
@@ -103,6 +109,7 @@
       >
       <button onclick={importSettings} title={t('From a file exported on this computer or another')}><span class="icon">&#xE8B5;</span> {t('Import settings…')}</button>
     </div>
+    <Plugins />
   </div>
 </div>
 
@@ -162,6 +169,9 @@
     font-size: 15px;
     color: var(--dim);
   }
+  .unreadable {
+    color: var(--live);
+  }
   .row {
     position: relative;
     display: flex;
@@ -187,7 +197,7 @@
     border-radius: 2px;
     background: var(--magenta);
   }
-  /* One width for M3U, Xtream and Stalker, so the names line up. */
+  /* One width for every source type, so the names line up. */
   .kind {
     flex: none;
     width: 58px;

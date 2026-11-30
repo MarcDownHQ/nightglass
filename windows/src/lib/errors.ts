@@ -1,9 +1,14 @@
 import { t } from './i18n.svelte';
+import type { Prompt } from './models';
+
 /**
  * What went wrong, said for the user: the raw message from the server, mpv or the network becomes
  * a cause and something to try. Unknown messages pass through unchanged.
  */
 const RULES: [RegExp, string][] = [
+  [/^missing or invalid setting/i, 'A setting of this source is missing or invalid: add it again.'],
+  [/^no provider .* is installed/i, 'This source comes from a plugin that isn’t installed any more.'],
+  [/^the plugin failed/i, 'The plugin of this source failed: try again, or update the plugin.'],
   [/^invalid (url|path)/i, 'This address isn’t valid: it starts with http:// or https://, or it is the path of a file.'],
   [/identifiants refus|refused the credentials|auth.*fail|invalid credentials/i, 'The provider refused the username or password.'],
   [/\b(401|403|458|509)\b|forbidden|too many connections|max.?connections/i, 'The provider refused access: the account may have expired, or too many devices are watching at once.'],
@@ -20,4 +25,26 @@ export function friendly(raw: string): string {
   const message = raw.replace(/^Error:\s*/, '');
   const known = RULES.find(([pattern]) => pattern.test(message))?.[1];
   return known ? t(known) : message;
+}
+
+/** The prompt a command failed with, when a plugin waits for the user rather than failing. */
+export function promptOf(e: unknown): Prompt | null {
+  return typeof e === 'object' && e !== null && 'prompt' in e ? (e as { prompt: Prompt }).prompt : null;
+}
+
+/** A prompt in one line: what to do, where, and the code to enter. */
+export function promptLine(p: Prompt): string {
+  return [p.message, p.url, p.code && t('code {code}', { code: p.code })].filter(Boolean).join(' · ');
+}
+
+/** Whether a command failed on an encrypted stream while protected content is off. */
+export function protectedOff(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && (e as { protected?: unknown }).protected === 'off';
+}
+
+/** A command's error as text. */
+export function errorText(e: unknown): string {
+  if (protectedOff(e)) return t('This stream is protected: turn on protected content in Settings.');
+  const prompt = promptOf(e);
+  return prompt ? promptLine(prompt) : String(e);
 }

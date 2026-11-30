@@ -1,6 +1,8 @@
 #[cfg(mobile)]
 mod android;
 mod cache;
+#[cfg(target_os = "linux")]
+mod host_linux;
 #[cfg(target_os = "macos")]
 mod host_macos;
 #[cfg(desktop)]
@@ -8,17 +10,22 @@ mod mpv;
 mod sources;
 #[cfg(desktop)]
 mod tiles;
+mod widevine;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(desktop)]
 use mpv::Mpv;
-use nightglass_core::{Catalog, Channel, Episode, Http, Info, Movie, Programme, Series, Source, xmltv};
+use nightglass_core::{Catalog, Channel, Chapter, Episode, Http, Info, IptvError, Movie, Playback, Programme, Prompt, Provider, ProviderInfo, Providers, RelayServer, Series, Source, chapters_in_order, xmltv};
+use nightglass_plugin_host::PluginStatus;
+use tauri::async_runtime::RwLock;
+use tauri::{AppHandle, Manager, State};
 #[cfg(desktop)]
 use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder, WindowEvent};
-use tauri::{AppHandle, Manager, State};
 use url::Url;
+use widevine::Widevine;
 
 // Multi-view needs several decoders drawing into windows of their own: not on a TV. The commands exist so the page's calls resolve.
 #[cfg(mobile)]
@@ -43,7 +50,8 @@ mod tiles {
     pub fn tiles_mode() {}
 }
 
-/// A window's native handle, the parent of video windows: its HWND, or its content NSView on macOS.
+/// A window's native handle, the parent of video windows: its HWND, its content NSView on macOS, or its video
+/// layer on Linux.
 #[cfg(desktop)]
 macro_rules! native {
     ($window:expr) => {{
@@ -51,6 +59,8 @@ macro_rules! native {
         let handle = $window.hwnd().map(|h| h.0 as isize);
         #[cfg(target_os = "macos")]
         let handle = $window.ns_view().map(|v| v as isize);
+        #[cfg(target_os = "linux")]
+        let handle = $window.default_vbox().and_then(|b| mpv::video_layer(&b).ok_or(tauri::Error::WindowNotFound));
         handle
     }};
 }
@@ -66,15 +76,14 @@ pub struct MainWindow(pub isize);
 /// How far back the guide keeps programmes: the replay window of most Xtream servers.
 const PAST: i64 = 3 * 86_400;
 
-// mpv commands run off the main thread (`async`): on macOS, mpv's video output waits on the main thread, which would deadlock.
+// mpv commands run off the main thread (`async`): on macOS and Linux, mpv's video output waits on the main thread, which would deadlock.
 #[cfg(desktop)]
 #[tauri::command(async)]
 /// `options` are per-file mpv options, such as `start=93,sid=no`: they don't stick to the next file.
 fn mpv_play(mpv: State<'_, Mpv>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
-    // M3U playlists may ask for a user agent and a referrer per channel (`#EXTVLCOPT`).
-    mpv.set("user-agent", headers.get("User-Agent").map_or("libmpv", String::as_str))?;
-    mpv.set("referrer", headers.get("Referer").map_or("", String::as_str))?;
-    let options = options.as_deref().unwrap_or("");
+    mpv.headers(&headers)?;
+    let options = mpv::with_decoded_options(&url, options.as_deref().unwrap_or(""), false);
+    let options = options.as_str();
     // mpv before 0.38 (the macOS build is 0.36) has no index argument: options come third there.
     mpv.command(&["loadfile", &url, "replace", "-1", options]).or_else(|_| mpv.command(&["loadfile", &url, "replace", options]))
 }
@@ -109,8 +118,26 @@ async fn pip_open(app: AppHandle) -> Result<(), String> {
     if app.get_webview_window("pip").is_some() {
         return Ok(());
     }
+    // Linux: the window gets its video, and with it its GL context, before GTK first paints it. Otherwise WebKit's
+    // first GL draw lands in the middle of a software-drawn frame, which compositors with explicit sync reject.
+    #[cfg(target_os = "linux")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = app.clone();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(open_pip(&handle));
+        })
+        .map_err(|e| e.to_string())?;
+        rx.recv().map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    open_pip(&app)
+}
+
+#[cfg(desktop)]
+fn open_pip(app: &AppHandle) -> Result<(), String> {
     let (w, h) = (480.0, 270.0);
-    let mut builder = WebviewWindowBuilder::new(&app, "pip", WebviewUrl::App("index.html".into()))
+    let mut builder = WebviewWindowBuilder::new(app, "pip", WebviewUrl::App("index.html".into()))
         .title("Nightglass")
         .inner_size(w, h)
         .min_inner_size(240.0, 135.0)
@@ -144,9 +171,44 @@ async fn pip_close(app: AppHandle) -> Result<(), String> {
 #[cfg(mobile)]
 use android::{mpv_command, mpv_play, mpv_set, pip_close, pip_open, video_place};
 
+/// Write-locked while the plugins load, so commands wait for them rather than miss them.
+struct Registry {
+    dir: std::path::PathBuf,
+    loaded: Arc<RwLock<Loaded>>,
+}
+
+struct Loaded {
+    providers: Providers,
+    plugins: Vec<PluginStatus>,
+}
+
+impl Registry {
+    async fn get(&self, id: &str) -> Result<Arc<dyn Provider>, String> {
+        self.loaded.read().await.providers.get(id).cloned().map_err(|e| e.to_string())
+    }
+}
+
+/// The plugins folder and what became of each file in it at launch.
+#[derive(serde::Serialize)]
+struct Plugins {
+    dir: std::path::PathBuf,
+    plugins: Vec<PluginStatus>,
+}
+
+#[tauri::command]
+async fn plugins(registry: State<'_, Registry>) -> Result<Plugins, String> {
+    Ok(Plugins { dir: registry.dir.clone(), plugins: registry.loaded.read().await.plugins.clone() })
+}
+
+/// The source types the add form offers, and what each one asks for.
+#[tauri::command]
+async fn providers(registry: State<'_, Registry>) -> Result<Vec<ProviderInfo>, String> {
+    Ok(registry.loaded.read().await.providers.infos())
+}
+
 #[tauri::command]
 fn sources_load(app: AppHandle) -> Result<Vec<Source>, String> {
-    Ok(sources::load(&sources::file(&app)?))
+    sources::load(&sources::file(&app)?)
 }
 
 #[tauri::command]
@@ -154,11 +216,41 @@ fn sources_save(app: AppHandle, sources: Vec<Source>) -> Result<(), String> {
     sources::save(&sources::file(&app)?, &sources)
 }
 
+/// A command's error as the page gets it: a message, `{ prompt }` when a plugin waits for the user, or
+/// `{ protected: "off" }` when an encrypted stream waits for protected content to be allowed.
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum Failure {
+    Message(String),
+    ActionRequired { prompt: Box<Prompt> },
+    ProtectedOff { protected: &'static str },
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Failure::Message(message)
+    }
+}
+
+impl From<IptvError> for Failure {
+    fn from(e: IptvError) -> Self {
+        match e {
+            IptvError::ActionRequired(prompt) => Failure::ActionRequired { prompt },
+            e => Failure::Message(e.to_string()),
+        }
+    }
+}
+
 // shortcut: whole catalogs cross the IPC bridge as JSON; page them from Rust if a provider's tens of thousands of entries get slow.
 #[tauri::command]
-async fn catalog(app: AppHandle, http: State<'_, Http>, source: Source, reduced: Option<bool>) -> Result<Catalog, String> {
-    let client = reduced.map_or(source.client(&http), |on| source.client(&http).reduced(on));
-    let catalog = client.catalog().await.map_err(|e| e.to_string())?;
+/// `reduced` turns the small catalog (known platforms, US/FR/ES) on or off; only Xtream filters, and it is on by
+/// default on Android.
+async fn catalog(app: AppHandle, registry: State<'_, Registry>, source: Source, reduced: Option<bool>) -> Result<Catalog, Failure> {
+    let mut config = source.config.clone();
+    if let Some(on) = reduced {
+        config.insert(nightglass_core::REDUCED.into(), on.to_string());
+    }
+    let catalog = registry.get(&source.provider).await?.catalog(&config).await?;
     let (id, copy) = (source.id.to_string(), catalog.clone());
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = cache::write(&app, "catalog", &id, &copy) {
@@ -201,27 +293,73 @@ fn unix_now() -> i64 {
 
 type Guide = HashMap<String, Vec<Programme>>;
 
-/// Stalker links are short-lived, so they are asked for at play time; other sources return the stream as is.
+/// For providers whose links are short-lived (Stalker), asked at play time; the others return the stream as is.
 #[tauri::command]
-async fn stream_url(http: State<'_, Http>, source: Source, channel: Channel) -> Result<Url, String> {
-    source.client(&http).stream_url(&channel).await.map_err(|e| e.to_string())
+/// `shown` is the picture's height on screen when smaller than the player: a multi-view tile.
+async fn stream_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, channel: Channel, shown: Option<u32>) -> Result<PlayerInput, Failure> {
+    let provider = registry.get(&source.provider).await?;
+    let playback = provider.stream_url(&source.config, &channel).await?;
+    playable(&relay, &widevine, provider, source, &channel.headers, playback, shown).await
 }
 
-/// A series' episodes, asked for when its page opens (Xtream only; other sources have none).
+/// What mpv opens: one address, the playback's tracks joined into it. `link` is the stream's own address, to copy.
+#[derive(serde::Serialize)]
+struct PlayerInput {
+    url: String,
+    headers: HashMap<String, String>,
+    link: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    chapters: Vec<Chapter>,
+}
+
+/// The item's own headers under those the provider gave; a playback the app fetches itself moves to 127.0.0.1, an
+/// encrypted one through the CDM once protected content is on.
+async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Provider>, source: Source, headers: &HashMap<String, String>, mut playback: Playback, shown: Option<u32>) -> Result<PlayerInput, Failure> {
+    for (name, value) in headers {
+        if !playback.headers.keys().any(|k| k.eq_ignore_ascii_case(name)) {
+            playback.headers.insert(name.clone(), value.clone());
+        }
+    }
+    let link = playback.url.to_string();
+    let chapters = chapters_in_order(std::mem::take(&mut playback.chapters));
+    if playback.drm.is_some() {
+        let cdm = widevine.cdm().ok_or(Failure::ProtectedOff { protected: "off" })?;
+        playback = widevine.open(&cdm, provider, source.config, playback, shown).await?;
+    } else if playback.relay.is_some() {
+        playback = relay.relay(provider, source.config, playback).await.map_err(|e| e.to_string())?;
+    }
+    Ok(PlayerInput { url: playback.player_url(), headers: playback.headers, link, chapters })
+}
+
 #[tauri::command]
-async fn episodes(http: State<'_, Http>, source: Source, series: Series) -> Result<Vec<Episode>, String> {
-    source.client(&http).episodes(&series).await.map_err(|e| e.to_string())
+async fn movie_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, movie: Movie) -> Result<PlayerInput, Failure> {
+    let provider = registry.get(&source.provider).await?;
+    let playback = provider.movie_url(&source.config, &movie).await?;
+    playable(&relay, &widevine, provider, source, &HashMap::new(), playback, None).await
+}
+
+#[tauri::command]
+async fn episode_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, series: Series, episode: Episode) -> Result<PlayerInput, Failure> {
+    let provider = registry.get(&source.provider).await?;
+    let playback = provider.episode_url(&source.config, &series, &episode).await?;
+    playable(&relay, &widevine, provider, source, &HashMap::new(), playback, None).await
+}
+
+/// A series' episodes, asked for when its page opens.
+#[tauri::command]
+async fn episodes(registry: State<'_, Registry>, source: Source, series: Series) -> Result<Vec<Episode>, Failure> {
+    Ok(registry.get(&source.provider).await?.episodes(&source.config, &series).await?)
 }
 
 /// What the provider says about a film (Xtream only; other sources have nothing more than the list).
 #[tauri::command]
-async fn movie_info(http: State<'_, Http>, source: Source, movie: Movie) -> Result<Info, String> {
-    source.client(&http).movie_info(&movie).await.map_err(|e| e.to_string())
+async fn movie_info(registry: State<'_, Registry>, source: Source, movie: Movie) -> Result<Info, Failure> {
+    Ok(registry.get(&source.provider).await?.movie_info(&source.config, &movie).await?)
 }
 
 #[tauri::command]
-async fn series_info(http: State<'_, Http>, source: Source, series: Series) -> Result<Info, String> {
-    source.client(&http).series_info(&series).await.map_err(|e| e.to_string())
+async fn series_info(registry: State<'_, Registry>, source: Source, series: Series) -> Result<Info, Failure> {
+    Ok(registry.get(&source.provider).await?.series_info(&source.config, &series).await?)
 }
 
 /// Opens an address in the system's own app: on a TV, a YouTube trailer opens the YouTube app.
@@ -229,8 +367,8 @@ async fn series_info(http: State<'_, Http>, source: Source, series: Series) -> R
 use android::open_url;
 #[cfg(desktop)]
 #[tauri::command]
-fn open_url(_url: String) -> Result<(), String> {
-    Err("Not available here.".into())
+fn open_url(url: Url) -> Result<(), String> {
+    open_link(url)
 }
 
 /// Programmes from 3 days ago (for replay) to 24 h ahead, grouped by `xmltv::epg_key` and sorted. Only `keys` are kept when given.
@@ -276,10 +414,40 @@ async fn guide_channels(app: AppHandle, id: String) -> Result<Vec<(String, Strin
         .map_err(|e| e.to_string())
 }
 
-/// A past programme, from the servers that keep them (Xtream `tv_archive`).
+/// A past programme, from the servers that keep them.
 #[tauri::command]
-async fn catchup_url(http: State<'_, Http>, source: Source, channel: Channel, start: i64, end: i64) -> Result<Url, String> {
-    source.client(&http).catchup_url(&channel, start, end).await.map_err(|e| e.to_string())
+async fn catchup_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, channel: Channel, start: i64, end: i64) -> Result<PlayerInput, Failure> {
+    let provider = registry.get(&source.provider).await?;
+    let playback = provider.catchup_url(&source.config, &channel, start, end).await?;
+    playable(&relay, &widevine, provider, source, &channel.headers, playback, None).await
+}
+
+/// A link a plugin gave, in the system browser: http(s) only.
+#[cfg(mobile)]
+#[tauri::command(async)]
+fn open_link(player: State<'_, android::Player>, url: Url) -> Result<(), String> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(format!("not a web address: {url}"));
+    }
+    android::open_url(player, url.to_string())
+}
+
+/// A link a plugin gave, in the system browser: http(s) only.
+#[cfg(desktop)]
+#[tauri::command]
+fn open_link(url: Url) -> Result<(), String> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(format!("not a web address: {url}"));
+    }
+    #[cfg(windows)]
+    let (program, before) = ("rundll32", Some("url.dll,FileProtocolHandler"));
+    #[cfg(target_os = "macos")]
+    let (program, before) = ("open", None::<&str>);
+    #[cfg(target_os = "linux")]
+    let (program, before) = ("xdg-open", None::<&str>);
+    let mut child = std::process::Command::new(program).args(before).arg(url.as_str()).spawn().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// Where a recording goes: `Videos\Nightglass\<name>.ts`, the folder made if needed.
@@ -291,16 +459,16 @@ fn record_path(app: AppHandle, name: String) -> Result<String, String> {
     Ok(dir.join(format!("{}.ts", safe.trim())).to_string_lossy().into_owned())
 }
 
-/// What the user typed as a playlist, guide or portal address: a URL, or a Windows path to a local file.
+/// What the user typed as a playlist, guide or portal address: a URL, or (with `files`) a path to a local file.
 #[tauri::command]
-fn parse_location(input: String) -> Result<Url, String> {
+fn parse_location(input: String, files: bool) -> Result<Url, String> {
     let input = input.trim();
     let path = std::path::Path::new(input);
-    if path.is_absolute() {
+    if files && path.is_absolute() {
         return Url::from_file_path(path).map_err(|_| format!("Invalid path: {input}"));
     }
     match Url::parse(input) {
-        Ok(u) if matches!(u.scheme(), "http" | "https" | "file") => Ok(u),
+        Ok(u) if matches!(u.scheme(), "http" | "https") || (files && u.scheme() == "file") => Ok(u),
         _ => Err("Invalid URL".into()),
     }
 }
@@ -314,6 +482,26 @@ fn automation() -> HashMap<String, String> {
     std::env::vars().filter(|(k, _)| k.starts_with("NG_")).collect()
 }
 
+fn load_plugins(dir: std::path::PathBuf, data: std::path::PathBuf, http: &Http) -> Registry {
+    let loaded = Arc::new(RwLock::new(Loaded { providers: Providers::builtin(http), plugins: Vec::new() }));
+    let mut guard = loaded.clone().try_write_owned().expect("unshared lock");
+    let (http, folder) = (http.clone(), dir.clone());
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = std::fs::create_dir_all(&folder) {
+            log::warn!("{}: {e}", folder.display());
+        }
+        match nightglass_plugin_host::Host::new(&http) {
+            Ok(host) => {
+                let host = host.with_data_dir(data);
+                let Loaded { providers, plugins } = &mut *guard;
+                *plugins = host.load_dir(&folder, providers).await;
+            }
+            Err(e) => log::error!("plugin host: {e:#}"),
+        }
+    });
+    Registry { dir, loaded }
+}
+
 #[cfg(desktop)]
 fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let window = app.get_webview_window("main").expect("main window");
@@ -324,6 +512,8 @@ fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
     // In Contents/Frameworks, or lib/macos in dev builds: see build.rs.
     #[cfg(target_os = "macos")]
     let dll = std::path::PathBuf::from("@rpath/libmpv.dylib");
+    #[cfg(target_os = "linux")]
+    let dll = std::path::PathBuf::from("libmpv.so.2");
     app.manage(Mpv::new(&dll, host)?);
     app.manage(VideoHost(host));
     app.manage(MainWindow(main));
@@ -373,9 +563,15 @@ pub fn run() {
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
             }
-            app.manage(Http::new());
             #[cfg(desktop)]
             desktop_setup(app)?;
+            let http = Http::new();
+            let app_data = app.path().app_data_dir()?;
+            app.manage(load_plugins(app_data.join("plugins"), app_data.join("plugin-data"), &http));
+            let relay = RelayServer::new(http.clone());
+            app.manage(relay.clone());
+            app.manage(Widevine::new(app_data.join("widevine"), Arc::new(relay)));
+            app.manage(http);
             Ok(())
         })
         .on_window_event(window_event)
@@ -386,6 +582,8 @@ pub fn run() {
             video_place,
             pip_open,
             pip_close,
+            providers,
+            plugins,
             sources_load,
             sources_save,
             catalog,
@@ -393,6 +591,8 @@ pub fn run() {
             guide_cached,
             cache_drop,
             stream_url,
+            movie_url,
+            episode_url,
             episodes,
             movie_info,
             series_info,
@@ -409,8 +609,31 @@ pub fn run() {
             tiles::tile_close,
             tiles::tiles_mode,
             parse_location,
-            automation
+            open_link,
+            automation,
+            widevine::widevine_status,
+            widevine::widevine_install,
+            widevine::widevine_remove
         ])
         .run(tauri::generate_context!())
         .expect("error while running Nightglass");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prompt_reaches_the_page_as_an_object_other_errors_as_text() {
+        let prompt = Prompt { message: "Sign in".into(), url: None, code: Some("WDJB-MJHT".into()), retry_in: Some(5) };
+        let json = serde_json::to_value(Failure::from(IptvError::ActionRequired(Box::new(prompt)))).unwrap();
+        assert_eq!(json, serde_json::json!({"prompt": {"message": "Sign in", "url": null, "code": "WDJB-MJHT", "retryIn": 5}}));
+        assert_eq!(serde_json::to_value(Failure::from(IptvError::AuthFailed)).unwrap(), "The server refused the credentials.");
+    }
+
+    #[test]
+    fn protected_content_off_reaches_the_page_as_an_object() {
+        assert_eq!(serde_json::to_value(Failure::ProtectedOff { protected: "off" }).unwrap(), serde_json::json!({"protected": "off"}));
+        assert_eq!(serde_json::to_value(Failure::from(IptvError::Drm("not implemented yet".into()))).unwrap(), "Protected playback failed: not implemented yet");
+    }
 }

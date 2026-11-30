@@ -1,5 +1,5 @@
-//! libmpv, loaded at runtime (libmpv-2.dll, libmpv.2.dylib). mpv draws into a child window (an NSView
-//! on macOS, see `host_macos`) kept under the transparent webview, so the UI can sit on top of the video.
+//! libmpv, loaded at runtime (libmpv-2.dll, libmpv.2.dylib, libmpv.so.2). mpv draws into a child window (an NSView
+//! on macOS, see `host_macos`; a GtkGLArea on Linux, see `host_linux`) kept under the transparent webview, so the UI can sit on top of the video.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::Path;
@@ -7,6 +7,8 @@ use std::path::Path;
 use libloading::Library;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter};
+#[cfg(target_os = "linux")]
+pub use crate::host_linux::*;
 #[cfg(target_os = "macos")]
 pub use crate::host_macos::*;
 #[cfg(windows)]
@@ -52,6 +54,10 @@ const FORMAT_FLAG: c_int = 3;
 const FORMAT_INT64: c_int = 4;
 const FORMAT_DOUBLE: c_int = 5;
 
+/// The video track, followed for the renderer (see `host_linux`), not the UI.
+#[cfg(target_os = "linux")]
+const VID: u64 = u64::MAX;
+
 /// Properties the UI follows, with the format mpv reports them in.
 const OBSERVED: &[(&str, c_int)] = &[
     ("pause", FORMAT_FLAG),
@@ -68,6 +74,75 @@ const OBSERVED: &[(&str, c_int)] = &[
     ("demuxer-cache-state", FORMAT_STRING),
 ];
 
+/// `mpv_stream_cb_info`.
+#[repr(C)]
+struct StreamCbInfo {
+    cookie: *mut c_void,
+    read: Option<extern "C" fn(*mut c_void, *mut c_char, u64) -> i64>,
+    seek: Option<extern "C" fn(*mut c_void, i64) -> i64>,
+    size: Option<extern "C" fn(*mut c_void) -> i64>,
+    close: Option<extern "C" fn(*mut c_void)>,
+    cancel: Option<extern "C" fn(*mut c_void)>,
+}
+
+type StreamCbOpen = extern "C" fn(*mut c_void, *mut c_char, *mut StreamCbInfo) -> c_int;
+
+const ERROR_LOADING_FAILED: c_int = -13;
+const ERROR_UNSUPPORTED: i64 = -18;
+
+/// A stream the CDM decodes, opened by mpv at its `nightglass-cdm://` address.
+extern "C" fn open_decoded(_: *mut c_void, uri: *mut c_char, info: *mut StreamCbInfo) -> c_int {
+    let uri = unsafe { CStr::from_ptr(uri) }.to_string_lossy();
+    let Some(stream) = nightglass_core::decoded::open_stream(&uri) else { return ERROR_LOADING_FAILED };
+    let seek = stream.seekable().then_some(seek_decoded as extern "C" fn(*mut c_void, i64) -> i64);
+    let cookie = Box::into_raw(Box::new(stream)).cast();
+    unsafe { info.write(StreamCbInfo { cookie, read: Some(read_decoded), seek, size: None, close: Some(close_decoded), cancel: Some(cancel_decoded) }) };
+    0
+}
+
+extern "C" fn read_decoded(cookie: *mut c_void, buf: *mut c_char, size: u64) -> i64 {
+    let stream = unsafe { &*cookie.cast::<nightglass_core::decoded::Stream>() };
+    let buf = unsafe { std::slice::from_raw_parts_mut(buf.cast::<u8>(), size as usize) };
+    match stream.read(buf) {
+        Ok(n) => n as i64,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::Interrupted {
+                log::warn!("decoded stream: {e}");
+            }
+            -1
+        }
+    }
+}
+
+extern "C" fn seek_decoded(cookie: *mut c_void, offset: i64) -> i64 {
+    let stream = unsafe { &*cookie.cast::<nightglass_core::decoded::Stream>() };
+    match u64::try_from(offset).map_err(|_| std::io::ErrorKind::InvalidInput.into()).and_then(|o| stream.seek(o)) {
+        Ok(()) => offset,
+        Err(e) => {
+            log::warn!("decoded stream: seek to {offset}: {e}");
+            ERROR_UNSUPPORTED
+        }
+    }
+}
+
+extern "C" fn close_decoded(cookie: *mut c_void) {
+    drop(unsafe { Box::from_raw(cookie.cast::<nightglass_core::decoded::Stream>()) });
+}
+
+extern "C" fn cancel_decoded(cookie: *mut c_void) {
+    unsafe { &*cookie.cast::<nightglass_core::decoded::Stream>() }.cancel();
+}
+
+/// `options` for loading `url`, with the smaller cache a stream of decoded pictures wants: a second of them weighs
+/// what minutes of compressed video do.
+pub fn with_decoded_options(url: &str, options: &str, tile: bool) -> String {
+    if !url.starts_with(&format!("{}://", nightglass_core::decoded::SCHEME)) {
+        return options.to_string();
+    }
+    let cache = if tile { "demuxer-max-bytes=48MiB,demuxer-max-back-bytes=0" } else { "demuxer-max-bytes=96MiB,demuxer-max-back-bytes=96MiB" };
+    if options.is_empty() { cache.to_string() } else { format!("{options},{cache}") }
+}
+
 struct Api {
     create: unsafe extern "C" fn() -> Handle,
     initialize: unsafe extern "C" fn(Handle) -> c_int,
@@ -79,8 +154,9 @@ struct Api {
     wait_event: unsafe extern "C" fn(Handle, f64) -> *mut Event,
     error_string: unsafe extern "C" fn(c_int) -> *const c_char,
     terminate_destroy: unsafe extern "C" fn(Handle),
-    #[cfg(target_os = "macos")]
-    render: Option<crate::host_macos::RenderFns>,
+    stream_cb_add_ro: Option<unsafe extern "C" fn(Handle, *const c_char, *mut c_void, StreamCbOpen) -> c_int>,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    render: Option<RenderFns>,
     _lib: Library,
 }
 
@@ -103,12 +179,21 @@ impl Api {
             wait_event: symbol(&lib, "mpv_wait_event")?,
             error_string: symbol(&lib, "mpv_error_string")?,
             terminate_destroy: symbol(&lib, "mpv_terminate_destroy")?,
+            stream_cb_add_ro: symbol(&lib, "mpv_stream_cb_add_ro").ok(),
             #[cfg(target_os = "macos")]
-            render: Some(crate::host_macos::RenderFns {
+            render: Some(RenderFns {
                 create: symbol(&lib, "mpv_render_context_create")?,
                 render: symbol(&lib, "mpv_render_context_render")?,
                 update: symbol(&lib, "mpv_render_context_update")?,
                 free: symbol(&lib, "mpv_render_context_free")?,
+            }),
+            #[cfg(target_os = "linux")]
+            render: Some(RenderFns {
+                create: symbol(&lib, "mpv_render_context_create")?,
+                render: symbol(&lib, "mpv_render_context_render")?,
+                update: symbol(&lib, "mpv_render_context_update")?,
+                free: symbol(&lib, "mpv_render_context_free")?,
+                command_async: symbol(&lib, "mpv_command_async")?,
             }),
             _lib: lib,
         })
@@ -123,8 +208,8 @@ fn c(s: &str) -> CString {
 pub struct Mpv {
     api: Api,
     handle: Handle,
-    #[cfg(target_os = "macos")]
-    renderer: Option<std::sync::Arc<crate::host_macos::Renderer>>,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    renderer: Option<std::sync::Arc<Renderer>>,
 }
 
 // The libmpv client API is thread-safe.
@@ -133,24 +218,26 @@ unsafe impl Sync for Mpv {}
 
 impl Mpv {
     pub fn new(dll: &Path, wid: isize) -> Result<Self, String> {
-        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        #[cfg_attr(windows, allow(unused_mut))]
         let mut api = Api::load(dll)?;
+        #[cfg(target_os = "linux")]
+        numeric_locale();
         let handle = unsafe { (api.create)() };
         if handle.is_null() {
             return Err("mpv_create failed".into());
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         let render = api.render.take();
-        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        #[cfg_attr(windows, allow(unused_mut))]
         let mut mpv = Mpv {
             api,
             handle,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             renderer: None,
         };
         let wid = wid.to_string();
-        // macOS: no `wid` there; the render API draws into the host view's layer.
-        let (wid_option, vo) = if cfg!(target_os = "macos") { ("vo", "libmpv") } else { ("wid", wid.as_str()) };
+        // macOS and Linux: no `wid` there; the render API draws into the host view's layer, or the host area.
+        let (wid_option, vo) = if cfg!(any(target_os = "macos", target_os = "linux")) { ("vo", "libmpv") } else { ("wid", wid.as_str()) };
         let options = [
             (wid_option, vo),
             // Ignore the user's own mpv.conf and scripts: the app owns every setting.
@@ -167,7 +254,7 @@ impl Mpv {
             // Keep the video window alive between streams, so it never pops above the webview.
             ("force-window", "yes"),
             ("idle", "yes"),
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(windows)]
             ("vo", "gpu-next"),
             ("hwdec", "auto-safe"),
             ("background-color", "#000000"),
@@ -183,14 +270,27 @@ impl Mpv {
             }
         }
         mpv.check(unsafe { (mpv.api.initialize)(handle) })?;
-        #[cfg(target_os = "macos")]
+        match mpv.api.stream_cb_add_ro {
+            Some(add) => {
+                let scheme = c(nightglass_core::decoded::SCHEME);
+                if let Err(e) = mpv.check(unsafe { add(handle, scheme.as_ptr(), std::ptr::null_mut(), open_decoded) }) {
+                    log::warn!("mpv: {}:// streams: {e}", nightglass_core::decoded::SCHEME);
+                }
+            }
+            None => log::warn!("mpv: no stream callbacks, so no video Widevine decodes itself"),
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Some(fns) = render {
-            mpv.renderer = Some(crate::host_macos::attach(wid.parse().unwrap_or(0), handle, fns)?);
+            mpv.renderer = Some(attach(wid.parse().unwrap_or(0), handle, fns)?);
         }
         unsafe { (mpv.api.request_log_messages)(handle, c("warn").as_ptr()) };
         for (i, (name, format)) in OBSERVED.iter().enumerate() {
             unsafe { (mpv.api.observe_property)(handle, i as u64, c(name).as_ptr(), *format) };
         }
+        #[cfg(target_os = "linux")]
+        unsafe {
+            (mpv.api.observe_property)(handle, VID, c("vid").as_ptr(), FORMAT_STRING)
+        };
         Ok(mpv)
     }
 
@@ -198,6 +298,19 @@ impl Mpv {
         let owned: Vec<CString> = args.iter().map(|a| c(a)).collect();
         let mut ptrs: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).chain([std::ptr::null()]).collect();
         self.check(unsafe { (self.api.command)(self.handle, ptrs.as_mut_ptr()) })
+    }
+
+    /// The headers of the next file. mpv has its own options for the user agent and the referrer.
+    pub fn headers(&self, headers: &std::collections::HashMap<String, String>) -> Result<(), String> {
+        let own = |name: &str| headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str());
+        self.set("user-agent", own("User-Agent").unwrap_or("libmpv"))?;
+        self.set("referrer", own("Referer").unwrap_or(""))?;
+        self.command(&["change-list", "http-header-fields", "clr", ""])?;
+        for (name, value) in headers.iter().filter(|(k, _)| !k.eq_ignore_ascii_case("User-Agent") && !k.eq_ignore_ascii_case("Referer")) {
+            // `append` adds one item as is: a value may hold commas.
+            self.command(&["change-list", "http-header-fields", "append", &format!("{name}: {value}")])?;
+        }
+        Ok(())
     }
 
     pub fn set(&self, name: &str, value: &str) -> Result<(), String> {
@@ -241,6 +354,17 @@ impl Mpv {
                 }
                 8 => json!({ "event": "file-loaded" }),
                 21 => json!({ "event": "playback-restart" }),
+                #[cfg(target_os = "linux")]
+                22 if event.reply_userdata == VID => {
+                    if let Some(renderer) = &self.renderer {
+                        renderer.track_changed(match property(event).1 {
+                            Value::Null => None,
+                            Value::String(track) => Some(track),
+                            track => Some(track.to_string()),
+                        });
+                    }
+                    continue;
+                }
                 22 => {
                     let (name, value) = property(event);
                     // time-pos changes every frame; a few updates a second are enough for a clock.
@@ -287,7 +411,7 @@ impl Mpv {
 
 impl Drop for Mpv {
     fn drop(&mut self) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Some(renderer) = &self.renderer {
             renderer.free();
         }
@@ -401,6 +525,13 @@ pub fn resize_host(host: isize, width: u32, height: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decoded_streams_load_with_a_smaller_cache() {
+        assert_eq!(with_decoded_options("https://s.test/a.m3u8", "start=3", false), "start=3");
+        assert_eq!(with_decoded_options("nightglass-cdm://t", "", true), "demuxer-max-bytes=48MiB,demuxer-max-back-bytes=0");
+        assert_eq!(with_decoded_options("nightglass-cdm://t", "sid=no", false), "sid=no,demuxer-max-bytes=96MiB,demuxer-max-back-bytes=96MiB");
+    }
 
     #[test]
     fn cache_start_is_that_of_the_range_reaching_furthest() {

@@ -21,13 +21,14 @@ struct Tile {
 #[derive(Default)]
 pub struct Tiles(Mutex<HashMap<usize, Tile>>);
 
-/// Where libmpv is (libmpv-2.dll, @rpath/libmpv.dylib), for the tiles' instances.
+/// Where libmpv is (libmpv-2.dll, @rpath/libmpv.dylib, libmpv.so.2), for the tiles' instances.
 pub struct MpvDll(pub PathBuf);
 
 /// Plays `url` in tile `index`, made on first use, at `rect` (x, y, width, height in physical pixels).
-// Windows: on the main thread, which owns the tiles' windows. macOS: off it, mpv waits on it (see `host_macos`).
+// Windows: on the main thread, which owns the tiles' windows. macOS and Linux: off it, where mpv's video output
+// (macOS) or the GL drawing (Linux) waits on it.
 #[cfg_attr(windows, tauri::command)]
-#[cfg_attr(target_os = "macos", tauri::command(async))]
+#[cfg_attr(not(windows), tauri::command(async))]
 pub fn tile_play(
     app: AppHandle,
     tiles: State<'_, Tiles>,
@@ -45,7 +46,13 @@ pub fn tile_play(
         Entry::Occupied(e) => e.into_mut(),
         Entry::Vacant(slot) => {
             let host = mpv::tile_host(app.state::<MainWindow>().0, rect);
-            let instance = Arc::new(Mpv::new(&app.state::<MpvDll>().0, host)?);
+            let instance = match Mpv::new(&app.state::<MpvDll>().0, host) {
+                Ok(instance) => Arc::new(instance),
+                Err(e) => {
+                    mpv::destroy_host(host);
+                    return Err(e);
+                }
+            };
             // Four streams at once: a small back buffer each.
             instance.set("demuxer-max-back-bytes", "16MiB")?;
             let (pump, handle) = (instance.clone(), app.clone());
@@ -54,14 +61,18 @@ pub fn tile_play(
         }
     };
     mpv::move_host(tile.host, rect);
-    tile.mpv.set("user-agent", headers.get("User-Agent").map_or("libmpv", String::as_str))?;
-    tile.mpv.set("referrer", headers.get("Referer").map_or("", String::as_str))?;
+    tile.mpv.headers(&headers)?;
     tile.mpv.set("mute", if muted { "yes" } else { "no" })?;
-    tile.mpv.command(&["loadfile", &url, "replace"])
+    let options = mpv::with_decoded_options(&url, "", true);
+    if options.is_empty() {
+        tile.mpv.command(&["loadfile", &url, "replace"])
+    } else {
+        tile.mpv.command(&["loadfile", &url, "replace", "-1", &options]).or_else(|_| tile.mpv.command(&["loadfile", &url, "replace", &options]))
+    }
 }
 
 #[cfg_attr(windows, tauri::command)]
-#[cfg_attr(target_os = "macos", tauri::command(async))]
+#[cfg_attr(not(windows), tauri::command(async))]
 pub fn tile_rect(tiles: State<'_, Tiles>, index: usize, rect: [i32; 4]) -> Result<(), String> {
     if let Some(tile) = tiles.0.lock().map_err(|e| e.to_string())?.get(&index) {
         mpv::move_host(tile.host, rect);
@@ -71,7 +82,7 @@ pub fn tile_rect(tiles: State<'_, Tiles>, index: usize, rect: [i32; 4]) -> Resul
 
 /// Only one tile is heard at a time.
 #[cfg_attr(windows, tauri::command)]
-#[cfg_attr(target_os = "macos", tauri::command(async))]
+#[cfg_attr(not(windows), tauri::command(async))]
 pub fn tile_mute(tiles: State<'_, Tiles>, index: usize, muted: bool) -> Result<(), String> {
     if let Some(tile) = tiles.0.lock().map_err(|e| e.to_string())?.get(&index) {
         tile.mpv.set("mute", if muted { "yes" } else { "no" })?;
@@ -81,7 +92,7 @@ pub fn tile_mute(tiles: State<'_, Tiles>, index: usize, muted: bool) -> Result<(
 
 /// Stops a tile and frees its mpv instance and window; `None` closes them all.
 #[cfg_attr(windows, tauri::command)]
-#[cfg_attr(target_os = "macos", tauri::command(async))]
+#[cfg_attr(not(windows), tauri::command(async))]
 pub fn tile_close(tiles: State<'_, Tiles>, index: Option<usize>) -> Result<(), String> {
     let mut tiles = tiles.0.lock().map_err(|e| e.to_string())?;
     let indexes: Vec<usize> = match index {

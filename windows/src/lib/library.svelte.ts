@@ -86,6 +86,8 @@ class Library {
   audioLang = $state<string | null>(prefs.json('audioLang', null));
   subLang = $state<string | null>(prefs.json('subLang', null));
   subOff = $state<boolean>(prefs.json('subOff', false));
+  /** Height of the video track last picked, chosen again on the next file that has one. */
+  videoHeight = $state<number | null>(prefs.json('videoHeight', null));
 
   private lastSaved = 0;
 
@@ -264,6 +266,11 @@ class Library {
     prefs.setJson('audioLang', lang);
   }
 
+  setVideoHeight(height: number) {
+    this.videoHeight = height;
+    prefs.setJson('videoHeight', height);
+  }
+
   setSubtitles(lang: string | null, off: boolean) {
     this.subLang = lang;
     this.subOff = off;
@@ -286,4 +293,15 @@ export function listLabel(list: FavoriteList): string {
 
 export function episodeKey(series: string, episode: Episode): string {
   return `${series}/${episode.id}`;
+}
+
+/** "S2E5", "E5", or for a dated broadcast the day it aired. */
+export function episodeLabel(e: Episode): string {
+  if (e.number != null) return e.season != null ? `S${e.season}E${e.number}` : `E${e.number}`;
+  return e.aired ? new Date(e.aired * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+}
+
+/** The episode's label and title, either left out when missing. */
+export function episodeLine(e: Episode): string {
+  return [episodeLabel(e), e.title].filter(Boolean).join(' · ');
 }

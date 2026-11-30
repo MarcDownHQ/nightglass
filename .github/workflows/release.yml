@@ -1,5 +1,5 @@
-# A `v<version>` tag builds both apps and attaches them to one draft release, which stays private until
-# someone publishes it on GitHub. One release for both: the apps' updater reads latest.json from the latest
+# A `v<version>` tag builds the apps and attaches them to one draft release, which stays private until
+# someone publishes it on GitHub. One release for all: the apps' updater reads latest.json from the latest
 # release, so it must list every platform.
 name: Release
 
@@ -17,11 +17,14 @@ jobs:
   macos:
     uses: ./.github/workflows/macos.yml
     secrets: inherit
+  linux:
+    uses: ./.github/workflows/linux.yml
+    secrets: inherit
   android:
     uses: ./.github/workflows/android.yml
     secrets: inherit
   publish:
-    needs: [windows, macos, android]
+    needs: [windows, macos, linux, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -39,18 +42,24 @@ jobs:
           exe=$(find artifacts -name '*-setup.exe')
           dmg=$(find artifacts -name '*.dmg')
           app=$(find artifacts -name '*.app.tar.gz')
+          deb=$(find artifacts -name '*.deb')
+          rpm=$(find artifacts -name '*.rpm')
           apk32=$(find artifacts -name 'nightglass-armv7.apk')
           apk64=$(find artifacts -name 'nightglass-aarch64.apk')
-          for f in "$exe" "$exe.sig" "$dmg" "$app" "$app.sig" "$apk32" "$apk64"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
+          for f in "$exe" "$exe.sig" "$dmg" "$app" "$app.sig" "$deb" "$deb.sig" "$rpm" "$rpm.sig" "$apk32" "$apk64"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
           # What the apps' updater reads, at releases/latest/download/latest.json once the release is published.
           # The macOS app is universal: one archive for both architectures.
           jq -n --arg version "$version" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --arg winsig "$(cat "$exe.sig")" --arg winurl "$base/$(basename "$exe")" \
             --arg macsig "$(cat "$app.sig")" --arg macurl "$base/$(basename "$app")" \
+            --arg debsig "$(cat "$deb.sig")" --arg deburl "$base/$(basename "$deb")" \
+            --arg rpmsig "$(cat "$rpm.sig")" --arg rpmurl "$base/$(basename "$rpm")" \
             '{version: $version, notes: "Nightglass \($version)", pub_date: $date, platforms: {
               "windows-x86_64": {signature: $winsig, url: $winurl},
               "darwin-aarch64": {signature: $macsig, url: $macurl},
-              "darwin-x86_64": {signature: $macsig, url: $macurl}}}' > latest.json
-          gh release create "$GITHUB_REF_NAME" "$exe" "$dmg" "$app" "$apk32" "$apk64" latest.json --draft --title "Nightglass $version" \
-            --notes "Windows 10 and 11 (x64): the installer. macOS 13 or later (Apple silicon and Intel): the .dmg; not notarized, so the first launch must be allowed in System Settings > Privacy & Security. Android TV / Google TV (Android 7 or later): nightglass-armv7.apk for 32-bit boxes, nightglass-aarch64.apk for 64-bit ones, installed with adb (see windows/README.md). Licences and third-party notices come with Windows and macOS. Installed copies offer this update from their title bar."
+              "darwin-x86_64": {signature: $macsig, url: $macurl},
+              "linux-x86_64-deb": {signature: $debsig, url: $deburl},
+              "linux-x86_64-rpm": {signature: $rpmsig, url: $rpmurl}}}' > latest.json
+          gh release create "$GITHUB_REF_NAME" "$exe" "$dmg" "$app" "$deb" "$rpm" "$apk32" "$apk64" latest.json --draft --title "Nightglass $version" \
+            --notes "Windows 10 and 11 (x64): the installer. macOS 13 or later (Apple silicon and Intel): the .dmg; not notarized, so the first launch must be allowed in System Settings > Privacy & Security. Linux (x64): the .deb (Debian, Ubuntu) or the .rpm (Fedora, openSUSE), which install mpv's library as a dependency. Android TV / Google TV (Android 7 or later): nightglass-armv7.apk for 32-bit boxes, nightglass-aarch64.apk for 64-bit ones, installed with adb (see windows/README.md). Licences and third-party notices come with the desktop builds. Installed desktop copies offer this update from their title bar."

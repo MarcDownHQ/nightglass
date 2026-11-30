@@ -9,8 +9,35 @@ export interface Channel {
   epgId: string | null;
   stream: string;
   headers: Record<string, string>;
-  /** Days of past programmes the server can replay; null without replay. */
-  catchupDays?: number | null;
+  /** Seconds of past programmes the server can replay; null without replay. */
+  catchupWindow?: number | null;
+  /** Encrypted: greyed out while protected content is off. */
+  protected?: boolean;
+}
+
+/** What a player opens: `stream_url`, `catchup_url`, `movie_url` and `episode_url` answer with it. */
+export interface Playback {
+  url: string;
+  headers: Record<string, string>;
+  /** The stream's own address when `url` is the app's relay or joins several tracks. */
+  link?: string;
+  /** Sorted by start, each with a title. */
+  chapters?: Chapter[];
+}
+
+/** What a plugin needs the user to do outside the app: open `url`, enter `code`. Sent instead of an error message. */
+export interface Prompt {
+  message: string;
+  url: string | null;
+  code: string | null;
+  /** Seconds before asking again, while the prompt is shown. */
+  retryIn: number | null;
+}
+
+/** `start` in seconds. */
+export interface Chapter {
+  start: number;
+  title: string;
 }
 
 export interface Movie {
@@ -21,6 +48,12 @@ export interface Movie {
   stream: string;
   rating: number | null;
   plot: string | null;
+  /** Seconds. */
+  duration?: number | null;
+  /** Unix seconds, for a replay that expires. */
+  availableUntil?: number | null;
+  /** Encrypted: greyed out while protected content is off. */
+  protected?: boolean;
 }
 
 export interface Series {
@@ -35,10 +68,21 @@ export interface Series {
 export interface Episode {
   id: string;
   title: string;
-  season: number;
-  number: number;
+  /** Dated broadcasts (news, magazines) have neither season nor number. */
+  season: number | null;
+  number: number | null;
   stream: string;
   plot: string | null;
+  /** Unix seconds. */
+  aired?: number | null;
+  /** Seconds. */
+  duration?: number | null;
+  /** A still of this episode; the series' poster stands for the show. */
+  thumbnail?: string | null;
+  /** Unix seconds, for a replay that expires. */
+  availableUntil?: number | null;
+  /** Encrypted: greyed out while protected content is off. */
+  protected?: boolean;
 }
 
 /** Times are Unix seconds. */
@@ -56,6 +100,8 @@ export interface Catalog {
   series: Series[];
   epgUrl: string | null;
   account?: Account | null;
+  /** Guide entries sent with the catalog, matched to channels by `epgId`. */
+  programmes?: Programme[];
 }
 
 /** An IPTV subscription as the server describes it (Xtream). Times are Unix seconds. */
@@ -69,19 +115,48 @@ export interface Account {
   message?: string | null;
 }
 
-export type SourceKind =
-  | { m3u: { url: string; epg: string | null } }
-  | { xtream: { server: string; username: string; password: string } }
-  | { stalker: { portal: string; mac: string } };
+export type FieldKind = 'text' | 'secret' | 'url' | 'location' | 'mac';
+
+/** One setting a provider asks for when a source is added. `location` also takes a local file. */
+export interface Field {
+  key: string;
+  label: string;
+  kind: FieldKind;
+  required: boolean;
+  placeholder: string | null;
+  default: string | null;
+}
+
+export interface Preset {
+  label: string;
+  name: string;
+  config: Record<string, string>;
+}
+
+/** A source type: built in (M3U, Xtream, Stalker) or added by a plugin. */
+export interface ProviderInfo {
+  id: string;
+  name: string;
+  fields: Field[];
+  /** Links are short-lived: `stream_url` is asked at play time. */
+  resolvesStreams: boolean;
+  presets: Preset[];
+}
+
+/** A file of the plugins folder: the provider it added, or why it didn't load. */
+export interface PluginStatus {
+  file: string;
+  provider: string | null;
+  error: string | null;
+}
 
 export interface Source {
   id: string;
   name: string;
-  kind: SourceKind;
-}
-
-export function kindLabel(kind: SourceKind): 'M3U' | 'Xtream' | 'Stalker' {
-  return 'm3u' in kind ? 'M3U' : 'xtream' in kind ? 'Xtream' : 'Stalker';
+  /** A `ProviderInfo.id`. */
+  provider: string;
+  /** Settings keyed by `Field.key`; empty fields are absent. */
+  config: Record<string, string>;
 }
 
 /** A channel and the source it came from (Stalker needs the source to resolve its link). */

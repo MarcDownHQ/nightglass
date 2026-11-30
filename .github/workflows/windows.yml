@@ -29,6 +29,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          # The plugin host's tests build plugin-example as a WebAssembly component.
+          targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: windows
@@ -40,6 +42,7 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 -- -D warnings
       - run: cargo test --workspace
       # With the update key (not on forks), the installer is also signed for the in-app updater (.sig next to it).
       - name: Build
@@ -50,6 +53,11 @@ jobs:
           if ($env:TAURI_SIGNING_PRIVATE_KEY) { npm run tauri build -- --config src-tauri/tauri.updater.conf.json }
           else { npm run tauri build }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      # The CDM helper ships next to the app, where it looks for it.
+      - name: Check the CDM helper is packaged
+        run: |
+          $listing = 7z l (Get-Item target/release/bundle/nsis/*.exe).FullName
+          if (-not ($listing | Select-String -SimpleMatch 'nightglass-widevine.exe')) { $listing; exit 1 }
       - uses: actions/upload-artifact@v7
         with:
           name: nightglass-windows-installer

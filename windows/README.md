@@ -1,14 +1,14 @@
-# Nightglass pour Windows et macOS
+# Nightglass pour Windows, macOS et Linux
 
-**Tauri 2** (Rust) pour l'app, **Svelte 5** pour l'interface, **libmpv** pour la lecture (FFmpeg, décodage GPU d3d11va sous Windows, VideoToolbox sous macOS). Le dossier s'appelle `windows/` pour des raisons historiques : la même app tourne sous macOS (voir [macOS](#macos)).
+**Tauri 2** (Rust) pour l'app, **Svelte 5** pour l'interface, **libmpv** pour la lecture (FFmpeg, décodage GPU d3d11va sous Windows, VideoToolbox sous macOS, VA-API sous Linux). Le dossier s'appelle `windows/` pour des raisons historiques : la même app tourne sous macOS et Linux (voir [macOS](#macos), [Linux](#linux)).
 
 ## État
 
 Les deux plateformes ont les mêmes fonctions :
 
-- sources M3U (URL ou fichier local), Xtream Codes et Stalker, chiffrées sur le disque ;
+- sources M3U (URL ou fichier local), Xtream Codes et Stalker, chiffrées sur le disque, et d'autres types par des plugins WebAssembly ;
 - écrans **Live** (liste, aperçu, now / next), **Guide** (grille sur 3 h, paginée), **Movies** et **Series** (affiches, saisons, épisodes), **Search** (Ctrl+K) et **Sources** ;
-- lecteur plein écran : pistes audio et sous-titres, avance / retour pour les films, zapping en direct ;
+- lecteur plein écran : pistes audio et sous-titres, qualité quand le flux a plusieurs pistes vidéo, chapitres, avance / retour pour les films, zapping en direct ;
 - installeur NSIS avec les licences de libmpv, FFmpeg et des crates Rust ;
 - mises à jour signées, proposées dans l'app.
 
@@ -19,7 +19,7 @@ En plus de la version macOS :
 - onglets **Recent** (10 dernières chaînes) et **Hidden** dans Live ;
 - **clic droit** sur une chaîne : favori, voir dans le guide, copier l'URL du flux, masquer la chaîne ou sa catégorie (clic droit sur un onglet pour masquer une catégorie) ;
 - films et épisodes **repris là où on s'était arrêté**, marqués vus (à la main ou à 92 %), rangée **Continue watching**, **épisode suivant** dans le lecteur et enchaîné à la fin ;
-- **volume** et langues audio / sous-titres choisies mémorisés d'une lecture à l'autre ;
+- **volume**, langues audio / sous-titres et hauteur de l'image choisies mémorisés d'une lecture à l'autre ;
 - **classement des chaînes** (bouton entonnoir à droite des onglets) : ordre de la playlist, par nom, par numéro ou les plus regardées ; filtre par pays ou langue d'après les préfixes `FR |`, `|FR|`, `[FR]`… ;
 - **doublons regroupés** : « TF1 », « TF1 HD » et « FR | TF1 FHD » font une seule ligne, sur le meilleur flux ; l'étiquette de qualité ouvre la liste des flux, et si un flux tombe, le suivant prend le relais ;
 - **catégories fusionnées** entre sources et préfixes (« FR | Sport » et « Sport » ne font qu'un onglet), noms de chaînes et de catégories affichés sans préfixe ;
@@ -65,6 +65,8 @@ sh scripts/android.sh install armv7     # construit puis installe sur l'appareil
 
 Pour se connecter à la box : Options pour les développeurs → Débogage USB ou Wi-Fi, puis `adb pair <ip>:<port>` (code à 6 chiffres) et `adb connect <ip>:<port>`. En une phrase à Claude : « compile et installe nightglass en armv7 sur ma box (ip:port) ».
 
+Pour qu'une compilation locale arrive avec un compte Xtream déjà rempli dans « Ajouter une source » (il ne reste qu'à appuyer sur Connecter), mettre `VITE_XTREAM_SERVER`, `VITE_XTREAM_USERNAME`, `VITE_XTREAM_PASSWORD` (et `VITE_XTREAM_NAME`) dans `windows/.env.local`, que git ignore.
+
 L'APK est signé avec la clé de debug (`~/.android/debug.keystore`, créée si besoin) : il s'installe partout mais n'est pas fait pour un store. Les APK de chaque version sont aussi sur la page des releases (workflow `android.yml`).
 
 ### Catalogue réduit
@@ -80,12 +82,19 @@ Sur Android, les gros fournisseurs listent des centaines de milliers de titres, 
 ## Architecture
 
 ```
-core/        # crate nightglass-core : clients M3U, Xtream, Stalker, XMLTV + modèles communs, sans UI
-src-tauri/   # app Tauri : lecteur mpv, sources chiffrées (DPAPI), commandes appelées par l'interface
-src/         # interface Svelte
+core/            # crate nightglass-core : fournisseurs (M3U, Xtream, Stalker), XMLTV + modèles communs, sans UI
+drm/             # crate nightglass-drm : protocole de l'hôte CDM, boîtes CENC, déchiffrement, sans réseau
+cdm-helper/      # binaire nightglass-cdm : héberge le module Widevine de Google hors du processus de l'app
+plugin-host/     # crate nightglass-plugin-host : fournisseurs en plugins WebAssembly (wasmtime)
+plugin-example/  # un plugin d'exemple, compilé à part pour wasm32-wasip2
+wit/             # provider.wit : le contrat d'un plugin
+src-tauri/       # app Tauri : lecteur mpv, sources chiffrées (DPAPI), commandes appelées par l'interface
+src/             # interface Svelte
 ```
 
-Les sources contiennent des mots de passe : la liste est chiffrée avec DPAPI pour l'utilisateur Windows courant (sur macOS : ChaCha20-Poly1305, avec une clé gardée dans le trousseau, ou dans un fichier 0600 pour les builds de dev), dans `%APPDATA%\com.marcdownhq.nightglass\sources.bin`. Le cache des catalogues et des guides (`%LOCALAPPDATA%com.marcdownhq.nightglasscatalog-*.bin`, `guide-*.bin`) est chiffré de la même façon : les URL Xtream contiennent le mot de passe. Favoris, récents, éléments masqués, positions de lecture, volume et langues restent dans le stockage de la page.
+Chaque type de source est un fournisseur (`Provider` dans `core/src/provider.rs`) : il décrit les champs du formulaire d'ajout et répond aux appels catalogue, lien de lecture, replay et épisodes. Une source enregistre l'identifiant de son fournisseur et ses réglages (`{"provider": "xtream", "config": {"server": …}}`) ; l'ancien format (`{"kind": {"xtream": …}}`) se relit toujours.
+
+Les sources contiennent des mots de passe : la liste est chiffrée avec DPAPI pour l'utilisateur Windows courant (sur macOS : ChaCha20-Poly1305, avec une clé gardée dans le trousseau, ou dans un fichier 0600 pour les builds de dev ; sous Linux : de même, avec la clé dans le trousseau Secret Service du bureau, GNOME Keyring ou KWallet, sans lequel les sources ne se chargent pas), dans `%APPDATA%\com.marcdownhq.nightglass\sources.bin`. Le cache des catalogues et des guides (`%LOCALAPPDATA%com.marcdownhq.nightglasscatalog-*.bin`, `guide-*.bin`) est chiffré de la même façon : les URL Xtream contiennent le mot de passe. Favoris, récents, éléments masqués, positions de lecture, volume et langues restent dans le stockage de la page.
 
 ### La vidéo sous l'interface
 
@@ -93,12 +102,61 @@ mpv dessine dans une fenêtre enfant placée tout en bas de la fenêtre principa
 
 Sur macOS, mpv ignore `wid` : il dessine via son API de rendu (OpenGL) dans un calque d'une NSView placée sous la WebView ([src-tauri/src/host_macos.rs](src-tauri/src/host_macos.rs)). Le reste (marges, trou, multivue, PiP) est le même.
 
+Sous Linux, de même via l'API de rendu, dans une GtkGLArea posée sous la WebView par un GtkOverlay ([src-tauri/src/host_linux.rs](src-tauri/src/host_linux.rs)). Passer au PiP change la zone de fenêtre : son contexte GL est perdu, mpv refait son contexte de rendu dans la nouvelle.
+
+### Lecture protégée
+
+Une lecture qui porte un `drm` est servie par le relais ([core/src/relay/protected.rs](core/src/relay/protected.rs)) : mpv reçoit un flux clair sur 127.0.0.1 et ne sait rien du DRM.
+
+- **Le module hors du processus.** Le module Widevine de Google est chargé par `nightglass-cdm` ([cdm-helper](cdm-helper)), un petit binaire livré à côté de l'exécutable sous le nom `nightglass-widevine` (sidecar Tauri, `bundle > externalBin`, que [src-tauri/build.rs](src-tauri/build.rs) construit à chaque build de l'app, universel sur macOS), qui le pilote par l'interface CDM de Chromium (CDM 10, hôte 10, portée depuis `content_decryption_module.h`, BSD). Un module qui plante ou se bloque n'emporte que lui : le relais le voit, la lecture échoue proprement.
+- **Le protocole** ([drm/src/protocol.rs](drm/src/protocol.rs)) passe par stdin/stdout : des trames de deux longueurs, un en-tête JSON et une charge binaire. Il se limite à « initialiser, certificat, session depuis un `pssh` → challenge, licence → état des clés, échantillons chiffrés (avec clé, IV, sous-échantillons, schéma, motif) → échantillons clairs » : rien de propre à un OS ne le traverse, pour qu'un autre hôte (le CDM Linux sous émulateur, quand le module natif est refusé faute de VMP) puisse le servir tel quel.
+- **La licence d'abord.** Avant de rendre la main, le relais lit le manifeste, trouve le `pssh` Widevine (celui de la lecture, sinon `ContentProtection` en DASH, `EXT-X-KEY`/`EXT-X-SESSION-KEY` en HLS, sinon le segment d'initialisation), et obtient la licence par l'export `license` du plugin. Chaque clé utilisable est essayée une fois : celle que le module ne déchiffre que dans son propre décodeur (licence exigeant un décodage sécurisé) donne l'erreur « This service requires hardware-secured decoding », et les représentations DASH dont la clé n'est pas utilisable sont retirées.
+- **Manifestes sans protection.** DASH : plus de `ContentProtection` ni de `Location`, une `BaseURL` locale par représentation (`SegmentTemplate`, `SegmentTimeline`, `SegmentList`), une `SegmentBase` devient une `SegmentList` minutée par son `sidx`, et le MPD est relu à chaque demande (direct). HLS fMP4 : les clés DRM disparaissent, chaque segment est nommé avec son `EXT-X-MAP`, les `EXT-X-BYTERANGE` deviennent des adresses. HLS en MPEG-TS avec SAMPLE-AES n'est pas pris en charge et le dit.
+- **Segments clairs** ([drm/src/cenc.rs](drm/src/cenc.rs), [drm/src/mp4.rs](drm/src/mp4.rs)) : chaque échantillon chiffré est retrouvé par `senc` (ou `saiz`/`saio`), `trun` et les groupes `seig` (rotation de clés), déchiffré en `cenc` ou `cbcs` en un seul aller-retour avec l'hôte et réécrit en place ; les entrées `encv`/`enca` reprennent le format de `frma`, et `sinf`, `pssh`, `senc`, `saiz`, `saio`, `seig` deviennent `free`, sans déplacer un seul offset.
+- **Vidéo réservée au décodeur du module.** Le module de Google pour ordinateur refuse (`kNoKey`) de déchiffrer seul un échantillon de plusieurs sous-échantillons, la forme d'une image vidéo, même quand la licence le permettrait (`SW_SECURE_CRYPTO`) : la vidéo ne sort alors de lui que décodée, par `DecryptAndDecodeFrame`, comme dans Chrome. Chaque clé vidéo est essayée ainsi avant la lecture, avec le schéma du flux (`cenc` ou `cbcs`, lu dans le premier segment d'initialisation vidéo : le module retient pour une clé le schéma du premier échantillon qu'il déchiffre avec elle) ; quand elle est refusée, la vidéo passe par le décodeur du module, sur le processeur seulement (pas de décodage matériel possible dans ce cas). Le relais tire alors lui-même le flux, DASH (adressé par `SegmentTemplate`) ou HLS fMP4 (`EXT-X-MAP`, `EXT-X-BYTERANGE`, Widevine en `SAMPLE-AES-CTR` ou `SAMPLE-AES`, rendus audio séparés ou son mêlé à la variante), en direct ou non : une seule représentation ou variante vidéo, sans débit adaptatif, la plus haute jusqu'à 1080p en plein écran, 720p ou 540p pour une tuile de la mosaïque. Le HLS en MPEG-TS et l'AES-128 sont refusés par leur nom. Aux coupures `EXT-X-DISCONTINUITY` (publicité insérée par le serveur, changement de programme), chaque séquence garde les temps de ses échantillons entre eux et se place en bloc sur la ligne de temps de sa playlist (somme des `EXTINF`, ou `EXT-X-PROGRAM-DATE-TIME`), jamais avant la fin de la précédente : les horodatages restent continus et croissants, qu'ils reculent, avancent ou repartent de zéro. L'image et le son d'une même séquence prennent le même décalage quand leurs horloges s'accordent à 100 ms près, chacun le sien sinon, calé sur sa playlist. Le décodeur rend ses dernières images puis repart de zéro, ou est rouvert si la configuration du codec change ; la numérotation des séquences tient d'un rechargement à l'autre, avec ou sans `EXT-X-DISCONTINUITY-SEQUENCE`, et un saut dans un VOD tombe sur le repère du segment visé. En DASH, chaque période place déjà ses échantillons par son début et son `presentationTimeOffset`. Les échantillons vidéo vont au décodeur du module (le H.264 avec codes de départ et jeux de paramètres, comme Chrome le lui passe), le son au déchiffrement seul ; les images reviennent par une mémoire partagée avec l'assistant, jamais par son tube ni par le disque, et le relais les remet à mpv avec le son compressé et leurs horodatages dans un flux Matroska en mémoire, lu par les rappels de flux de libmpv (`nightglass-cdm://`), sans socket. Le module 4.10.3112.0 décode H.264 jusqu'au profil High (8 bits, 4:2:0), VP9 profils 0 et 2 (8, 10 et 12 bits) et AV1 Main (8 et 10 bits), tous en 4:2:0 ; il ne décode ni H.264 High 10, 4:2:2 ou 4:4:4, ni VP9 et AV1 en 4:4:4, ni HEVC, que le relais refuse dès l'ouverture avec le profil en cause. Les images de 10 ou 12 bits passent à mpv avec leur format et les couleurs du flux (`colr`, `vpcC`, VUI du SPS H.264 : primaires, transfert, matrice, plage), et mpv les convertit sur le GPU. Un VOD ou un replay décodé se déplace dans mpv comme un autre : le flux porte sa durée et un repère par segment vidéo, un saut repart du segment visé (décodeur remis à zéro, depuis l'image clé) et mpv cherche l'image exacte. mpv garde la synchro, le direct, l'incrustation et la mosaïque ; un direct décodé ne se rembobine que sur le cache. Sur un Ryzen 7 7800X3D, un flux 1080p H.264 coûte environ 18 % d'un cœur (12 % de décodage dans le module, 6 % de relais), quatre tuiles en 480p environ 16 %, quatre en 720p environ 35 %. C'est le cas des directs M6+ (M6, W9, Gulli, 6ter) et RMC BFM Play (RMC Story, RMC Découverte, RMC Life, HLS `SAMPLE-AES` avec les coupures publicitaires de Broadpeak) en novembre 2026.
+
+## Plugins
+
+Un plugin ajoute un type de source sans toucher au code de l'app : c'est un composant WebAssembly qui implémente le monde `provider` de [wit/provider.wit](wit/provider.wit). Il se décrit (`describe` : identifiant, nom, champs du formulaire, préréglages) et répond aux mêmes appels que les fournisseurs intégrés (`load-catalog`, `stream-url`, `catchup-url`, `episodes`, `movie-url`, `episode-url`). Le contrat en est à la version 0.5.0 : un plugin compilé pour une version antérieure (0.4.0 comprise) ne se charge plus, il faut le recompiler avec le nouveau `provider.wit`. Côté code, 0.5.0 ajoute `protected` aux chaînes, films et épisodes (`false` convient), `drm` à `playback` (`none` convient) et un export `license`, qui peut se contenter d'une erreur pour un plugin sans contenu protégé.
+
+Au lancement, l'app charge chaque `.wasm` de `%APPDATA%\com.marcdownhq.nightglass\plugins` (sur macOS : `~/Library/Application Support/com.marcdownhq.nightglass/plugins` ; sous Linux : `~/.local/share/com.marcdownhq.nightglass/plugins`). L'écran Sources montre ce dossier et ce que chaque fichier a donné. Un plugin ne remplace pas un fournisseur intégré : un identifiant déjà pris est refusé.
+
+Un plugin tourne dans un bac à sable : pas de fichiers, pas de variables d'environnement, pas de sockets. Il ne sort que par `http.send` (http et https, faite par l'app), `storage` et `log`. Chaque appel a sa propre instance, 256 Mo de mémoire et 5 minutes au plus (10 secondes pour `describe`, 30 pour `filter` et `license`) ; une réponse HTTP ne dépasse pas 128 Mo. Les adresses de flux qu'il renvoie restent sur le réseau (http, https, rtmp, rtsp, rtp, udp, srt, mms) ; celles des guides, logos et affiches sont en http(s). Les plugins se chargent en arrière-plan : la fenêtre s'ouvre sans les attendre.
+
+Ce que le contrat offre en plus des appels de base :
+
+- **Poignée de main d'un navigateur.** Certains serveurs refusent tout client dont la poignée de main TLS n'est pas celle d'un navigateur, quels que soient les en-têtes. Une requête avec `browser` (`chrome`, `edge`, `firefox`, `safari`) part avec celle de ce navigateur, et ses en-têtes par défaut ; ceux du plugin passent par-dessus. L'app la fait avec wreq (BoringSSL), dans [core/src/http.rs](core/src/http.rs).
+- **Relais.** `stream-url`, `catchup-url`, `movie-url` et `episode-url` rendent une `playback` : le lien, des en-têtes pour chaque requête du flux, et au besoin un `relay`. Le lecteur ouvre alors une adresse en 127.0.0.1 et l'app va chercher le flux à sa place ([core/src/relay.rs](core/src/relay.rs)), avec ces en-têtes et le navigateur demandé. Les listes HLS sont réécrites pour que chaque liste, segment et clé repasse par le relais. Il faut `resolves-streams` pour que `stream-url`, `movie-url` et `episode-url` soient appelés ; seuls les flux http(s) se relaient ; DASH n'est pas réécrit. Une réponse refusée (403) ou d'un serveur débordé (502, 503) est redemandée une fois : des CDN comme celui de Dailymotion refusent au hasard une requête sur vingt environ.
+- **Pistes.** `playback.tracks` ajoute des flux joués avec le principal, chacun avec sa langue (ISO 639) et son titre : l'audio d'une vidéo sans son, d'autres langues, des sous-titres, comme les rendent YouTube ou Dailymotion. Le lecteur les ouvre ensemble (un EDL de mpv), avec les mêmes en-têtes et le même relais ; les préférences de langue de mpv choisissent parmi elles, la première à défaut. Plusieurs pistes vidéo (des hauteurs différentes) se choisissent dans le menu Qualité du lecteur, de la plus haute à la plus basse, sous leur titre s'il y en a un, sinon sous leur hauteur, leur cadence au-delà de 30 i/s et leur codec (« 1080p60 VP9 ») ; la hauteur choisie est reprise au film suivant qui en a une. mpv ouvre chaque piste de l'EDL pour la lire, mais ne télécharge ensuite que celles qui sont choisies.
+- **Filtre.** Avec `relay.filter`, chaque réponse du flux passe par l'export `filter` (adresse, type, corps entier) avant le lecteur : pour un serveur qui déguise ses segments, par exemple. Le relais lit alors chaque réponse en entier, sans `Range` : une liste à plages d'octets (`EXT-X-BYTERANGE`) ne se filtre pas. Sans filtre, il passe la réponse au fil de l'eau, `Range` compris, et reconnaît une liste HLS à sa première ligne même sous un autre nom ou un autre type.
+- **Stockage.** Comme chaque appel repart d'une instance neuve, `storage` garde ce qui doit durer d'un appel à l'autre : un jeton de connexion, des cookies, l'état d'une lecture que suit `filter`. Une valeur est du texte, avec au besoin une durée de vie en secondes ; avec `persist`, elle survit au redémarrage, dans `plugin-data/<identifiant>.json` à côté du dossier `plugins`, sinon elle s'oublie quand l'app se ferme. Chaque plugin ne voit que ses clés, communes à toutes ses sources : une clé de 256 octets au plus, une valeur de 1 Mo, 16 Mo en tout. Pendant `describe`, le plugin n'a pas encore d'identifiant : `get` ne rend rien et `set` échoue. Un fichier qui ne se lit pas comme du JSON est mis de côté en `<identifiant>.<date>.json.bad` ; un fichier que le disque refuse de lire n'est jamais écrasé, et `set` échoue tant qu'il le reste. Une valeur `persist` qui ne s'écrit pas n'est pas gardée. Le plugin d'exemple y garde sa liste et la redemande avec `If-None-Match`.
+- **Programmes.** `catalog.programmes` porte des entrées de guide, rattachées aux chaînes par `epg-id` : une source qui connaît l'heure de ses événements n'a pas à servir de fichier XMLTV.
+- **Films et épisodes à la lecture.** Avec `resolves-streams`, l'app demande `movie-url` ou `episode-url` au moment de jouer, pour des liens signés qui expirent. Le `stream` d'un film ou d'un épisode est alors un texte quelconque que le plugin relit dans cet appel (un identifiant, du JSON), pas forcément une adresse ; sans `resolves-streams`, il doit être une adresse de flux.
+- **Replay.** `channel.catchup-window` donne en secondes ce que le serveur garde de son passé : quelques heures pour un direct, des jours pour un serveur Xtream.
+- **Émissions datées.** La saison et le numéro d'un épisode sont facultatifs, et `aired` (Unix secondes) donne sa date de diffusion : un journal ou un magazine s'affiche avec sa date plutôt qu'avec un faux numéro.
+- **Chapitres.** `playback.chapters` donne les chapitres d'un film ou d'un épisode : un début en secondes depuis le début du flux et un titre. L'app les trie, écarte ceux sans titre ou sans début lisible, les marque sur la barre de progression (le survol donne leur titre), les liste dans un menu Chapitres, affiche le titre du chapitre en cours, et `Page ↑` / `Page ↓` passent au précédent ou au suivant.
+- **Demande de connexion.** L'erreur `action-required` porte un `prompt` : ce que l'utilisateur doit faire hors de l'app (`message`), au besoin une adresse à ouvrir (`url`, en http(s)) et un code à y saisir (`code`), comme la connexion d'une télé sur un autre appareil. Quand `load-catalog` la renvoie, l'écran Sources montre la demande sous la source : le message, l'adresse qui s'ouvre dans le navigateur du système, le code en grand à copier et un bouton Réessayer. Avec `retry-in` (ramené entre 2 s et 1 h), l'app redemande le catalogue toutes les `retry-in` secondes tant que la demande est affichée ; elle s'arrête quand le plugin répond autre chose ou que la source est retirée. Une source dont le plugin attend dès l'ajout est ajoutée quand même. Renvoyée par `stream-url`, `catchup-url`, `movie-url` ou `episode-url`, la demande s'affiche dans une fenêtre, de la même façon, avec un bouton Annuler : l'app redemande la lecture toutes les `retry-in` secondes et la lance dès que le plugin répond ; annuler ou lancer autre chose arrête de redemander.
+- **Contenus protégés (Widevine).** Une chaîne, un film ou un épisode marqué `protected` est chiffré : il reste grisé tant que le réglage « Contenus protégés (Widevine) » est désactivé (il l'est par défaut), et le lancer quand même ouvre une fenêtre qui le dit, avec un bouton qui active le réglage puis le lit. L'activer télécharge chez Google, à la demande de l'utilisateur seulement et jamais d'un plugin, le module Widevine de Google (environ 20 Mo), vérifié contre la clé Widevine épinglée avant d'être gardé dans `widevine/<version>` à côté du dossier `plugins` ([core/src/widevine.rs](core/src/widevine.rs)) ; le désactiver l'efface. Sa lecture porte alors un `drm` : le système de clés (`widevine`), le manifeste (`dash` ou `hls`), au besoin le certificat de service et une boîte `pssh` que ni le manifeste ni les segments ne portent, et un `context` que l'app ne lit pas et rend au plugin. Chaque message du CDM (demande de licence, renouvellement, libération ou certificat) passe par l'export `license` avec ce contexte et l'adresse du flux : le plugin l'envoie à son serveur de licences comme le service le veut (en-têtes, jeton, JSON) par `http.send`, et rend les octets de la licence. Une lecture chiffrée est toujours relayée, donc en http(s). Le déchiffrement passe par le relais (voir « Lecture protégée » plus haut).
+- **Durée, vignette, expiration.** Un film ou un épisode peut donner sa durée (`duration`, en secondes) et la fin de sa disponibilité (`available-until`, Unix secondes), un épisode sa propre image (`thumbnail`, en http(s)). L'app les garde dans le catalogue mais ne les affiche pas encore.
+
+Pour en écrire un en Rust, partir de [plugin-example](plugin-example/src/lib.rs) (une liste de chaînes, de films et de séries en JSON ; un film peut y porter ses chapitres, une chaîne ou un film `protected` sa licence à l'adresse `license`, et le réglage `pending` à `yes` fait attendre une connexion pour voir la demande) :
+
+```powershell
+rustup target add wasm32-wasip2
+cd plugin-example
+cargo build --release --target wasm32-wasip2
+copy target\wasm32-wasip2\release\nightglass_plugin_example.wasm "$env:APPDATA\com.marcdownhq.nightglass\plugins\"
+```
+
+Tout langage qui produit un composant WebAssembly (WASI 0.2) convient.
+
 ## Prérequis
 
 ```powershell
 winget install Microsoft.VisualStudio.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 winget install Rustlang.Rustup
 winget install OpenJS.NodeJS.LTS
+winget install Kitware.CMake LLVM.LLVM   # BoringSSL, pour les requêtes avec la poignée de main d'un navigateur
 ```
 
 ## Compiler et lancer
@@ -115,7 +173,7 @@ npm run tauri dev
 ### macOS
 
 ```sh
-brew install rustup node && rustup default stable
+brew install rustup node cmake && rustup default stable
 cd windows
 npm install
 npm run fetch-libmpv:mac   # libmpv et ses bibliothèques, LGPL (media-kit/libmpv-darwin-build), dans src-tauri/lib/macos
@@ -124,16 +182,28 @@ npm run tauri dev
 
 `npm run tauri build -- --target universal-apple-darwin` (après `rustup target add x86_64-apple-darwin`) produit `Nightglass.app` et le `.dmg` dans `target/universal-apple-darwin/release/bundle/`. L'app est signée ad hoc, sans hardened runtime (qui refuserait de charger libmpv signé ad hoc) : sans identité Developer ID ni notarisation, macOS demande au premier lancement de l'autoriser dans Réglages Système → Confidentialité et sécurité.
 
+### Linux
+
+```sh
+# Arch : sudo pacman -S rustup nodejs npm webkit2gtk-4.1 mpv cmake clang
+# Debian, Ubuntu : sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libdbus-1-dev pkg-config libmpv2 cmake libclang-dev
+cd windows
+npm install
+npm run tauri dev
+```
+
+L'app charge la libmpv du système (`libmpv.so.2`), rien à télécharger. `npm run tauri build` produit un `.deb` et un `.rpm` dans `target/release/bundle/`, qui dépendent du paquet libmpv de la distribution. Il faut un trousseau Secret Service actif (GNOME Keyring, KWallet) pour garder la clé des sources.
+
 ## Publier une version
 
-Les workflows [Windows](../.github/workflows/windows.yml) et [macOS](../.github/workflows/macos.yml) vérifient et construisent l'app à chaque PR et à chaque push sur `master` ; l'installeur et le `.dmg` sont dans les artefacts des runs. Une version sort pour les deux plateformes à la fois ([Release](../.github/workflows/release.yml)) :
+Les workflows [Windows](../.github/workflows/windows.yml), [macOS](../.github/workflows/macos.yml) et [Linux](../.github/workflows/linux.yml) vérifient et construisent l'app à chaque PR et à chaque push sur `master` ; l'installeur, le `.dmg`, le `.deb` et le `.rpm` sont dans les artefacts des runs. Une version sort pour les trois plateformes à la fois ([Release](../.github/workflows/release.yml)) :
 
 1. Monter `version` dans `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` et `package.json`.
 2. Pousser un tag `v<version>` (par exemple `v0.5.0`). Les anciens tags `windows-v*` ne déclenchent plus rien.
-3. Le workflow construit les deux apps et crée une release **brouillon** avec l'installeur Windows, le `.dmg`, l'archive de mise à jour Mac (`Nightglass.app.tar.gz`) et `latest.json` : la relire sur GitHub, puis la publier.
+3. Le workflow construit l'app pour chaque plateforme et crée une release **brouillon** avec l'installeur Windows, le `.dmg`, l'archive de mise à jour Mac (`Nightglass.app.tar.gz`), le `.deb`, le `.rpm` et `latest.json` : la relire sur GitHub, puis la publier.
 4. Déclarer l'installeur publié à Microsoft (voir [Faux positif Defender](#faux-positif-defender-à-faire-à-chaque-version)).
 
-Une fois la release publiée, les copies installées proposent la mise à jour dans leur barre de titre (bouton « Update ») : l'app lit `releases/latest/download/latest.json`, télécharge l'installeur (ou l'archive `.app` sur Mac), vérifie sa signature et s'installe, puis redémarre. Ce fichier vient de la dernière release publiée : il liste toutes les plateformes, d'où une seule release pour les deux.
+Une fois la release publiée, les copies installées proposent la mise à jour dans leur barre de titre (bouton « Update ») : l'app lit `releases/latest/download/latest.json`, télécharge l'installeur (l'archive `.app` sur Mac, le `.deb` ou le `.rpm` selon le paquet installé sous Linux), vérifie sa signature et s'installe, puis redémarre. Sous Linux, l'installation passe par `pkexec`, qui demande le mot de passe administrateur. Ce fichier vient de la dernière release publiée : il liste toutes les plateformes, d'où une seule release pour toutes.
 
 La signature des mises à jour utilise une paire de clés Tauri :
 
@@ -163,8 +233,8 @@ Un exe non signé et tout neuf peut être bloqué au lancement par Defender (par
 ## Tests
 
 ```powershell
-cargo test --workspace
-npm test   # Vitest : règles de classement, messages d'erreur, traduction française complète
+cargo test --workspace   # les tests de plugin-host compilent plugin-example : rustup target add wasm32-wasip2
+npm test   # Vitest : règles de classement, messages d'erreur, chapitres, qualité, traduction française complète
 ```
 
 Tests d'intégration (facultatifs, contre de vrais serveurs) :
@@ -177,11 +247,17 @@ cargo test -p nightglass-core --test integration -- --nocapture
 
 `NG_XTREAM`, `NG_XTREAM_USER` et `NG_XTREAM_PASS` visent un serveur Xtream (Dispatcharr par exemple).
 
+Le téléchargement du vrai module Widevine (environ 22 Mo, effacé ensuite) : `cargo test -p nightglass-core -- --ignored installs_google_s_cdm`.
+
+Le vrai module chargé dans `nightglass-cdm`, jusqu'au challenge et jamais au-delà : `NIGHTGLASS_WIDEVINE_CDM=<chemin de libwidevinecdm> cargo test -p nightglass-cdm --test widevine`.
+
+Les vecteurs de test publics d'Axinom (DASH `cenc`, CMAF `cbcs`) à travers le relais, sans leurs clés (un module de remplacement laisse les échantillons tels quels) : `NIGHTGLASS_NETWORK_TESTS=1 cargo test -p nightglass-core --test protected_streams -- --nocapture`, et avec `NIGHTGLASS_FFPROBE=1`, ffprobe lit le manifeste réécrit.
+
 En debug, l'app lit les mêmes variables de test que la version macOS : `NG_SEED` (sources en JSON), `NG_SECTION`, `NG_ACTIVE`, `NG_PLAY`, `NG_EXPAND`, et `NG_KEYCHAIN_ACCOUNT` pour un fichier de sources à part. Elles sont décrites dans [src/lib/automation.ts](src/lib/automation.ts). `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` ouvre la page aux outils de développement ; si Nightglass installé est déjà ouvert, donner à la build de test son propre profil avec `WEBVIEW2_USER_DATA_FOLDER`.
 
 ## Clavier
 
-`↑↓` chaîne · `←→` catégorie (en plein écran : ±10 s pour un film) · `Entrée` plein écran · `0–9` numéro de chaîne · `S` favori · `Ctrl+1…6` Home, Live, Guide, Movies, Series, Sources · `Ctrl+K` recherche · flèches dans le Guide : de programme en programme, `Page ↑/↓` 1 h plus tôt / plus tard · `Espace` lecture / pause · `Échap` quitter le plein écran (dans Live : arrêter) · `Ctrl+.` arrêter · `F11` plein écran de la fenêtre · `+` / `−` / molette sur l'image : volume · `M` muet · `N` épisode suivant · `Alt+↑/↓` déplacer la chaîne dans sa liste de favoris · `R` enregistrer · `P` mini-lecteur · `L` revenir au direct · `Alt+1…4` tuile entendue en multi-vue.
+`↑↓` chaîne · `←→` catégorie (en plein écran : ±10 s pour un film) · `Entrée` plein écran · `0–9` numéro de chaîne · `S` favori · `Ctrl+1…6` Home, Live, Guide, Movies, Series, Sources · `Ctrl+K` recherche · flèches dans le Guide : de programme en programme, `Page ↑/↓` 1 h plus tôt / plus tard · `Espace` lecture / pause · `Échap` quitter le plein écran (dans Live : arrêter) · `Ctrl+.` arrêter · `F11` plein écran de la fenêtre · `+` / `−` / molette sur l'image : volume · `M` muet · `N` épisode suivant · `Page ↑/↓` chapitre précédent / suivant en plein écran · `Alt+↑/↓` déplacer la chaîne dans sa liste de favoris · `R` enregistrer · `P` mini-lecteur · `L` revenir au direct · `Alt+1…4` tuile entendue en multi-vue.
 
 ## Traduire
 

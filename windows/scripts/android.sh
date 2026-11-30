@@ -39,6 +39,11 @@ for t in arm-linux-androideabi armv7a-linux-androideabi aarch64-linux-android; d
   ln -sf "$bin/llvm-ranlib" "$shim/$t-ranlib"
 done
 export PATH="$shim:$PATH"
+# BoringSSL (the browser handshakes of nightglass-core) is built with CMake: through the NDK's toolchain, for this ABI.
+case "$abi" in armv7) android_abi=armeabi-v7a ;; aarch64) android_abi=arm64-v8a ;; esac
+toolchain=$PWD/target/ndk-shims/android-$abi.cmake
+printf 'set(ANDROID_ABI %s)\nset(ANDROID_PLATFORM 24)\ninclude("%s/build/cmake/android.toolchain.cmake")\n' "$android_abi" "$NDK_HOME" > "$toolchain"
+export ANDROID_NDK_HOME="$NDK_HOME" "CMAKE_TOOLCHAIN_FILE_$(echo "$triple" | tr - _)=$toolchain"
 echo "ok: JDK $JAVA_HOME, SDK $ANDROID_HOME, NDK $NDK_HOME"
 [ "$cmd" = check ] && exit 0
 

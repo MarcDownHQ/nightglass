@@ -18,7 +18,8 @@ android {
     compileSdk = 36
     namespace = "com.marcdownhq.nightglass"
     defaultConfig {
-        manifestPlaceholders["usesCleartextTraffic"] = "false"
+        // IPTV panels serve their playlists and streams over plain http: release builds must play them too.
+        manifestPlaceholders["usesCleartextTraffic"] = "true"
         applicationId = "com.marcdownhq.nightglass"
         minSdk = 24
         targetSdk = 36
