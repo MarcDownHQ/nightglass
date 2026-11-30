@@ -426,7 +426,7 @@ impl Picture {
 
 /// The CDM library, loaded and initialised once for the process.
 pub struct Module {
-    _library: libloading::Library,
+    _library: std::mem::ManuallyDrop<libloading::Library>,
     create: CreateCdmInstanceFn,
     version: String,
 }
@@ -446,7 +446,7 @@ impl Module {
             let version = get_version();
             let version = if version.is_null() { String::new() } else { std::ffi::CStr::from_ptr(version).to_string_lossy().into_owned() };
             initialize();
-            Ok(Module { _library: library, create, version })
+            Ok(Module { _library: std::mem::ManuallyDrop::new(library), create, version })
         }
     }
 
