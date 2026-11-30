@@ -12,7 +12,7 @@ use nightglass_drm::DrmError;
 use nightglass_drm::decode::{AnnexB, Frame, PixelFormat, VideoConfig, VideoDecoder};
 use nightglass_drm::mp4::{Colour, Init, Segment};
 use nightglass_drm::protocol::{Codec, Sample, Scheme};
-use tokio::sync::{Semaphore, mpsc, watch};
+use tokio::sync::{Notify, Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
 use url::Url;
 use uuid::Uuid;
@@ -97,6 +97,7 @@ struct Pipe {
     state: Mutex<PipeState>,
     changed: Condvar,
     room: Semaphore,
+    gone: Notify,
 }
 
 #[derive(Default)]
@@ -119,7 +120,7 @@ struct PipeState {
 
 impl Pipe {
     fn new(restart: Option<mpsc::UnboundedSender<(u64, usize)>>) -> Self {
-        Pipe { state: Mutex::new(PipeState { restart, ..PipeState::default() }), changed: Condvar::new(), room: Semaphore::new(ROOM) }
+        Pipe { state: Mutex::new(PipeState { restart, ..PipeState::default() }), changed: Condvar::new(), room: Semaphore::new(ROOM), gone: Notify::new() }
     }
 
     /// False once the reader has gone or a seek made `generation` stale.
@@ -221,6 +222,7 @@ impl Pipe {
         state.restart = None;
         self.room.close();
         self.changed.notify_all();
+        self.gone.notify_one();
     }
 }
 
@@ -723,7 +725,14 @@ impl Pipeline {
                     (next, muxing.await)
                 }
                 None => {
-                    let muxed = muxing.await;
+                    let mut muxing = muxing;
+                    let muxed = tokio::select! {
+                        muxed = &mut muxing => muxed,
+                        () = pipe.gone.notified() => {
+                            let _ = stopping.send(u64::MAX);
+                            muxing.await
+                        }
+                    };
                     let _ = stopping.send(u64::MAX);
                     (None, muxed)
                 }
