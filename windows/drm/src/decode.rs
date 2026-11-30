@@ -244,7 +244,7 @@ impl Sps {
                         let (mut last, mut next) = (8i32, 8i32);
                         for _ in 0..if i < 6 { 16 } else { 64 } {
                             if next != 0 {
-                                next = (last + b.se()? + 256) % 256;
+                                next = (i64::from(last) + i64::from(b.se()?)).rem_euclid(256) as i32;
                             }
                             last = if next == 0 { last } else { next };
                         }
