@@ -454,6 +454,12 @@ export const FR: Record<string, string> = {
   "Show channel names": "Afficher les noms des chaînes",
   // Search
   "Searching…": "Recherche…",
+  // Film and series pages
+  "Trailer": "Bande-annonce",
+  "Small catalog": "Catalogue réduit",
+  "Known platforms and sports, in English, French and Spanish. Off: the whole catalog.": "Plateformes et sports connus, en anglais, français et espagnol. Désactivé : tout le catalogue.",
+  "Director": "Réalisateur",
+  "Cast": "Distribution",
   'It plays as soon as the provider lets it.': 'La lecture démarre dès que le fournisseur le permet.',
   // Protected content
   'Protected content (Widevine)': 'Contenus protégés (Widevine)',

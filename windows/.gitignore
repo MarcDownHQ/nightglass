@@ -3,3 +3,9 @@ dist/
 target/
 # Downloaded by scripts/fetch-libmpv.ps1
 src-tauri/lib/
+
+# Android APKs built by scripts/android.sh
+apk/
+
+# Local presets (e.g. VITE_XTREAM_* in .env.local): never committed
+.env*.local

@@ -18,7 +18,7 @@ pub use decrypt::{Decryptor, Unavailable};
 pub use http::{BodyReader, Browser, Http, OnDisk, Opened, Request, Response};
 pub use m3u::M3uSource;
 pub use models::*;
-pub use provider::{BoxFuture, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers};
+pub use provider::{BoxFuture, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, REDUCED};
 pub use relay::{RelayServer, decoded, widevine_helper};
 pub use stalker::StalkerClient;
 pub use xtream::XtreamClient;

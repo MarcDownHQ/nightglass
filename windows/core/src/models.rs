@@ -274,6 +274,24 @@ pub struct Catalog {
     pub programmes: Vec<Programme>,
 }
 
+/// What the provider says about one film or series, beyond the list: asked for when its page opens.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Info {
+    pub plot: Option<String>,
+    pub cast: Option<String>,
+    pub director: Option<String>,
+    pub genre: Option<String>,
+    /// Release date or year, as the provider writes it.
+    pub release: Option<String>,
+    /// "01:52:10" or "112 min", as the provider writes it.
+    pub duration: Option<String>,
+    pub rating: Option<f64>,
+    /// A YouTube video id or address.
+    pub trailer: Option<String>,
+    pub backdrop: Option<Url>,
+}
+
 /// An IPTV subscription as the server describes it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -285,6 +303,9 @@ pub struct Account {
     pub max_connections: Option<i64>,
     pub active_connections: Option<i64>,
     pub trial: bool,
+    /// The provider's own words ("Welcome to …", an announcement); empty is none.
+    #[serde(default)]
+    pub message: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

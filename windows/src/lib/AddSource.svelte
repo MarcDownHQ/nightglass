@@ -7,11 +7,17 @@
   import NeonTab from './NeonTab.svelte';
   import { store } from './store.svelte';
 
-  let chosen = $state<string | null>(null);
+  /** An Xtream account a local build fills in (`VITE_XTREAM_*` in `.env.local`, never committed): Connect is all that's left. */
+  const env = import.meta.env;
+  const localXtream = env.VITE_XTREAM_SERVER
+    ? { server: env.VITE_XTREAM_SERVER as string, username: (env.VITE_XTREAM_USERNAME as string) ?? '', password: (env.VITE_XTREAM_PASSWORD as string) ?? '' }
+    : null;
+
+  let chosen = $state<string | null>(localXtream ? 'xtream' : null);
   const provider = $derived(store.providers.find((p) => p.id === chosen) ?? store.providers[0]);
-  let name = $state('');
+  let name = $state(localXtream ? ((env.VITE_XTREAM_NAME as string) ?? '') : '');
   /** What was typed, per provider and field. */
-  let typed = $state<Record<string, Record<string, string>>>({});
+  let typed = $state<Record<string, Record<string, string>>>(localXtream ? { xtream: localXtream } : {});
   let message = $state<{ text: string; error: boolean } | null>(null);
   let busy = $state(false);
 
@@ -58,7 +64,7 @@
       const address = p.fields.find((f) => (f.kind === 'url' || f.kind === 'location') && config[f.key]);
       const host = address ? new URL(config[address.key]).host : '';
       source = { id: crypto.randomUUID(), name: name.trim() || host || p.name, provider: p.id, config };
-      const catalog = await invoke<Catalog>('catalog', { source });
+      const catalog = await invoke<Catalog>('catalog', { source, reduced: store.reducedArg });
       store.add(source, catalog);
       message = {
         text: t('Added · {channels} channels, {movies} movies, {series} series', { channels: catalog.channels.length, movies: catalog.movies.length, series: catalog.series.length }),

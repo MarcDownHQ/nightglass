@@ -20,8 +20,11 @@ jobs:
   linux:
     uses: ./.github/workflows/linux.yml
     secrets: inherit
+  android:
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
   publish:
-    needs: [windows, macos, linux]
+    needs: [windows, macos, linux, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -41,7 +44,9 @@ jobs:
           app=$(find artifacts -name '*.app.tar.gz')
           deb=$(find artifacts -name '*.deb')
           rpm=$(find artifacts -name '*.rpm')
-          for f in "$exe" "$exe.sig" "$dmg" "$app" "$app.sig" "$deb" "$deb.sig" "$rpm" "$rpm.sig"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
+          apk32=$(find artifacts -name 'nightglass-armv7.apk')
+          apk64=$(find artifacts -name 'nightglass-aarch64.apk')
+          for f in "$exe" "$exe.sig" "$dmg" "$app" "$app.sig" "$deb" "$deb.sig" "$rpm" "$rpm.sig" "$apk32" "$apk64"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
           # What the apps' updater reads, at releases/latest/download/latest.json once the release is published.
           # The macOS app is universal: one archive for both architectures.
@@ -56,5 +61,5 @@ jobs:
               "darwin-x86_64": {signature: $macsig, url: $macurl},
               "linux-x86_64-deb": {signature: $debsig, url: $deburl},
               "linux-x86_64-rpm": {signature: $rpmsig, url: $rpmurl}}}' > latest.json
-          gh release create "$GITHUB_REF_NAME" "$exe" "$dmg" "$app" "$deb" "$rpm" latest.json --draft --title "Nightglass $version" \
-            --notes "Windows 10 and 11 (x64): the installer. macOS 13 or later (Apple silicon and Intel): the .dmg; not notarized, so the first launch must be allowed in System Settings > Privacy & Security. Linux (x64): the .deb (Debian, Ubuntu) or the .rpm (Fedora, openSUSE), which install mpv's library as a dependency. Licences and third-party notices come with all of them. Installed copies offer this update from their title bar."
+          gh release create "$GITHUB_REF_NAME" "$exe" "$dmg" "$app" "$deb" "$rpm" "$apk32" "$apk64" latest.json --draft --title "Nightglass $version" \
+            --notes "Windows 10 and 11 (x64): the installer. macOS 13 or later (Apple silicon and Intel): the .dmg; not notarized, so the first launch must be allowed in System Settings > Privacy & Security. Linux (x64): the .deb (Debian, Ubuntu) or the .rpm (Fedora, openSUSE), which install mpv's library as a dependency. Android TV / Google TV (Android 7 or later): nightglass-armv7.apk for 32-bit boxes, nightglass-aarch64.apk for 64-bit ones, installed with adb (see windows/README.md). Licences and third-party notices come with the desktop builds. Installed desktop copies offer this update from their title bar."

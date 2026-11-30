@@ -17,6 +17,8 @@ use windows_sys::Win32::Security::Cryptography::{
 pub fn file(app: &AppHandle) -> Result<PathBuf, String> {
     let account = std::env::var("NG_KEYCHAIN_ACCOUNT").unwrap_or_else(|_| "sources".into());
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "android")]
+    sandbox::set_dir(&dir);
     Ok(dir.join(format!("{account}.bin")))
 }
 
@@ -109,6 +111,7 @@ mod keychain {
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
     use security_framework::passwords::{get_generic_password, set_generic_password};
 
+    #[cfg(not(target_os = "android"))]
     const SERVICE: &str = "com.marcdownhq.nightglass";
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
     const ACCOUNT: &str = "data-key";
@@ -190,6 +193,24 @@ mod keychain {
         }
     }
 
+    /// Android: the key in a file of the app's private storage, made on first use.
+    #[cfg(target_os = "android")]
+    fn stored_key() -> Result<Vec<u8>, String> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+
+        let dir = super::sandbox::dir().ok_or("No data folder")?;
+        let path = dir.join("data-key");
+        if let Ok(bytes) = std::fs::read(&path) {
+            return Ok(bytes);
+        }
+        let bytes = new_key()?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        file.write_all(&bytes).map_err(|e| e.to_string())?;
+        Ok(bytes)
+    }
+
     /// Encrypts (or decrypts) `data` so that only the current user can read it: a random nonce, then the sealed data.
     pub fn protect(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
         let key = key()?;
@@ -208,6 +229,24 @@ mod keychain {
         let mut buf = sealed.to_vec();
         let plain = key.open_in_place(nonce, Aad::empty(), &mut buf).map_err(|_| "Decryption failed".to_string())?;
         Ok(plain.to_vec())
+    }
+}
+
+/// Android: no keychain a plain app can use without a UI; the data key sits in the app's private storage (readable
+/// by this app only), and the file it seals is useless without it, e.g. in a backup of the sources file alone.
+#[cfg(target_os = "android")]
+mod sandbox {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+    pub fn set_dir(dir: &Path) {
+        *DIR.lock().expect("dir lock") = Some(dir.to_path_buf());
+    }
+
+    pub fn dir() -> Option<PathBuf> {
+        DIR.lock().expect("dir lock").clone()
     }
 }
 

@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use crate::provider::{BoxFuture, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers};
-use crate::{Catalog, Channel, Episode, Http, M3uSource, Playback, Result, Series, StalkerClient, XtreamClient};
+use crate::provider::{BoxFuture, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, REDUCED};
+use crate::{Catalog, Channel, Episode, Http, Info, M3uSource, Movie, Playback, Result, Series, StalkerClient, XtreamClient};
 
 impl Providers {
     pub fn builtin(http: &Http) -> Self {
@@ -80,7 +80,11 @@ impl Xtream {
     }
 
     fn client(&self, config: &Config) -> Result<XtreamClient> {
-        Ok(XtreamClient::new(config.url("server")?, config.text("username")?, config.text("password")?, self.http.clone()))
+        let mut client = XtreamClient::new(config.url("server")?, config.text("username")?, config.text("password")?, self.http.clone());
+        if let Some(on) = config.get(REDUCED) {
+            client.reduced = on == "true";
+        }
+        Ok(client)
     }
 }
 
@@ -99,6 +103,14 @@ impl Provider for Xtream {
 
     fn episodes<'a>(&'a self, config: &'a Config, series: &'a Series) -> BoxFuture<'a, Result<Vec<Episode>>> {
         Box::pin(async move { self.client(config)?.episodes(series).await })
+    }
+
+    fn movie_info<'a>(&'a self, config: &'a Config, movie: &'a Movie) -> BoxFuture<'a, Result<Info>> {
+        Box::pin(async move { self.client(config)?.movie_info(movie).await })
+    }
+
+    fn series_info<'a>(&'a self, config: &'a Config, series: &'a Series) -> BoxFuture<'a, Result<Info>> {
+        Box::pin(async move { self.client(config)?.series_info(series).await })
     }
 }
 

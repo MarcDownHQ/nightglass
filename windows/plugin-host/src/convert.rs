@@ -82,6 +82,7 @@ pub fn catalog(c: wit::Catalog, resolves: bool) -> Catalog {
             max_connections: a.max_connections,
             active_connections: a.active_connections,
             trial: a.trial,
+            message: None,
         }),
         programmes: c.programmes.into_iter().filter_map(programme).collect(),
     }

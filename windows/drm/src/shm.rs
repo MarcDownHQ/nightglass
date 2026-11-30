@@ -1,5 +1,6 @@
 //! Memory the app and the CDM helper both map: decoded pictures cross through it, only their description through the
 //! pipe. A POSIX shared memory object on Linux and macOS, a mapping of the paging file on Windows; never a file on disk.
+//! None on Android, which has no CDM helper.
 
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,7 +10,7 @@ pub struct Shared {
     ptr: *mut u8,
     len: usize,
     name: String,
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "android")))]
     linked: bool,
     #[cfg(windows)]
     handle: windows_sys::Win32::Foundation::HANDLE,
@@ -55,7 +56,7 @@ impl Shared {
 
     /// Its name forgotten, once the other side has it open: nothing is left behind if either side dies.
     pub fn unlink(&mut self) {
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "android")))]
         if std::mem::take(&mut self.linked)
             && let Ok(name) = std::ffi::CString::new(self.name.as_str())
         {
@@ -76,7 +77,13 @@ impl Shared {
         unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) }
     }
 
-    #[cfg(unix)]
+    /// Android has no POSIX shared memory, and no CDM helper to share it with: protected playback is the system's there.
+    #[cfg(target_os = "android")]
+    fn map(_name: String, _len: usize, _create: bool) -> io::Result<Shared> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "no shared memory on Android"))
+    }
+
+    #[cfg(all(unix, not(target_os = "android")))]
     fn map(name: String, len: usize, create: bool) -> io::Result<Shared> {
         let c_name = std::ffi::CString::new(name.as_str()).map_err(io::Error::other)?;
         let flags = if create { libc::O_CREAT | libc::O_EXCL | libc::O_RDWR } else { libc::O_RDWR };

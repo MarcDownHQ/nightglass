@@ -1,10 +1,14 @@
+#[cfg(mobile)]
+mod android;
 mod cache;
 #[cfg(target_os = "linux")]
 mod host_linux;
 #[cfg(target_os = "macos")]
 mod host_macos;
+#[cfg(desktop)]
 mod mpv;
 mod sources;
+#[cfg(desktop)]
 mod tiles;
 mod widevine;
 
@@ -12,16 +16,43 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(desktop)]
 use mpv::Mpv;
-use nightglass_core::{Catalog, Channel, Chapter, Episode, Http, IptvError, Movie, Playback, Programme, Prompt, Provider, ProviderInfo, Providers, RelayServer, Series, Source, chapters_in_order, xmltv};
+use nightglass_core::{Catalog, Channel, Chapter, Episode, Http, Info, IptvError, Movie, Playback, Programme, Prompt, Provider, ProviderInfo, Providers, RelayServer, Series, Source, chapters_in_order, xmltv};
 use nightglass_plugin_host::PluginStatus;
 use tauri::async_runtime::RwLock;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, State};
+#[cfg(desktop)]
+use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use url::Url;
 use widevine::Widevine;
 
+// Multi-view needs several decoders drawing into windows of their own: not on a TV. The commands exist so the page's calls resolve.
+#[cfg(mobile)]
+mod tiles {
+    #[tauri::command]
+    pub fn tile_play() -> Result<(), String> {
+        Err("Multi-view is not available on Android TV.".into())
+    }
+    #[tauri::command]
+    pub fn tile_rect() -> Result<(), String> {
+        Ok(())
+    }
+    #[tauri::command]
+    pub fn tile_mute() -> Result<(), String> {
+        Ok(())
+    }
+    #[tauri::command]
+    pub fn tile_close() -> Result<(), String> {
+        Ok(())
+    }
+    #[tauri::command]
+    pub fn tiles_mode() {}
+}
+
 /// A window's native handle, the parent of video windows: its HWND, its content NSView on macOS, or its video
 /// layer on Linux.
+#[cfg(desktop)]
 macro_rules! native {
     ($window:expr) => {{
         #[cfg(windows)]
@@ -35,15 +66,18 @@ macro_rules! native {
 }
 
 /// The child window mpv draws into.
+#[cfg(desktop)]
 pub struct VideoHost(pub isize);
 
 /// The main window, parent of the video windows.
+#[cfg(desktop)]
 pub struct MainWindow(pub isize);
 
 /// How far back the guide keeps programmes: the replay window of most Xtream servers.
 const PAST: i64 = 3 * 86_400;
 
 // mpv commands run off the main thread (`async`): on macOS and Linux, mpv's video output waits on the main thread, which would deadlock.
+#[cfg(desktop)]
 #[tauri::command(async)]
 /// `options` are per-file mpv options, such as `start=93,sid=no`: they don't stick to the next file.
 fn mpv_play(mpv: State<'_, Mpv>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
@@ -54,11 +88,13 @@ fn mpv_play(mpv: State<'_, Mpv>, url: String, headers: HashMap<String, String>, 
     mpv.command(&["loadfile", &url, "replace", "-1", options]).or_else(|_| mpv.command(&["loadfile", &url, "replace", options]))
 }
 
+#[cfg(desktop)]
 #[tauri::command(async)]
 fn mpv_command(mpv: State<'_, Mpv>, args: Vec<String>) -> Result<(), String> {
     mpv.command(&args.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
+#[cfg(desktop)]
 #[tauri::command(async)]
 fn mpv_set(mpv: State<'_, Mpv>, name: String, value: String) -> Result<(), String> {
     mpv.set(&name, &value)
@@ -66,6 +102,7 @@ fn mpv_set(mpv: State<'_, Mpv>, name: String, value: String) -> Result<(), Strin
 
 /// Where the video goes in the main window: x, y, width, height in physical pixels. The video window
 /// itself moves, mpv's picture stays as it is: nothing to redraw, so it keeps up with a scrolling page.
+#[cfg(desktop)]
 #[tauri::command]
 fn video_place(host: State<'_, VideoHost>, main: State<'_, MainWindow>, rect: [i32; 4]) {
     // In the PiP window it fills that window instead.
@@ -75,6 +112,7 @@ fn video_place(host: State<'_, VideoHost>, main: State<'_, MainWindow>, rect: [i
 }
 
 /// Picture in picture: a small window above the others that the video moves into, leaving the main window free.
+#[cfg(desktop)]
 #[tauri::command]
 async fn pip_open(app: AppHandle) -> Result<(), String> {
     if app.get_webview_window("pip").is_some() {
@@ -96,6 +134,7 @@ async fn pip_open(app: AppHandle) -> Result<(), String> {
     open_pip(&app)
 }
 
+#[cfg(desktop)]
 fn open_pip(app: &AppHandle) -> Result<(), String> {
     let (w, h) = (480.0, 270.0);
     let mut builder = WebviewWindowBuilder::new(app, "pip", WebviewUrl::App("index.html".into()))
@@ -120,6 +159,7 @@ fn open_pip(app: &AppHandle) -> Result<(), String> {
 }
 
 /// Closes the PiP window; the video goes back on its way out (see `run`).
+#[cfg(desktop)]
 #[tauri::command]
 async fn pip_close(app: AppHandle) -> Result<(), String> {
     match app.get_webview_window("pip") {
@@ -127,6 +167,9 @@ async fn pip_close(app: AppHandle) -> Result<(), String> {
         None => Ok(()),
     }
 }
+
+#[cfg(mobile)]
+use android::{mpv_command, mpv_play, mpv_set, pip_close, pip_open, video_place};
 
 /// Write-locked while the plugins load, so commands wait for them rather than miss them.
 struct Registry {
@@ -200,8 +243,14 @@ impl From<IptvError> for Failure {
 
 // shortcut: whole catalogs cross the IPC bridge as JSON; page them from Rust if a provider's tens of thousands of entries get slow.
 #[tauri::command]
-async fn catalog(app: AppHandle, registry: State<'_, Registry>, source: Source) -> Result<Catalog, Failure> {
-    let catalog = registry.get(&source.provider).await?.catalog(&source.config).await?;
+/// `reduced` turns the small catalog (known platforms, US/FR/ES) on or off; only Xtream filters, and it is on by
+/// default on Android.
+async fn catalog(app: AppHandle, registry: State<'_, Registry>, source: Source, reduced: Option<bool>) -> Result<Catalog, Failure> {
+    let mut config = source.config.clone();
+    if let Some(on) = reduced {
+        config.insert(nightglass_core::REDUCED.into(), on.to_string());
+    }
+    let catalog = registry.get(&source.provider).await?.catalog(&config).await?;
     let (id, copy) = (source.id.to_string(), catalog.clone());
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = cache::write(&app, "catalog", &id, &copy) {
@@ -302,6 +351,26 @@ async fn episodes(registry: State<'_, Registry>, source: Source, series: Series)
     Ok(registry.get(&source.provider).await?.episodes(&source.config, &series).await?)
 }
 
+/// What the provider says about a film (Xtream only; other sources have nothing more than the list).
+#[tauri::command]
+async fn movie_info(registry: State<'_, Registry>, source: Source, movie: Movie) -> Result<Info, Failure> {
+    Ok(registry.get(&source.provider).await?.movie_info(&source.config, &movie).await?)
+}
+
+#[tauri::command]
+async fn series_info(registry: State<'_, Registry>, source: Source, series: Series) -> Result<Info, Failure> {
+    Ok(registry.get(&source.provider).await?.series_info(&source.config, &series).await?)
+}
+
+/// Opens an address in the system's own app: on a TV, a YouTube trailer opens the YouTube app.
+#[cfg(mobile)]
+use android::open_url;
+#[cfg(desktop)]
+#[tauri::command]
+fn open_url(url: Url) -> Result<(), String> {
+    open_link(url)
+}
+
 /// Programmes from 3 days ago (for replay) to 24 h ahead, grouped by `xmltv::epg_key` and sorted. Only `keys` are kept when given.
 /// `cache` is the source id to keep the guide under for the next launch.
 #[tauri::command]
@@ -354,6 +423,17 @@ async fn catchup_url(registry: State<'_, Registry>, relay: State<'_, RelayServer
 }
 
 /// A link a plugin gave, in the system browser: http(s) only.
+#[cfg(mobile)]
+#[tauri::command(async)]
+fn open_link(player: State<'_, android::Player>, url: Url) -> Result<(), String> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(format!("not a web address: {url}"));
+    }
+    android::open_url(player, url.to_string())
+}
+
+/// A link a plugin gave, in the system browser: http(s) only.
+#[cfg(desktop)]
 #[tauri::command]
 fn open_link(url: Url) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
@@ -422,31 +502,69 @@ fn load_plugins(dir: std::path::PathBuf, data: std::path::PathBuf, http: &Http) 
     Registry { dir, loaded }
 }
 
+#[cfg(desktop)]
+fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let window = app.get_webview_window("main").expect("main window");
+    let main = native!(window)?;
+    let host = mpv::video_host(main);
+    #[cfg(windows)]
+    let dll = app.path().resource_dir()?.join("libmpv-2.dll");
+    // In Contents/Frameworks, or lib/macos in dev builds: see build.rs.
+    #[cfg(target_os = "macos")]
+    let dll = std::path::PathBuf::from("@rpath/libmpv.dylib");
+    #[cfg(target_os = "linux")]
+    let dll = std::path::PathBuf::from("libmpv.so.2");
+    app.manage(Mpv::new(&dll, host)?);
+    app.manage(VideoHost(host));
+    app.manage(MainWindow(main));
+    app.manage(tiles::MpvDll(dll));
+    app.manage(tiles::Tiles::default());
+    let handle = app.handle().clone();
+    std::thread::spawn(move || handle.state::<Mpv>().pump(&handle, "mpv", None));
+    Ok(())
+}
+
+#[cfg(desktop)]
+fn window_event(window: &tauri::Window, event: &WindowEvent) {
+    match event {
+        // In the PiP window, the video window fills it. In the main one the page places it (`video_place`).
+        WindowEvent::Resized(size) if window.label() == "pip" => {
+            if let Some(host) = window.try_state::<VideoHost>()
+                && native!(window).is_ok_and(|h| mpv::host_parent(host.0) == h)
+            {
+                mpv::resize_host(host.0, size.width, size.height);
+            }
+        }
+        // The video comes home before the PiP window goes: destroyed with it, mpv would lose where it draws.
+        WindowEvent::CloseRequested { .. } if window.label() == "pip" => {
+            mpv::adopt_host(window.state::<VideoHost>().0, window.state::<MainWindow>().0);
+            let _ = window.emit_to("main", "pip-closed", ());
+        }
+        // The PiP window alone would keep the app running.
+        WindowEvent::Destroyed if window.label() == "main" => window.app_handle().exit(0),
+        _ => {}
+    }
+}
+
+#[cfg(mobile)]
+fn window_event(_: &tauri::Window, _: &tauri::WindowEvent) {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(mobile)]
+    let builder = builder.plugin(android::plugin());
+    builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
             }
-            let window = app.get_webview_window("main").expect("main window");
-            let main = native!(window)?;
-            let host = mpv::video_host(main);
-            #[cfg(windows)]
-            let dll = app.path().resource_dir()?.join("libmpv-2.dll");
-            // In Contents/Frameworks, or lib/macos in dev builds: see build.rs.
-            #[cfg(target_os = "macos")]
-            let dll = std::path::PathBuf::from("@rpath/libmpv.dylib");
-            #[cfg(target_os = "linux")]
-            let dll = std::path::PathBuf::from("libmpv.so.2");
-            app.manage(Mpv::new(&dll, host)?);
-            app.manage(VideoHost(host));
-            app.manage(MainWindow(main));
-            app.manage(tiles::MpvDll(dll));
-            app.manage(tiles::Tiles::default());
+            #[cfg(desktop)]
+            desktop_setup(app)?;
             let http = Http::new();
             let app_data = app.path().app_data_dir()?;
             app.manage(load_plugins(app_data.join("plugins"), app_data.join("plugin-data"), &http));
@@ -454,28 +572,9 @@ pub fn run() {
             app.manage(relay.clone());
             app.manage(Widevine::new(app_data.join("widevine"), Arc::new(relay)));
             app.manage(http);
-            let handle = app.handle().clone();
-            std::thread::spawn(move || handle.state::<Mpv>().pump(&handle, "mpv", None));
             Ok(())
         })
-        .on_window_event(|window, event| match event {
-            // In the PiP window, the video window fills it. In the main one the page places it (`video_place`).
-            WindowEvent::Resized(size) if window.label() == "pip" => {
-                if let Some(host) = window.try_state::<VideoHost>()
-                    && native!(window).is_ok_and(|h| mpv::host_parent(host.0) == h)
-                {
-                    mpv::resize_host(host.0, size.width, size.height);
-                }
-            }
-            // The video comes home before the PiP window goes: destroyed with it, mpv would lose where it draws.
-            WindowEvent::CloseRequested { .. } if window.label() == "pip" => {
-                mpv::adopt_host(window.state::<VideoHost>().0, window.state::<MainWindow>().0);
-                let _ = window.emit_to("main", "pip-closed", ());
-            }
-            // The PiP window alone would keep the app running.
-            WindowEvent::Destroyed if window.label() == "main" => window.app_handle().exit(0),
-            _ => {}
-        })
+        .on_window_event(window_event)
         .invoke_handler(tauri::generate_handler![
             mpv_play,
             mpv_command,
@@ -495,6 +594,9 @@ pub fn run() {
             movie_url,
             episode_url,
             episodes,
+            movie_info,
+            series_info,
+            open_url,
             guide,
             guide_channels,
             catchup_url,

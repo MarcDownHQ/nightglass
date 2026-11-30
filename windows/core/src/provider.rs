@@ -9,10 +9,14 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::{Catalog, Channel, Episode, IptvError, LicenseRequest, Media, Movie, Playback, Result, Series};
+use crate::{Catalog, Channel, Episode, Info, IptvError, LicenseRequest, Media, Movie, Playback, Result, Series};
 
 /// A source's settings, keyed by `Field::key`. Fields left empty are absent.
 pub type Config = BTreeMap<String, String>;
+
+/// Set by the app, not the add form: "true" or "false" turns the small catalog (known platforms, US/FR/ES) on or off.
+/// Absent, it is on on Android and off elsewhere; only Xtream filters.
+pub const REDUCED: &str = "nightglass.reduced";
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -95,6 +99,15 @@ pub trait Provider: Send + Sync {
     /// player gets it.
     fn filter<'a>(&'a self, _config: &'a Config, _url: &'a Url, media: Media) -> BoxFuture<'a, Result<Media>> {
         Box::pin(async { Ok(media) })
+    }
+
+    /// What the provider says about a film beyond the list (cast, trailer…), asked for when its page opens.
+    fn movie_info<'a>(&'a self, _config: &'a Config, _movie: &'a Movie) -> BoxFuture<'a, Result<Info>> {
+        Box::pin(async { Ok(Info::default()) })
+    }
+
+    fn series_info<'a>(&'a self, _config: &'a Config, _series: &'a Series) -> BoxFuture<'a, Result<Info>> {
+        Box::pin(async { Ok(Info::default()) })
     }
 
     /// The answer of the license server to a CDM message, for a playback with a `drm`: the bytes the CDM reads.
