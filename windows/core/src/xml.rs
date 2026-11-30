@@ -119,6 +119,8 @@ impl Element {
     }
 }
 
+const MAX_DEPTH: usize = 256;
+
 pub(crate) fn parse(text: &str) -> Option<Vec<Node>> {
     let mut reader = quick_xml::Reader::from_str(text);
     let mut stack: Vec<Element> = Vec::new();
@@ -127,6 +129,7 @@ pub(crate) fn parse(text: &str) -> Option<Vec<Node>> {
         let event = reader.read_event().ok()?;
         let node = match event {
             Event::Eof => break,
+            Event::Start(_) if stack.len() >= MAX_DEPTH => return None,
             Event::Start(start) => {
                 stack.push(Element { start: start.into_owned(), children: Vec::new() });
                 continue;
