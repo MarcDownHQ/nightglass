@@ -5,6 +5,8 @@ use std::path::Path;
 use std::ptr::null_mut;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use nightglass_drm::decode::{Chroma, PixelFormat};
+
 use crate::ffi::*;
 
 /// What the CDM tells the host. Some calls must not reach back into the CDM before it returns: those are `deferred`.
@@ -378,36 +380,47 @@ impl Drop for Frame {
 }
 
 impl Picture {
-    /// Bytes of the picture as planar 4:2:0, Y then U then V, each row as wide as the picture.
-    pub fn packed_size(&self) -> usize {
-        let (w, h) = (self.width as usize, self.height as usize);
-        w * h + 2 * w.div_ceil(2) * h.div_ceil(2)
+    /// Its layout once packed.
+    pub fn pixel_format(&self) -> Result<PixelFormat, String> {
+        let (chroma, bits) = match self.format {
+            format::I420 | format::YV12 => (Chroma::Yuv420, 8),
+            format::YUV420P9 => (Chroma::Yuv420, 9),
+            format::YUV420P10 => (Chroma::Yuv420, 10),
+            format::YUV420P12 => (Chroma::Yuv420, 12),
+            format::YUV422P9 => (Chroma::Yuv422, 9),
+            format::YUV422P10 => (Chroma::Yuv422, 10),
+            format::YUV422P12 => (Chroma::Yuv422, 12),
+            format::YUV444P9 => (Chroma::Yuv444, 9),
+            format::YUV444P10 => (Chroma::Yuv444, 10),
+            format::YUV444P12 => (Chroma::Yuv444, 12),
+            other => return Err(format!("the CDM decoded to video format {other}, which Nightglass doesn't know")),
+        };
+        Ok(PixelFormat { chroma, bits })
     }
 
-    /// The picture as `packed_size` says into `out`, whichever order the CDM laid its planes in. An error when its
-    /// format is not 8-bit 4:2:0 or its planes overrun its buffer.
-    pub fn pack(&self, out: &mut [u8]) -> Result<usize, String> {
-        if !matches!(self.format, format::I420 | format::YV12) {
-            return Err(format!("the CDM decoded to format {}, not 8-bit 4:2:0", self.format));
-        }
-        let size = self.packed_size();
+    /// The picture into `out`, Y then U then V and each row as wide as its plane, whichever order and stride the
+    /// CDM laid its planes in. An error when its format is unknown or its planes overrun its buffer.
+    pub fn pack(&self, out: &mut [u8]) -> Result<(usize, PixelFormat), String> {
+        let pixel_format = self.pixel_format()?;
+        let (w, h) = (self.width as usize, self.height as usize);
+        let size = pixel_format.size(w, h);
         if size > out.len() {
             return Err(format!("a picture of {size} bytes for {} of shared memory", out.len()));
         }
-        let (w, h) = (self.width as usize, self.height as usize);
         let mut at = 0;
-        for (plane, (pw, ph)) in [(w, h), (w.div_ceil(2), h.div_ceil(2)), (w.div_ceil(2), h.div_ceil(2))].into_iter().enumerate() {
+        for (plane, (pw, ph)) in pixel_format.planes(w, h).into_iter().enumerate() {
+            let row = pw * pixel_format.sample_bytes();
             let (offset, stride) = (self.offsets[plane] as usize, self.strides[plane] as usize);
-            if ph > 0 && (stride < pw || offset + stride * (ph - 1) + pw > self.data.len()) {
+            if ph > 0 && (stride < row || offset + stride * (ph - 1) + row > self.data.len()) {
                 return Err(format!("plane {plane} overruns the picture's buffer"));
             }
-            for row in 0..ph {
-                let from = offset + row * stride;
-                out[at..at + pw].copy_from_slice(&self.data[from..from + pw]);
-                at += pw;
+            for line in 0..ph {
+                let from = offset + line * stride;
+                out[at..at + row].copy_from_slice(&self.data[from..from + row]);
+                at += row;
             }
         }
-        Ok(size)
+        Ok((size, pixel_format))
     }
 }
 
@@ -520,12 +533,12 @@ impl Instance {
         }
     }
 
-    pub fn initialize_video_decoder(&self, codec: u32, profile: u32, size: Size, extra: &[u8], scheme: u32) -> u32 {
+    pub fn initialize_video_decoder(&self, codec: u32, profile: u32, color_space: ColorSpace, size: Size, extra: &[u8], scheme: u32) -> u32 {
         let config = VideoDecoderConfig2 {
             codec,
             profile,
             format: format::I420,
-            _pad: 0,
+            color_space,
             coded_size: size,
             extra_data: if extra.is_empty() { std::ptr::null() } else { extra.as_ptr() },
             extra_data_size: extra.len() as u32,
@@ -604,5 +617,30 @@ impl Instance {
             (status::SUCCESS, None) => Err(status::DECRYPT_ERROR),
             (status, _) => Err(status),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(format: u32, width: u32, height: u32, data: Vec<u8>, offsets: [u32; PLANES], strides: [u32; PLANES]) -> Picture {
+        Picture { format, width, height, timestamp: 0, data, offsets, strides }
+    }
+
+    #[test]
+    fn pictures_pack_whatever_their_planes_order_and_stride() {
+        let yv12 = picture(format::YV12, 2, 2, vec![1, 2, 0, 3, 4, 0, 9, 0, 7, 0], [0, 8, 6], [3, 2, 2]);
+        let mut out = [0; 6];
+        assert_eq!(yv12.pack(&mut out).unwrap(), (6, PixelFormat::I420));
+        assert_eq!(out, [1, 2, 3, 4, 7, 9]);
+        let ten = picture(format::YUV420P10, 2, 1, vec![1, 2, 3, 4, 5, 6, 7, 8], [0, 4, 6], [4, 2, 2]);
+        let mut out = [0; 8];
+        assert_eq!(ten.pack(&mut out).unwrap(), (8, PixelFormat { chroma: Chroma::Yuv420, bits: 10 }));
+        assert_eq!(out, [1, 2, 3, 4, 5, 6, 7, 8]);
+        let wide = picture(format::YUV444P12, 1, 1, vec![0; 6], [0, 2, 4], [2, 2, 2]);
+        assert_eq!(wide.pack(&mut [0; 6]).unwrap().1, PixelFormat { chroma: Chroma::Yuv444, bits: 12 });
+        assert!(picture(format::YUV422P10, 2, 2, vec![0; 8], [0, 4, 6], [2, 1, 1]).pack(&mut [0; 32]).is_err(), "strides narrower than a row");
+        assert!(picture(99, 2, 2, vec![0; 8], [0; 3], [2; 3]).pack(&mut [0; 32]).unwrap_err().contains("video format 99"));
     }
 }

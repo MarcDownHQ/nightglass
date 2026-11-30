@@ -928,7 +928,8 @@ mod tests {
                     nightglass_drm::cenc::decrypt_sample(&KEY, sample, &mut data)?;
                 }
                 let (width, height) = (u32::from(VIDEO_SIZE.0), u32::from(VIDEO_SIZE.1));
-                Ok(Some(nightglass_drm::decode::Frame { width, height, timestamp, data: vec![*data.last().unwrap(); (width * height * 3 / 2) as usize] }))
+                let format = nightglass_drm::decode::PixelFormat::I420;
+                Ok(Some(nightglass_drm::decode::Frame { width, height, format, timestamp, data: vec![*data.last().unwrap(); format.size(width as usize, height as usize)] }))
             })
         }
         fn reset(&mut self) -> BoxFuture<'_, std::result::Result<(), DrmError>> {

@@ -69,10 +69,29 @@ pub mod profile {
     pub const AV1_MAIN: u32 = 13;
 }
 
-/// `cdm::VideoFormat`.
+/// `cdm::VideoFormat`. Above 8 bits, each sample takes two bytes.
 pub mod format {
     pub const YV12: u32 = 1;
     pub const I420: u32 = 2;
+    pub const YUV420P9: u32 = 16;
+    pub const YUV420P10: u32 = 17;
+    pub const YUV422P9: u32 = 18;
+    pub const YUV422P10: u32 = 19;
+    pub const YUV444P9: u32 = 20;
+    pub const YUV444P10: u32 = 21;
+    pub const YUV420P12: u32 = 22;
+    pub const YUV422P12: u32 = 23;
+    pub const YUV444P12: u32 = 24;
+}
+
+/// `cdm::ColorSpace`: ITU-T H.273 numbers, and the range as `gfx::ColorSpace::RangeID` has it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColorSpace {
+    pub primary_id: u8,
+    pub transfer_id: u8,
+    pub matrix_id: u8,
+    pub range_id: u8,
 }
 
 /// `cdm::StreamType`.
@@ -93,7 +112,7 @@ pub struct VideoDecoderConfig2 {
     pub codec: u32,
     pub profile: u32,
     pub format: u32,
-    pub _pad: u32,
+    pub color_space: ColorSpace,
     pub coded_size: Size,
     pub extra_data: *const u8,
     pub extra_data_size: u32,

@@ -15,7 +15,10 @@ use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 2;
+use crate::decode::PixelFormat;
+use crate::mp4::Colour;
+
+pub const PROTOCOL: u32 = 3;
 
 /// A frame larger than this is refused: a segment's samples fit many times over.
 pub const FRAME_LIMIT: usize = 256 << 20;
@@ -44,9 +47,10 @@ pub enum Request {
     /// samples clear, at the same sizes.
     Decrypt { samples: Vec<Sample> },
     /// Payload: the codec's configuration record, the body of `avcC`, `vpcC` or `av1C`. `profile` is the record's
-    /// own. Pictures come back at the start of the shared memory `memory` names, `size` bytes long. Answered `Done`.
+    /// own, `colour` the stream's. Pictures come back at the start of the shared memory `memory` names, `size` bytes
+    /// long. Answered `Done`.
     #[serde(rename_all = "camelCase")]
-    OpenDecoder { codec: Codec, profile: u8, width: u32, height: u32, scheme: Option<Scheme>, memory: String, size: u64 },
+    OpenDecoder { codec: Codec, profile: u8, width: u32, height: u32, scheme: Option<Scheme>, #[serde(default)] colour: Colour, memory: String, size: u64 },
     /// Payload: one whole sample, `sample` saying how it is protected (none when clear), `timestamp` coming back with
     /// its picture. No payload drains the decoder. Answered `Picture`, none while the decoder needs more samples.
     Decode { sample: Option<Sample>, timestamp: i64 },
@@ -79,12 +83,12 @@ pub enum Reply {
     Picture { picture: Option<Picture> },
 }
 
-/// A decoded picture in the shared memory: planar 4:2:0 with 8 bits a sample, Y then U then V, each row as wide as
-/// the picture.
+/// A decoded picture in the shared memory, laid out as `format` says.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Picture {
     pub width: u32,
     pub height: u32,
+    pub format: PixelFormat,
     pub timestamp: i64,
     pub size: u32,
 }
@@ -325,13 +329,16 @@ mod tests {
 
     #[test]
     fn decoder_requests_read_as_documented() {
-        let open = Request::OpenDecoder { codec: Codec::H264, profile: 100, width: 1920, height: 1080, scheme: Some(Scheme::Cenc), memory: "/ng-1".into(), size: 6 };
+        let colour = Colour { primaries: 9, transfer: 16, matrix: 9, full_range: Some(false) };
+        let open = Request::OpenDecoder { codec: Codec::H264, profile: 100, width: 1920, height: 1080, scheme: Some(Scheme::Cenc), colour, memory: "/ng-1".into(), size: 6 };
         let header = serde_json::to_value(Envelope { id: 3, request: open }).unwrap();
-        assert_eq!(header, serde_json::json!({"id": 3, "op": "openDecoder", "codec": "h264", "profile": 100, "width": 1920, "height": 1080, "scheme": "cenc", "memory": "/ng-1", "size": 6}));
+        let colour = serde_json::json!({"primaries": 9, "transfer": 16, "matrix": 9, "fullRange": false});
+        assert_eq!(header, serde_json::json!({"id": 3, "op": "openDecoder", "codec": "h264", "profile": 100, "width": 1920, "height": 1080, "scheme": "cenc", "colour": colour, "memory": "/ng-1", "size": 6}));
         let decode = serde_json::to_value(Envelope { id: 4, request: Request::Decode { sample: None, timestamp: -40 } }).unwrap();
         assert_eq!(decode, serde_json::json!({"id": 4, "op": "decode", "sample": null, "timestamp": -40}));
-        let picture: Message = serde_json::from_value(serde_json::json!({"type": "reply", "id": 4, "reply": {"kind": "picture", "picture": {"width": 2, "height": 2, "timestamp": 40, "size": 6}}})).unwrap();
-        assert_eq!(picture, Message::Reply { id: 4, reply: Reply::Picture { picture: Some(Picture { width: 2, height: 2, timestamp: 40, size: 6 }) } });
+        let picture: Message = serde_json::from_value(serde_json::json!({"type": "reply", "id": 4, "reply": {"kind": "picture", "picture": {"width": 2, "height": 2, "format": {"chroma": "420", "bits": 10}, "timestamp": 40, "size": 12}}})).unwrap();
+        let format = PixelFormat { chroma: crate::decode::Chroma::Yuv420, bits: 10 };
+        assert_eq!(picture, Message::Reply { id: 4, reply: Reply::Picture { picture: Some(Picture { width: 2, height: 2, format, timestamp: 40, size: 12 }) } });
     }
 
     #[test]

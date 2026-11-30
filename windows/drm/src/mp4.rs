@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use serde::{Deserialize, Serialize};
+
 use crate::protocol::{Sample, Scheme};
 use crate::pssh::Pssh;
 use crate::{DrmError, Result};
@@ -178,6 +180,24 @@ pub struct Media {
     pub rate: u32,
     /// The body of `avcC`, `hvcC`, `vpcC` or `av1C`; the AudioSpecificConfig of `esds`; the body of `dac3` or `dec3`.
     pub config: Vec<u8>,
+    /// `colr` of type `nclx`.
+    pub colour: Option<Colour>,
+}
+
+/// How a picture's samples map to colours, as ITU-T H.273 numbers them: 2 is unspecified.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Colour {
+    pub primaries: u8,
+    pub transfer: u8,
+    pub matrix: u8,
+    pub full_range: Option<bool>,
+}
+
+impl Default for Colour {
+    fn default() -> Self {
+        Colour { primaries: 2, transfer: 2, matrix: 2, full_range: None }
+    }
 }
 
 /// A sample of a media segment: where it is, and when.
@@ -396,10 +416,21 @@ fn media(data: &[u8], stsd: &Bx, handler: &[u8; 4]) -> Result<Option<Media>> {
             }
             b"avcC" | b"hvcC" | b"vpcC" | b"av1C" | b"dac3" | b"dec3" => media.config = data[b.body..b.end].to_vec(),
             b"esds" => media.config = audio_specific_config(data, &b).ok().flatten().unwrap_or_default(),
+            b"colr" => media.colour = colour(data, &b).ok().flatten(),
             _ => {}
         }
     }
     Ok(Some(media))
+}
+
+fn colour(data: &[u8], colr: &Bx) -> Result<Option<Colour>> {
+    let mut r = Reader::of(data, colr);
+    if &r.array::<4>()? != b"nclx" {
+        return Ok(None);
+    }
+    let byte = |v: u16| u8::try_from(v).unwrap_or(2);
+    let (primaries, transfer, matrix) = (byte(r.u16()?), byte(r.u16()?), byte(r.u16()?));
+    Ok(Some(Colour { primaries, transfer, matrix, full_range: Some(r.u8()? & 0x80 != 0) }))
 }
 
 /// The DecoderSpecificInfo of an `esds` box (ISO/IEC 14496-1 descriptors), the AudioSpecificConfig for AAC.
@@ -878,11 +909,11 @@ mod tests {
         let init = Init::parse(&init_segment(&[video, audio], &[])).unwrap();
         let video = init.track(1).unwrap();
         assert_eq!((video.handler, video.timescale), (*b"vide", VIDEO_TIMESCALE));
-        let media = Media { format: *b"avc1", width: VIDEO_SIZE.0, height: VIDEO_SIZE.1, channels: 0, rate: 0, config: VIDEO_CONFIG.to_vec() };
+        let media = Media { format: *b"avc1", width: VIDEO_SIZE.0, height: VIDEO_SIZE.1, channels: 0, rate: 0, config: VIDEO_CONFIG.to_vec(), colour: Some(Colour { primaries: 1, transfer: 1, matrix: 1, full_range: Some(true) }) };
         assert_eq!(video.media.as_ref(), Some(&media));
         let audio = init.track(2).unwrap();
         assert_eq!((audio.handler, audio.timescale), (*b"soun", AUDIO_TIMESCALE));
-        let media = Media { format: *b"mp4a", width: 0, height: 0, channels: 2, rate: 48000, config: AUDIO_CONFIG.to_vec() };
+        let media = Media { format: *b"mp4a", width: 0, height: 0, channels: 2, rate: 48000, config: AUDIO_CONFIG.to_vec(), colour: None };
         assert_eq!(audio.media.as_ref(), Some(&media));
     }
 

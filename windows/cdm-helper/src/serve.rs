@@ -9,9 +9,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use nightglass_drm::protocol::{self, Codec, Envelope, Failure, FailureKind, Key, Message, MessageKind, Picture, Reply, Request, Sample, Scheme};
+use nightglass_drm::mp4::Colour;
 use nightglass_drm::shm::Shared;
 
-use crate::ffi::{Pattern, Size, SubsampleEntry, codec, profile, scheme, status};
+use crate::ffi::{ColorSpace, Pattern, Size, SubsampleEntry, codec, profile, scheme, status};
 use crate::host::{Callbacks, Deferred, Encrypted, Host, Instance, KeyStatus, Module};
 
 pub fn run(module: Module) -> ExitCode {
@@ -66,7 +67,7 @@ pub fn run(module: Module) -> ExitCode {
                 Ok(clear) => events.send(&Message::Reply { id, reply: Reply::Decrypted }, &clear),
                 Err(failure) => events.send(&Message::Failed { id, failure }, &[]),
             },
-            Request::OpenDecoder { codec, profile, width, height, scheme, memory: name, size } => {
+            Request::OpenDecoder { codec, profile, width, height, scheme, colour, memory: name, size } => {
                 if memory.take().is_some() {
                     instance.deinitialize_video_decoder();
                 }
@@ -76,7 +77,7 @@ pub fn run(module: Module) -> ExitCode {
                         lock(&events.state).decoder = Some((id, codec));
                         let (cdm_codec, cdm_profile) = cdm_codec(codec, profile);
                         let size = Size { width: width as i32, height: height as i32 };
-                        let code = instance.initialize_video_decoder(cdm_codec, cdm_profile, size, &payload, cdm_scheme(scheme));
+                        let code = instance.initialize_video_decoder(cdm_codec, cdm_profile, color_space(colour), size, &payload, cdm_scheme(scheme));
                         if code != status::DEFERRED_INITIALIZATION {
                             Relay(events.clone()).decoder_ready(code);
                         }
@@ -261,6 +262,15 @@ fn cdm_scheme(scheme: Option<Scheme>) -> u32 {
     }
 }
 
+fn color_space(colour: Colour) -> ColorSpace {
+    let range_id = match colour.full_range {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
+    };
+    ColorSpace { primary_id: colour.primaries, transfer_id: colour.transfer, matrix_id: colour.matrix, range_id }
+}
+
 /// The CDM's codec and profile for a configuration record's own profile.
 fn cdm_codec(codec: Codec, record_profile: u8) -> (u32, u32) {
     match codec {
@@ -308,8 +318,8 @@ fn decode(instance: &Instance, memory: &Shared, sample: Option<&Sample>, data: &
     match decoded {
         Ok(None) => Ok(None),
         Ok(Some(picture)) => {
-            let size = picture.pack(unsafe { memory.bytes_mut() }).map_err(malformed)?;
-            Ok(Some(Picture { width: picture.width, height: picture.height, timestamp: picture.timestamp, size: size as u32 }))
+            let (size, format) = picture.pack(unsafe { memory.bytes_mut() }).map_err(malformed)?;
+            Ok(Some(Picture { width: picture.width, height: picture.height, format, timestamp: picture.timestamp, size: size as u32 }))
         }
         Err(code) => {
             let kind = if code == status::NO_KEY { FailureKind::NoKey } else { FailureKind::Decode };

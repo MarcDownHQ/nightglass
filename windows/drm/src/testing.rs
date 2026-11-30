@@ -75,7 +75,7 @@ fn sample_entry(track: &TrackSpec) -> Vec<u8> {
         let mut fixed = vec![0; 78];
         fixed[24..26].copy_from_slice(&VIDEO_SIZE.0.to_be_bytes());
         fixed[26..28].copy_from_slice(&VIDEO_SIZE.1.to_be_bytes());
-        bx(b"encv", &[fixed, bx(b"avcC", &VIDEO_CONFIG), sinf].concat())
+        bx(b"encv", &[fixed, bx(b"avcC", &VIDEO_CONFIG), bx(b"colr", b"nclx\0\x01\0\x01\0\x01\x80"), sinf].concat())
     }
 }
 

@@ -209,6 +209,7 @@ impl Helper {
             width: config.width,
             height: config.height,
             scheme: config.scheme,
+            colour: config.colour,
             memory: memory.name().to_string(),
             size: room as u64,
         };
@@ -302,11 +303,11 @@ impl Decoder {
             (Reply::Picture { picture: None }, _) => Ok(None),
             (Reply::Picture { picture: Some(p) }, _) => {
                 let size = p.size as usize;
-                if size > self.memory.len() || (p.width as usize * p.height as usize) > size {
-                    return Err(DrmError::Helper(format!("a picture of {size} bytes for {} of shared memory", self.memory.len())));
+                if size > self.memory.len() || p.format.size(p.width as usize, p.height as usize) != size {
+                    return Err(DrmError::Helper(format!("a {} picture of {size} bytes for {} of shared memory", p.format, self.memory.len())));
                 }
                 let data = unsafe { self.memory.bytes()[..size].to_vec() };
-                Ok(Some(Frame { width: p.width, height: p.height, timestamp: p.timestamp, data }))
+                Ok(Some(Frame { width: p.width, height: p.height, format: p.format, timestamp: p.timestamp, data }))
             }
             (other, _) => Err(DrmError::Helper(format!("answered {other:?} to a sample to decode"))),
         }
