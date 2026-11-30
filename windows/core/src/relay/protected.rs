@@ -436,15 +436,19 @@ impl Protection {
     /// `body` made clear in place, whether it is an init or a media segment of `track`. Anything else is left.
     async fn clear(&self, session: &Session, http: &Http, track: &str, body: &mut [u8], origin: u64) -> Result<()> {
         let Ok(boxes) = mp4::children(body, 0..body.len()) else { return Ok(()) };
-        if boxes.iter().any(|b| &b.kind == b"moov") {
-            let init = cenc::clear_init_segment(body).map_err(drm_error)?;
-            lock(&self.inits).insert(track.to_string(), Arc::new(init));
+        let has_moof = boxes.iter().any(|b| &b.kind == b"moof");
+        let init = if boxes.iter().any(|b| &b.kind == b"moov") {
+            let init = Arc::new(cenc::clear_init_segment(body).map_err(drm_error)?);
+            lock(&self.inits).insert(track.to_string(), init.clone());
+            if !has_moof {
+                return Ok(());
+            }
+            init
+        } else if has_moof {
+            self.init(session, http, track).await?
+        } else {
             return Ok(());
-        }
-        if !boxes.iter().any(|b| &b.kind == b"moof") {
-            return Ok(());
-        }
-        let init = self.init(session, http, track).await?;
+        };
         let segment = Segment::parse(body, &init, origin).map_err(drm_error)?;
         self.license_new(&segment, &init).await?;
         if let Some(e) = segment.kids().iter().find_map(|k| lock(&self.decode_only).get(k).cloned()) {
