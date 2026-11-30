@@ -1,11 +1,14 @@
 //! A live Matroska stream (EBML, matroska.org): uncompressed pictures and compressed sound, each block in a cluster of
 //! its own, the segment of unknown size. What mpv demuxes when the CDM has decoded the video itself.
 
+use nightglass_drm::decode::{Chroma, PixelFormat};
+use nightglass_drm::mp4::Colour;
+
 /// One track of the stream, numbered from 1 in the order given.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Track {
-    /// Planar 4:2:0 pictures, 8 bits a sample.
-    Video { width: u32, height: u32 },
+    /// Planar pictures, laid out as `format` says.
+    Video { width: u32, height: u32, format: PixelFormat, colour: Colour },
     Audio { codec: &'static str, private: Vec<u8>, channels: u16, rate: u32, language: Option<String>, name: Option<String>, default: bool },
 }
 
@@ -70,9 +73,10 @@ pub(super) fn header(tracks: &[Track]) -> Vec<u8> {
         let number = i as u64 + 1;
         let mut entry = [uint(0xD7, number), uint(0x73C5, number), uint(0x9C, 0)].concat();
         match track {
-            Track::Video { width, height } => {
+            Track::Video { width, height, format, colour } => {
                 entry.extend([uint(0x83, 1), text(0x86, "V_UNCOMPRESSED"), uint(0x88, 1)].concat());
-                entry.extend(element(0xE0, &[uint(0xB0, (*width).into()), uint(0xBA, (*height).into()), element(0x2EB524, b"I420")].concat()));
+                let video = [uint(0xB0, (*width).into()), uint(0xBA, (*height).into()), element(0x2EB524, &fourcc(*format)), colour_of(*format, *colour)].concat();
+                entry.extend(element(0xE0, &video));
             }
             Track::Audio { codec, private, channels, rate, language, name, default } => {
                 entry.extend([uint(0x83, 2), text(0x86, codec), uint(0x88, u64::from(*default))].concat());
@@ -96,6 +100,41 @@ pub(super) fn header(tracks: &[Track]) -> Vec<u8> {
     out.extend(element(0x1549A966, &info));
     out.extend(element(0x1654AE6B, &entries));
     out
+}
+
+/// The raw video tag FFmpeg, and so mpv, reads `format` by.
+fn fourcc(format: PixelFormat) -> [u8; 4] {
+    match (format.chroma, format.bits) {
+        (Chroma::Yuv420, 8) => *b"I420",
+        (Chroma::Yuv422, 8) => *b"Y42B",
+        (Chroma::Yuv444, 8) => *b"444P",
+        (chroma, bits) => {
+            let layout = match chroma {
+                Chroma::Yuv420 => 11,
+                Chroma::Yuv422 => 10,
+                Chroma::Yuv444 => 0,
+            };
+            [b'Y', b'3', layout, bits]
+        }
+    }
+}
+
+/// `Colour`: its bit depth, and what the stream says of its primaries, transfer, matrix and range.
+fn colour_of(format: PixelFormat, colour: Colour) -> Vec<u8> {
+    let mut body = vec![uint(0x55B2, format.bits.into())];
+    if colour.matrix != 2 {
+        body.push(uint(0x55B1, colour.matrix.into()));
+    }
+    if let Some(full) = colour.full_range {
+        body.push(uint(0x55B9, if full { 2 } else { 1 }));
+    }
+    if colour.transfer != 2 {
+        body.push(uint(0x55BA, colour.transfer.into()));
+    }
+    if colour.primaries != 2 {
+        body.push(uint(0x55BB, colour.primaries.into()));
+    }
+    element(0x55B0, &body.concat())
 }
 
 /// One frame of `track` (from 1) at `timestamp` microseconds, as a cluster of its own.
@@ -138,13 +177,26 @@ mod tests {
 
     #[test]
     fn the_header_names_each_track() {
-        let video = Track::Video { width: 1920, height: 1080 };
+        let video = Track::Video { width: 1920, height: 1080, format: PixelFormat::I420, colour: Colour::default() };
         let audio = Track::Audio { codec: "A_AAC", private: vec![0x11, 0x90], channels: 2, rate: 48000, language: Some("fra".into()), name: None, default: true };
         let out = header(&[video, audio]);
         assert!(out.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]));
         let find = |needle: &[u8]| out.windows(needle.len()).any(|w| w == needle);
         assert!(find(b"V_UNCOMPRESSED") && find(&[0x2E, 0xB5, 0x24, 0x84, b'I', b'4', b'2', b'0']));
+        assert!(find(&[0x55, 0xB0, 0x84, 0x55, 0xB2, 0x81, 8]), "8 bits, nothing else said");
         assert!(find(&[0x63, 0xA2, 0x82, 0x11, 0x90]) && find(b"fra"));
         assert!(find(&[0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]), "a live segment, of unknown size");
+    }
+
+    #[test]
+    fn deeper_pictures_name_their_layout_and_colour() {
+        let hdr = Colour { primaries: 9, transfer: 16, matrix: 9, full_range: Some(false) };
+        let video = Track::Video { width: 64, height: 48, format: PixelFormat { chroma: Chroma::Yuv420, bits: 10 }, colour: hdr };
+        let out = header(&[video]);
+        let find = |needle: &[u8]| out.windows(needle.len()).any(|w| w == needle);
+        assert!(find(&[0x2E, 0xB5, 0x24, 0x84, b'Y', b'3', 11, 10]));
+        assert!(find(&[0x55, 0xB0, 0x94, 0x55, 0xB2, 0x81, 10, 0x55, 0xB1, 0x81, 9, 0x55, 0xB9, 0x81, 1, 0x55, 0xBA, 0x81, 16, 0x55, 0xBB, 0x81, 9]));
+        assert_eq!(fourcc(PixelFormat { chroma: Chroma::Yuv444, bits: 12 }), [b'Y', b'3', 0, 12]);
+        assert_eq!(&fourcc(PixelFormat { chroma: Chroma::Yuv422, bits: 8 }), b"Y42B");
     }
 }

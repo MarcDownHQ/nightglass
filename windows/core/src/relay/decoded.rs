@@ -9,8 +9,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::{Buf, Bytes};
 use nightglass_drm::DrmError;
-use nightglass_drm::decode::{AnnexB, Frame, VideoConfig, VideoDecoder};
-use nightglass_drm::mp4::{Init, Segment};
+use nightglass_drm::decode::{AnnexB, Frame, PixelFormat, VideoConfig, VideoDecoder};
+use nightglass_drm::mp4::{Colour, Init, Segment};
 use nightglass_drm::protocol::{Codec, Sample, Scheme};
 use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
@@ -265,11 +265,11 @@ async fn fetch_segment(shared: &Shared, url: &Url) -> Option<Vec<u8>> {
     None
 }
 
-/// A frame for the muxer, `pts` in microseconds from the stream's start.
+/// A frame for the muxer, `pts` in microseconds from the stream's start; a picture's size and layout.
 struct Packet {
     pts: i64,
     data: Vec<u8>,
-    size: Option<(u32, u32)>,
+    picture: Option<(u32, u32, PixelFormat)>,
 }
 
 /// An init segment and the track of it a walker follows.
@@ -292,6 +292,7 @@ fn video_config(media: &Media) -> Result<(VideoConfig, Option<AnnexB>)> {
     let sample = track.media.as_ref().ok_or_else(|| drm_error(DrmError::Malformed("a video track without its sample entry".into())))?;
     let scheme = track.entries.first().and_then(Option::as_ref).filter(|e| e.crypto.protected).map(|e| if &e.scheme == b"cbcs" { Scheme::Cbcs } else { Scheme::Cenc });
     let config = VideoConfig::of(sample, scheme).map_err(drm_error)?;
+    config.decodable().map_err(drm_error)?;
     let annex_b = (config.codec == Codec::H264).then(|| AnnexB::of(&config.record)).transpose().map_err(drm_error)?;
     Ok((config, annex_b))
 }
@@ -404,7 +405,7 @@ async fn send(frame: Frame, out: &mpsc::Sender<Packet>) -> bool {
     if frame.timestamp < 0 {
         return true;
     }
-    out.send(Packet { pts: frame.timestamp, size: Some((frame.width, frame.height)), data: frame.data }).await.is_ok()
+    out.send(Packet { pts: frame.timestamp, picture: Some((frame.width, frame.height, frame.format)), data: frame.data }).await.is_ok()
 }
 
 struct Audio {
@@ -443,7 +444,7 @@ impl Audio {
         let packets = segment.samples.iter().filter(|t| t.track == self.media.track).map(|timed| Packet {
             pts: seg.clock.sample(i128::from(timed.decode) + i128::from(timed.composition), timescale) - self.shared.origin,
             data: body[timed.offset..timed.offset + timed.size].to_vec(),
-            size: None,
+            picture: None,
         });
         Ok(packets.filter(|p| p.pts >= 0).collect())
     }
@@ -466,10 +467,10 @@ async fn refresh(shared: Arc<Shared>, every: Duration, mpd: watch::Sender<Arc<Mp
 
 /// Packets of every track in timestamp order, as Matroska, into `pipe`. Track 1 is the video: once it ends, what the
 /// other tracks have ready goes, then the stream ends.
-async fn mux(shared: Arc<Shared>, pipe: Arc<Pipe>, mut inputs: Vec<mpsc::Receiver<Packet>>, audio: Vec<Track>) {
+async fn mux(shared: Arc<Shared>, pipe: Arc<Pipe>, mut inputs: Vec<mpsc::Receiver<Packet>>, colour: Colour, audio: Vec<Track>) {
     let mut heads: Vec<Option<Packet>> = inputs.iter().map(|_| None).collect();
     let mut open = vec![true; inputs.len()];
-    let mut size = None;
+    let mut picture = None;
     loop {
         for (i, input) in inputs.iter_mut().enumerate() {
             if heads[i].is_none() && open[i] && open[0] {
@@ -481,16 +482,16 @@ async fn mux(shared: Arc<Shared>, pipe: Arc<Pipe>, mut inputs: Vec<mpsc::Receive
             return pipe.finish(lock(&shared.failure).clone());
         };
         let packet = heads[i].take().expect("a head");
-        if size.is_none() {
-            let Some((width, height)) = packet.size else { continue };
-            size = Some((width, height));
-            let tracks: Vec<Track> = std::iter::once(Track::Video { width, height }).chain(audio.iter().cloned()).collect();
+        if picture.is_none() {
+            let Some((width, height, format)) = packet.picture else { continue };
+            picture = packet.picture;
+            let tracks: Vec<Track> = std::iter::once(Track::Video { width, height, format, colour }).chain(audio.iter().cloned()).collect();
             if !pipe.push(matroska::header(&tracks)).await {
                 return;
             }
         }
-        if packet.size.is_some() && packet.size != size {
-            log::warn!("relay: decoded stream: a {:?} picture in a {size:?} stream", packet.size);
+        if packet.picture.is_some() && packet.picture != picture {
+            log::warn!("relay: decoded stream: a {:?} picture in a {picture:?} stream", packet.picture);
             continue;
         }
         if !pipe.push(matroska::block(i + 1, packet.pts as u64, &packet.data)).await {
@@ -512,10 +513,11 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
     let video_media = media(&shared, rep.init.clone(), b"vide").await?;
     let (config, annex_b) = video_config(&video_media)?;
     let decoder = shared.protection.cdm().open_decoder(config.clone()).await.map_err(drm_error)?;
+    let colour = config.colour;
     let segments = video_choice.segments(&mpd);
     let first = if mpd.dynamic { segments.len().saturating_sub(LIVE_DELAY) } else { 0 };
     shared.origin = segments[first].0.start;
-    log::info!("relay: decoded stream: {} ({}p, {:?}) through the CDM's decoder", rep.id, rep.height, config.codec);
+    log::info!("relay: decoded stream: {} ({}p, {:?}, {}) through the CDM's decoder", rep.id, rep.height, config.codec, config.format);
 
     let mut audio = Vec::new();
     for set in period.sets.iter().filter(|s| s.kind == Kind::Audio) {
@@ -579,7 +581,7 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
         }
     });
     tokio::spawn(async move {
-        mux(shared, pipe, inputs, audio_tracks).await;
+        mux(shared, pipe, inputs, colour, audio_tracks).await;
         tasks.abort_all();
     });
     Url::parse(&format!("{SCHEME}://{token}")).map_err(|e| IptvError::Drm(e.to_string()))
