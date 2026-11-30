@@ -521,8 +521,8 @@ pub(super) async fn answer(http: &Http, session: &Session, protected: &Protected
                 None => rest.to_string(),
             };
             match url.join(&relative) {
-                Ok(upstream) if !rest.is_empty() => segment(http, session, protected, upstream, None, &track, range).await,
-                _ => Ok(status(StatusCode::NOT_FOUND)),
+                Ok(upstream) => segment(http, session, protected, upstream, None, &track, range).await,
+                Err(_) => Ok(status(StatusCode::NOT_FOUND)),
             }
         }
         Resource::Segment { url, range: own, track } => segment(http, session, protected, url, own, &track, range).await,
