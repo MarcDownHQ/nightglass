@@ -14,7 +14,7 @@ use hyper::{Response, StatusCode};
 use nightglass_drm::cenc::{self, Cdm};
 use nightglass_drm::client::{Backend, Helper};
 use nightglass_drm::mp4::{self, Index, Init, Segment};
-use nightglass_drm::protocol::{Key, MessageKind};
+use nightglass_drm::protocol::{Key, MessageKind, Scheme};
 use nightglass_drm::pssh::{Pssh, WIDEVINE};
 use nightglass_drm::{DrmError, Exchange, hex};
 use url::Url;
@@ -305,7 +305,7 @@ impl Protection {
     async fn probe(&self) {
         let fresh: Vec<Vec<u8>> = self.cdm.keys().into_iter().filter(Key::usable).map(|k| k.kid).filter(|k| lock(&self.probed).insert(k.clone())).collect();
         for kid in fresh {
-            if let Err(e @ (DrmError::SecureDecodeRequired { .. } | DrmError::DecoderOnly { .. })) = self.cdm.probe(&kid, false).await {
+            if let Err(e @ (DrmError::SecureDecodeRequired { .. } | DrmError::DecoderOnly { .. })) = self.cdm.probe(&kid, false, Scheme::Cenc).await {
                 lock(&self.decode_only).insert(kid, e);
             }
         }
@@ -320,7 +320,7 @@ impl Protection {
             if !self.playable(kid) || lock(&self.video_refused).contains_key(&kid[..]) {
                 continue;
             }
-            if let Err(e @ (DrmError::SecureDecodeRequired { .. } | DrmError::DecoderOnly { .. })) = self.cdm.probe(kid, true).await {
+            if let Err(e @ (DrmError::SecureDecodeRequired { .. } | DrmError::DecoderOnly { .. })) = self.cdm.probe(kid, true, Scheme::Cenc).await {
                 lock(&self.video_refused).insert(kid.to_vec(), e);
             }
         }
@@ -898,11 +898,11 @@ mod tests {
         fn license(&self, pssh: Pssh, exchange: Exchange) -> BoxFuture<'_, std::result::Result<Vec<Key>, DrmError>> {
             self.0.license(pssh, exchange)
         }
-        fn probe<'a>(&'a self, kid: &'a [u8], video: bool) -> BoxFuture<'a, std::result::Result<(), DrmError>> {
+        fn probe<'a>(&'a self, kid: &'a [u8], video: bool, scheme: Scheme) -> BoxFuture<'a, std::result::Result<(), DrmError>> {
             Box::pin(async move {
                 match self.1.iter().any(|k| k == kid) && video {
                     true => Err(DrmError::DecoderOnly { kid: hex(kid) }),
-                    false => self.0.probe(kid, video).await,
+                    false => self.0.probe(kid, video, scheme).await,
                 }
             })
         }
@@ -963,8 +963,8 @@ mod tests {
         fn license(&self, pssh: Pssh, exchange: Exchange) -> BoxFuture<'_, std::result::Result<Vec<Key>, DrmError>> {
             self.0.license(pssh, exchange)
         }
-        fn probe<'a>(&'a self, kid: &'a [u8], video: bool) -> BoxFuture<'a, std::result::Result<(), DrmError>> {
-            Box::pin(async move { if video { Err(DrmError::DecoderOnly { kid: hex(kid) }) } else { self.0.probe(kid, video).await } })
+        fn probe<'a>(&'a self, kid: &'a [u8], video: bool, scheme: Scheme) -> BoxFuture<'a, std::result::Result<(), DrmError>> {
+            Box::pin(async move { if video { Err(DrmError::DecoderOnly { kid: hex(kid) }) } else { self.0.probe(kid, video, scheme).await } })
         }
         fn keys(&self) -> Vec<Key> {
             self.0.keys()

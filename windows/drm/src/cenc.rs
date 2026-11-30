@@ -23,8 +23,8 @@ pub trait Cdm: Send + Sync {
     fn license(&self, pssh: Pssh, exchange: Exchange) -> BoxFuture<'_, Result<Vec<Key>>>;
 
     /// Whether `kid` can be decrypted outside the CDM's own decoder, for a video sample (several subsamples) or for
-    /// any other.
-    fn probe<'a>(&'a self, kid: &'a [u8], video: bool) -> BoxFuture<'a, Result<()>>;
+    /// any other, encrypted with `scheme`.
+    fn probe<'a>(&'a self, kid: &'a [u8], video: bool, scheme: Scheme) -> BoxFuture<'a, Result<()>>;
 
     /// Every key the licences so far named, with its status.
     fn keys(&self) -> Vec<Key>;
@@ -123,7 +123,7 @@ impl Cdm for ClearKeys {
         })
     }
 
-    fn probe<'a>(&'a self, kid: &'a [u8], _video: bool) -> BoxFuture<'a, Result<()>> {
+    fn probe<'a>(&'a self, kid: &'a [u8], _video: bool, _scheme: Scheme) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move { self.key(kid).map(drop) })
     }
 
@@ -380,10 +380,10 @@ mod tests {
             })
         });
         let cdm = ClearKeys::default();
-        assert!(cdm.probe(&[7; 16], true).await.is_err());
+        assert!(cdm.probe(&[7; 16], true, Scheme::Cenc).await.is_err());
         let keys = cdm.license(pssh, exchange).await.unwrap();
         assert_eq!(keys, vec![Key { kid: vec![7; 16], status: Key::USABLE, system_code: 0 }]);
-        cdm.probe(&[7; 16], true).await.unwrap();
+        cdm.probe(&[7; 16], true, Scheme::Cenc).await.unwrap();
         assert_eq!(cdm.key(&[7; 16]).unwrap(), [9; 16]);
     }
 }

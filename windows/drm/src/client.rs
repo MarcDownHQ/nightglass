@@ -192,10 +192,11 @@ impl Helper {
     /// CTR decrypts to noise without complaint when the licence allows it. Google's desktop CDM answers `kNoKey`,
     /// for a key it holds as usable, to any sample of several subsamples, the shape of a video frame: video then
     /// only goes through its decoder.
-    pub async fn probe(&self, kid: &[u8], video: bool) -> Result<()> {
+    pub async fn probe(&self, kid: &[u8], video: bool, scheme: protocol::Scheme) -> Result<()> {
         let subsamples = if video { vec![(16, 16), (16, 16)] } else { vec![(16, 16)] };
         let size = subsamples.iter().map(|(c, p)| c + p).sum::<u32>();
-        let sample = Sample { size, scheme: protocol::Scheme::Cenc, kid: kid.to_vec(), iv: vec![0; 16], pattern: None, subsamples };
+        let pattern = (scheme == protocol::Scheme::Cbcs).then_some((1, 9));
+        let sample = Sample { size, scheme, kid: kid.to_vec(), iv: vec![0; 16], pattern, subsamples };
         self.decrypt(vec![sample], vec![0; size as usize]).await.map(drop)
     }
 
@@ -346,8 +347,8 @@ impl Cdm for Helper {
         Box::pin(Helper::license(self, pssh.bytes, exchange))
     }
 
-    fn probe<'a>(&'a self, kid: &'a [u8], video: bool) -> BoxFuture<'a, Result<()>> {
-        Box::pin(Helper::probe(self, kid, video))
+    fn probe<'a>(&'a self, kid: &'a [u8], video: bool, scheme: protocol::Scheme) -> BoxFuture<'a, Result<()>> {
+        Box::pin(Helper::probe(self, kid, video, scheme))
     }
 
     fn keys(&self) -> Vec<Key> {
