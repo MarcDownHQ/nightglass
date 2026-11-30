@@ -1126,4 +1126,70 @@ mod tests {
         let timestamp = cluster + data[cluster].leading_zeros() as usize + 1;
         assert_eq!(data[timestamp..timestamp + 3], [0xE7, 0x81, 0x00], "timestamps from the first picture's, 10 s into its media time");
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_decoded_vod_seeks_to_its_cues_and_back() {
+        let server = MockServer::start().await;
+        let video = TrackSpec { id: 1, audio: false, scheme: *b"cenc", crypto: crypto(KID, 8, None, (0, 0)) };
+        let audio = TrackSpec { id: 2, audio: true, scheme: *b"cenc", crypto: crypto(KID, 8, None, (0, 0)) };
+        let picture = |last: u8| SampleSpec { data: [&[0, 0, 0, 21, 0x65][..], &[3; 19], &[last]].concat(), iv: vec![last; 8], subsamples: vec![(5, 20)] };
+        let sound = |n: u8| SampleSpec { data: vec![n; 24], iv: vec![n; 8], subsamples: vec![] };
+        let mount = |name: String, body: Vec<u8>| Mock::given(path(name)).respond_with(ResponseTemplate::new(200).set_body_bytes(body)).mount(&server);
+        mount("/s/vi.mp4".into(), init_segment(std::slice::from_ref(&video), &[])).await;
+        mount("/s/ai.mp4".into(), init_segment(std::slice::from_ref(&audio), &[])).await;
+        let decoded_at = |mut segment: Vec<u8>, time: u64| {
+            let at = segment.windows(4).position(|w| w == b"tfdt").unwrap() + 8;
+            segment[at..at + 8].copy_from_slice(&time.to_be_bytes());
+            segment
+        };
+        for n in 1..=3u8 {
+            let segment = media_segment(&video, &encrypt(&video, &KEY, &[picture(10 * n), picture(10 * n + 1)]), Aux::Senc, &[]);
+            mount(format!("/s/v{n}.m4s"), decoded_at(segment, 2 * u64::from(VIDEO_TIMESCALE) * u64::from(n - 1))).await;
+            let segment = media_segment(&audio, &encrypt(&audio, &KEY, &[sound(n)]), Aux::Senc, &[]);
+            mount(format!("/s/a{n}.m4s"), decoded_at(segment, 2 * u64::from(AUDIO_TIMESCALE) * u64::from(n - 1))).await;
+        }
+        let pssh = "AAAAMnBzc2gAAAAA7e+LqXnWSs6jyCfc1R0h7QAAABISEAUFBQUFBQUFBQUFBQUFBQU=";
+        let set = |kind: &str, prefix: &str| format!(r#"<AdaptationSet contentType="{kind}" lang="fr"><ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" default_KID="05050505-0505-0505-0505-050505050505"/><ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"><pssh>{pssh}</pssh></ContentProtection><SegmentTemplate timescale="1" media="{prefix}$Number$.m4s" initialization="{prefix}i.mp4"><SegmentTimeline><S d="2" r="2"/></SegmentTimeline></SegmentTemplate><Representation id="{prefix}" bandwidth="1" height="16"/></AdaptationSet>"#);
+        let mpd = format!(r#"<MPD type="static" mediaPresentationDuration="PT6S"><Period>{}{}</Period></MPD>"#, set("video", "v"), set("audio", "a"));
+        Mock::given(path("/s/m.mpd")).respond_with(ResponseTemplate::new(200).set_body_string(mpd)).mount(&server).await;
+
+        let relay = RelayServer::new(Http::new());
+        let opened = relay.open_protected(licensed(Ok(LICENSE)), Config::new(), playback(&server, "/s/m.mpd"), Arc::new(Decoding(ClearKeys::default()))).await.unwrap();
+        let address = opened.url.to_string();
+        tokio::task::spawn_blocking(move || {
+            let stream = decoded::open_stream(&address).unwrap();
+            assert!(stream.seekable(), "a VOD");
+            let mut buf = vec![0; 1 << 20];
+            let n = stream.read(&mut buf).unwrap();
+            let header = buf[..n].to_vec();
+            assert!(header.windows(4).any(|w| w == [0x1C, 0x53, 0xBB, 0x6B]), "cues");
+            assert!(header.windows(3).any(|w| w == [0x44, 0x89, 0x88]), "a duration");
+            let length = header.len() as u64;
+            let mut rest = |stream: &decoded::Stream| {
+                let mut data = Vec::new();
+                loop {
+                    match stream.read(&mut buf).unwrap() {
+                        0 => return clusters(&data).into_iter().map(|(t, f)| (t, f[0])).collect::<Vec<_>>(),
+                        n => data.extend_from_slice(&buf[..n]),
+                    }
+                }
+            };
+            stream.seek(length + 2 * (1 << 40)).unwrap();
+            assert_eq!(rest(&stream), vec![(1, 30), (1, 31), (2, 3)], "from the third segment on");
+            stream.seek(length).unwrap();
+            assert_eq!(rest(&stream), vec![(1, 10), (1, 11), (2, 1), (1, 20), (1, 21), (2, 2), (1, 30), (1, 31), (2, 3)], "from the first again");
+            assert!(stream.seek(length + 5).is_err(), "no cue there");
+            assert!(stream.seek(length + 3 * (1 << 40)).is_err(), "past the last cue");
+            stream.seek(2).unwrap();
+            let mut again = vec![0; header.len() - 2];
+            let mut at = 0;
+            while at < again.len() {
+                at += stream.read(&mut again[at..]).unwrap();
+            }
+            assert_eq!(again, header[2..], "the header again, then the stream from its start");
+            assert_eq!(rest(&stream).first(), Some(&(1, 10)));
+        })
+        .await
+        .unwrap();
+    }
 }
