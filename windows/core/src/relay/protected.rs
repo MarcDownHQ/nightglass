@@ -132,6 +132,7 @@ impl RelayServer {
                 if pssh.is_empty() {
                     pssh = protection.pssh_of_inits(&session, http, manifest.reps.iter().filter_map(|r| r.init.clone())).await?;
                 }
+                protection.video_of_inits(&session, http, manifest.reps.iter().filter(|r| r.video && r.kid.is_some()).filter_map(|r| r.init.clone()).take(1)).await;
                 protection.license_all(&pssh).await?;
                 if protection.probe_video(&manifest.reps).await? {
                     return Ok(Opened::Decoded(decoded::Address::Dash(url), session));
@@ -152,8 +153,8 @@ impl RelayServer {
                 if pssh.is_empty() {
                     pssh = protection.pssh_of_inits(&session, http, inits.clone().into_iter()).await?;
                 }
-                protection.license_all(&pssh).await?;
                 let video = protection.video_of_inits(&session, http, inits.into_iter().take(1)).await;
+                protection.license_all(&pssh).await?;
                 if protection.probe_video(&video).await? {
                     return Ok(Opened::Decoded(decoded::Address::Hls(url), session));
                 }
@@ -235,6 +236,9 @@ pub(super) struct Protection {
     sources: Mutex<HashMap<String, Source>>,
     inits: Mutex<HashMap<String, Arc<Init>>>,
     indexes: Mutex<HashMap<String, Index>>,
+    /// The stream's, as its first protected video init segment says: Google's CDM holds a key to the scheme of the
+    /// first sample it decrypts with it, so the probes must use the stream's.
+    scheme: Mutex<Scheme>,
 }
 
 impl Protection {
@@ -245,6 +249,7 @@ impl Protection {
             refused,
             licensed: Default::default(),
             probed: Default::default(),
+            scheme: Mutex::new(Scheme::Cenc),
             decode_only: Default::default(),
             video_refused: Default::default(),
             sources: Default::default(),
@@ -304,8 +309,9 @@ impl Protection {
     /// Keys the CDM holds but only decrypts in its own decoder, found by trying each new usable key once.
     async fn probe(&self) {
         let fresh: Vec<Vec<u8>> = self.cdm.keys().into_iter().filter(Key::usable).map(|k| k.kid).filter(|k| lock(&self.probed).insert(k.clone())).collect();
+        let scheme = *lock(&self.scheme);
         for kid in fresh {
-            if let Err(e @ (DrmError::SecureDecodeRequired { .. } | DrmError::DecoderOnly { .. })) = self.cdm.probe(&kid, false, Scheme::Cenc).await {
+            if let Err(e @ (DrmError::SecureDecodeRequired { .. } | DrmError::DecoderOnly { .. })) = self.cdm.probe(&kid, false, scheme).await {
                 lock(&self.decode_only).insert(kid, e);
             }
         }
@@ -316,11 +322,12 @@ impl Protection {
     async fn probe_video(&self, reps: &[Rep]) -> Result<bool> {
         let mut kids: Vec<[u8; 16]> = reps.iter().filter(|r| r.video).filter_map(|r| r.kid).collect();
         kids.dedup();
+        let scheme = *lock(&self.scheme);
         for kid in &kids {
             if !self.playable(kid) || lock(&self.video_refused).contains_key(&kid[..]) {
                 continue;
             }
-            if let Err(e @ (DrmError::SecureDecodeRequired { .. } | DrmError::DecoderOnly { .. })) = self.cdm.probe(kid, true, Scheme::Cenc).await {
+            if let Err(e @ (DrmError::SecureDecodeRequired { .. } | DrmError::DecoderOnly { .. })) = self.cdm.probe(kid, true, scheme).await {
                 lock(&self.video_refused).insert(kid.to_vec(), e);
             }
         }
@@ -374,7 +381,8 @@ impl Protection {
         Ok(Vec::new())
     }
 
-    /// The protected video tracks of these init segments, as representations to probe; none when one can't be read.
+    /// The protected video tracks of these init segments, as representations to probe, the stream's scheme taken
+    /// from the first; none when one can't be read.
     async fn video_of_inits(&self, session: &Session, http: &Http, inits: impl Iterator<Item = Source>) -> Vec<Rep> {
         let mut reps = Vec::new();
         for (url, range) in inits {
@@ -382,6 +390,9 @@ impl Protection {
             let Ok(init) = Init::parse(&fetched.body) else { continue };
             for track in init.tracks.iter().filter(|t| &t.handler == b"vide") {
                 let Some(entry) = track.entries.iter().flatten().find(|e| e.crypto.protected) else { continue };
+                if reps.is_empty() {
+                    *lock(&self.scheme) = if matches!(&entry.scheme, b"cbcs" | b"cbc1") { Scheme::Cbcs } else { Scheme::Cenc };
+                }
                 reps.push(Rep { track: format!("{url}#{}", track.id), base: url.clone(), kid: Some(entry.crypto.kid), init: Some((url.clone(), range)), single: None, whole: false, video: true });
             }
         }
