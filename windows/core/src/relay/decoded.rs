@@ -124,6 +124,15 @@ impl Pipe {
 
     /// False once the reader has gone or a seek made `generation` stale.
     async fn push(&self, generation: u64, chunk: Vec<u8>) -> bool {
+        self.push_kept(generation, chunk.into(), None).await
+    }
+
+    /// The stream's header, kept for seeks into it, with as many cues as it has.
+    async fn push_header(&self, generation: u64, header: Vec<u8>, cues: usize) -> bool {
+        self.push_kept(generation, header.into(), Some(cues)).await
+    }
+
+    async fn push_kept(&self, generation: u64, chunk: Bytes, header: Option<usize>) -> bool {
         let Ok(permit) = self.room.acquire().await else { return false };
         permit.forget();
         let mut state = lock(&self.state);
@@ -131,19 +140,11 @@ impl Pipe {
             self.room.add_permits(1);
             return false;
         }
-        state.chunks.push_back((chunk.into(), true));
-        self.changed.notify_all();
-        true
-    }
-
-    /// The stream's header, kept for seeks into it, with as many cues as it has.
-    async fn push_header(&self, generation: u64, header: Vec<u8>, cues: usize) -> bool {
-        let kept = Bytes::from(header.clone());
-        if !self.push(generation, header).await {
-            return false;
+        if let Some(cues) = header {
+            (state.header, state.cues) = (Some(chunk.clone()), cues);
         }
-        let mut state = lock(&self.state);
-        (state.header, state.cues) = (Some(kept), cues);
+        state.chunks.push_back((chunk, true));
+        self.changed.notify_all();
         true
     }
 
