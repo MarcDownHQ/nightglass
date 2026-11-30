@@ -1013,6 +1013,22 @@ mod tests {
         found
     }
 
+    /// A decoded stream read to its end.
+    async fn read_decoded(address: String) -> Vec<u8> {
+        tokio::task::spawn_blocking(move || {
+            let stream = decoded::open_stream(&address).unwrap();
+            let (mut data, mut buf) = (Vec::new(), [0; 4096]);
+            loop {
+                match stream.read(&mut buf).unwrap() {
+                    0 => return data,
+                    n => data.extend_from_slice(&buf[..n]),
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn video_the_cdm_only_decodes_plays_decoded_with_its_sound() {
         let server = MockServer::start().await;
@@ -1044,19 +1060,7 @@ mod tests {
         let relay = RelayServer::new(Http::new());
         let opened = relay.open_protected_shown(licensed(Ok(LICENSE)), Config::new(), playback(&server, "/d/m.mpd"), Arc::new(Decoding(ClearKeys::default())), Some(400)).await.unwrap();
         assert_eq!(opened.url.scheme(), "nightglass-cdm");
-        let address = opened.url.to_string();
-        let data = tokio::task::spawn_blocking(move || {
-            let stream = decoded::open_stream(&address).unwrap();
-            let (mut data, mut buf) = (Vec::new(), [0; 4096]);
-            loop {
-                match stream.read(&mut buf).unwrap() {
-                    0 => return data,
-                    n => data.extend_from_slice(&buf[..n]),
-                }
-            }
-        })
-        .await
-        .unwrap();
+        let data = read_decoded(opened.url.to_string()).await;
         assert!(data.windows(14).any(|w| w == b"V_UNCOMPRESSED") && data.windows(5).any(|w| w == b"A_AAC"));
         let blocks = clusters(&data);
         assert_eq!(blocks.iter().map(|(t, f)| (*t, f[0])).collect::<Vec<_>>(), vec![(1, 10), (1, 11), (2, 1), (1, 20), (1, 21), (2, 2)], "in timestamp order");
@@ -1064,5 +1068,51 @@ mod tests {
         assert_eq!(pictures, vec![10, 11, 20, 21], "every picture, decrypted through the decoder");
         let sounds: Vec<Vec<u8>> = blocks.iter().filter(|(t, _)| *t == 2).map(|(_, f)| f.clone()).collect();
         assert_eq!(sounds, vec![vec![1; 24], vec![2; 24]], "the sound decrypted");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hls_whose_video_the_cdm_only_decodes_plays_decoded_with_its_rendition() {
+        let server = MockServer::start().await;
+        let video = TrackSpec { id: 1, audio: false, scheme: *b"cenc", crypto: crypto(KID, 8, None, (0, 0)) };
+        let audio = TrackSpec { id: 2, audio: true, scheme: *b"cenc", crypto: crypto(KID, 8, None, (0, 0)) };
+        let picture = |last: u8| SampleSpec { data: [&[0, 0, 0, 21, 0x65][..], &[3; 19], &[last]].concat(), iv: vec![last; 8], subsamples: vec![(5, 20)] };
+        let sound = |n: u8| SampleSpec { data: vec![n; 24], iv: vec![n; 8], subsamples: vec![] };
+        let mount = |name: &'static str, body: Vec<u8>| Mock::given(path(name)).respond_with(ResponseTemplate::new(200).set_body_bytes(body)).mount(&server);
+        mount("/h/vi.mp4", init_segment(std::slice::from_ref(&video), &[])).await;
+        mount("/h/ai.mp4", init_segment(std::slice::from_ref(&audio), &[])).await;
+        let decoded_at = |mut segment: Vec<u8>, time: u64| {
+            let at = segment.windows(4).position(|w| w == b"tfdt").unwrap() + 8;
+            segment[at..at + 8].copy_from_slice(&time.to_be_bytes());
+            segment
+        };
+        for (n, name) in [(1u8, "/h/v1.m4s"), (2, "/h/v2.m4s")] {
+            let segment = media_segment(&video, &encrypt(&video, &KEY, &[picture(10 * n), picture(10 * n + 1)]), Aux::Senc, &[]);
+            mount(name, decoded_at(segment, u64::from(VIDEO_TIMESCALE) * (10 + 2 * u64::from(n - 1)))).await;
+        }
+        for (n, name) in [(1u8, "/h/a1.m4s"), (2, "/h/a2.m4s")] {
+            let segment = media_segment(&audio, &encrypt(&audio, &KEY, &[sound(n)]), Aux::Senc, &[]);
+            mount(name, decoded_at(segment, u64::from(AUDIO_TIMESCALE) * (10 + 2 * u64::from(n - 1)))).await;
+        }
+        let pssh = "AAAAMnBzc2gAAAAA7e+LqXnWSs6jyCfc1R0h7QAAABISEAUFBQUFBQUFBQUFBQUFBQU=";
+        let media = |prefix: &str| {
+            format!(
+                "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:2\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,KEYFORMAT=\"urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed\",URI=\"data:text/plain;base64,{pssh}\"\n#EXT-X-MAP:URI=\"{prefix}i.mp4\"\n#EXTINF:2,\n{prefix}1.m4s\n#EXTINF:2,\n{prefix}2.m4s\n#EXT-X-ENDLIST\n"
+            )
+        };
+        let master = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",LANGUAGE=\"fr\",NAME=\"VF\",DEFAULT=YES,URI=\"a.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=16x16,AUDIO=\"a\"\nv.m3u8\n";
+        Mock::given(path("/h/master.m3u8")).respond_with(ResponseTemplate::new(200).set_body_string(master)).mount(&server).await;
+        Mock::given(path("/h/v.m3u8")).respond_with(ResponseTemplate::new(200).set_body_string(media("v"))).mount(&server).await;
+        Mock::given(path("/h/a.m3u8")).respond_with(ResponseTemplate::new(200).set_body_string(media("a"))).mount(&server).await;
+
+        let relay = RelayServer::new(Http::new());
+        let opened = relay.open_protected(licensed(Ok(LICENSE)), Config::new(), playback(&server, "/h/master.m3u8"), Arc::new(Decoding(ClearKeys::default()))).await.unwrap();
+        assert_eq!(opened.url.scheme(), "nightglass-cdm");
+        let data = read_decoded(opened.url.to_string()).await;
+        assert!(data.windows(6).any(|w| w == b"\x22\xB5\x9C\x82fr"), "the rendition's language");
+        let blocks = clusters(&data);
+        assert_eq!(blocks.iter().map(|(t, f)| (*t, f[0])).collect::<Vec<_>>(), vec![(1, 10), (1, 11), (2, 1), (1, 20), (1, 21), (2, 2)], "in timestamp order");
+        let cluster = data.windows(4).position(|w| w == [0x1F, 0x43, 0xB6, 0x75]).unwrap() + 4;
+        let timestamp = cluster + data[cluster].leading_zeros() as usize + 1;
+        assert_eq!(data[timestamp..timestamp + 3], [0xE7, 0x81, 0x00], "timestamps from the first picture's, 10 s into its media time");
     }
 }
