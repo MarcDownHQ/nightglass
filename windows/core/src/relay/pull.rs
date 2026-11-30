@@ -3,6 +3,7 @@
 
 use url::Url;
 
+use super::dash::{ByteRange, Source};
 use crate::xml::{self, Element};
 
 const SECOND: i64 = 1_000_000;
@@ -44,7 +45,7 @@ pub(super) struct Rep {
     pub bandwidth: u64,
     pub height: u32,
     pub kid: Option<[u8; 16]>,
-    pub init: Option<Url>,
+    pub init: Option<Source>,
     /// Those available now, in order; none when the representation is not addressed by a template.
     pub segments: Vec<Seg>,
 }
@@ -56,6 +57,7 @@ pub(super) struct Seg {
     pub start: i64,
     pub duration: i64,
     pub url: Url,
+    pub range: Option<ByteRange>,
     pub clock: Clock,
 }
 
@@ -240,7 +242,7 @@ fn sets(period: &Element, base: &Url, window: &Window) -> Vec<Set> {
             let levels: Vec<&Element> = [rep.child("SegmentTemplate"), set.child("SegmentTemplate"), period.child("SegmentTemplate")].into_iter().flatten().collect();
             let rep_base = base_of(rep, &set_base);
             let template = Template(levels);
-            let init = template.attr("initialization").and_then(|t| expand(&t, &id, bandwidth, 0, 0)).and_then(|t| rep_base.join(&t).ok());
+            let init = template.attr("initialization").and_then(|t| expand(&t, &id, bandwidth, 0, 0)).and_then(|t| rep_base.join(&t).ok()).map(|u| (u, None));
             let segments = if template.0.is_empty() { Vec::new() } else { segments(&template, &id, bandwidth, &rep_base, window) };
             reps.push(Rep {
                 id,
@@ -281,7 +283,7 @@ fn segments(template: &Template, id: &str, bandwidth: u64, base: &Url, window: &
             return end <= limit;
         }
         if let Some(url) = expand(&media, id, bandwidth, number, time).and_then(|t| base.join(&t).ok()) {
-            found.push(Seg { start, duration: end - start, url, clock });
+            found.push(Seg { start, duration: end - start, url, range: None, clock });
         }
         true
     };
@@ -380,7 +382,7 @@ mod tests {
         let sets = &mpd.periods[0].sets;
         let video = &sets[0];
         assert_eq!((video.kind, video.reps.len(), video.reps[0].height, video.reps[0].kid), (Kind::Video, 2, 1080, Some([5; 16])));
-        assert_eq!(video.reps[1].init.as_ref().map(Url::as_str), Some("https://cdn.test/live/v_sd_init.mp4"));
+        assert_eq!(video.reps[1].init.as_ref().map(|(u, _)| u.as_str()), Some("https://cdn.test/live/v_sd_init.mp4"));
         let starts: Vec<(i64, &str)> = video.reps[0].segments.iter().map(|s| (s.start / SECOND, s.url.path())).collect();
         assert_eq!(starts, vec![(100, "/live/v_hd_10.mp4"), (102, "/live/v_hd_11.mp4"), (104, "/live/v_hd_12.mp4"), (106, "/live/v_hd_13.mp4"), (108, "/live/v_hd_14.mp4")], "whole by 111 s, ending after 101 s");
         assert_eq!(video.reps[0].segments[0].clock.at(7000), 102 * SECOND);

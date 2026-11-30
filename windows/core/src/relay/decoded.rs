@@ -17,6 +17,7 @@ use tokio::task::JoinSet;
 use url::Url;
 use uuid::Uuid;
 
+use super::dash::{ByteRange, Source};
 use super::matroska::{self, Track};
 use super::protected::Protection;
 use super::pull::{Kind, Mpd, Seg};
@@ -175,12 +176,12 @@ struct Shared {
 }
 
 impl Shared {
-    async fn fetch(&self, url: &Url) -> Result<Vec<u8>> {
-        Ok(self.session.fetch(&self.http, url, None).await?.body)
+    async fn fetch(&self, url: &Url, range: Option<ByteRange>) -> Result<Vec<u8>> {
+        Ok(self.session.fetch(&self.http, url, range).await?.body)
     }
 
     async fn mpd(&self) -> Result<Mpd> {
-        let body = self.fetch(&self.manifest).await?;
+        let body = self.fetch(&self.manifest, None).await?;
         Mpd::parse(&String::from_utf8_lossy(&body), &self.manifest, now_micros()).ok_or_else(|| IptvError::BadResponse(format!("{}: not a DASH manifest", self.manifest)))
     }
 
@@ -201,7 +202,7 @@ struct Choice {
 
 impl Choice {
     /// Its segments in every period, each with its init segment, in order.
-    fn segments(&self, mpd: &Mpd) -> Vec<(Seg, Option<Url>)> {
+    fn segments(&self, mpd: &Mpd) -> Vec<(Seg, Option<Source>)> {
         let mut found = Vec::new();
         for period in &mpd.periods {
             let sets = period.sets.iter().filter(|s| s.kind == self.kind && (self.kind != Kind::Audio || s.lang == self.lang));
@@ -218,7 +219,7 @@ impl Choice {
     }
 
     /// The segment after the one that started at `last`.
-    fn next(&self, mpd: &Mpd, last: i64) -> Option<(Seg, Option<Url>)> {
+    fn next(&self, mpd: &Mpd, last: i64) -> Option<(Seg, Option<Source>)> {
         self.segments(mpd).into_iter().find(|(s, _)| s.start > last + 1000)
     }
 }
@@ -236,7 +237,7 @@ struct Walker {
 }
 
 impl Walker {
-    async fn next(&mut self) -> Option<(Seg, Option<Url>)> {
+    async fn next(&mut self) -> Option<(Seg, Option<Source>)> {
         loop {
             let mpd = self.mpd.borrow_and_update().clone();
             if let Some(found) = self.choice.next(&mpd, self.last) {
@@ -251,12 +252,12 @@ impl Walker {
 }
 
 /// A segment, asked again while a live edge catches up or the network hiccups; none when it is gone for good.
-async fn fetch_segment(shared: &Shared, url: &Url) -> Option<Vec<u8>> {
+async fn fetch_segment(shared: &Shared, seg: &Seg) -> Option<Vec<u8>> {
     for attempt in 0..6 {
-        match shared.fetch(url).await {
+        match shared.fetch(&seg.url, seg.range).await {
             Ok(body) => return Some(body),
             Err(e) if attempt == 5 => {
-                log::warn!("relay: decoded stream: {url}: {e}");
+                log::warn!("relay: decoded stream: {}: {e}", seg.url);
                 return None;
             }
             Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
@@ -274,14 +275,14 @@ struct Packet {
 
 /// An init segment and the track of it a walker follows.
 struct Media {
-    url: Option<Url>,
+    url: Option<Source>,
     init: Arc<Init>,
     track: u32,
 }
 
-async fn media(shared: &Shared, url: Option<Url>, handler: &[u8; 4]) -> Result<Media> {
-    let Some(address) = &url else { return Err(drm_error(DrmError::Malformed("a representation without an init segment".into()))) };
-    let init = Init::parse(&shared.fetch(address).await?).map_err(drm_error)?;
+async fn media(shared: &Shared, url: Option<Source>, handler: &[u8; 4]) -> Result<Media> {
+    let Some((address, range)) = &url else { return Err(drm_error(DrmError::Malformed("a representation without an init segment".into()))) };
+    let init = Init::parse(&shared.fetch(address, *range).await?).map_err(drm_error)?;
     let track = init.tracks.iter().find(|t| &t.handler == handler).map(|t| t.id).ok_or_else(|| drm_error(DrmError::Malformed(format!("no {} track in {address}", String::from_utf8_lossy(handler)))))?;
     Ok(Media { url, init: Arc::new(init), track })
 }
@@ -317,7 +318,7 @@ impl Video {
             {
                 return self.shared.fail(e.to_string());
             }
-            let Some(body) = fetch_segment(&self.shared, &seg.url).await else {
+            let Some(body) = fetch_segment(&self.shared, &seg).await else {
                 self.keyframe_wanted = true;
                 continue;
             };
@@ -335,7 +336,7 @@ impl Video {
     }
 
     /// Another period's init segment: a new decoder when the stream's configuration changed.
-    async fn switch(&mut self, init: Option<Url>) -> Result<()> {
+    async fn switch(&mut self, init: Option<Source>) -> Result<()> {
         self.media = media(&self.shared, init, b"vide").await?;
         let (config, annex_b) = video_config(&self.media)?;
         if config != self.config {
@@ -423,7 +424,7 @@ impl Audio {
                     Err(e) => return self.shared.fail(e.to_string()),
                 }
             }
-            let Some(mut body) = fetch_segment(&self.shared, &seg.url).await else { continue };
+            let Some(mut body) = fetch_segment(&self.shared, &seg).await else { continue };
             let packets = match self.segment(&seg, &mut body).await {
                 Ok(packets) => packets,
                 Err(e) => return self.shared.fail(e.to_string()),
