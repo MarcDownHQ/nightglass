@@ -72,3 +72,52 @@ async fn google_cdm_decodes_clear_h264() {
     assert_eq!(pictures.iter().map(|p| (p.width, p.height, p.timestamp, p.data.len())).collect::<Vec<_>>(), (0..3).map(|i| (64, 48, 40_000 * i, 64 * 48 * 3 / 2)).collect::<Vec<_>>());
     assert!(pictures[0].data[..64 * 48].iter().any(|&y| y > 128) && pictures[0].data[..64 * 48].iter().any(|&y| y < 64), "a test pattern, not a blank picture");
 }
+
+/// Every picture of a clear fMP4 file through Google's decoder, drained at the end.
+async fn decode_file(cdm: &std::ffi::OsStr, file: &[u8]) -> (nightglass_drm::decode::VideoConfig, Vec<nightglass_drm::Result<Option<nightglass_drm::decode::Frame>>>) {
+    use nightglass_drm::decode::{AnnexB, VideoConfig};
+    use nightglass_drm::mp4::{Init, Segment};
+    use nightglass_drm::protocol::Codec;
+    let init = Init::parse(file).unwrap();
+    let media = init.tracks[0].media.clone().unwrap();
+    let config = VideoConfig::of(&media, None).unwrap();
+    let segment = Segment::parse(file, &init, 0).unwrap();
+    let helper = Helper::start(&Backend::native(env!("CARGO_BIN_EXE_nightglass-cdm"), cdm)).await.unwrap();
+    helper.initialize().await.unwrap();
+    let annex_b = (config.codec == Codec::H264).then(|| AnnexB::of(&media.config).unwrap());
+    let mut decoder = helper.open_decoder(config.clone()).await.unwrap();
+    let mut out = Vec::new();
+    for (i, sample) in segment.samples.iter().enumerate() {
+        let raw = &file[sample.offset..sample.offset + sample.size];
+        let data = annex_b.as_ref().map_or_else(|| raw.to_vec(), |a| a.convert(raw, sample.sync, None).unwrap());
+        out.push(decoder.decode(None, data, 40_000 * i as i64).await);
+    }
+    for _ in 0..segment.samples.len() {
+        out.push(decoder.decode(None, Vec::new(), 0).await);
+    }
+    (config, out)
+}
+
+/// 10-bit 4:2:0 comes out of Google's decoder for VP9 profile 2 and AV1 Main, two bytes a sample; H.264 High 10 does
+/// not, which is why the relay refuses it before trying.
+#[tokio::test]
+async fn google_cdm_decodes_ten_bit_vp9_and_av1_but_not_h264() {
+    use nightglass_drm::decode::{Chroma, PixelFormat};
+    let Some(cdm) = std::env::var_os("NIGHTGLASS_WIDEVINE_CDM") else {
+        eprintln!("NIGHTGLASS_WIDEVINE_CDM unset: skipped");
+        return;
+    };
+    let ten = PixelFormat { chroma: Chroma::Yuv420, bits: 10 };
+    for file in [&include_bytes!("data/vp9-profile2-64x48.mp4")[..], &include_bytes!("data/av1-main10-64x48.mp4")[..]] {
+        let (config, out) = decode_file(&cdm, file).await;
+        assert_eq!(config.format, ten);
+        config.decodable().unwrap();
+        let pictures: Vec<_> = out.into_iter().filter_map(Result::unwrap).collect();
+        assert_eq!(pictures.iter().map(|p| (p.width, p.height, p.format, p.data.len())).collect::<Vec<_>>(), vec![(64, 48, ten, 64 * 48 * 3); 3], "{:?}", config.codec);
+        let luma: Vec<u16> = pictures[0].data[..64 * 48 * 2].chunks(2).map(|s| u16::from_le_bytes([s[0], s[1]])).collect();
+        assert!(luma.iter().all(|&y| y < 1024) && luma.iter().any(|&y| y > 512) && luma.iter().any(|&y| y < 256), "10-bit samples of a test pattern");
+    }
+    let (config, out) = decode_file(&cdm, include_bytes!("data/h264-high10-64x48.mp4")).await;
+    assert!(config.decodable().is_err());
+    assert!(out.iter().all(|o| !matches!(o, Ok(Some(_)))), "no picture from H.264 High 10");
+}
