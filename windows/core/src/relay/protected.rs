@@ -258,6 +258,8 @@ pub(super) struct Protection {
     /// The key of each video representation, init segment or HLS variant whose manifest doesn't name it, as its
     /// init segment says; none when that can't be read.
     kids: Mutex<HashMap<String, Option<[u8; 16]>>>,
+    /// Keys the CDM's decoder stopped taking during playback.
+    dropped: Mutex<HashSet<Vec<u8>>>,
     inits: Mutex<HashMap<String, Arc<Init>>>,
     indexes: Mutex<HashMap<String, Index>>,
     /// The stream's, as its first protected video init segment says: Google's CDM holds a key to the scheme of the
@@ -278,6 +280,7 @@ impl Protection {
             video_refused: Default::default(),
             sources: Default::default(),
             kids: Default::default(),
+            dropped: Default::default(),
             inits: Default::default(),
             indexes: Default::default(),
         }
@@ -379,9 +382,14 @@ impl Protection {
         &self.cdm
     }
 
-    /// Whether the licence gave `kid` and the CDM holds it usable.
+    /// Whether the licence gave `kid` and the CDM still takes it.
     pub(super) fn licensed(&self, kid: &[u8]) -> bool {
-        self.cdm.keys().iter().any(|k| k.kid == kid && k.usable())
+        self.cdm.keys().iter().any(|k| k.kid == kid && k.usable()) && !lock(&self.dropped).contains(kid)
+    }
+
+    /// `kid` is no longer taken, whatever the CDM says of it.
+    pub(super) fn drop_key(&self, kid: &[u8]) {
+        lock(&self.dropped).insert(kid.to_vec());
     }
 
     fn playable(&self, kid: &[u8]) -> bool {

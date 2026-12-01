@@ -58,6 +58,29 @@ pub fn open_stream(address: &str) -> Option<Stream> {
     Some(Stream(pipe))
 }
 
+/// Whether the stream at `address` was opened and has a continuation waiting: its pictures changed size, and mpv
+/// opens it again to take the new size.
+pub fn continues(address: &str) -> bool {
+    address.strip_prefix(SCHEME).and_then(|a| a.strip_prefix("://")).is_some_and(|token| lock(&STREAMS).contains_key(token.trim_end_matches('/')))
+}
+
+/// `pipe` for mpv to open at `token`'s address, dropped when it isn't within `UNCLAIMED`.
+fn register(token: &str, pipe: Arc<Pipe>) {
+    lock(&STREAMS).insert(token.to_string(), pipe.clone());
+    let token = token.to_string();
+    tokio::spawn(async move {
+        tokio::time::sleep(UNCLAIMED).await;
+        if !lock(&pipe.state).opened {
+            let mut streams = lock(&STREAMS);
+            if streams.get(&token).is_some_and(|p| Arc::ptr_eq(p, &pipe)) {
+                streams.remove(&token);
+            }
+            drop(streams);
+            pipe.close();
+        }
+    });
+}
+
 /// A decoded stream being read. Dropping it stops the pulling and the decoding.
 pub struct Stream(Arc<Pipe>);
 
@@ -226,6 +249,43 @@ impl Pipe {
     }
 }
 
+/// Where a stream's blocks go: the pipe mpv reads, replaced by another at the same address when the pictures change
+/// size.
+struct Out {
+    token: String,
+    pipe: Mutex<Arc<Pipe>>,
+}
+
+impl Out {
+    fn pipe(&self) -> Arc<Pipe> {
+        lock(&self.pipe).clone()
+    }
+
+    /// A new pipe for `generation`, waiting for mpv to open the address again; the one it reads ends once read.
+    fn reopen(&self, generation: u64) -> Arc<Pipe> {
+        let old = self.pipe();
+        let restart = lock(&old.state).restart.clone();
+        let fresh = Arc::new(Pipe::new(restart));
+        lock(&fresh.state).generation = generation;
+        *lock(&self.pipe) = fresh.clone();
+        register(&self.token, fresh.clone());
+        old.finish(generation, None);
+        old.gone.notify_one();
+        fresh
+    }
+
+    /// Once mpv has closed the pipe it reads.
+    async fn gone(&self) {
+        loop {
+            let pipe = self.pipe();
+            pipe.gone.notified().await;
+            if Arc::ptr_eq(&pipe, &self.pipe()) && lock(&pipe.state).closed {
+                return;
+            }
+        }
+    }
+}
+
 fn now_micros() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_micros() as i64)
 }
@@ -245,8 +305,9 @@ pub(super) enum Address {
 /// Where the segments are listed.
 enum Listing {
     Dash(Url),
-    /// The media playlists followed, and what they said last of each segment, by media sequence number.
-    Hls(Vec<Followed>, Mutex<HashMap<Url, pull_hls::Known>>),
+    /// The playlist opened and where it was, the media playlists followed, and what they said last of each segment,
+    /// by media sequence number.
+    Hls { master: (String, Url), followed: Mutex<Vec<Followed>>, known: Mutex<HashMap<Url, pull_hls::Known>> },
 }
 
 /// What every task of one stream shares.
@@ -261,6 +322,8 @@ struct Shared {
     eras: Mutex<HashMap<u64, i64>>,
     /// Why the stream stopped, when a task failed.
     failure: Mutex<Option<String>>,
+    /// The manifest as last fetched, for the walkers.
+    latest: watch::Sender<Arc<Mpd>>,
 }
 
 impl Shared {
@@ -274,9 +337,10 @@ impl Shared {
                 let body = self.fetch(manifest, None).await?;
                 Mpd::parse(&String::from_utf8_lossy(&body), manifest, now_micros()).ok_or_else(|| IptvError::BadResponse(format!("{manifest}: not a DASH manifest")))
             }
-            Listing::Hls(followed, known) => {
+            Listing::Hls { followed, known, .. } => {
+                let followed = lock(followed).clone();
                 let mut lists: Vec<(Followed, pull_hls::Playlist)> = Vec::new();
-                for track in followed {
+                for track in &followed {
                     if let Some((_, list)) = lists.iter().find(|(f, _)| f.url == track.url) {
                         let list = list.clone();
                         lists.push((track.clone(), list));
@@ -555,6 +619,10 @@ impl Video {
                     }
                 }
                 Ok(None) => self.refused = 0,
+                Err(DrmError::NoKey { kid }) => {
+                    self.fall_back(seg, &kid).await?;
+                    return Ok(true);
+                }
                 Err(e) => {
                     self.refused += 1;
                     if self.refused >= REFUSED_IN_A_ROW {
@@ -567,6 +635,41 @@ impl Video {
             }
         }
         Ok(true)
+    }
+
+    /// The next lower representation whose key the licence gave, followed from `seg` on, once the decoder stopped
+    /// taking `kid`; an error when there is none.
+    async fn fall_back(&mut self, seg: &Seg, kid: &str) -> Result<()> {
+        if let Some(kid) = nightglass_drm::unhex(kid) {
+            self.shared.protection.drop_key(&kid);
+        }
+        let mpd = self.walker.mpd.borrow().clone();
+        let video = || mpd.periods.iter().flat_map(|p| &p.sets).filter(|s| s.kind == Kind::Video).flat_map(|s| &s.reps).filter(|r| !r.segments.is_empty());
+        let height = video().find(|r| r.id == self.walker.choice.id).map_or(self.walker.choice.cap, |r| r.height);
+        let id = match &self.shared.listing {
+            Listing::Dash(_) => {
+                let lower = video().filter(|r| r.id != self.walker.choice.id && r.height <= height && self.shared.fits(r)).max_by_key(|r| (r.height, r.bandwidth));
+                lower.ok_or_else(|| drm_error(DrmError::NoVideoKey))?.id.clone()
+            }
+            Listing::Hls { master: (text, url), followed, .. } => {
+                let current = lock(followed).first().map(|f| f.url.clone());
+                let found = pull_hls::follow(text, url, height, &|variant| Some(variant) != current.as_ref() && self.shared.protection.decodes_variant(variant));
+                let Some(variant) = found.into_iter().next().filter(|v| v.kind == Kind::Video && v.height <= height && Some(&v.url) != current.as_ref()) else {
+                    return Err(drm_error(DrmError::NoVideoKey));
+                };
+                let id = format!("0:{}", variant.url);
+                if let Some(first) = lock(followed).first_mut() {
+                    *first = variant;
+                }
+                self.shared.latest.send_replace(Arc::new(self.shared.mpd().await?));
+                id
+            }
+        };
+        log::warn!("relay: decoded stream: the decoder has no key for {}, now {id}", self.walker.choice.id);
+        self.walker.choice.id = id;
+        self.walker.last = seg.start - 1001;
+        self.keyframe_wanted = true;
+        Ok(())
     }
 
     /// One sample through the decoder, given a few seconds for a key the licence has yet to bring.
@@ -653,12 +756,12 @@ impl Audio {
 }
 
 /// The manifest fetched again as often as it asks, for the walkers.
-async fn refresh(shared: Arc<Shared>, every: Duration, mpd: watch::Sender<Arc<Mpd>>) {
+async fn refresh(shared: Arc<Shared>, every: Duration) {
     loop {
         tokio::time::sleep(every).await;
         match shared.mpd().await {
             Ok(fresh) => {
-                if mpd.send(Arc::new(fresh)).is_err() {
+                if shared.latest.send(Arc::new(fresh)).is_err() {
                     return;
                 }
             }
@@ -670,10 +773,12 @@ async fn refresh(shared: Arc<Shared>, every: Duration, mpd: watch::Sender<Arc<Mp
 /// The size and layout of a stream's pictures.
 type Picture = (u32, u32, PixelFormat);
 
-/// Packets of every track in timestamp order, as Matroska, into `pipe` for `generation`; the header first, with
-/// `index` when the stream is seekable, unless `pipe` has it already. Track 1 is the video: once it ends, what the
-/// other tracks have ready goes, then the stream ends. The size and layout of the pictures, once known.
-async fn mux(shared: Arc<Shared>, pipe: Arc<Pipe>, generation: u64, mut inputs: Vec<mpsc::Receiver<Packet>>, stream: Heading, mut picture: Option<Picture>) -> Option<Picture> {
+/// Packets of every track in timestamp order, as Matroska, into `out` for `generation`; the header first, with
+/// `index` when the stream is seekable, unless the pipe has it already. Track 1 is the video: once it ends, what the
+/// other tracks have ready goes, then the stream ends. Pictures of another size go to a new pipe, after a header of
+/// their own. The size and layout of the pictures, once known.
+async fn mux(shared: Arc<Shared>, out: Arc<Out>, generation: u64, mut inputs: Vec<mpsc::Receiver<Packet>>, stream: Heading, mut picture: Option<Picture>) -> Option<Picture> {
+    let mut pipe = out.pipe();
     let mut heads: Vec<Option<Packet>> = inputs.iter().map(|_| None).collect();
     let mut open = vec![true; inputs.len()];
     loop {
@@ -688,7 +793,12 @@ async fn mux(shared: Arc<Shared>, pipe: Arc<Pipe>, generation: u64, mut inputs: 
             return picture;
         };
         let packet = heads[i].take().expect("a head");
-        if picture.is_none() {
+        let resized = picture.is_some() && packet.picture.is_some() && packet.picture != picture;
+        if resized {
+            log::info!("relay: decoded stream: {:?} pictures after {picture:?} ones, in a stream of their own", packet.picture);
+            pipe = out.reopen(generation);
+        }
+        if picture.is_none() || resized {
             let Some((width, height, format)) = packet.picture else { continue };
             picture = packet.picture;
             if !pipe.has_header() {
@@ -698,10 +808,6 @@ async fn mux(shared: Arc<Shared>, pipe: Arc<Pipe>, generation: u64, mut inputs: 
                     return picture;
                 }
             }
-        }
-        if packet.picture.is_some() && packet.picture != picture {
-            log::warn!("relay: decoded stream: a {:?} picture in a {picture:?} stream", packet.picture);
-            continue;
         }
         if !pipe.push(generation, matroska::block(i + 1, packet.pts as u64, &packet.data)).await {
             return picture;
@@ -720,7 +826,7 @@ struct Heading {
 /// A stream's tasks, run by generation: a seek stops one and starts the next from a cue.
 struct Pipeline {
     shared: Arc<Shared>,
-    pipe: Arc<Pipe>,
+    out: Arc<Out>,
     video: Video,
     audio: Vec<Audio>,
     stream: Heading,
@@ -731,7 +837,7 @@ struct Pipeline {
 
 impl Pipeline {
     async fn run(self) {
-        let Pipeline { shared, pipe, mut video, mut audio, stream, cues, mut restarts } = self;
+        let Pipeline { shared, out, mut video, mut audio, stream, cues, mut restarts } = self;
         let (stopping, current) = watch::channel(0);
         let (mut generation, mut picture) = (0, None);
         loop {
@@ -746,7 +852,7 @@ impl Pipeline {
                 inputs.push(input);
                 running_audio.push(tokio::spawn(sound.run(out, stop.clone())));
             }
-            let muxing = tokio::spawn(mux(shared.clone(), pipe.clone(), generation, inputs, stream.clone(), picture));
+            let muxing = tokio::spawn(mux(shared.clone(), out.clone(), generation, inputs, stream.clone(), picture));
             let (next, muxed) = match stream.index {
                 Some(_) => {
                     let mut next = restarts.recv().await;
@@ -760,7 +866,7 @@ impl Pipeline {
                     let mut muxing = muxing;
                     let muxed = tokio::select! {
                         muxed = &mut muxing => muxed,
-                        () = pipe.gone.notified() => {
+                        () = out.gone() => {
                             let _ = stopping.send(u64::MAX);
                             muxing.await
                         }
@@ -836,10 +942,11 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
             if followed.is_empty() {
                 return Err(IptvError::BadResponse(format!("{playlist}: no variant to play")));
             }
-            Listing::Hls(followed, Mutex::default())
+            Listing::Hls { master: (text, fetched.url), followed: Mutex::new(followed), known: Mutex::default() }
         }
     };
-    let mut shared = Shared { session, http, protection, listing, origin: 0, eras: Mutex::default(), failure: Mutex::default() };
+    let placeholder = Arc::new(Mpd { dynamic: false, refresh: None, periods: Vec::new() });
+    let mut shared = Shared { session, http, protection, listing, origin: 0, eras: Mutex::default(), failure: Mutex::default(), latest: watch::channel(placeholder).0 };
     let mpd = shared.mpd().await?;
     let period = mpd.periods.iter().rev().find(|p| p.sets.iter().any(|s| s.kind == Kind::Video && s.reps.iter().any(|r| !r.segments.is_empty())));
     let Some(period) = period else { return Err(drm_error(DrmError::Unsupported("a stream whose video Widevine decodes, not addressed by SegmentTemplate".into()))) };
@@ -866,7 +973,7 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
     let mut video_eras = Eras::default();
     shared.origin = match shared.listing {
         Listing::Dash(_) => segments[first].0.start,
-        Listing::Hls(..) => {
+        Listing::Hls { .. } => {
             let span = earliest(&shared, &segments[first]).await?;
             span.0 + shift(&shared.eras, &mut video_eras, &segments[first].0, Some(span))
         }
@@ -899,8 +1006,9 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
         }
     }
 
+    shared.latest.send_replace(Arc::new(mpd));
     let shared = Arc::new(shared);
-    let (mpd_sender, mpd_receiver) = watch::channel(Arc::new(mpd));
+    let mpd_receiver = shared.latest.subscribe();
     let mut refreshing = JoinSet::new();
     let walker = |choice: Choice, last: i64| Walker { choice, last, mpd: mpd_receiver.clone(), shared: shared.clone() };
     let video = Video { shared: shared.clone(), walker: walker(video_choice, begin - 1001), media: video_media, config, annex_b, decoder, keyframe_wanted: true, refused: 0, eras: video_eras, discontinuity: None };
@@ -914,22 +1022,15 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
     }
     let every = mpd_receiver.borrow().refresh.map_or(Duration::from_secs(2), |r| Duration::from_micros(r.clamp(1_000_000, 10_000_000) as u64));
     if mpd_receiver.borrow().dynamic {
-        refreshing.spawn(refresh(shared.clone(), every, mpd_sender));
+        refreshing.spawn(refresh(shared.clone(), every));
     }
 
     let (restart, restarts) = mpsc::unbounded_channel();
     let token = Uuid::new_v4().simple().to_string();
     let pipe = Arc::new(Pipe::new(index.is_some().then_some(restart)));
-    lock(&STREAMS).insert(token.clone(), pipe.clone());
-    let unclaimed = (token.clone(), pipe.clone());
-    tokio::spawn(async move {
-        tokio::time::sleep(UNCLAIMED).await;
-        if !lock(&unclaimed.1.state).opened {
-            lock(&STREAMS).remove(&unclaimed.0);
-            unclaimed.1.close();
-        }
-    });
-    let pipeline = Pipeline { shared, pipe, video, audio: sounds, stream: Heading { colour, audio: audio_tracks, index }, cues, restarts };
+    register(&token, pipe.clone());
+    let out = Arc::new(Out { token: token.clone(), pipe: Mutex::new(pipe) });
+    let pipeline = Pipeline { shared, out, video, audio: sounds, stream: Heading { colour, audio: audio_tracks, index }, cues, restarts };
     tokio::spawn(async move {
         pipeline.run().await;
         refreshing.abort_all();

@@ -143,6 +143,16 @@ pub fn with_decoded_options(url: &str, options: &str, tile: bool) -> String {
     if options.is_empty() { cache.to_string() } else { format!("{options},{cache}") }
 }
 
+/// The `loadfile` that opens again a decoded stream loaded by `loaded`, from where it is: without its `start`.
+fn reload_decoded(loaded: &[String]) -> Option<Vec<String>> {
+    let url = loaded.get(1).filter(|_| loaded.first().is_some_and(|c| c == "loadfile"))?;
+    if !url.starts_with(&format!("{}://", nightglass_core::decoded::SCHEME)) {
+        return None;
+    }
+    let options = |arg: &String| arg.split(',').filter(|o| !o.starts_with("start=")).collect::<Vec<_>>().join(",");
+    Some(loaded.iter().enumerate().map(|(i, arg)| if i > 2 && arg.contains('=') { options(arg) } else { arg.clone() }).collect())
+}
+
 struct Api {
     create: unsafe extern "C" fn() -> Handle,
     initialize: unsafe extern "C" fn(Handle) -> c_int,
@@ -210,6 +220,8 @@ pub struct Mpv {
     handle: Handle,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     renderer: Option<std::sync::Arc<Renderer>>,
+    /// The last `loadfile` mpv took.
+    loaded: std::sync::Mutex<Vec<String>>,
 }
 
 // The libmpv client API is thread-safe.
@@ -234,6 +246,7 @@ impl Mpv {
             handle,
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             renderer: None,
+            loaded: Default::default(),
         };
         let wid = wid.to_string();
         // macOS and Linux: no `wid` there; the render API draws into the host view's layer, or the host area.
@@ -297,7 +310,25 @@ impl Mpv {
     pub fn command(&self, args: &[&str]) -> Result<(), String> {
         let owned: Vec<CString> = args.iter().map(|a| c(a)).collect();
         let mut ptrs: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).chain([std::ptr::null()]).collect();
-        self.check(unsafe { (self.api.command)(self.handle, ptrs.as_mut_ptr()) })
+        self.check(unsafe { (self.api.command)(self.handle, ptrs.as_mut_ptr()) })?;
+        if args.first() == Some(&"loadfile") {
+            *self.loaded.lock().unwrap_or_else(|e| e.into_inner()) = args.iter().map(|a| a.to_string()).collect();
+        }
+        Ok(())
+    }
+
+    /// Whether the decoded stream that just ended goes on in a stream of its own, now loaded.
+    fn reloaded(&self) -> bool {
+        let loaded = self.loaded.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(args) = reload_decoded(&loaded).filter(|_| nightglass_core::decoded::continues(&loaded[1])) else { return false };
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        match self.command(&args) {
+            Ok(()) => true,
+            Err(e) => {
+                log::warn!("mpv: reloading a decoded stream: {e}");
+                false
+            }
+        }
     }
 
     /// The headers of the next file. mpv has its own options for the user agent and the referrer.
@@ -342,6 +373,9 @@ impl Mpv {
                 }
                 7 => {
                     let end = unsafe { &*(event.data as *const EventEndFile) };
+                    if matches!(end.reason, 0 | 4) && self.reloaded() {
+                        continue;
+                    }
                     let reason = match end.reason {
                         0 => "eof",
                         2 => "stop",
