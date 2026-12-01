@@ -20,7 +20,7 @@ use uuid::Uuid;
 use super::dash::{ByteRange, Source};
 use super::matroska::{self, Index, Track};
 use super::protected::Protection;
-use super::pull::{Kind, Mpd, Seg};
+use super::pull::{Kind, Mpd, Rep, Seg};
 use super::pull_hls::{self, Eras, Followed};
 use super::{Session, lock};
 use crate::{Http, IptvError, Result};
@@ -333,7 +333,7 @@ impl Choice {
 }
 
 /// The tallest representation no taller than `cap`, the richest among those; the smallest when all are taller.
-fn pick_video<'a>(reps: impl Iterator<Item = &'a super::pull::Rep> + Clone, cap: u32) -> Option<&'a super::pull::Rep> {
+fn pick_video<'a>(reps: impl Iterator<Item = &'a Rep> + Clone, cap: u32) -> Option<&'a Rep> {
     reps.clone().filter(|r| r.height <= cap).max_by_key(|r| (r.height, r.bandwidth)).or_else(|| reps.min_by_key(|r| (r.height, r.bandwidth)))
 }
 

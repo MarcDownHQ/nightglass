@@ -63,16 +63,17 @@ pub(super) fn widevine_pssh(text: &str) -> Vec<Pssh> {
         .collect()
 }
 
-/// The first playlist a master playlist names.
-pub(super) fn first_variant(text: &str, base: &Url) -> Option<Url> {
+/// The variant playlists a master playlist names, in its order.
+pub(super) fn variants(text: &str, base: &Url) -> Vec<Url> {
+    let mut found = Vec::new();
     let mut lines = text.lines().map(str::trim);
     while let Some(line) = lines.next() {
-        if line.starts_with("#EXT-X-STREAM-INF") {
-            let uri = lines.find(|l| !l.is_empty() && !l.starts_with('#'))?;
-            return base.join(uri).ok();
+        if line.starts_with("#EXT-X-STREAM-INF:") {
+            let Some(uri) = lines.find(|l| !l.is_empty() && !l.starts_with('#')) else { break };
+            found.extend(base.join(uri).ok());
         }
     }
-    None
+    found
 }
 
 /// The init segments a media playlist names.
@@ -209,7 +210,7 @@ mod tests {
         );
         assert_eq!(widevine_pssh(&master).len(), 1);
         assert_eq!(widevine_pssh(&master)[0].kids(), vec![[5; 16]]);
-        assert_eq!(first_variant(&master, &base()).unwrap().as_str(), "https://cdn.test/hls/video/720.m3u8");
+        assert_eq!(variants(&master, &base()), vec![base().join("video/720.m3u8").unwrap()]);
         let mut named = Vec::new();
         let out = rewrite(&master, &base(), &mut numbered(&mut named)).unwrap();
         assert_eq!(out, "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"http://127.0.0.1:1/t/p0\"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"a\"\nhttp://127.0.0.1:1/t/p1\n");

@@ -143,7 +143,7 @@ impl RelayServer {
                 let mut pssh: Vec<Pssh> = given.cloned().into_iter().collect();
                 pssh.extend(hls::widevine_pssh(&text));
                 let mut media = (text.to_string(), fetched.url.clone());
-                if let Some(variant) = hls::first_variant(&text, &fetched.url) {
+                if let Some(variant) = hls::variants(&text, &fetched.url).into_iter().next() {
                     let fetched = session.fetch(http, &variant, None).await?;
                     media = (String::from_utf8_lossy(&fetched.body).into_owned(), fetched.url);
                     pssh.extend(hls::widevine_pssh(&media.0));
@@ -542,7 +542,7 @@ pub(super) async fn answer(http: &Http, session: &Session, protected: &Protected
 }
 
 /// The track of an HLS init segment.
-fn track_key((url, range): &Source) -> String {
+pub(super) fn track_key((url, range): &Source) -> String {
     match range {
         Some((start, end)) => format!("{url}#{start}-{end}"),
         None => url.to_string(),
