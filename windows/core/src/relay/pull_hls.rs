@@ -28,9 +28,10 @@ pub(super) struct Followed {
     pub default: bool,
 }
 
-/// The variant no taller than `cap` (the richest such), and the audio renditions of its group that have playlists
-/// of their own; the variant again when its sound is muxed in. A media playlist stands for itself.
-pub(super) fn follow(text: &str, url: &Url, cap: u32) -> Vec<Followed> {
+/// Of the variants `keep` takes, the one no taller than `cap` (the richest such), and the audio renditions of its
+/// group that have playlists of their own; the variant again when its sound is muxed in. A media playlist stands for
+/// itself.
+pub(super) fn follow(text: &str, url: &Url, cap: u32, keep: &dyn Fn(&Url) -> bool) -> Vec<Followed> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
     if !lines.iter().any(|l| l.starts_with("#EXT-X-STREAM-INF:")) {
         let video = Followed { url: url.clone(), kind: Kind::Video, height: 0, bandwidth: 0, lang: None, name: None, default: true };
@@ -42,6 +43,9 @@ pub(super) fn follow(text: &str, url: &Url, cap: u32) -> Vec<Followed> {
         if line.starts_with("#EXT-X-STREAM-INF:") {
             let Some(next) = lines[i + 1..].iter().find(|l| !l.is_empty() && !l.starts_with('#')) else { continue };
             let Ok(address) = url.join(next) else { continue };
+            if !keep(&address) {
+                continue;
+            }
             let height = attribute(line, "RESOLUTION").and_then(|r| r.split_once(['x', 'X']).and_then(|(_, h)| h.parse().ok())).unwrap_or(0);
             let bandwidth = attribute(line, "BANDWIDTH").and_then(|b| b.parse().ok()).unwrap_or(0);
             let group = attribute(line, "AUDIO");
@@ -255,16 +259,23 @@ v720low.m3u8
 
     #[test]
     fn the_variant_fits_the_cap_and_its_group_brings_the_sound() {
-        let followed = follow(MASTER, &base(), 720);
+        let followed = follow(MASTER, &base(), 720, &|_| true);
         let names: Vec<(Kind, &str, Option<&str>, bool)> = followed.iter().map(|f| (f.kind, f.url.path(), f.lang.as_deref(), f.default)).collect();
         assert_eq!(names, vec![(Kind::Video, "/live/v720.m3u8", None, true), (Kind::Audio, "/live/audio/fr.m3u8", Some("fr"), true), (Kind::Audio, "/live/audio/en.m3u8", Some("en"), false)]);
-        assert_eq!(follow(MASTER, &base(), 1080)[0].url.path(), "/live/v1080.m3u8");
-        assert_eq!(follow(MASTER, &base(), 300)[0].url.path(), "/live/v720low.m3u8", "the smallest when none fits");
+        assert_eq!(follow(MASTER, &base(), 1080, &|_| true)[0].url.path(), "/live/v1080.m3u8");
+        assert_eq!(follow(MASTER, &base(), 300, &|_| true)[0].url.path(), "/live/v720low.m3u8", "the smallest when none fits");
         let muxed = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360\nv.m3u8\n";
-        let followed = follow(muxed, &base(), 1080);
+        let followed = follow(muxed, &base(), 1080, &|_| true);
         assert_eq!(followed.iter().map(|f| (f.kind, f.url.path())).collect::<Vec<_>>(), vec![(Kind::Video, "/live/v.m3u8"), (Kind::Audio, "/live/v.m3u8")], "sound muxed in");
         let media = "#EXTM3U\n#EXTINF:2,\ns.mp4\n";
-        assert_eq!(follow(media, &base(), 1080).len(), 2, "a media playlist stands for itself");
+        assert_eq!(follow(media, &base(), 1080, &|_| true).len(), 2, "a media playlist stands for itself");
+    }
+
+    #[test]
+    fn only_the_variants_kept_are_chosen_from() {
+        let keep = |url: &Url| !url.path().ends_with("v720.m3u8");
+        assert_eq!(follow(MASTER, &base(), 720, &keep)[0].url.path(), "/live/v720low.m3u8");
+        assert!(follow(MASTER, &base(), 1080, &|_| false).is_empty(), "none left");
     }
 
     const LIVE: &str = r#"#EXTM3U

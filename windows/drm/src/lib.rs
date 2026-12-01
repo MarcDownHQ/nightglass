@@ -24,6 +24,8 @@ pub enum DrmError {
     DecoderOnly { kid: String },
     #[error("The licence holds no key Nightglass may use ({0}).")]
     NoUsableKey(String),
+    #[error("The licence gives no key for any video quality this player can use.")]
+    NoVideoKey,
     #[error("No key for {kid}.")]
     NoKey { kid: String },
     #[error("The licence request failed: {0}")]

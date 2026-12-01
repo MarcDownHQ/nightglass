@@ -25,6 +25,10 @@ La vidéo que le module Widevine ne rend que décodée passe par `windows/core/s
       dans un `SegmentTemplate`. Un `SegmentURL@media` ou un `Initialization@sourceURL` absolu reste tel quel : le
       lecteur va chercher le segment chiffré sur le CDN sans passer par le relais, et la lecture échoue. Les nommer
       chacun par une ressource du relais, comme les segments d'un `sidx`. Environ une demi-journée.
+- [ ] **Clé perdue en cours de lecture, au déchiffrement seul.** Le relais ne retire une représentation qu'à
+      l'ouverture : quand une rotation de clés ou un renouvellement de licence retire plus tard la clé de celle que mpv
+      lit, ses segments répondent 502 et mpv s'arrête. Retirer la représentation du manifeste servi (direct) ou
+      répondre par la représentation inférieure, comme le fait la voie décodeur. Environ une demi-journée.
 - [ ] **Appels à l'assistant annulables.** `Helper::call` (`windows/drm/src/client.rs`) écrit sa trame en trois fois
       sous le verrou de stdin, dans le futur de l'appelant : un futur abandonné au milieu (un `timeout` ou un `select!`
       autour d'un appel) laisserait une trame tronquée dans le tube et perdrait l'assistant. Aucun appelant ne le fait
