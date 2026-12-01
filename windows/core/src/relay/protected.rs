@@ -132,7 +132,12 @@ impl RelayServer {
                 if pssh.is_empty() {
                     pssh = protection.pssh_of_inits(&session, http, manifest.reps.iter().filter_map(|r| r.init.clone())).await?;
                 }
-                protection.video_of_inits(&session, http, manifest.reps.iter().filter(|r| r.video && r.kid.is_some()).filter_map(|r| r.init.clone()).take(1)).await;
+                for rep in manifest.reps.iter().filter(|r| r.video && r.kid.is_none()) {
+                    if let Some(init) = &rep.init {
+                        protection.learn(&session, http, &rep.track, init).await;
+                    }
+                }
+                protection.video_of_inits(&session, http, manifest.reps.iter().filter(|r| r.video && protection.kid(r).is_some()).filter_map(|r| r.init.clone()).take(1)).await;
                 protection.license_all(&pssh).await?;
                 if protection.probe_video(&manifest.reps).await? {
                     return Ok(Opened::Decoded(decoded::Address::Dash(url), session));
@@ -142,18 +147,34 @@ impl RelayServer {
             None if hls::is_playlist(&text) => {
                 let mut pssh: Vec<Pssh> = given.cloned().into_iter().collect();
                 pssh.extend(hls::widevine_pssh(&text));
-                let mut media = (text.to_string(), fetched.url.clone());
-                if let Some(variant) = hls::variants(&text, &fetched.url).into_iter().next() {
-                    let fetched = session.fetch(http, &variant, None).await?;
-                    media = (String::from_utf8_lossy(&fetched.body).into_owned(), fetched.url);
-                    pssh.extend(hls::widevine_pssh(&media.0));
+                let listed = hls::variants(&text, &fetched.url);
+                let (mut variants, mut medias) = (Vec::with_capacity(listed.len()), Vec::with_capacity(listed.len().max(1)));
+                if listed.is_empty() {
+                    medias.push((text.to_string(), fetched.url.clone()));
                 }
-                hls::rewrite(&media.0, &media.1, &mut |_| media.1.clone()).map_err(drm_error)?;
+                let fetches = listed.iter().map(|variant| session.fetch(http, variant, None));
+                let mut failure = None;
+                for (variant, fetched) in listed.iter().zip(futures_util::future::join_all(fetches).await) {
+                    match fetched {
+                        Ok(fetched) => {
+                            let text = String::from_utf8_lossy(&fetched.body).into_owned();
+                            pssh.extend(hls::widevine_pssh(&text));
+                            variants.push(variant.clone());
+                            medias.push((text, fetched.url));
+                        }
+                        Err(e) => failure = Some(e),
+                    }
+                }
+                let Some(media) = medias.first() else { return Err(failure.unwrap_or_else(|| IptvError::BadResponse(format!("{url}: no variant to play")))) };
+                hls::rewrite(&media.0, &media.1, &mut |_| media.1.clone(), &|_| true).map_err(drm_error)?;
                 let inits = hls::maps(&media.0, &media.1);
                 if pssh.is_empty() {
                     pssh = protection.pssh_of_inits(&session, http, inits.clone().into_iter()).await?;
                 }
-                let video = protection.video_of_inits(&session, http, inits.into_iter().take(1)).await;
+                let mut video = protection.video_of_inits(&session, http, inits.into_iter().take(1)).await;
+                if !variants.is_empty() {
+                    video = protection.variant_reps(&session, http, variants.iter().zip(&medias)).await;
+                }
                 protection.license_all(&pssh).await?;
                 if protection.probe_video(&video).await? {
                     return Ok(Opened::Decoded(decoded::Address::Hls(url), session));
@@ -234,6 +255,9 @@ pub(super) struct Protection {
     decode_only: Mutex<HashMap<Vec<u8>, DrmError>>,
     video_refused: Mutex<HashMap<Vec<u8>, DrmError>>,
     sources: Mutex<HashMap<String, Source>>,
+    /// The key of each video representation, init segment or HLS variant whose manifest doesn't name it, as its
+    /// init segment says; none when that can't be read.
+    kids: Mutex<HashMap<String, Option<[u8; 16]>>>,
     inits: Mutex<HashMap<String, Arc<Init>>>,
     indexes: Mutex<HashMap<String, Index>>,
     /// The stream's, as its first protected video init segment says: Google's CDM holds a key to the scheme of the
@@ -253,6 +277,7 @@ impl Protection {
             decode_only: Default::default(),
             video_refused: Default::default(),
             sources: Default::default(),
+            kids: Default::default(),
             inits: Default::default(),
             indexes: Default::default(),
         }
@@ -317,10 +342,18 @@ impl Protection {
         }
     }
 
-    /// The keys of the video representations tried with a video-shaped sample: an error when none of them can play
-    /// here, true when they can only through the CDM's own decoder.
+    /// The keys of the video representations tried with a video-shaped sample: an error when the licence gave
+    /// none of them, or none of them can play here, true when they can only through the CDM's own decoder.
     async fn probe_video(&self, reps: &[Rep]) -> Result<bool> {
-        let mut kids: Vec<[u8; 16]> = reps.iter().filter(|r| r.video).filter_map(|r| r.kid).collect();
+        let video: Vec<(&Rep, [u8; 16])> = reps.iter().filter(|r| r.video).filter_map(|r| self.kid(r).map(|k| (r, k))).collect();
+        if video.is_empty() {
+            return Ok(false);
+        }
+        let licensed: Vec<(&Rep, [u8; 16])> = video.into_iter().filter(|(_, k)| self.licensed(k)).collect();
+        if licensed.is_empty() {
+            return Err(drm_error(DrmError::NoVideoKey));
+        }
+        let mut kids: Vec<[u8; 16]> = licensed.iter().map(|(_, k)| *k).collect();
         kids.dedup();
         let scheme = *lock(&self.scheme);
         for kid in &kids {
@@ -331,11 +364,10 @@ impl Protection {
                 lock(&self.video_refused).insert(kid.to_vec(), e);
             }
         }
-        let video: Vec<&Rep> = reps.iter().filter(|r| r.video && r.kid.is_some()).collect();
-        if video.is_empty() || video.iter().any(|r| self.keep(r)) {
+        if licensed.iter().any(|(r, _)| self.keep(r)) {
             return Ok(false);
         }
-        let refused = video.iter().find_map(|r| r.kid.and_then(|k| lock(&self.video_refused).get(&k[..]).or(lock(&self.decode_only).get(&k[..])).cloned()));
+        let refused = kids.iter().find_map(|k| lock(&self.video_refused).get(&k[..]).or(lock(&self.decode_only).get(&k[..])).cloned());
         match refused {
             Some(DrmError::DecoderOnly { .. }) if self.cdm.decodes() => Ok(true),
             Some(e) => Err(drm_error(e)),
@@ -347,13 +379,58 @@ impl Protection {
         &self.cdm
     }
 
-    fn playable(&self, kid: &[u8]) -> bool {
-        self.cdm.keys().iter().any(|k| k.kid == kid && k.usable()) && !lock(&self.decode_only).contains_key(kid)
+    /// Whether the licence gave `kid` and the CDM holds it usable.
+    pub(super) fn licensed(&self, kid: &[u8]) -> bool {
+        self.cdm.keys().iter().any(|k| k.kid == kid && k.usable())
     }
 
-    /// Whether a representation can play: its key, when the manifest names it, is one decrypted here.
+    fn playable(&self, kid: &[u8]) -> bool {
+        self.licensed(kid) && !lock(&self.decode_only).contains_key(kid)
+    }
+
+    /// A representation's key: the manifest's, or its init segment's.
+    fn kid(&self, rep: &Rep) -> Option<[u8; 16]> {
+        rep.kid.or_else(|| self.known(&rep.track))
+    }
+
+    /// The key learned for `name`: a track, an init segment or an HLS variant.
+    pub(super) fn known(&self, name: &str) -> Option<[u8; 16]> {
+        lock(&self.kids).get(name).copied().flatten()
+    }
+
+    /// Whether a representation can play: its key, when it is known, is one decrypted here.
     fn keep(&self, rep: &Rep) -> bool {
-        rep.kid.is_none_or(|k| self.playable(&k) && !(rep.video && lock(&self.video_refused).contains_key(&k[..])))
+        self.kid(rep).is_none_or(|k| self.playable(&k) && !(rep.video && lock(&self.video_refused).contains_key(&k[..])))
+    }
+
+    /// Whether the variant at `url` can play decrypted here: its key, when it is known, is.
+    fn keep_variant(&self, url: &Url) -> bool {
+        self.known(url.as_str()).is_none_or(|k| self.playable(&k) && !lock(&self.video_refused).contains_key(&k[..]))
+    }
+
+    /// Whether the variant at `url` can play through the CDM's decoder: the licence gave its key, when it is known.
+    pub(super) fn decodes_variant(&self, url: &Url) -> bool {
+        self.known(url.as_str()).is_none_or(|k| self.licensed(&k))
+    }
+
+    /// The key of the protected video track of the init segment at `source`, read once and remembered as `name`'s
+    /// too.
+    pub(super) async fn learn(&self, session: &Session, http: &Http, name: &str, source: &Source) -> Option<[u8; 16]> {
+        let key = track_key(source);
+        let cached = lock(&self.kids).get(&key).copied();
+        let kid = match cached {
+            Some(kid) => kid,
+            None => {
+                let kid = match session.fetch(http, &source.0, source.1).await {
+                    Ok(fetched) => Init::parse(&fetched.body).ok().and_then(|init| video_kid(&init)),
+                    Err(_) => None,
+                };
+                lock(&self.kids).insert(key, kid);
+                kid
+            }
+        };
+        lock(&self.kids).insert(name.to_string(), kid);
+        kid
     }
 
     /// An error unless some key can be decrypted here.
@@ -395,6 +472,25 @@ impl Protection {
                 }
                 reps.push(Rep { track: format!("{url}#{}", track.id), base: url.clone(), kid: Some(entry.crypto.kid), init: Some((url.clone(), range)), single: None, whole: false, video: true });
             }
+        }
+        reps
+    }
+
+    /// Each variant as a video representation named by its address, its key taken from its `EXT-X-KEY`'s
+    /// `KEYID`, else from its first init segment.
+    async fn variant_reps(&self, session: &Session, http: &Http, medias: impl Iterator<Item = (&Url, &(String, Url))>) -> Vec<Rep> {
+        let mut reps = Vec::new();
+        for (variant, (text, url)) in medias {
+            let init = hls::maps(text, url).into_iter().next();
+            let kid = match (hls::key_id(text), &init) {
+                (Some(kid), _) => {
+                    lock(&self.kids).insert(variant.to_string(), Some(kid));
+                    Some(kid)
+                }
+                (None, Some(init)) => self.learn(session, http, variant.as_str(), init).await,
+                (None, None) => None,
+            };
+            reps.push(Rep { track: variant.to_string(), base: url.clone(), kid, init, single: None, whole: false, video: true });
         }
         reps
     }
@@ -541,6 +637,11 @@ pub(super) async fn answer(http: &Http, session: &Session, protected: &Protected
     }
 }
 
+/// The key of an init segment's protected video track.
+pub(super) fn video_kid(init: &Init) -> Option<[u8; 16]> {
+    init.tracks.iter().filter(|t| &t.handler == b"vide").flat_map(|t| t.entries.iter().flatten()).find(|e| e.crypto.protected).map(|e| e.crypto.kid)
+}
+
 /// The track of an HLS init segment.
 pub(super) fn track_key((url, range): &Source) -> String {
     match range {
@@ -572,7 +673,7 @@ async fn manifest(http: &Http, session: &Session, protected: &Protected, url: &U
                 let extension = extension(&url);
                 session.local_resource(port, token, &Resource::Segment { url, range, track: key }, &extension)
             }
-        })
+        }, &|variant| protection.keep_variant(variant))
         .map_err(drm_error)?;
         return Ok(bytes_response(StatusCode::OK, body.into_bytes(), Some("application/vnd.apple.mpegurl"), None));
     }
@@ -1212,4 +1313,5 @@ mod tests {
         .await
         .unwrap();
     }
+
 }

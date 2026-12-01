@@ -76,6 +76,13 @@ pub(super) fn variants(text: &str, base: &Url) -> Vec<Url> {
     found
 }
 
+/// The `KEYID` of a media playlist's first Widevine key, else of its first other protecting key.
+pub(super) fn key_id(text: &str) -> Option<[u8; 16]> {
+    let keys: Vec<&str> = text.lines().map(str::trim).filter(|l| l.starts_with("#EXT-X-KEY:") && attribute(l, "METHOD").is_some_and(|m| !m.eq_ignore_ascii_case("NONE"))).collect();
+    let line = keys.iter().find(|l| is_widevine(l)).or(keys.first())?;
+    nightglass_drm::unhex(&attribute(line, "KEYID")?)?.try_into().ok()
+}
+
 /// The init segments a media playlist names.
 pub(super) fn maps(text: &str, base: &Url) -> Vec<Source> {
     text.lines().map(str::trim).filter(|l| l.starts_with("#EXT-X-MAP:")).filter_map(|l| map(l, base)).collect()
@@ -97,11 +104,12 @@ pub(super) fn byte_range(text: &str, next: u64) -> Option<ByteRange> {
     Some((offset, end))
 }
 
-/// The playlist without DRM keys, each address it names given by `local`. Byte ranges become addresses of their
-/// own, so that every segment is a whole resource for the player.
-pub(super) fn rewrite(text: &str, base: &Url, local: &mut dyn FnMut(Named) -> Url) -> Result<String, DrmError> {
+/// The playlist without DRM keys, each address it names given by `local`, and without the variants `keep` refuses.
+/// Byte ranges become addresses of their own, so that every segment is a whole resource for the player.
+pub(super) fn rewrite(text: &str, base: &Url, local: &mut dyn FnMut(Named) -> Url, keep: &dyn Fn(&Url) -> bool) -> Result<String, DrmError> {
     let mut out = String::with_capacity(text.len() * 2);
-    let (mut protected, mut variant) = (false, false);
+    let mut protected = false;
+    let mut variant: Option<String> = None;
     let mut track: Option<Source> = None;
     let (mut pending, mut next_offset): (Option<String>, u64) = (None, 0);
     for line in text.trim_start_matches('\u{feff}').lines() {
@@ -136,16 +144,20 @@ pub(super) fn rewrite(text: &str, base: &Url, local: &mut dyn FnMut(Named) -> Ur
             pending = Some(range.to_string());
             continue;
         } else if trimmed.starts_with("#EXT-X-STREAM-INF:") {
-            variant = true;
-            out.push_str(trimmed);
+            variant = Some(trimmed.to_string());
+            continue;
         } else if trimmed.starts_with("#EXT-X-MEDIA:") {
             out.push_str(&with_uri(trimmed, base, |url| local(Named::Playlist(url))));
         } else if trimmed.starts_with('#') {
             out.push_str(trimmed);
         } else {
             let Ok(url) = base.join(trimmed) else { continue };
-            let named = if variant {
-                variant = false;
+            let named = if let Some(info) = variant.take() {
+                if !keep(&url) {
+                    continue;
+                }
+                out.push_str(&info);
+                out.push('\n');
                 Named::Playlist(url)
             } else {
                 let range = pending.take().and_then(|r| byte_range(&r, next_offset));
@@ -212,7 +224,7 @@ mod tests {
         assert_eq!(widevine_pssh(&master)[0].kids(), vec![[5; 16]]);
         assert_eq!(variants(&master, &base()), vec![base().join("video/720.m3u8").unwrap()]);
         let mut named = Vec::new();
-        let out = rewrite(&master, &base(), &mut numbered(&mut named)).unwrap();
+        let out = rewrite(&master, &base(), &mut numbered(&mut named), &|_| true).unwrap();
         assert_eq!(out, "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"http://127.0.0.1:1/t/p0\"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"a\"\nhttp://127.0.0.1:1/t/p1\n");
         assert_eq!(named, vec![Named::Playlist(base().join("audio/fr.m3u8").unwrap()), Named::Playlist(base().join("video/720.m3u8").unwrap())]);
     }
@@ -221,7 +233,7 @@ mod tests {
     fn media_playlists_name_each_segment_with_its_init() {
         let media = "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"data:text/plain;base64,AAAA\",KEYFORMAT=\"urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed\"\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://x\",KEYFORMAT=\"com.apple.streamingkeydelivery\"\n#EXT-X-MAP:URI=\"v.mp4\",BYTERANGE=\"800@0\"\n#EXTINF:2,\n#EXT-X-BYTERANGE:1000@800\nv.mp4\n#EXTINF:2,\n#EXT-X-BYTERANGE:500\nv.mp4\n#EXT-X-ENDLIST\n";
         let mut named = Vec::new();
-        let out = rewrite(media, &base(), &mut numbered(&mut named)).unwrap();
+        let out = rewrite(media, &base(), &mut numbered(&mut named), &|_| true).unwrap();
         assert_eq!(out, "#EXTM3U\n#EXT-X-MAP:URI=\"http://127.0.0.1:1/t/p0\"\n#EXTINF:2,\nhttp://127.0.0.1:1/t/p1\n#EXTINF:2,\nhttp://127.0.0.1:1/t/p2\n#EXT-X-ENDLIST\n");
         let v = base().join("v.mp4").unwrap();
         let track = (v.clone(), Some((0, 799)));
@@ -240,7 +252,7 @@ mod tests {
     fn clear_keys_and_segments_stay_as_hls_has_them() {
         let media = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x1\n#EXTINF:2,\na.ts\n";
         let mut named = Vec::new();
-        let out = rewrite(media, &base(), &mut numbered(&mut named)).unwrap();
+        let out = rewrite(media, &base(), &mut numbered(&mut named), &|_| true).unwrap();
         assert_eq!(out, "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"http://127.0.0.1:1/t/p0\",IV=0x1\n#EXTINF:2,\nhttp://127.0.0.1:1/t/p1\n");
         assert_eq!(named, vec![Named::Plain(base().join("key.bin").unwrap()), Named::Plain(base().join("a.ts").unwrap())]);
     }
@@ -248,7 +260,7 @@ mod tests {
     #[test]
     fn sample_aes_in_transport_streams_is_refused_by_name() {
         let media = "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://x\",KEYFORMAT=\"com.apple.streamingkeydelivery\"\n#EXTINF:2,\na.ts\n";
-        let refused = rewrite(media, &base(), &mut |_| Url::parse("http://127.0.0.1/").unwrap());
+        let refused = rewrite(media, &base(), &mut |_| Url::parse("http://127.0.0.1/").unwrap(), &|_| true);
         assert_eq!(refused, Err(DrmError::Unsupported("HLS in MPEG-TS with SAMPLE-AES".into())));
     }
 

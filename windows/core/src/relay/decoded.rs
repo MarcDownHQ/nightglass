@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use super::dash::{ByteRange, Source};
 use super::matroska::{self, Index, Track};
-use super::protected::Protection;
+use super::protected::{Protection, track_key};
 use super::pull::{Kind, Mpd, Rep, Seg};
 use super::pull_hls::{self, Eras, Followed};
 use super::{Session, lock};
@@ -293,6 +293,12 @@ impl Shared {
         }
     }
 
+    /// Whether the licence gave the key of `rep`, when it is known.
+    fn fits(&self, rep: &Rep) -> bool {
+        let kid = rep.kid.or_else(|| rep.init.as_ref().and_then(|init| self.protection.known(&track_key(init))));
+        kid.is_none_or(|k| self.protection.licensed(&k))
+    }
+
     fn fail(&self, why: String) {
         log::warn!("relay: decoded stream: {why}");
         lock(&self.failure).get_or_insert(why);
@@ -309,12 +315,13 @@ struct Choice {
 }
 
 impl Choice {
-    /// Its segments in every period, each with its init segment, in order.
-    fn segments(&self, mpd: &Mpd) -> Vec<(Seg, Option<Source>)> {
+    /// Its segments in every period, each with its init segment, in order: in a period without its representation,
+    /// those of the one it would choose among those whose key the licence gave.
+    fn segments(&self, mpd: &Mpd, shared: &Shared) -> Vec<(Seg, Option<Source>)> {
         let mut found = Vec::new();
         for period in &mpd.periods {
             let sets = period.sets.iter().filter(|s| s.kind == self.kind && (self.kind != Kind::Audio || s.lang == self.lang));
-            let reps: Vec<_> = sets.flat_map(|s| &s.reps).filter(|r| !r.segments.is_empty()).collect();
+            let reps: Vec<_> = sets.flat_map(|s| &s.reps).filter(|r| !r.segments.is_empty() && (r.id == self.id || shared.fits(r))).collect();
             let rep = reps.iter().find(|r| r.id == self.id).copied().or_else(|| match self.kind {
                 Kind::Video => pick_video(reps.iter().copied(), self.cap),
                 _ => reps.iter().max_by_key(|r| r.bandwidth).copied(),
@@ -327,8 +334,8 @@ impl Choice {
     }
 
     /// The segment after the one that started at `last`.
-    fn next(&self, mpd: &Mpd, last: i64) -> Option<(Seg, Option<Source>)> {
-        self.segments(mpd).into_iter().find(|(s, _)| s.start > last + 1000)
+    fn next(&self, mpd: &Mpd, shared: &Shared, last: i64) -> Option<(Seg, Option<Source>)> {
+        self.segments(mpd, shared).into_iter().find(|(s, _)| s.start > last + 1000)
     }
 }
 
@@ -342,13 +349,14 @@ struct Walker {
     choice: Choice,
     last: i64,
     mpd: watch::Receiver<Arc<Mpd>>,
+    shared: Arc<Shared>,
 }
 
 impl Walker {
     async fn next(&mut self) -> Option<(Seg, Option<Source>)> {
         loop {
             let mpd = self.mpd.borrow_and_update().clone();
-            if let Some(found) = self.choice.next(&mpd, self.last) {
+            if let Some(found) = self.choice.next(&mpd, &self.shared, self.last) {
                 self.last = found.0.start;
                 return Some(found);
             }
@@ -777,7 +785,7 @@ impl Pipeline {
             }
             (video.walker.last, video.keyframe_wanted, video.refused, video.discontinuity) = (at - 1001, true, 0, None);
             for sound in &mut audio {
-                let segments = sound.walker.choice.segments(&sound.walker.mpd.borrow());
+                let segments = sound.walker.choice.segments(&sound.walker.mpd.borrow(), &shared);
                 let start = segments.iter().rev().find(|(s, _)| s.start <= at).or(segments.first()).map_or(at, |(s, _)| s.start);
                 sound.walker.last = start - 1001;
             }
@@ -820,7 +828,11 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
         Address::Dash(manifest) => Listing::Dash(manifest),
         Address::Hls(playlist) => {
             let fetched = session.fetch(&http, &playlist, None).await?;
-            let followed = pull_hls::follow(&String::from_utf8_lossy(&fetched.body), &fetched.url, cap);
+            let text = String::from_utf8_lossy(&fetched.body).into_owned();
+            let followed = pull_hls::follow(&text, &fetched.url, cap, &|variant| protection.decodes_variant(variant));
+            if followed.is_empty() && !super::hls::variants(&text, &fetched.url).is_empty() {
+                return Err(drm_error(DrmError::NoVideoKey));
+            }
             if followed.is_empty() {
                 return Err(IptvError::BadResponse(format!("{playlist}: no variant to play")));
             }
@@ -831,14 +843,19 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
     let mpd = shared.mpd().await?;
     let period = mpd.periods.iter().rev().find(|p| p.sets.iter().any(|s| s.kind == Kind::Video && s.reps.iter().any(|r| !r.segments.is_empty())));
     let Some(period) = period else { return Err(drm_error(DrmError::Unsupported("a stream whose video Widevine decodes, not addressed by SegmentTemplate".into()))) };
-    let video_reps = period.sets.iter().filter(|s| s.kind == Kind::Video).flat_map(|s| &s.reps).filter(|r| !r.segments.is_empty());
-    let rep = pick_video(video_reps, cap).expect("a period with video segments");
+    let video_reps = || period.sets.iter().filter(|s| s.kind == Kind::Video).flat_map(|s| &s.reps).filter(|r| !r.segments.is_empty());
+    for rep in video_reps().filter(|r| r.kid.is_none()) {
+        if let Some(init) = &rep.init {
+            shared.protection.learn(&shared.session, &shared.http, &track_key(init), init).await;
+        }
+    }
+    let rep = pick_video(video_reps().filter(|r| shared.fits(r)), cap).ok_or_else(|| drm_error(DrmError::NoVideoKey))?;
     let video_choice = Choice { kind: Kind::Video, id: rep.id.clone(), lang: None, cap };
     let video_media = media(&shared, rep.init.clone(), b"vide").await?;
     let (config, annex_b) = video_config(&video_media)?;
     let decoder = shared.protection.cdm().open_decoder(config.clone()).await.map_err(drm_error)?;
     let colour = config.colour;
-    let segments = video_choice.segments(&mpd);
+    let segments = video_choice.segments(&mpd, &shared);
     let first = if mpd.dynamic { segments.len().saturating_sub(LIVE_DELAY) } else { 0 };
     let begin = segments[first].0.start;
     let cues: Vec<i64> = segments[first..].iter().map(|(s, _)| s.start).collect();
@@ -858,7 +875,7 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
 
     let mut audio = Vec::new();
     for set in period.sets.iter().filter(|s| s.kind == Kind::Audio) {
-        let Some(rep) = set.reps.iter().filter(|r| !r.segments.is_empty()).max_by_key(|r| r.bandwidth) else { continue };
+        let Some(rep) = set.reps.iter().filter(|r| !r.segments.is_empty() && shared.fits(r)).max_by_key(|r| r.bandwidth) else { continue };
         let found = match media(&shared, rep.init.clone(), b"soun").await {
             Ok(found) => found,
             Err(e) => {
@@ -885,12 +902,12 @@ pub(super) async fn start(session: Arc<Session>, http: Http, protection: Arc<Pro
     let shared = Arc::new(shared);
     let (mpd_sender, mpd_receiver) = watch::channel(Arc::new(mpd));
     let mut refreshing = JoinSet::new();
-    let walker = |choice: Choice, last: i64| Walker { choice, last, mpd: mpd_receiver.clone() };
+    let walker = |choice: Choice, last: i64| Walker { choice, last, mpd: mpd_receiver.clone(), shared: shared.clone() };
     let video = Video { shared: shared.clone(), walker: walker(video_choice, begin - 1001), media: video_media, config, annex_b, decoder, keyframe_wanted: true, refused: 0, eras: video_eras, discontinuity: None };
     let mut sounds = Vec::new();
     let mut audio_tracks = Vec::new();
     for (choice, media, track) in audio {
-        let segments = choice.segments(&mpd_receiver.borrow());
+        let segments = choice.segments(&mpd_receiver.borrow(), &shared);
         let start = segments.iter().rev().find(|(s, _)| s.start <= begin).or(segments.first()).map_or(begin, |(s, _)| s.start);
         sounds.push(Audio { shared: shared.clone(), walker: walker(choice, start - 1001), media, eras: Eras::default() });
         audio_tracks.push(track);
