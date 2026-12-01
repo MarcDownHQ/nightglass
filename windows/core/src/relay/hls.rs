@@ -230,6 +230,25 @@ mod tests {
     }
 
     #[test]
+    fn variants_the_caller_refuses_leave_the_master_playlist() {
+        let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=1920x1080\nv1080.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=960x540\nv540.m3u8\n";
+        assert_eq!(variants(master, &base()), vec![base().join("v1080.m3u8").unwrap(), base().join("v540.m3u8").unwrap()]);
+        let mut named = Vec::new();
+        let out = rewrite(master, &base(), &mut numbered(&mut named), &|url| !url.path().ends_with("v1080.m3u8")).unwrap();
+        assert_eq!(out, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=960x540\nhttp://127.0.0.1:1/t/p0\n");
+    }
+
+    #[test]
+    fn a_media_playlist_names_its_key_by_keyid() {
+        let widevine = |keyid: &str| format!("#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,KEYFORMAT=\"urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed\",URI=\"data:text/plain;base64,{PSSH}\"{keyid}\n");
+        let fairplay = "#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://k\",KEYFORMAT=\"com.apple.streamingkeydelivery\",KEYID=0x07070707070707070707070707070707\n";
+        assert_eq!(key_id(&format!("#EXTM3U\n{fairplay}{}", widevine(",KEYID=0x05050505050505050505050505050505"))), Some([5; 16]), "Widevine's first");
+        assert_eq!(key_id(&format!("#EXTM3U\n{fairplay}{}", widevine(""))), None, "Widevine's, which has none");
+        assert_eq!(key_id(&format!("#EXTM3U\n{fairplay}")), Some([7; 16]), "else the first other");
+        assert_eq!(key_id("#EXTM3U\n#EXT-X-KEY:METHOD=NONE,KEYID=0x05050505050505050505050505050505\n"), None);
+    }
+
+    #[test]
     fn media_playlists_name_each_segment_with_its_init() {
         let media = "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"data:text/plain;base64,AAAA\",KEYFORMAT=\"urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed\"\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://x\",KEYFORMAT=\"com.apple.streamingkeydelivery\"\n#EXT-X-MAP:URI=\"v.mp4\",BYTERANGE=\"800@0\"\n#EXTINF:2,\n#EXT-X-BYTERANGE:1000@800\nv.mp4\n#EXTINF:2,\n#EXT-X-BYTERANGE:500\nv.mp4\n#EXT-X-ENDLIST\n";
         let mut named = Vec::new();

@@ -271,6 +271,13 @@ v720low.m3u8
         assert_eq!(follow(media, &base(), 1080, &|_| true).len(), 2, "a media playlist stands for itself");
     }
 
+    #[test]
+    fn only_the_variants_kept_are_chosen_from() {
+        let keep = |url: &Url| !url.path().ends_with("v720.m3u8");
+        assert_eq!(follow(MASTER, &base(), 720, &keep)[0].url.path(), "/live/v720low.m3u8");
+        assert!(follow(MASTER, &base(), 1080, &|_| false).is_empty(), "none left");
+    }
+
     const LIVE: &str = r#"#EXTM3U
 #EXT-X-TARGETDURATION:4
 #EXT-X-MEDIA-SEQUENCE:100

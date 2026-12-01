@@ -561,6 +561,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn decoded_streams_reload_from_where_they_are() {
+        let loaded = |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert_eq!(reload_decoded(&loaded(&["loadfile", "https://s.test/a.m3u8", "replace"])), None);
+        assert_eq!(
+            reload_decoded(&loaded(&["loadfile", "nightglass-cdm://t", "replace", "-1", "start=30,demuxer-max-bytes=96MiB"])),
+            Some(loaded(&["loadfile", "nightglass-cdm://t", "replace", "-1", "demuxer-max-bytes=96MiB"]))
+        );
+        assert_eq!(reload_decoded(&loaded(&["loadfile", "nightglass-cdm://t", "replace"])), Some(loaded(&["loadfile", "nightglass-cdm://t", "replace"])));
+    }
+
+    #[test]
     fn decoded_streams_load_with_a_smaller_cache() {
         assert_eq!(with_decoded_options("https://s.test/a.m3u8", "start=3", false), "start=3");
         assert_eq!(with_decoded_options("nightglass-cdm://t", "", true), "demuxer-max-bytes=48MiB,demuxer-max-back-bytes=0");
