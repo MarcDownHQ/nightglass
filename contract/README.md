@@ -31,12 +31,14 @@ impl nightglass_plugin::license::Guest for MyPlugin {
     // seulement avec la fonctionnalité `license`
 }
 
-nightglass_plugin::export!(MyPlugin);
+nightglass_plugin::export!(MyPlugin, license);
 ```
 
-Chaque interface facultative a sa fonctionnalité Cargo, `filter` et `license` : sans elle, le plugin ne l'exporte
-pas et n'a rien à écrire pour elle. Le plugin se compile pour `wasm32-wasip2`. [plugin-example](../windows/plugin-example)
-s'en sert avec les deux fonctionnalités.
+Chaque interface facultative a sa fonctionnalité Cargo, `filter` et `license`, qui n'apporte que ses liaisons : le
+plugin exporte les interfaces que nomme son `export!`, quelles que soient les fonctionnalités qu'une autre crate du
+même build allume. Le code généré nomme la crate `nightglass_plugin` : ne pas la renommer dans `Cargo.toml`, et
+passer à `export!` un nom de type, pas un chemin. Le plugin se compile pour `wasm32-wasip2`. [plugin-example](../windows/plugin-example)
+s'en sert avec les deux interfaces.
 
 ## Un plugin dans un autre langage
 

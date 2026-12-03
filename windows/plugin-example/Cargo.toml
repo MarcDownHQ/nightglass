@@ -18,9 +18,9 @@ serde_json = "1.0.154"
 nightglass-plugin = { path = "../../contract" }
 
 [features]
-default = ["filter", "license"]
-filter = ["nightglass-plugin/filter"]
-license = ["nightglass-plugin/license"]
+default = ["optional"]
+# The filter and license interfaces; without them, the example stands for a plugin that needs neither.
+optional = ["nightglass-plugin/filter", "nightglass-plugin/license"]
 
 [profile.release]
 opt-level = "s"

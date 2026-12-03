@@ -1,7 +1,10 @@
 //! The Nightglass plugin contract, `wit/provider.wit`, as Rust bindings for a plugin built for `wasm32-wasip2`.
 //!
-//! Implement [`Guest`] for your plugin type, and [`filter::Guest`] or [`license::Guest`] when the `filter` or `license`
-//! feature is on, then call [`export!`] once with that type.
+//! Implement [`Guest`] for your plugin type, and [`filter::Guest`] or [`license::Guest`] for the optional interfaces it
+//! exports (each behind its Cargo feature), then call [`export!`] once with that type and those interfaces. A feature
+//! only brings the bindings: a plugin exports what its `export!` names, whatever other crates in the build turn on.
+//!
+//! The generated code refers to this crate as `nightglass_plugin`: depend on it under that name, not a renamed one.
 
 #![no_std]
 
@@ -61,44 +64,24 @@ pub mod license {
     pub use exports::nightglass::provider::license::Guest;
 }
 
-/// Exports `$plugin` as the component's provider, with the optional interfaces whose feature is on.
+/// Exports `$plugin` as the component's provider, with the optional interfaces named after it: `export!(MyPlugin)`,
+/// `export!(MyPlugin, license)`, `export!(MyPlugin, filter, license)`. Each one named needs its Cargo feature, and the
+/// plugin type must be a name in scope.
 #[macro_export]
 macro_rules! export {
-    ($plugin:ident) => {
+    ($plugin:ident $(, $interface:ident)* $(,)?) => {
         $crate::bindings::__export_provider!($plugin);
-        $crate::__export_filter_if_on!($plugin);
-        $crate::__export_license_if_on!($plugin);
+        $($crate::__export_optional!($interface, $plugin);)*
     };
 }
 
-#[cfg(feature = "filter")]
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __export_filter_if_on {
-    ($plugin:ident) => {
+macro_rules! __export_optional {
+    (filter, $plugin:ident) => {
         $crate::filter::__export_filter!($plugin);
     };
-}
-
-#[cfg(not(feature = "filter"))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __export_filter_if_on {
-    ($plugin:ident) => {};
-}
-
-#[cfg(feature = "license")]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __export_license_if_on {
-    ($plugin:ident) => {
+    (license, $plugin:ident) => {
         $crate::license::__export_license!($plugin);
     };
-}
-
-#[cfg(not(feature = "license"))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __export_license_if_on {
-    ($plugin:ident) => {};
 }

@@ -49,7 +49,7 @@ struct Film {
     chapters: Vec<Mark>,
     #[serde(default)]
     protected: bool,
-    #[cfg_attr(not(feature = "license"), expect(dead_code, reason = "only the license interface reads it"))]
+    #[cfg_attr(not(feature = "optional"), expect(dead_code, reason = "only the license interface reads it"))]
     license: Option<String>,
 }
 
@@ -95,7 +95,7 @@ struct Entry {
     programmes: Vec<Slot>,
     #[serde(default)]
     protected: bool,
-    #[cfg_attr(not(feature = "license"), expect(dead_code, reason = "only the license interface reads it"))]
+    #[cfg_attr(not(feature = "optional"), expect(dead_code, reason = "only the license interface reads it"))]
     license: Option<String>,
 }
 
@@ -260,14 +260,14 @@ fn list(config: &Config) -> Result<List, Error> {
     serde_json::from_str(&body).map_err(|e| Error::BadResponse(e.to_string()))
 }
 
-#[cfg(feature = "filter")]
+#[cfg(feature = "optional")]
 impl nightglass_plugin::filter::Guest for JsonList {
     fn filter(_config: Config, _url: String, media: nightglass_plugin::types::Media) -> Result<nightglass_plugin::types::Media, Error> {
         Ok(media)
     }
 }
 
-#[cfg(feature = "license")]
+#[cfg(feature = "optional")]
 impl nightglass_plugin::license::Guest for JsonList {
     fn license(config: Config, request: nightglass_plugin::types::LicenseRequest) -> Result<Vec<u8>, Error> {
         let list = list(&config)?;
@@ -284,4 +284,7 @@ impl nightglass_plugin::license::Guest for JsonList {
     }
 }
 
+#[cfg(feature = "optional")]
+export!(JsonList, filter, license);
+#[cfg(not(feature = "optional"))]
 export!(JsonList);
