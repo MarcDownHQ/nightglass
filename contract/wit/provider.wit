@@ -1,4 +1,4 @@
-package nightglass:provider@0.5.0;
+package nightglass:provider@0.6.0;
 
 interface types {
     /// A source's settings, keyed by `field.key`. Fields left empty are absent.
@@ -146,7 +146,7 @@ interface types {
     record relay {
         /// Every request of the stream presents this browser's handshake.
         browser: option<browser>,
-        /// Every answer goes through the `filter` export before the player gets it.
+        /// Every answer goes through the plugin's `filter` interface before the player gets it.
         filter: bool,
     }
 
@@ -178,8 +178,8 @@ interface types {
         hls,
     }
 
-    /// An encrypted stream. The app relays it, gets its keys through the `license` export and hands the player a clear
-    /// stream; it plays only once the user has allowed protected content.
+    /// An encrypted stream. The app relays it, gets its keys through the plugin's `license` interface and hands the player
+    /// a clear stream; it plays only once the user has allowed protected content.
     record drm {
         key-system: key-system,
         manifest: manifest,
@@ -303,12 +303,32 @@ interface log {
     log: func(level: level, message: string);
 }
 
+/// Optional: exported by a plugin whose playbacks set `relay.filter`.
+interface filter {
+    use types.{config, media, error};
+
+    /// Only called while the app relays a playback whose `relay.filter` is set: an answer from `url`, changed before
+    /// the player gets it.
+    filter: func(config: config, url: string, media: media) -> result<media, error>;
+}
+
+/// Optional: exported by a plugin whose playbacks carry a `drm`.
+interface license {
+    use types.{config, license-request, error};
+
+    /// Only called while the app plays a playback that has a `drm`: sends `request.challenge` to the service's license
+    /// server, wrapped as the service wants it, and returns the answer unwrapped to the bytes the CDM reads.
+    license: func(config: config, request: license-request) -> result<list<u8>, error>;
+}
+
+/// What every plugin exports. The optional interfaces (`filter`, `license`) are exported on top, only by the plugins
+/// that need them.
 world provider {
     import http;
     import storage;
     import log;
 
-    use types.{config, provider-info, catalog, channel, movie, series, episode, playback, media, license-request, error};
+    use types.{config, provider-info, catalog, channel, movie, series, episode, playback, error};
 
     export describe: func() -> provider-info;
     export load-catalog: func(config: config) -> result<catalog, error>;
@@ -320,10 +340,4 @@ world provider {
     export movie-url: func(config: config, movie: movie) -> result<playback, error>;
     /// Only called when `resolves-streams` is set.
     export episode-url: func(config: config, series: series, episode: episode) -> result<playback, error>;
-    /// Only called while the app relays a playback whose `relay.filter` is set: an answer from `url`, changed before
-    /// the player gets it.
-    export filter: func(config: config, url: string, media: media) -> result<media, error>;
-    /// Only called while the app plays a playback that has a `drm`: sends `request.challenge` to the service's license
-    /// server, wrapped as the service wants it, and returns the answer unwrapped to the bytes the CDM reads.
-    export license: func(config: config, request: license-request) -> result<list<u8>, error>;
 }

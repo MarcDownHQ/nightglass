@@ -13,12 +13,24 @@
 
 use serde::{Deserialize, Serialize};
 
-wit_bindgen::generate!({ path: "../../contract/wit", world: "provider" });
+wit_bindgen::generate!({
+    path: "../../contract/wit",
+    inline: "
+        package nightglass:example;
+        world example {
+            include nightglass:provider/provider@0.6.0;
+            export nightglass:provider/filter@0.6.0;
+            export nightglass:provider/license@0.6.0;
+        }
+    ",
+    world: "nightglass:example/example",
+    generate_all,
+});
 
 use nightglass::provider::http::{Request, send};
 use nightglass::provider::log::{Level, log};
 use nightglass::provider::storage;
-use nightglass::provider::types::{Browser, Chapter, Drm, Field, FieldKind, KeySystem, Manifest, Programme, Prompt, Relay, Track};
+use nightglass::provider::types::{Browser, Chapter, Drm, Field, FieldKind, KeySystem, LicenseRequest, Manifest, Media, Programme, Prompt, Relay, Track};
 
 struct JsonList;
 
@@ -204,24 +216,6 @@ impl Guest for JsonList {
         Err(Error::BadResponse("no replay on this source".into()))
     }
 
-    fn filter(_config: Config, _url: String, media: Media) -> Result<Media, Error> {
-        Ok(media)
-    }
-
-    fn license(config: Config, request: LicenseRequest) -> Result<Vec<u8>, Error> {
-        let list = list(&config)?;
-        let channels = list.channels.into_iter().filter(|e| e.protected).map(|e| (e.url, e.license));
-        let movies = list.movies.into_iter().filter(|m| m.protected).map(|m| (m.url, m.license));
-        let server = channels.chain(movies).find(|(url, _)| *url == request.context).and_then(|(_, license)| license);
-        let server = server.ok_or_else(|| Error::BadResponse(format!("no license server for {}", request.context)))?;
-        let headers = vec![("content-type".to_string(), "application/octet-stream".to_string())];
-        let response = send(&Request { method: "POST".into(), url: server, headers, body: Some(request.challenge), browser: browser(&config)? })?;
-        match response.status {
-            200..=299 => Ok(response.body),
-            status => Err(Error::Http(status)),
-        }
-    }
-
     fn episodes(config: Config, series: Series) -> Result<Vec<Episode>, Error> {
         let show = list(&config)?.series.into_iter().find(|s| s.name == series.id);
         let parts = show.map(|s| s.episodes).unwrap_or_default();
@@ -273,6 +267,28 @@ fn list(config: &Config) -> Result<List, Error> {
         (status, _) => return Err(Error::Http(status)),
     };
     serde_json::from_str(&body).map_err(|e| Error::BadResponse(e.to_string()))
+}
+
+impl exports::nightglass::provider::filter::Guest for JsonList {
+    fn filter(_config: Config, _url: String, media: Media) -> Result<Media, Error> {
+        Ok(media)
+    }
+}
+
+impl exports::nightglass::provider::license::Guest for JsonList {
+    fn license(config: Config, request: LicenseRequest) -> Result<Vec<u8>, Error> {
+        let list = list(&config)?;
+        let channels = list.channels.into_iter().filter(|e| e.protected).map(|e| (e.url, e.license));
+        let movies = list.movies.into_iter().filter(|m| m.protected).map(|m| (m.url, m.license));
+        let server = channels.chain(movies).find(|(url, _)| *url == request.context).and_then(|(_, license)| license);
+        let server = server.ok_or_else(|| Error::BadResponse(format!("no license server for {}", request.context)))?;
+        let headers = vec![("content-type".to_string(), "application/octet-stream".to_string())];
+        let response = send(&Request { method: "POST".into(), url: server, headers, body: Some(request.challenge), browser: browser(&config)? })?;
+        match response.status {
+            200..=299 => Ok(response.body),
+            status => Err(Error::Http(status)),
+        }
+    }
 }
 
 export!(JsonList);
