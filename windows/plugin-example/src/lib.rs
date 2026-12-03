@@ -13,24 +13,13 @@
 
 use serde::{Deserialize, Serialize};
 
-wit_bindgen::generate!({
-    path: "../../contract/wit",
-    inline: "
-        package nightglass:example;
-        world example {
-            include nightglass:provider/provider@0.6.0;
-            export nightglass:provider/filter@0.6.0;
-            export nightglass:provider/license@0.6.0;
-        }
-    ",
-    world: "nightglass:example/example",
-    generate_all,
-});
-
-use nightglass::provider::http::{Request, send};
-use nightglass::provider::log::{Level, log};
-use nightglass::provider::storage;
-use nightglass::provider::types::{Browser, Chapter, Drm, Field, FieldKind, KeySystem, LicenseRequest, Manifest, Media, Programme, Prompt, Relay, Track};
+use nightglass_plugin::http::{Request, send};
+use nightglass_plugin::log::{Level, log};
+use nightglass_plugin::storage;
+use nightglass_plugin::types::{
+    Browser, Catalog, Channel, Chapter, Config, Drm, Episode, Error, Field, FieldKind, KeySystem, LicenseRequest, Manifest, Media, Movie, Playback, Programme, Prompt, ProviderInfo, Relay, Series, Track,
+};
+use nightglass_plugin::{Guest, export};
 
 struct JsonList;
 
@@ -269,13 +258,13 @@ fn list(config: &Config) -> Result<List, Error> {
     serde_json::from_str(&body).map_err(|e| Error::BadResponse(e.to_string()))
 }
 
-impl exports::nightglass::provider::filter::Guest for JsonList {
+impl nightglass_plugin::filter::Guest for JsonList {
     fn filter(_config: Config, _url: String, media: Media) -> Result<Media, Error> {
         Ok(media)
     }
 }
 
-impl exports::nightglass::provider::license::Guest for JsonList {
+impl nightglass_plugin::license::Guest for JsonList {
     fn license(config: Config, request: LicenseRequest) -> Result<Vec<u8>, Error> {
         let list = list(&config)?;
         let channels = list.channels.into_iter().filter(|e| e.protected).map(|e| (e.url, e.license));
