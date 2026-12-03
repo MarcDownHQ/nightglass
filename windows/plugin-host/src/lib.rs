@@ -235,13 +235,15 @@ impl Host {
     pub async fn load(&self, path: &Path) -> std::result::Result<Arc<dyn Provider>, String> {
         let component = Component::from_file(&self.engine, path).map_err(|e| format!("{e:#}"))?;
         let pre = self.linker.instantiate_pre(&component).map_err(|e| format!("{e:#}"))?;
-        let exports = match v0_5::ProviderIndices::new(&pre) {
-            Ok(old) => Exports::V0_5(old),
-            Err(_) => Exports::Current {
+        let exported = |name: &str| pre.component().get_export_index(None, name).is_some();
+        let exports = if exported("filter") || exported("license") {
+            Exports::V0_5(v0_5::ProviderIndices::new(&pre).map_err(|e| format!("{e:#}"))?)
+        } else {
+            Exports::Current {
                 core: bindings::ProviderIndices::new(&pre).map_err(|e| format!("{e:#}"))?,
-                filter: wit_filter::GuestIndices::new(&pre).ok(),
-                license: wit_license::GuestIndices::new(&pre).ok(),
-            },
+                filter: if exported(FILTER) { Some(wit_filter::GuestIndices::new(&pre).map_err(|e| format!("{e:#}"))?) } else { None },
+                license: if exported(LICENSE) { Some(wit_license::GuestIndices::new(&pre).map_err(|e| format!("{e:#}"))?) } else { None },
+            }
         };
         let runner = Runner { pre, exports, engine: self.engine.clone(), http: self.http.clone(), storage: self.storage.clone() };
         let file = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
@@ -254,11 +256,26 @@ impl Host {
     }
 }
 
+const NO_FILTER: &str = "the plugin has no filter interface";
+const NO_LICENSE: &str = "the plugin has no license interface";
+const FILTER: &str = "nightglass:provider/filter@0.6.0";
+const LICENSE: &str = "nightglass:provider/license@0.6.0";
+
 /// Where a plugin's exports are, by the contract it was built for. A 0.5.0 plugin exports `filter` and `license` from
 /// its world, which no later one does.
 enum Exports {
     Current { core: bindings::ProviderIndices, filter: Option<wit_filter::GuestIndices>, license: Option<wit_license::GuestIndices> },
     V0_5(v0_5::ProviderIndices),
+}
+
+impl Exports {
+    fn has_filter(&self) -> bool {
+        matches!(self, Exports::Current { filter: Some(_), .. } | Exports::V0_5(_))
+    }
+
+    fn has_license(&self) -> bool {
+        matches!(self, Exports::Current { license: Some(_), .. } | Exports::V0_5(_))
+    }
 }
 
 /// One instance of a plugin.
@@ -296,7 +313,7 @@ impl Guest {
     async fn call_filter(&self, store: &mut Store<State>, config: &wit::Config, url: &str, media: &wit::Media) -> Answer<wit::Media> {
         match self {
             Guest::Current { filter: Some(filter), .. } => filter.call_filter(store, config, url, media).await,
-            Guest::Current { filter: None, .. } => Err(wasmtime::Error::msg("the plugin has no filter interface")),
+            Guest::Current { filter: None, .. } => Err(wasmtime::Error::msg(NO_FILTER)),
             Guest::V0_5(old) => old.call_filter(store, config, url, media).await,
         }
     }
@@ -304,7 +321,7 @@ impl Guest {
     async fn call_license(&self, store: &mut Store<State>, config: &wit::Config, request: &wit::LicenseRequest) -> Answer<Vec<u8>> {
         match self {
             Guest::Current { license: Some(license), .. } => license.call_license(store, config, request).await,
-            Guest::Current { license: None, .. } => Err(wasmtime::Error::msg("the plugin has no license interface")),
+            Guest::Current { license: None, .. } => Err(wasmtime::Error::msg(NO_LICENSE)),
             Guest::V0_5(old) => old.call_license(store, config, request).await,
         }
     }
@@ -438,6 +455,9 @@ impl Provider for WasmProvider {
 
     fn filter<'a>(&'a self, config: &'a Config, url: &'a Url, media: Media) -> BoxFuture<'a, Result<Media>> {
         Box::pin(async move {
+            if !self.runner.exports.has_filter() {
+                return Err(IptvError::Plugin(NO_FILTER.into()));
+            }
             let media = convert::to_wit_media(media);
             self.call_within(FILTER_TIMEOUT, async |store, guest| guest.call_filter(store, &convert::config(config), url.as_str(), &media).await, |m| Ok(convert::media(m))).await
         })
@@ -445,6 +465,9 @@ impl Provider for WasmProvider {
 
     fn license<'a>(&'a self, config: &'a Config, request: &'a LicenseRequest) -> BoxFuture<'a, Result<Vec<u8>>> {
         Box::pin(async move {
+            if !self.runner.exports.has_license() {
+                return Err(IptvError::Plugin(NO_LICENSE.into()));
+            }
             let request = convert::to_wit_license_request(request);
             self.call_within(LICENSE_TIMEOUT, async |store, guest| guest.call_license(store, &convert::config(config), &request).await, Ok).await
         })
