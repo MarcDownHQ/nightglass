@@ -1,0 +1,3 @@
+# Where the `nightglass` WIT packages live, for `wkg publish` here and for `wkg fetch` in a plugin.
+[namespace_registries]
+nightglass = { registry = "ghcr.io", metadata = { preferredProtocol = "oci", "oci" = { registry = "ghcr.io", namespacePrefix = "marcdownhq/" } } }
