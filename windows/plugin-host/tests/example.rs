@@ -9,19 +9,33 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn example() -> &'static Path {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
-    BUILT.get_or_init(|| {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin-example");
-        let status = Command::new(env!("CARGO"))
-            .args(["build", "--release", "--quiet", "--target", "wasm32-wasip2"])
-            .current_dir(&dir)
-            .env_remove("CARGO_TARGET_DIR")
-            .env_remove("RUSTFLAGS")
-            .env_remove("CARGO_ENCODED_RUSTFLAGS")
-            .status()
-            .expect("cargo");
-        assert!(status.success(), "building the example plugin failed (rustup target add wasm32-wasip2?)");
-        dir.join("target/wasm32-wasip2/release/nightglass_plugin_example.wasm")
-    })
+    BUILT.get_or_init(|| build(&[], "target"))
+}
+
+/// The example without its optional interfaces, as a plugin that needs neither `filter` nor `license`.
+fn bare() -> &'static Path {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT.get_or_init(|| build(&["--no-default-features"], "target/bare"))
+}
+
+/// The example as built against contract 0.5.0, which exported `filter` and `license` from its world.
+fn built_for_0_5() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/example-0.5.0.wasm")
+}
+
+fn build(args: &[&str], target: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin-example");
+    let status = Command::new(env!("CARGO"))
+        .args(["build", "--release", "--quiet", "--target", "wasm32-wasip2", "--target-dir", target])
+        .args(args)
+        .current_dir(&dir)
+        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("RUSTFLAGS")
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .status()
+        .expect("cargo");
+    assert!(status.success(), "building the example plugin failed (rustup target add wasm32-wasip2?)");
+    dir.join(target).join("wasm32-wasip2/release/nightglass_plugin_example.wasm")
 }
 
 fn config(pairs: &[(&str, &str)]) -> Config {
@@ -133,6 +147,17 @@ async fn chapters_reach_the_playback() {
 
 #[tokio::test]
 async fn a_protected_channel_gets_its_license_through_the_plugin() {
+    licenses(example()).await;
+}
+
+#[tokio::test]
+async fn a_plugin_built_for_0_5_0_still_gets_licenses_and_filters() {
+    let plugin = built_for_0_5();
+    licenses(&plugin).await;
+    filters(&plugin).await;
+}
+
+async fn licenses(plugin: &Path) {
     let server = MockServer::start().await;
     let license = format!("{}/license", server.uri());
     let body = format!(
@@ -151,7 +176,7 @@ async fn a_protected_channel_gets_its_license_through_the_plugin() {
         .mount(&server)
         .await;
     let host = Host::new(&Http::new()).unwrap();
-    let plugin = host.load(example()).await.unwrap();
+    let plugin = host.load(plugin).await.unwrap();
     let config = config(&[("url", &format!("{}/list.json", server.uri()))]);
     let catalog = plugin.catalog(&config).await.unwrap();
     assert_eq!(catalog.channels.iter().map(|c| c.protected).collect::<Vec<_>>(), [false, true, true]);
@@ -173,11 +198,27 @@ async fn a_protected_channel_gets_its_license_through_the_plugin() {
 
 #[tokio::test]
 async fn filters_round_trip() {
+    filters(example()).await;
+}
+
+async fn filters(plugin: &Path) {
     let host = Host::new(&Http::new()).unwrap();
-    let plugin = host.load(example()).await.unwrap();
+    let plugin = host.load(plugin).await.unwrap();
     let media = Media { content_type: Some("video/mp2t".into()), body: vec![0x47; 1 << 20] };
     let url = url::Url::parse("http://s.test/seg.ts").unwrap();
     assert_eq!(plugin.filter(&Config::new(), &url, media.clone()).await.unwrap(), media);
+}
+
+#[tokio::test]
+async fn a_plugin_without_the_optional_interfaces_loads_and_refuses_them() {
+    let host = Host::new(&Http::new()).unwrap();
+    let plugin = host.load(bare()).await.unwrap();
+    assert_eq!(plugin.info().id, "json-list");
+    let url = url::Url::parse("http://s.test/seg.ts").unwrap();
+    let filtered = plugin.filter(&Config::new(), &url, Media { content_type: None, body: Vec::new() }).await;
+    assert_eq!(filtered.unwrap_err(), IptvError::Plugin("the plugin has no filter interface".into()));
+    let request = LicenseRequest { kind: LicenseKind::Request, challenge: Vec::new(), url: url::Url::parse("https://s.test/a.mpd").unwrap(), context: String::new() };
+    assert_eq!(plugin.license(&Config::new(), &request).await.unwrap_err(), IptvError::Plugin("the plugin has no license interface".into()));
 }
 
 #[tokio::test]

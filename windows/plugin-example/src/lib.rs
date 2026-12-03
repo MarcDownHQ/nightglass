@@ -17,7 +17,7 @@ use nightglass_plugin::http::{Request, send};
 use nightglass_plugin::log::{Level, log};
 use nightglass_plugin::storage;
 use nightglass_plugin::types::{
-    Browser, Catalog, Channel, Chapter, Config, Drm, Episode, Error, Field, FieldKind, KeySystem, LicenseRequest, Manifest, Media, Movie, Playback, Programme, Prompt, ProviderInfo, Relay, Series, Track,
+    Browser, Catalog, Channel, Chapter, Config, Drm, Episode, Error, Field, FieldKind, KeySystem, Manifest, Movie, Playback, Programme, Prompt, ProviderInfo, Relay, Series, Track,
 };
 use nightglass_plugin::{Guest, export};
 
@@ -49,6 +49,7 @@ struct Film {
     chapters: Vec<Mark>,
     #[serde(default)]
     protected: bool,
+    #[cfg_attr(not(feature = "license"), expect(dead_code, reason = "only the license interface reads it"))]
     license: Option<String>,
 }
 
@@ -94,6 +95,7 @@ struct Entry {
     programmes: Vec<Slot>,
     #[serde(default)]
     protected: bool,
+    #[cfg_attr(not(feature = "license"), expect(dead_code, reason = "only the license interface reads it"))]
     license: Option<String>,
 }
 
@@ -258,14 +260,16 @@ fn list(config: &Config) -> Result<List, Error> {
     serde_json::from_str(&body).map_err(|e| Error::BadResponse(e.to_string()))
 }
 
+#[cfg(feature = "filter")]
 impl nightglass_plugin::filter::Guest for JsonList {
-    fn filter(_config: Config, _url: String, media: Media) -> Result<Media, Error> {
+    fn filter(_config: Config, _url: String, media: nightglass_plugin::types::Media) -> Result<nightglass_plugin::types::Media, Error> {
         Ok(media)
     }
 }
 
+#[cfg(feature = "license")]
 impl nightglass_plugin::license::Guest for JsonList {
-    fn license(config: Config, request: LicenseRequest) -> Result<Vec<u8>, Error> {
+    fn license(config: Config, request: nightglass_plugin::types::LicenseRequest) -> Result<Vec<u8>, Error> {
         let list = list(&config)?;
         let channels = list.channels.into_iter().filter(|e| e.protected).map(|e| (e.url, e.license));
         let movies = list.movies.into_iter().filter(|m| m.protected).map(|m| (m.url, m.license));
