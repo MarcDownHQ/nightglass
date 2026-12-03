@@ -75,4 +75,4 @@ jobs:
           curl -sSfL -o "$RUNNER_TEMP/wkg" "https://github.com/bytecodealliance/wasm-pkg-tools/releases/download/$WKG_VERSION/wkg-x86_64-unknown-linux-gnu"
           chmod +x "$RUNNER_TEMP/wkg"
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          "$RUNNER_TEMP/wkg" publish --config contract/wkg.toml "$RUNNER_TEMP/provider.wasm"
+          "$RUNNER_TEMP/wkg" publish --config contract/registries.toml "$RUNNER_TEMP/provider.wasm"

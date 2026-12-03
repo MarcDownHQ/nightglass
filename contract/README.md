@@ -54,10 +54,11 @@ world plugin {
 ```
 
 [wkg](https://github.com/bytecodealliance/wasm-pkg-tools) récupère le contrat dans `wit/deps`, avec un fichier de
-verrouillage, en lisant [wkg.toml](wkg.toml) qui dit où vit l'espace de noms `nightglass` :
+verrouillage, en lisant [registries.toml](registries.toml) qui dit où vit l'espace de noms `nightglass` (copié dans le
+projet du plugin, mais pas sous le nom `wkg.toml`, que wkg lit comme le manifeste du projet) :
 
 ```sh
-wkg fetch --config wkg.toml
+wkg fetch --config registries.toml
 ```
 
 L'outil du langage (componentize-py, jco, TinyGo...) fabrique ensuite le composant à partir de ce monde.
