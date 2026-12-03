@@ -1,4 +1,4 @@
-//! Providers compiled to WebAssembly components against `wit/provider.wit`. Every call runs in a
+//! Providers compiled to WebAssembly components against `contract/wit/provider.wit`. Every call runs in a
 //! fresh instance with no files, sockets or environment: HTTP goes through `Http::send`.
 
 mod convert;
@@ -18,7 +18,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 mod bindings {
     wasmtime::component::bindgen!({
-        path: "../wit",
+        path: "../../contract/wit",
         world: "provider",
         imports: { default: async },
         exports: { default: async },

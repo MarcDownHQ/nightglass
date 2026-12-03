@@ -13,7 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
-wit_bindgen::generate!({ path: "../wit", world: "provider" });
+wit_bindgen::generate!({ path: "../../contract/wit", world: "provider" });
 
 use nightglass::provider::http::{Request, send};
 use nightglass::provider::log::{Level, log};

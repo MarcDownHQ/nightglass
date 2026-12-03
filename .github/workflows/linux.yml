@@ -3,10 +3,10 @@ name: Linux
 
 on:
   pull_request:
-    paths: ['windows/**', '.github/workflows/linux.yml']
+    paths: ['windows/**', 'contract/**', '.github/workflows/linux.yml']
   push:
     branches: [master]
-    paths: ['windows/**', '.github/workflows/linux.yml']
+    paths: ['windows/**', 'contract/**', '.github/workflows/linux.yml']
   workflow_dispatch:
   workflow_call:
 

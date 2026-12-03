@@ -3,10 +3,10 @@ name: Windows
 
 on:
   pull_request:
-    paths: ['windows/**', '.github/workflows/windows.yml']
+    paths: ['windows/**', 'contract/**', '.github/workflows/windows.yml']
   push:
     branches: [master]
-    paths: ['windows/**', '.github/workflows/windows.yml']
+    paths: ['windows/**', 'contract/**', '.github/workflows/windows.yml']
   workflow_dispatch:
   workflow_call:
 

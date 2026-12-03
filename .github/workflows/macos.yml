@@ -4,10 +4,10 @@ name: macOS
 
 on:
   pull_request:
-    paths: ['windows/**', '.github/workflows/macos.yml']
+    paths: ['windows/**', 'contract/**', '.github/workflows/macos.yml']
   push:
     branches: [master]
-    paths: ['windows/**', '.github/workflows/macos.yml']
+    paths: ['windows/**', 'contract/**', '.github/workflows/macos.yml']
   workflow_dispatch:
   workflow_call:
 
