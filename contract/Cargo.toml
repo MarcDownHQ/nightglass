@@ -1,0 +1,18 @@
+[package]
+name = "nightglass-plugin"
+version = "0.6.0"
+description = "The Nightglass plugin contract (WIT) and its Rust bindings, for source providers built as WebAssembly components"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/MarcDownHQ/nightglass"
+include = ["wit/**", "src/**", "README.md"]
+
+# Plugins build for wasm32-wasip2 on their own, away from the app's workspace.
+[workspace]
+
+[features]
+filter = []
+license = []
+
+[dependencies]
+wit-bindgen = "0.63.0"

@@ -13,12 +13,13 @@
 
 use serde::{Deserialize, Serialize};
 
-wit_bindgen::generate!({ path: "../wit", world: "provider" });
-
-use nightglass::provider::http::{Request, send};
-use nightglass::provider::log::{Level, log};
-use nightglass::provider::storage;
-use nightglass::provider::types::{Browser, Chapter, Drm, Field, FieldKind, KeySystem, Manifest, Programme, Prompt, Relay, Track};
+use nightglass_plugin::http::{Request, send};
+use nightglass_plugin::log::{Level, log};
+use nightglass_plugin::storage;
+use nightglass_plugin::types::{
+    Browser, Catalog, Channel, Chapter, Config, Drm, Episode, Error, Field, FieldKind, KeySystem, Manifest, Movie, Playback, Programme, Prompt, ProviderInfo, Relay, Series, Track,
+};
+use nightglass_plugin::{Guest, export};
 
 struct JsonList;
 
@@ -48,6 +49,7 @@ struct Film {
     chapters: Vec<Mark>,
     #[serde(default)]
     protected: bool,
+    #[cfg_attr(not(feature = "optional"), expect(dead_code, reason = "only the license interface reads it"))]
     license: Option<String>,
 }
 
@@ -93,6 +95,7 @@ struct Entry {
     programmes: Vec<Slot>,
     #[serde(default)]
     protected: bool,
+    #[cfg_attr(not(feature = "optional"), expect(dead_code, reason = "only the license interface reads it"))]
     license: Option<String>,
 }
 
@@ -204,24 +207,6 @@ impl Guest for JsonList {
         Err(Error::BadResponse("no replay on this source".into()))
     }
 
-    fn filter(_config: Config, _url: String, media: Media) -> Result<Media, Error> {
-        Ok(media)
-    }
-
-    fn license(config: Config, request: LicenseRequest) -> Result<Vec<u8>, Error> {
-        let list = list(&config)?;
-        let channels = list.channels.into_iter().filter(|e| e.protected).map(|e| (e.url, e.license));
-        let movies = list.movies.into_iter().filter(|m| m.protected).map(|m| (m.url, m.license));
-        let server = channels.chain(movies).find(|(url, _)| *url == request.context).and_then(|(_, license)| license);
-        let server = server.ok_or_else(|| Error::BadResponse(format!("no license server for {}", request.context)))?;
-        let headers = vec![("content-type".to_string(), "application/octet-stream".to_string())];
-        let response = send(&Request { method: "POST".into(), url: server, headers, body: Some(request.challenge), browser: browser(&config)? })?;
-        match response.status {
-            200..=299 => Ok(response.body),
-            status => Err(Error::Http(status)),
-        }
-    }
-
     fn episodes(config: Config, series: Series) -> Result<Vec<Episode>, Error> {
         let show = list(&config)?.series.into_iter().find(|s| s.name == series.id);
         let parts = show.map(|s| s.episodes).unwrap_or_default();
@@ -275,4 +260,31 @@ fn list(config: &Config) -> Result<List, Error> {
     serde_json::from_str(&body).map_err(|e| Error::BadResponse(e.to_string()))
 }
 
+#[cfg(feature = "optional")]
+impl nightglass_plugin::filter::Guest for JsonList {
+    fn filter(_config: Config, _url: String, media: nightglass_plugin::types::Media) -> Result<nightglass_plugin::types::Media, Error> {
+        Ok(media)
+    }
+}
+
+#[cfg(feature = "optional")]
+impl nightglass_plugin::license::Guest for JsonList {
+    fn license(config: Config, request: nightglass_plugin::types::LicenseRequest) -> Result<Vec<u8>, Error> {
+        let list = list(&config)?;
+        let channels = list.channels.into_iter().filter(|e| e.protected).map(|e| (e.url, e.license));
+        let movies = list.movies.into_iter().filter(|m| m.protected).map(|m| (m.url, m.license));
+        let server = channels.chain(movies).find(|(url, _)| *url == request.context).and_then(|(_, license)| license);
+        let server = server.ok_or_else(|| Error::BadResponse(format!("no license server for {}", request.context)))?;
+        let headers = vec![("content-type".to_string(), "application/octet-stream".to_string())];
+        let response = send(&Request { method: "POST".into(), url: server, headers, body: Some(request.challenge), browser: browser(&config)? })?;
+        match response.status {
+            200..=299 => Ok(response.body),
+            status => Err(Error::Http(status)),
+        }
+    }
+}
+
+#[cfg(feature = "optional")]
+export!(JsonList, filter, license);
+#[cfg(not(feature = "optional"))]
 export!(JsonList);

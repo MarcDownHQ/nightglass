@@ -1,4 +1,4 @@
-//! Providers compiled to WebAssembly components against `wit/provider.wit`. Every call runs in a
+//! Providers compiled to WebAssembly components against `contract/wit/provider.wit`. Every call runs in a
 //! fresh instance with no files, sockets or environment: HTTP goes through `Http::send`.
 
 mod convert;
@@ -18,14 +18,44 @@ use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 mod bindings {
     wasmtime::component::bindgen!({
-        path: "../wit",
+        path: "../../contract/wit",
         world: "provider",
         imports: { default: async },
         exports: { default: async },
     });
 }
 
+/// The interfaces a plugin exports only when it needs them, looked up one by one.
+mod optional {
+    wasmtime::component::bindgen!({
+        path: "../../contract/wit",
+        inline: "
+            package nightglass:host;
+            world optional {
+                export nightglass:provider/filter@0.6.0;
+                export nightglass:provider/license@0.6.0;
+            }
+        ",
+        world: "nightglass:host/optional",
+        exports: { default: async },
+        with: { "nightglass:provider/types": crate::bindings::nightglass::provider::types },
+    });
+}
+
+/// Plugins built for 0.5.0, whose types are the same as today's but which export `filter` and `license` from the world.
+mod v0_5 {
+    wasmtime::component::bindgen!({
+        path: "wit/0.5.0",
+        world: "provider",
+        imports: { default: async },
+        exports: { default: async },
+        with: { "nightglass:provider/types": crate::bindings::nightglass::provider::types },
+    });
+}
+
 use bindings::nightglass::provider::{http as wit_http, log as wit_log, storage as wit_storage, types as wit};
+use optional::exports::nightglass::provider::{filter as wit_filter, license as wit_license};
+use v0_5::nightglass::provider::{http as old_http, log as old_log, storage as old_storage};
 use storage::Storage;
 
 const MEMORY: usize = 256 << 20;
@@ -98,6 +128,40 @@ impl wit_log::Host for State {
     }
 }
 
+impl old_http::Host for State {
+    async fn send(&mut self, r: old_http::Request) -> std::result::Result<old_http::Response, wit::Error> {
+        let request = wit_http::Request { method: r.method, url: r.url, headers: r.headers, body: r.body, browser: r.browser };
+        let response = wit_http::Host::send(self, request).await?;
+        Ok(old_http::Response { status: response.status, headers: response.headers, body: response.body })
+    }
+}
+
+impl old_storage::Host for State {
+    async fn get(&mut self, key: String) -> Option<String> {
+        wit_storage::Host::get(self, key).await
+    }
+
+    async fn set(&mut self, key: String, value: String, ttl: Option<u32>, persist: bool) -> std::result::Result<(), String> {
+        wit_storage::Host::set(self, key, value, ttl, persist).await
+    }
+
+    async fn delete(&mut self, key: String) {
+        wit_storage::Host::delete(self, key).await
+    }
+}
+
+impl old_log::Host for State {
+    async fn log(&mut self, level: old_log::Level, message: String) {
+        let level = match level {
+            old_log::Level::Debug => wit_log::Level::Debug,
+            old_log::Level::Info => wit_log::Level::Info,
+            old_log::Level::Warn => wit_log::Level::Warn,
+            old_log::Level::Error => wit_log::Level::Error,
+        };
+        wit_log::Host::log(self, level, message).await
+    }
+}
+
 /// Compiles and runs plugins. One per app: it owns the engine and its clock.
 pub struct Host {
     engine: Engine,
@@ -123,6 +187,7 @@ impl Host {
         let mut linker = Linker::new(&engine);
         wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
         bindings::Provider::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
+        v0_5::Provider::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
         let weak = engine.weak();
         std::thread::Builder::new().name("plugin-clock".into()).spawn(move || {
             while let Some(engine) = weak.upgrade() {
@@ -170,8 +235,17 @@ impl Host {
     pub async fn load(&self, path: &Path) -> std::result::Result<Arc<dyn Provider>, String> {
         let component = Component::from_file(&self.engine, path).map_err(|e| format!("{e:#}"))?;
         let pre = self.linker.instantiate_pre(&component).map_err(|e| format!("{e:#}"))?;
-        let pre = bindings::ProviderPre::new(pre).map_err(|e| format!("{e:#}"))?;
-        let runner = Runner { pre, engine: self.engine.clone(), http: self.http.clone(), storage: self.storage.clone() };
+        let exported = |name: &str| pre.component().get_export_index(None, name).is_some();
+        let exports = if exported("filter") || exported("license") {
+            Exports::V0_5(v0_5::ProviderIndices::new(&pre).map_err(|e| format!("{e:#}"))?)
+        } else {
+            Exports::Current {
+                core: bindings::ProviderIndices::new(&pre).map_err(|e| format!("{e:#}"))?,
+                filter: if exported(FILTER) { Some(wit_filter::GuestIndices::new(&pre).map_err(|e| format!("{e:#}"))?) } else { None },
+                license: if exported(LICENSE) { Some(wit_license::GuestIndices::new(&pre).map_err(|e| format!("{e:#}"))?) } else { None },
+            }
+        };
+        let runner = Runner { pre, exports, engine: self.engine.clone(), http: self.http.clone(), storage: self.storage.clone() };
         let file = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let call = async {
             let (mut store, guest) = runner.instance(&file, None).await?;
@@ -182,15 +256,87 @@ impl Host {
     }
 }
 
+const NO_FILTER: &str = "the plugin has no filter interface";
+const NO_LICENSE: &str = "the plugin has no license interface";
+const FILTER: &str = "nightglass:provider/filter@0.6.0";
+const LICENSE: &str = "nightglass:provider/license@0.6.0";
+
+/// Where a plugin's exports are, by the contract it was built for. A 0.5.0 plugin exports `filter` and `license` from
+/// its world, which no later one does.
+enum Exports {
+    Current { core: bindings::ProviderIndices, filter: Option<wit_filter::GuestIndices>, license: Option<wit_license::GuestIndices> },
+    V0_5(v0_5::ProviderIndices),
+}
+
+impl Exports {
+    fn has_filter(&self) -> bool {
+        matches!(self, Exports::Current { filter: Some(_), .. } | Exports::V0_5(_))
+    }
+
+    fn has_license(&self) -> bool {
+        matches!(self, Exports::Current { license: Some(_), .. } | Exports::V0_5(_))
+    }
+}
+
+/// One instance of a plugin.
+enum Guest {
+    Current { core: bindings::Provider, filter: Option<wit_filter::Guest>, license: Option<wit_license::Guest> },
+    V0_5(v0_5::Provider),
+}
+
+type Answer<T> = wasmtime::Result<std::result::Result<T, wit::Error>>;
+
+macro_rules! core_calls {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $out:ty;)*) => {
+        impl Guest {
+            $(async fn $name(&self, store: &mut Store<State>, $($arg: $ty),*) -> wasmtime::Result<$out> {
+                match self {
+                    Guest::Current { core, .. } => core.$name(store, $($arg),*).await,
+                    Guest::V0_5(old) => old.$name(store, $($arg),*).await,
+                }
+            })*
+        }
+    };
+}
+
+core_calls! {
+    call_describe() -> wit::ProviderInfo;
+    call_load_catalog(config: &wit::Config) -> std::result::Result<wit::Catalog, wit::Error>;
+    call_stream_url(config: &wit::Config, channel: &wit::Channel) -> std::result::Result<wit::Playback, wit::Error>;
+    call_catchup_url(config: &wit::Config, channel: &wit::Channel, start: i64, end: i64) -> std::result::Result<wit::Playback, wit::Error>;
+    call_episodes(config: &wit::Config, series: &wit::Series) -> std::result::Result<Vec<wit::Episode>, wit::Error>;
+    call_movie_url(config: &wit::Config, movie: &wit::Movie) -> std::result::Result<wit::Playback, wit::Error>;
+    call_episode_url(config: &wit::Config, series: &wit::Series, episode: &wit::Episode) -> std::result::Result<wit::Playback, wit::Error>;
+}
+
+impl Guest {
+    async fn call_filter(&self, store: &mut Store<State>, config: &wit::Config, url: &str, media: &wit::Media) -> Answer<wit::Media> {
+        match self {
+            Guest::Current { filter: Some(filter), .. } => filter.call_filter(store, config, url, media).await,
+            Guest::Current { filter: None, .. } => Err(wasmtime::Error::msg(NO_FILTER)),
+            Guest::V0_5(old) => old.call_filter(store, config, url, media).await,
+        }
+    }
+
+    async fn call_license(&self, store: &mut Store<State>, config: &wit::Config, request: &wit::LicenseRequest) -> Answer<Vec<u8>> {
+        match self {
+            Guest::Current { license: Some(license), .. } => license.call_license(store, config, request).await,
+            Guest::Current { license: None, .. } => Err(wasmtime::Error::msg(NO_LICENSE)),
+            Guest::V0_5(old) => old.call_license(store, config, request).await,
+        }
+    }
+}
+
 struct Runner {
-    pre: bindings::ProviderPre<State>,
+    pre: wasmtime::component::InstancePre<State>,
+    exports: Exports,
     engine: Engine,
     http: Http,
     storage: Arc<Storage>,
 }
 
 impl Runner {
-    async fn instance(&self, plugin: &str, keys: Option<&str>) -> wasmtime::Result<(Store<State>, bindings::Provider)> {
+    async fn instance(&self, plugin: &str, keys: Option<&str>) -> wasmtime::Result<(Store<State>, Guest)> {
         let mut wasi = WasiCtxBuilder::new();
         wasi.allow_tcp(false).allow_udp(false).allow_ip_name_lookup(false);
         let state = State {
@@ -205,7 +351,15 @@ impl Runner {
         let mut store = Store::new(&self.engine, state);
         store.limiter(|state| &mut state.limits);
         store.epoch_deadline_async_yield_and_update(1);
-        let guest = self.pre.instantiate_async(&mut store).await?;
+        let instance = self.pre.instantiate_async(&mut store).await?;
+        let guest = match &self.exports {
+            Exports::Current { core, filter, license } => Guest::Current {
+                core: core.load(&mut store, &instance)?,
+                filter: filter.as_ref().map(|f| f.load(&mut store, &instance)).transpose()?,
+                license: license.as_ref().map(|l| l.load(&mut store, &instance)).transpose()?,
+            },
+            Exports::V0_5(old) => Guest::V0_5(old.load(&mut store, &instance)?),
+        };
         Ok((store, guest))
     }
 }
@@ -230,14 +384,14 @@ struct WasmProvider {
 }
 
 impl WasmProvider {
-    async fn call<R, T>(&self, run: impl AsyncFnOnce(&mut Store<State>, bindings::Provider) -> wasmtime::Result<std::result::Result<R, wit::Error>>, map: impl FnOnce(R) -> Result<T>) -> Result<T> {
+    async fn call<R, T>(&self, run: impl AsyncFnOnce(&mut Store<State>, Guest) -> wasmtime::Result<std::result::Result<R, wit::Error>>, map: impl FnOnce(R) -> Result<T>) -> Result<T> {
         self.call_within(CALL_TIMEOUT, run, map).await
     }
 
     async fn call_within<R, T>(
         &self,
         limit: Duration,
-        run: impl AsyncFnOnce(&mut Store<State>, bindings::Provider) -> wasmtime::Result<std::result::Result<R, wit::Error>>,
+        run: impl AsyncFnOnce(&mut Store<State>, Guest) -> wasmtime::Result<std::result::Result<R, wit::Error>>,
         map: impl FnOnce(R) -> Result<T>,
     ) -> Result<T> {
         let call = async {
@@ -301,6 +455,9 @@ impl Provider for WasmProvider {
 
     fn filter<'a>(&'a self, config: &'a Config, url: &'a Url, media: Media) -> BoxFuture<'a, Result<Media>> {
         Box::pin(async move {
+            if !self.runner.exports.has_filter() {
+                return Err(IptvError::Plugin(NO_FILTER.into()));
+            }
             let media = convert::to_wit_media(media);
             self.call_within(FILTER_TIMEOUT, async |store, guest| guest.call_filter(store, &convert::config(config), url.as_str(), &media).await, |m| Ok(convert::media(m))).await
         })
@@ -308,6 +465,9 @@ impl Provider for WasmProvider {
 
     fn license<'a>(&'a self, config: &'a Config, request: &'a LicenseRequest) -> BoxFuture<'a, Result<Vec<u8>>> {
         Box::pin(async move {
+            if !self.runner.exports.has_license() {
+                return Err(IptvError::Plugin(NO_LICENSE.into()));
+            }
             let request = convert::to_wit_license_request(request);
             self.call_within(LICENSE_TIMEOUT, async |store, guest| guest.call_license(store, &convert::config(config), &request).await, Ok).await
         })

@@ -1,0 +1,78 @@
+# Checks the plugin contract and its Rust crate. A `contract-v*` tag also publishes the WIT package to ghcr.io; the
+# crate is used from git at that tag.
+name: Contract
+
+on:
+  pull_request:
+    paths: ['contract/**', '.github/workflows/contract.yml']
+  push:
+    branches: [master]
+    paths: ['contract/**', '.github/workflows/contract.yml']
+    tags: ['contract-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WKG_VERSION: v0.16.3
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contract
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: contract
+      - name: Every feature combination builds
+        run: |
+          for features in "" filter license filter,license; do
+            cargo clippy --target wasm32-wasip2 --features "$features" -- -D warnings
+          done
+      - name: The WIT package builds
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/wkg" "https://github.com/bytecodealliance/wasm-pkg-tools/releases/download/$WKG_VERSION/wkg-x86_64-unknown-linux-gnu"
+          chmod +x "$RUNNER_TEMP/wkg"
+          "$RUNNER_TEMP/wkg" build -d wit -o "$RUNNER_TEMP/provider.wasm"
+      - name: The tag, the crate and the WIT package agree on the version
+        if: startsWith(github.ref, 'refs/tags/contract-v')
+        run: |
+          tag="${GITHUB_REF_NAME#contract-v}"
+          crate=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          wit=$(sed -n 's/^package nightglass:provider@\(.*\);/\1/p' wit/provider.wit)
+          echo "tag $tag, crate $crate, wit $wit"
+          [ "$tag" = "$crate" ] && [ "$tag" = "$wit" ]
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wit-package
+          path: ${{ runner.temp }}/provider.wasm
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/contract-v')
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: wit-package
+          path: ${{ runner.temp }}
+      - name: Publish to ghcr.io
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/wkg" "https://github.com/bytecodealliance/wasm-pkg-tools/releases/download/$WKG_VERSION/wkg-x86_64-unknown-linux-gnu"
+          chmod +x "$RUNNER_TEMP/wkg"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          "$RUNNER_TEMP/wkg" publish --config contract/registries.toml "$RUNNER_TEMP/provider.wasm"

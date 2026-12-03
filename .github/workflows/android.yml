@@ -4,10 +4,10 @@ name: Android
 
 on:
   pull_request:
-    paths: ['windows/**', '.github/workflows/android.yml']
+    paths: ['windows/**', 'contract/**', '.github/workflows/android.yml']
   push:
     branches: [master]
-    paths: ['windows/**', '.github/workflows/android.yml']
+    paths: ['windows/**', 'contract/**', '.github/workflows/android.yml']
   workflow_dispatch:
   workflow_call:
 

@@ -1,0 +1,4 @@
+# Where the `nightglass` WIT packages live: `wkg publish --config registries.toml` here, `wkg fetch --config` in a
+# plugin. Not named wkg.toml, which wkg reads as a project manifest.
+[namespace_registries]
+nightglass = { registry = "ghcr.io", metadata = { preferredProtocol = "oci", "oci" = { registry = "ghcr.io", namespacePrefix = "marcdownhq/" } } }
