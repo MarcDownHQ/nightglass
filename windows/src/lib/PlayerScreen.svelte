@@ -239,10 +239,15 @@
           </div>
         {/if}
         <div class="controls">
-          <button class="icon tool" onclick={() => zap(-1)} title={t('Previous channel (↑)')} aria-label={t('Previous channel (↑)')}>&#xE70E;</button>
           <button class="icon tool" onclick={() => player.seek(-10)} title={t('Back 10 seconds (←)')} aria-label={t('Back 10 seconds (←)')}>&#xED3C;</button>
           <button class="icon play" onclick={() => player.togglePause()} aria-label={player.paused ? t('Play') : t('Pause')}>{@html player.paused ? '&#xE768;' : '&#xE769;'}</button>
-          <button class="icon tool" onclick={() => zap(1)} title={t('Next channel (↓)')} aria-label={t('Next channel (↓)')}>&#xE70D;</button>
+          {#if item}
+            <div class="channel" role="group" aria-label={t('Channel')}>
+              <button class="icon tool small" onclick={() => zap(-1)} title={t('Previous channel (↑)')} aria-label={t('Previous channel (↑)')}>&#xE70E;</button>
+              <span>{t('Channel')}</span>
+              <button class="icon tool small" onclick={() => zap(1)} title={t('Next channel (↓)')} aria-label={t('Next channel (↓)')}>&#xE70D;</button>
+            </div>
+          {/if}
           <Volume />
           {#if player.behind}
             <button class="pill accent" onclick={() => player.goLive()} title={t('Back to live (L)')}>{t('Go live')}</button>
@@ -660,6 +665,22 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  .channel {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 6px;
+    padding: 0 4px;
+    border-radius: 999px;
+    border: 1px solid rgb(255 255 255 / 0.15);
+  }
+  .channel span {
+    padding: 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--dim);
   }
   .play {
     width: 52px;

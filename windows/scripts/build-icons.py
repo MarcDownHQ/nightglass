@@ -66,6 +66,12 @@ def main(src: Path, out: Path):
     subsetter = Subsetter(options)
     subsetter.populate(glyphs=sorted(set(cmap.values())), unicodes=list(cmap))
     subsetter.subset(base)
+    # Fluent's metrics give every glyph a left side bearing of 0; FreeType (WebKitGTK) places the outline by it.
+    for name in base.getGlyphOrder():
+        glyph = base['glyf'][name]
+        if glyph.numberOfContours:
+            glyph.recalcBounds(base['glyf'])
+            base['hmtx'][name] = (base['hmtx'][name][0], glyph.xMin)
     base['name'].setName('NG Icons', 1, 3, 1, 0x409)
     base.flavor = 'woff2'
     base.save(out)

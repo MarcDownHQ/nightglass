@@ -32,6 +32,12 @@
   color-scheme: dark;
 }
 
+/* WebKitGTK asks fontconfig for the Segoe families and gets a stand-in text face, whose metrics lay out the icons'
+   line: the glyphs sat 0.15 em high. On Linux, the bundled icons alone. */
+:root.linux {
+  --icons: 'NG Icons';
+}
+
 /* Built by scripts/build-icons.py. */
 @font-face {
   font-family: 'NG Icons';

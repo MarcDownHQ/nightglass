@@ -151,6 +151,7 @@ export const FR: Record<string, string> = {
   Subtitles: 'Sous-titres',
   Off: 'Désactivés',
   'Closed captions': 'Sous-titres pour malentendants',
+  Channel: 'Chaîne',
   Equal: 'Égales',
   Main: 'Principale',
   'All tiles the same size': 'Toutes les vignettes à la même taille',
