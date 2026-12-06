@@ -70,7 +70,7 @@ jobs:
           rm -f "$NIGHTGLASS_ANDROID_KEYSTORE"
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort | tail -1)
           "$apksigner" verify --print-certs "apk/nightglass-${{ matrix.abi }}.apk" | tee certs.txt
-          grep -qx "Signer #1 certificate SHA-256 digest: $RELEASE_CERT" certs.txt
+          [ "$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | sort -u)" = "$RELEASE_CERT" ]
       - uses: actions/upload-artifact@v7
         with:
           name: nightglass-android-${{ matrix.abi }}
