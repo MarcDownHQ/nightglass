@@ -1,20 +1,31 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { errorText } from './errors';
+import { library } from './library.svelte';
 import type { LiveItem } from './models';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
+import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
+import type { Track } from './tracks';
 import type { HoleRect } from './video.svelte';
 
 export interface Tile {
   item: LiveItem | null;
   loading: boolean;
   error: string | null;
+  tracks: Track[];
+  /** A subtitle track was picked by hand for this channel: the captions preference no longer overrides mpv. */
+  subtitleChosen: boolean;
 }
 
-type TileEvent = { tile: number } & ({ event: 'playback-restart' } | { event: 'end-file'; reason: string; error: string | null } | { event: string });
+type TileEvent = { tile: number } & (
+  | { event: 'playback-restart' }
+  | { event: 'end-file'; reason: string; error: string | null }
+  | { event: 'property'; name: string; value: unknown }
+  | { event: string }
+);
 
-const empty = (): Tile => ({ item: null, loading: false, error: null });
+const empty = (): Tile => ({ item: null, loading: false, error: null, tracks: [], subtitleChosen: false });
 
 /**
  * Two or four channels at once, each in its own mpv instance (Rust `tiles`). The main player stops
@@ -39,6 +50,10 @@ class MultiView {
       else if (payload.event === 'end-file' && 'reason' in payload && payload.reason === 'error') {
         t.loading = false;
         t.error = payload.error ?? 'Stream ended.';
+      } else if (payload.event === 'property' && 'name' in payload && payload.name === 'track-list') {
+        t.tracks = Array.isArray(payload.value) ? (payload.value as Track[]) : [];
+        const sid = t.subtitleChosen ? null : captionCorrection(t.tracks, library.subtitles);
+        if (sid !== null) void invoke('tile_set', { index: payload.tile, name: 'sid', value: String(sid) });
       }
     });
   }
@@ -75,7 +90,7 @@ class MultiView {
   private pending = new Set<number>();
 
   async assign(index: number, item: LiveItem) {
-    this.tiles[index] = { item, loading: true, error: null };
+    this.tiles[index] = { ...empty(), item, loading: true };
     if (!this.tiles.some((t, i) => i !== index && t.item)) this.active = index;
     this.pending.add(index);
     await this.start(index);
@@ -87,9 +102,11 @@ class MultiView {
     if (!rect || !item || !this.pending.delete(index)) return;
     try {
       const p = await store.playable(item, rect[3]);
-      await invoke('tile_play', { index, url: p.url, headers: p.headers ?? {}, rect, muted: index !== this.active });
+      const prefs = library.subtitles;
+      const options = [`sid=${initialSid(prefs)}`, prefs.lang ? `slang=${prefs.lang}` : ''].filter(Boolean).join(',');
+      await invoke('tile_play', { index, load: { url: p.url, headers: p.headers ?? {}, options }, rect, muted: index !== this.active });
     } catch (e) {
-      this.tiles[index] = { item, loading: false, error: errorText(e) };
+      this.tiles[index] = { ...empty(), item, error: errorText(e) };
     }
   }
 
@@ -109,6 +126,15 @@ class MultiView {
   async focus(index: number) {
     this.active = index;
     await Promise.all(this.tiles.map((t, i) => (t.item ? invoke('tile_mute', { index: i, muted: i !== index }) : null)));
+  }
+
+  /** Remembered as in the main player, for every next channel. */
+  selectSubtitle(index: number, id: number | 'no') {
+    const t = this.tiles[index];
+    if (!t?.item) return;
+    t.subtitleChosen = true;
+    library.setSubtitles(subtitleChoice(t.tracks, id, library.subtitles));
+    void invoke('tile_set', { index, name: 'sid', value: String(id) });
   }
 
   async setLayout(layout: 2 | 4) {

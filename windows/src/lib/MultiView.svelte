@@ -8,6 +8,7 @@
   import type { LiveItem } from './models';
   import { multiview } from './tilesState.svelte';
   import { store } from './store.svelte';
+  import SubtitleMenu from './SubtitleMenu.svelte';
   import { displayName, neon } from './theme';
   import VirtualList from './VirtualList.svelte';
 
@@ -102,6 +103,7 @@
               {multiview.active === i ? '' : ''}
             </span>
             <b>{displayName(tile.item.channel.name)}</b>
+            <SubtitleMenu tracks={tile.tracks} onpick={(id) => multiview.selectSubtitle(i, id)} />
             <button
               class="icon"
               title={t('Empty this tile')}
