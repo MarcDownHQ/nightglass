@@ -1,6 +1,7 @@
 #!/bin/sh
 # Starts the AppImage on a system without mpv, as root in a container: sh scripts/appimage-smoke.sh <AppImage>
-# Installs only what a desktop always has (X, Mesa, fonts, HarfBuzz, FriBidi, ALSA), which AppImages leave to the system.
+# Installs only what a desktop always has (X, Mesa with GLES, fonts, HarfBuzz, FriBidi, ALSA, com_err,
+# gpg-error), which AppImages leave to the system.
 set -eu
 app=$(realpath "$1")
 . /etc/os-release
@@ -8,9 +9,9 @@ case "$ID" in
   ubuntu | debian)
     apt-get update -qq
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-      xvfb libgl1 libegl1 libgbm1 fontconfig fonts-dejavu-core libharfbuzz0b libfribidi0 libasound2t64 >/dev/null ;;
-  fedora) dnf install -y -q xorg-x11-server-Xvfb mesa-libGL mesa-libEGL mesa-libgbm fontconfig dejavu-sans-fonts harfbuzz fribidi alsa-lib ;;
-  arch) pacman -Syu --noconfirm --needed -q xorg-server-xvfb mesa fontconfig ttf-dejavu harfbuzz fribidi alsa-lib >/dev/null ;;
+      xvfb libgl1 libegl1 libgles2 libgbm1 fontconfig fonts-dejavu-core libharfbuzz0b libfribidi0 libasound2t64 libcom-err2 libgpg-error0 >/dev/null ;;
+  fedora) dnf install -y -q xorg-x11-server-Xvfb mesa-libGL mesa-libEGL libglvnd-gles mesa-libgbm fontconfig dejavu-sans-fonts harfbuzz fribidi alsa-lib libcom_err libgpg-error ;;
+  arch) pacman -Syu --noconfirm --needed -q xorg-server-xvfb mesa fontconfig ttf-dejavu harfbuzz fribidi alsa-lib libglvnd e2fsprogs libgpg-error >/dev/null ;;
   *) echo "unknown distribution: $ID"; exit 1 ;;
 esac
 if ldconfig -p | grep -q 'libmpv\.so\.2 '; then echo "libmpv is installed here: this proves nothing"; exit 1; fi
