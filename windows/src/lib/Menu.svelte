@@ -1,5 +1,6 @@
 <script lang="ts" generics="T">
   import type { Snippet } from 'svelte';
+  import { menuPlacement } from './menuPlacement';
 
   /** A label that opens a short list: audio and subtitle tracks, the source picker. */
   let {
@@ -21,8 +22,26 @@
   let button: HTMLButtonElement;
   let list: HTMLElement | undefined = $state();
 
-  // Opened, the focus goes on the chosen entry: the arrows start from there.
-  $effect(() => void (list?.querySelector<HTMLElement>('[aria-checked=true]') ?? list?.querySelector<HTMLElement>('button'))?.focus());
+  // Placed against the window, not its pane: a scrolling pane would clip it. Above the label when there is no room below.
+  // Then the focus goes on the chosen entry: the arrows start from there.
+  $effect(() => {
+    if (!list) return;
+    const at = menuPlacement(button.getBoundingClientRect(), { width: list.offsetWidth, height: list.scrollHeight }, { width: innerWidth, height: innerHeight });
+    Object.assign(list.style, { left: `${at.left}px`, top: `${at.top}px`, maxHeight: `${at.maxHeight}px` });
+    (list.querySelector<HTMLElement>('[aria-checked=true]') ?? list.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
+  });
+
+  // Fixed in the window, it would stay behind when its pane scrolls.
+  $effect(() => {
+    if (!open) return;
+    const close = (e: Event) => !list?.contains(e.target as Node) && (open = false);
+    addEventListener('scroll', close, true);
+    addEventListener('resize', close);
+    return () => {
+      removeEventListener('scroll', close, true);
+      removeEventListener('resize', close);
+    };
+  });
 
   function onkeydown(e: KeyboardEvent) {
     if (e.defaultPrevented) return;
@@ -76,12 +95,9 @@
     color: var(--cyan);
   }
   ul {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
+    position: fixed;
     z-index: 10;
     min-width: 200px;
-    max-height: 60vh;
     overflow-y: auto;
     margin: 0;
     padding: 6px;
