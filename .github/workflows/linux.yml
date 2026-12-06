@@ -82,4 +82,4 @@ jobs:
         with:
           name: nightglass-linux
           path: bundle
-      - run: sh windows/scripts/appimage-smoke.sh bundle/appimage/*.AppImage
+      - run: sh windows/scripts/linux-smoke.sh bundle/appimage/*.AppImage

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts the AppImage on a system without mpv, as root in a container: sh scripts/appimage-smoke.sh <AppImage>
+# Starts the AppImage on a system without mpv, as root in a container: sh scripts/linux-smoke.sh <AppImage>
 # Installs only what a desktop always has (X, Mesa with GLES, fonts, HarfBuzz, FriBidi, ALSA, com_err,
 # gpg-error, CA certificates), which AppImages leave to the system.
 set -eu
