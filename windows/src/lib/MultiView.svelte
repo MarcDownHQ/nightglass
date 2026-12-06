@@ -7,7 +7,10 @@
   import { fold } from './lineup';
   import type { LiveItem } from './models';
   import { multiview } from './tilesState.svelte';
+  import { tileGrid } from './tileLayout';
+  import { library } from './library.svelte';
   import { store } from './store.svelte';
+  import SubtitleMenu from './SubtitleMenu.svelte';
   import { displayName, neon } from './theme';
   import VirtualList from './VirtualList.svelte';
 
@@ -20,6 +23,8 @@
   });
 
   let grid: HTMLElement | undefined = $state();
+  let box = $state({ width: 0, height: 0 });
+  const shape = $derived(tileGrid(multiview.layout, multiview.arrangement, box));
 
   /** Each tile's video area is a window onto its mpv instance: measured as a whole, whenever the grid changes. */
   function measure() {
@@ -32,7 +37,7 @@
 
   $effect(() => {
     if (!grid) return;
-    void multiview.layout;
+    void shape;
     const observer = new ResizeObserver(measure);
     observer.observe(grid);
     addEventListener('resize', measure);
@@ -42,6 +47,17 @@
       observer.disconnect();
       removeEventListener('resize', measure);
     };
+  });
+
+  // The grid's size picks the layout: tiles one above the other in a tall window.
+  $effect(() => {
+    if (!grid) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width !== box.width || height !== box.height) box = { width, height };
+    });
+    observer.observe(grid);
+    return () => observer.disconnect();
   });
 
   // A tile that gets a channel changes its caption, so its video area: measure again.
@@ -71,16 +87,22 @@
       <span class="spacer"></span>
       <button class="close" onclick={() => multiview.close()} title={t('Close multi-view (Esc)')}>{t('Close')}</button>
     </div>
+    <div class="tools">
+      <button class:on={multiview.arrangement === 'equal'} onclick={() => multiview.setArrangement('equal')} title={t('All tiles the same size')}>{t('Equal')}</button>
+      <button class:on={multiview.arrangement === 'main'} onclick={() => multiview.setArrangement('main')} title={t('Tile 1 large, the others beside it')}>{t('Main')}</button>
+    </div>
     <input class="filter" placeholder={t('Filter channels')} bind:value={filter} spellcheck="false" />
     <HudPanel caption={t('Into tile {n}', { n: multiview.active + 1 })} trailing={String(list.length)} class="channels">
       <VirtualList items={list} rowHeight={52} key={(c) => c.id} row={channelRow} />
     </HudPanel>
   </div>
 
-  <div class="grid" class:two={multiview.layout === 2} bind:this={grid}>
+  <div class="grid" style:grid-template-columns={shape.columns} style:grid-template-rows={shape.rows} bind:this={grid}>
     {#each multiview.tiles.slice(0, multiview.layout) as tile, i (i)}
       <div
         class="tile"
+        style:grid-column={shape.tiles[i].column}
+        style:grid-row={shape.tiles[i].row}
         class:active={multiview.active === i}
         class:empty={!tile.item}
         class:dark={!multiview.playing(i)}
@@ -98,10 +120,17 @@
         </div>
         {#if tile.item}
           <div class="caption">
-            <span class="icon sound" title={multiview.active === i ? t('Heard') : t('Muted (click the tile to hear it)')}>
-              {multiview.active === i ? '' : ''}
-            </span>
+            <button
+              class="icon sound"
+              title={multiview.active === i ? (library.muted ? t('Sound off (M)') : t('Heard (M)')) : t('Muted: click to hear it')}
+              aria-label={multiview.active === i ? (library.muted ? t('Sound off (M)') : t('Heard (M)')) : t('Muted: click to hear it')}
+              onclick={(e) => {
+                e.stopPropagation();
+                void multiview.toggleSound(i);
+              }}>{multiview.active === i && !library.muted ? '\uE767' : '\uE74F'}</button
+            >
             <b>{displayName(tile.item.channel.name)}</b>
+            <SubtitleMenu tracks={tile.tracks} onpick={(id) => multiview.selectSubtitle(i, id)} />
             <button
               class="icon"
               title={t('Empty this tile')}
@@ -210,16 +239,7 @@
   .grid {
     min-height: 0;
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
     gap: 14px;
-  }
-  .grid.two {
-    grid-template-rows: 1fr;
-    align-content: center;
-  }
-  .grid.two .tile {
-    aspect-ratio: 16 / 10;
   }
   .tile {
     position: relative;
@@ -280,8 +300,11 @@
     font-size: 10px;
     color: var(--dim);
   }
-  .sound {
+  .caption .sound {
     font-size: 13px;
     color: var(--cyan);
+  }
+  .caption .sound:hover {
+    color: #fff;
   }
 </style>

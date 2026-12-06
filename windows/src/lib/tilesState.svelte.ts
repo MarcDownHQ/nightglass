@@ -1,20 +1,33 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { errorText } from './errors';
+import { library } from './library.svelte';
+import { prefs } from './prefs';
 import type { LiveItem } from './models';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
+import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
+import type { Arrangement } from './tileLayout';
+import type { Track } from './tracks';
 import type { HoleRect } from './video.svelte';
 
 export interface Tile {
   item: LiveItem | null;
   loading: boolean;
   error: string | null;
+  tracks: Track[];
+  /** A subtitle track was picked by hand for this channel: the captions preference no longer overrides mpv. */
+  subtitleChosen: boolean;
 }
 
-type TileEvent = { tile: number } & ({ event: 'playback-restart' } | { event: 'end-file'; reason: string; error: string | null } | { event: string });
+type TileEvent = { tile: number } & (
+  | { event: 'playback-restart' }
+  | { event: 'end-file'; reason: string; error: string | null }
+  | { event: 'property'; name: string; value: unknown }
+  | { event: string }
+);
 
-const empty = (): Tile => ({ item: null, loading: false, error: null });
+const empty = (): Tile => ({ item: null, loading: false, error: null, tracks: [], subtitleChosen: false });
 
 /**
  * Two or four channels at once, each in its own mpv instance (Rust `tiles`). The main player stops
@@ -22,7 +35,8 @@ const empty = (): Tile => ({ item: null, loading: false, error: null });
  */
 class MultiView {
   open = $state(false);
-  layout = $state<2 | 4>(4);
+  layout = $state<2 | 4>(prefs.json<2 | 4>('multiviewLayout', 4));
+  arrangement = $state<Arrangement>(prefs.json<Arrangement>('multiviewArrangement', 'equal'));
   tiles = $state<Tile[]>([empty(), empty(), empty(), empty()]);
   active = $state(0);
   /** Where each tile's video goes, in CSS pixels: holes in the page's backdrop. */
@@ -39,6 +53,10 @@ class MultiView {
       else if (payload.event === 'end-file' && 'reason' in payload && payload.reason === 'error') {
         t.loading = false;
         t.error = payload.error ?? 'Stream ended.';
+      } else if (payload.event === 'property' && 'name' in payload && payload.name === 'track-list') {
+        t.tracks = Array.isArray(payload.value) ? (payload.value as Track[]) : [];
+        const sid = t.subtitleChosen ? null : captionCorrection(t.tracks, library.subtitles);
+        if (sid !== null) void invoke('tile_set', { index: payload.tile, name: 'sid', value: String(sid) });
       }
     });
   }
@@ -75,7 +93,7 @@ class MultiView {
   private pending = new Set<number>();
 
   async assign(index: number, item: LiveItem) {
-    this.tiles[index] = { item, loading: true, error: null };
+    this.tiles[index] = { ...empty(), item, loading: true };
     if (!this.tiles.some((t, i) => i !== index && t.item)) this.active = index;
     this.pending.add(index);
     await this.start(index);
@@ -87,9 +105,12 @@ class MultiView {
     if (!rect || !item || !this.pending.delete(index)) return;
     try {
       const p = await store.playable(item, rect[3]);
-      await invoke('tile_play', { index, url: p.url, headers: p.headers ?? {}, rect, muted: index !== this.active });
+      const prefs = library.subtitles;
+      const options = [`sid=${initialSid(prefs)}`, prefs.lang ? `slang=${prefs.lang}` : ''].filter(Boolean).join(',');
+      await invoke('tile_play', { index, load: { url: p.url, headers: p.headers ?? {}, options }, rect, muted: this.silent(index) });
+      await invoke('tile_set', { index, name: 'volume', value: String(library.volume) });
     } catch (e) {
-      this.tiles[index] = { item, loading: false, error: errorText(e) };
+      this.tiles[index] = { ...empty(), item, error: errorText(e) };
     }
   }
 
@@ -105,17 +126,57 @@ class MultiView {
     return !!t.item && !t.loading && !t.error;
   }
 
-  /** The tile that is heard. */
+  /** The tile that is heard, unless the sound is off. */
   async focus(index: number) {
     this.active = index;
-    await Promise.all(this.tiles.map((t, i) => (t.item ? invoke('tile_mute', { index: i, muted: i !== index }) : null)));
+    await this.applySound();
+  }
+
+  /** The heard tile's speaker turns the sound off and on; another tile's makes it the heard one, sound on. */
+  async toggleSound(index: number) {
+    if (index === this.active) library.setVolume(library.volume, !library.muted);
+    else {
+      this.active = index;
+      library.setVolume(library.volume, false);
+    }
+    await this.applySound();
+  }
+
+  /** The app's volume and mute, as the main player has them, on every tile. */
+  async applySound() {
+    await Promise.all(
+      this.tiles.map((t, i) =>
+        t.item
+          ? Promise.all([invoke('tile_set', { index: i, name: 'volume', value: String(library.volume) }), invoke('tile_mute', { index: i, muted: this.silent(i) })])
+          : null,
+      ),
+    );
+  }
+
+  private silent(index: number) {
+    return index !== this.active || library.muted;
+  }
+
+  /** Remembered as in the main player, for every next channel. */
+  selectSubtitle(index: number, id: number | 'no') {
+    const t = this.tiles[index];
+    if (!t?.item) return;
+    t.subtitleChosen = true;
+    library.setSubtitles(subtitleChoice(t.tracks, id, library.subtitles));
+    void invoke('tile_set', { index, name: 'sid', value: String(id) });
   }
 
   async setLayout(layout: 2 | 4) {
     this.layout = layout;
+    prefs.setJson('multiviewLayout', layout);
     // Tiles that no longer fit stop.
     for (let i = layout; i < 4; i++) if (this.tiles[i].item) await this.clear(i);
     if (this.active >= layout) await this.focus(0);
+  }
+
+  setArrangement(arrangement: Arrangement) {
+    this.arrangement = arrangement;
+    prefs.setJson('multiviewArrangement', arrangement);
   }
 
   /** A tile's element moved or resized: its window follows. */

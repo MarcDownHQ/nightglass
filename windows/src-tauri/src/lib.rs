@@ -43,6 +43,10 @@ mod tiles {
         Ok(())
     }
     #[tauri::command]
+    pub fn tile_set() -> Result<(), String> {
+        Ok(())
+    }
+    #[tauri::command]
     pub fn tile_close() -> Result<(), String> {
         Ok(())
     }
@@ -606,6 +610,7 @@ pub fn run() {
             tiles::tile_play,
             tiles::tile_rect,
             tiles::tile_mute,
+            tiles::tile_set,
             tiles::tile_close,
             tiles::tiles_mode,
             parse_location,

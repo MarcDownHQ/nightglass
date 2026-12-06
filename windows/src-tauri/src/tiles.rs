@@ -24,7 +24,15 @@ pub struct Tiles(Mutex<HashMap<usize, Tile>>);
 /// Where libmpv is (libmpv-2.dll, @rpath/libmpv.dylib, libmpv.so.2), for the tiles' instances.
 pub struct MpvDll(pub PathBuf);
 
-/// Plays `url` in tile `index`, made on first use, at `rect` (x, y, width, height in physical pixels).
+/// What a tile plays: the stream, the headers it wants, and per-file mpv options such as `sid=no`.
+#[derive(serde::Deserialize)]
+pub struct TileLoad {
+    url: String,
+    headers: HashMap<String, String>,
+    options: String,
+}
+
+/// Plays `load` in tile `index`, made on first use, at `rect` (x, y, width, height in physical pixels).
 // Windows: on the main thread, which owns the tiles' windows. macOS and Linux: off it, where mpv's video output
 // (macOS) or the GL drawing (Linux) waits on it.
 #[cfg_attr(windows, tauri::command)]
@@ -33,11 +41,11 @@ pub fn tile_play(
     app: AppHandle,
     tiles: State<'_, Tiles>,
     index: usize,
-    url: String,
-    headers: HashMap<String, String>,
+    load: TileLoad,
     rect: [i32; 4],
     muted: bool,
 ) -> Result<(), String> {
+    let TileLoad { url, headers, options } = load;
     if index >= MAX {
         return Err(format!("Tile {index} out of range"));
     }
@@ -63,7 +71,7 @@ pub fn tile_play(
     mpv::move_host(tile.host, rect);
     tile.mpv.headers(&headers)?;
     tile.mpv.set("mute", if muted { "yes" } else { "no" })?;
-    let options = mpv::with_decoded_options(&url, "", true);
+    let options = mpv::with_decoded_options(&url, &options, true);
     if options.is_empty() {
         tile.mpv.command(&["loadfile", &url, "replace"])
     } else {
@@ -86,6 +94,16 @@ pub fn tile_rect(tiles: State<'_, Tiles>, index: usize, rect: [i32; 4]) -> Resul
 pub fn tile_mute(tiles: State<'_, Tiles>, index: usize, muted: bool) -> Result<(), String> {
     if let Some(tile) = tiles.0.lock().map_err(|e| e.to_string())?.get(&index) {
         tile.mpv.set("mute", if muted { "yes" } else { "no" })?;
+    }
+    Ok(())
+}
+
+/// Sets one of a tile's mpv properties, such as its subtitle track.
+#[cfg_attr(windows, tauri::command)]
+#[cfg_attr(not(windows), tauri::command(async))]
+pub fn tile_set(tiles: State<'_, Tiles>, index: usize, name: String, value: String) -> Result<(), String> {
+    if let Some(tile) = tiles.0.lock().map_err(|e| e.to_string())?.get(&index) {
+        tile.mpv.set(&name, &value)?;
     }
     Ok(())
 }
