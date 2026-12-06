@@ -101,10 +101,6 @@ class Player {
     return this.tracks.filter((t) => t.type === 'audio');
   }
 
-  get subtitleTracks() {
-    return this.tracks.filter((t) => t.type === 'sub');
-  }
-
   get videoTracks() {
     return videoQualities(this.tracks);
   }
