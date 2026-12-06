@@ -5,6 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { library } from './library.svelte';
 import { chapterAt, nextChapter, previousChapter } from './chapters';
 import type { Chapter, LiveItem } from './models';
+import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
 import { videoQualities, type Track } from './tracks';
 import { hole } from './video.svelte';
 
@@ -66,6 +67,8 @@ class Player {
   private started = false;
   /** The preferred video height was looked for in this file's tracks, or a track was picked by hand. */
   private qualityChosen = false;
+  /** A subtitle track was picked by hand in this file: the captions preference no longer overrides mpv. */
+  private subtitleChosen = false;
   private retunes = 0;
   /** Live TV dropped and is being tuned again: the attempt number, 0 otherwise. */
   reconnecting = $state(0);
@@ -158,6 +161,7 @@ class Player {
     this.loading = true;
     this.started = false;
     this.qualityChosen = false;
+    this.subtitleChosen = false;
     this.time = 0;
     this.cacheTime = 0;
     this.cacheStart = 0;
@@ -165,7 +169,7 @@ class Player {
     this.atLive = true;
     this.duration = 0;
     // Per-file options: the start position and the subtitle choice must not carry over to the next file.
-    const options = [p.start ? `start=${Math.floor(p.start)}` : '', 'vid=auto', 'aid=auto', `sid=${library.subOff ? 'no' : 'auto'}`].filter(Boolean).join(',');
+    const options = [p.start ? `start=${Math.floor(p.start)}` : '', 'vid=auto', 'aid=auto', `sid=${initialSid(library.subtitles)}`].filter(Boolean).join(',');
     invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options }).catch((e) => (this.error = String(e)));
   }
 
@@ -346,10 +350,13 @@ class Player {
       if (height) library.setVideoHeight(height);
       return;
     }
-    const lang = id === 'no' ? null : (this.tracks.find((t) => t.type === type && t.id === id)?.lang ?? null);
     if (type === 'audio') {
+      const lang = this.tracks.find((t) => t.type === 'audio' && t.id === id)?.lang;
       if (lang) library.setAudioLang(lang);
-    } else library.setSubtitles(lang ?? library.subLang, id === 'no');
+    } else {
+      this.subtitleChosen = true;
+      library.setSubtitles(subtitleChoice(this.tracks, id, library.subtitles));
+    }
     void this.applyLanguages();
   }
 
@@ -359,6 +366,11 @@ class Player {
     if (this.qualityChosen || !track) return;
     this.qualityChosen = true;
     if (!track.selected) void invoke('mpv_set', { name: 'vid', value: String(track.id) });
+  }
+
+  private applyCaptions() {
+    const sid = this.subtitleChosen ? null : captionCorrection(this.tracks, library.subtitles);
+    if (sid !== null) void invoke('mpv_set', { name: 'sid', value: String(sid) });
   }
 
   private async applyLanguages() {
@@ -470,6 +482,7 @@ class Player {
       case 'track-list':
         this.tracks = Array.isArray(value) ? (value as Track[]) : [];
         this.applyQuality();
+        this.applyCaptions();
         break;
     }
   }
