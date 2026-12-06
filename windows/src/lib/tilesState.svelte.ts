@@ -2,10 +2,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { errorText } from './errors';
 import { library } from './library.svelte';
+import { prefs } from './prefs';
 import type { LiveItem } from './models';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
+import type { Arrangement } from './tileLayout';
 import type { Track } from './tracks';
 import type { HoleRect } from './video.svelte';
 
@@ -33,7 +35,8 @@ const empty = (): Tile => ({ item: null, loading: false, error: null, tracks: []
  */
 class MultiView {
   open = $state(false);
-  layout = $state<2 | 4>(4);
+  layout = $state<2 | 4>(prefs.json<2 | 4>('multiviewLayout', 4));
+  arrangement = $state<Arrangement>(prefs.json<Arrangement>('multiviewArrangement', 'equal'));
   tiles = $state<Tile[]>([empty(), empty(), empty(), empty()]);
   active = $state(0);
   /** Where each tile's video goes, in CSS pixels: holes in the page's backdrop. */
@@ -139,9 +142,15 @@ class MultiView {
 
   async setLayout(layout: 2 | 4) {
     this.layout = layout;
+    prefs.setJson('multiviewLayout', layout);
     // Tiles that no longer fit stop.
     for (let i = layout; i < 4; i++) if (this.tiles[i].item) await this.clear(i);
     if (this.active >= layout) await this.focus(0);
+  }
+
+  setArrangement(arrangement: Arrangement) {
+    this.arrangement = arrangement;
+    prefs.setJson('multiviewArrangement', arrangement);
   }
 
   /** A tile's element moved or resized: its window follows. */

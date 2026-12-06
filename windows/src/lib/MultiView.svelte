@@ -7,6 +7,7 @@
   import { fold } from './lineup';
   import type { LiveItem } from './models';
   import { multiview } from './tilesState.svelte';
+  import { tileGrid } from './tileLayout';
   import { store } from './store.svelte';
   import SubtitleMenu from './SubtitleMenu.svelte';
   import { displayName, neon } from './theme';
@@ -21,6 +22,7 @@
   });
 
   let grid: HTMLElement | undefined = $state();
+  const shape = $derived(tileGrid(multiview.layout, multiview.arrangement));
 
   /** Each tile's video area is a window onto its mpv instance: measured as a whole, whenever the grid changes. */
   function measure() {
@@ -33,7 +35,7 @@
 
   $effect(() => {
     if (!grid) return;
-    void multiview.layout;
+    void shape;
     const observer = new ResizeObserver(measure);
     observer.observe(grid);
     addEventListener('resize', measure);
@@ -72,16 +74,22 @@
       <span class="spacer"></span>
       <button class="close" onclick={() => multiview.close()} title={t('Close multi-view (Esc)')}>{t('Close')}</button>
     </div>
+    <div class="tools">
+      <button class:on={multiview.arrangement === 'equal'} onclick={() => multiview.setArrangement('equal')} title={t('All tiles the same size')}>{t('Equal')}</button>
+      <button class:on={multiview.arrangement === 'main'} onclick={() => multiview.setArrangement('main')} title={t('Tile 1 large, the others beside it')}>{t('Main')}</button>
+    </div>
     <input class="filter" placeholder={t('Filter channels')} bind:value={filter} spellcheck="false" />
     <HudPanel caption={t('Into tile {n}', { n: multiview.active + 1 })} trailing={String(list.length)} class="channels">
       <VirtualList items={list} rowHeight={52} key={(c) => c.id} row={channelRow} />
     </HudPanel>
   </div>
 
-  <div class="grid" class:two={multiview.layout === 2} bind:this={grid}>
+  <div class="grid" style:grid-template-columns={shape.columns} style:grid-template-rows={shape.rows} bind:this={grid}>
     {#each multiview.tiles.slice(0, multiview.layout) as tile, i (i)}
       <div
         class="tile"
+        style:grid-column={shape.tiles[i].column}
+        style:grid-row={shape.tiles[i].row}
         class:active={multiview.active === i}
         class:empty={!tile.item}
         class:dark={!multiview.playing(i)}
@@ -212,18 +220,7 @@
   .grid {
     min-height: 0;
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
     gap: 14px;
-  }
-  .grid.two {
-    grid-template-rows: auto;
-    align-content: center;
-  }
-  /* Its width from its column, its height from that: stretched to the row instead, an item with a ratio takes its width from its height. */
-  .grid.two .tile {
-    width: 100%;
-    aspect-ratio: 16 / 10;
   }
   .tile {
     position: relative;
