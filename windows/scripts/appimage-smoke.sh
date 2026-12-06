@@ -17,7 +17,9 @@ if ldconfig -p | grep -q 'libmpv\.so\.2 '; then echo "libmpv is installed here: 
 
 work=$(mktemp -d)
 cd "$work"
-"$app" --appimage-extract >/dev/null
+cp "$app" Nightglass.AppImage
+chmod +x Nightglass.AppImage
+./Nightglass.AppImage --appimage-extract >/dev/null
 lib=squashfs-root/usr/lib
 missing=$(for elf in squashfs-root/usr/bin/* $lib/libmpv.so.2; do LD_LIBRARY_PATH=$lib ldd "$elf"; done | sed -n 's/^\s*\(\S*\) => not found$/\1/p' | sort -u)
 if [ -n "$missing" ]; then echo "libraries missing:"; echo "$missing"; exit 1; fi
