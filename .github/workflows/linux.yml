@@ -1,4 +1,5 @@
-# Checks and builds the Linux app (.deb, .rpm and AppImage), then starts the AppImage on distributions without mpv.
+# Checks and builds the Linux app (.deb, .rpm and AppImage), then installs each package and starts
+# the app on distributions without mpv.
 # Releases (a `v*` tag) run it from release.yml.
 name: Linux
 
@@ -67,14 +68,22 @@ jobs:
             windows/target/release/bundle/rpm/*.rpm*
             windows/target/release/bundle/appimage/*.AppImage*
 
-  # The AppImage carries libmpv and what it links, so it starts where mpv is not installed.
-  appimage:
+  # Each package installed where mpv is not: the .deb and .rpm through their dependencies, the AppImage on its own.
+  install:
     needs: build
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        image: ['ubuntu:24.04', 'debian:trixie', 'fedora:latest', 'archlinux:latest']
+        include:
+          - { image: 'ubuntu:24.04', package: 'deb/*.deb' }
+          - { image: 'debian:trixie', package: 'deb/*.deb' }
+          - { image: 'fedora:latest', package: 'rpm/*.rpm' }
+          - { image: 'ubuntu:24.04', package: 'appimage/*.AppImage' }
+          - { image: 'debian:trixie', package: 'appimage/*.AppImage' }
+          - { image: 'fedora:latest', package: 'appimage/*.AppImage' }
+          - { image: 'archlinux:latest', package: 'appimage/*.AppImage' }
+    name: install (${{ matrix.package }} on ${{ matrix.image }})
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v7
@@ -82,4 +91,4 @@ jobs:
         with:
           name: nightglass-linux
           path: bundle
-      - run: sh windows/scripts/linux-smoke.sh bundle/appimage/*.AppImage
+      - run: sh windows/scripts/linux-smoke.sh bundle/${{ matrix.package }}
