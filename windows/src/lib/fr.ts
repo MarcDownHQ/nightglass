@@ -150,6 +150,7 @@ export const FR: Record<string, string> = {
   Audio: 'Audio',
   Subtitles: 'Sous-titres',
   Off: 'Désactivés',
+  'Closed captions': 'Sous-titres pour malentendants',
   'Track {n}': 'Piste {n}',
   Chapters: 'Chapitres',
   Quality: 'Qualité',

@@ -3,6 +3,7 @@ import type { SortMode } from './lineup';
 import type { Episode } from './models';
 import { t } from './i18n.svelte';
 import { prefs } from './prefs';
+import type { SubtitlePrefs } from './subtitles';
 
 /** What a Continue card needs to play again, without the screen that started it. */
 export type Resume = { kind: 'movie'; id: string } | { kind: 'episode'; series: string; episode: Episode };
@@ -86,6 +87,7 @@ class Library {
   audioLang = $state<string | null>(prefs.json('audioLang', null));
   subLang = $state<string | null>(prefs.json('subLang', null));
   subOff = $state<boolean>(prefs.json('subOff', false));
+  captions = $state<boolean>(prefs.json('captions', false));
   /** Height of the video track last picked, chosen again on the next file that has one. */
   videoHeight = $state<number | null>(prefs.json('videoHeight', null));
 
@@ -271,11 +273,17 @@ class Library {
     prefs.setJson('videoHeight', height);
   }
 
-  setSubtitles(lang: string | null, off: boolean) {
+  get subtitles(): SubtitlePrefs {
+    return { lang: this.subLang, off: this.subOff, captions: this.captions };
+  }
+
+  setSubtitles({ lang, off, captions }: SubtitlePrefs) {
     this.subLang = lang;
     this.subOff = off;
+    this.captions = captions;
     prefs.setJson('subLang', lang);
     prefs.setJson('subOff', off);
+    prefs.setJson('captions', captions);
   }
 }
 
