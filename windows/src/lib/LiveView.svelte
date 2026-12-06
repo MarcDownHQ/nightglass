@@ -244,6 +244,7 @@
     } else if (e.key.toLowerCase() === 'r' && player.current?.live) void player.toggleRecording();
     else if (e.key.toLowerCase() === 'p') void player.togglePip();
     else if (e.key.toLowerCase() === 't') toggleCinema();
+    else if (e.key.toLowerCase() === 'v' && !ANDROID) void multiview.show();
     else if (/^[0-9]$/.test(e.key)) {
       // In a favourites list the numbers are the list's own: 1 is its first channel.
       const rows = list;
@@ -328,7 +329,7 @@
           <button class="icon ctl" aria-label={player.paused ? t('Play') : t('Pause')} title={player.paused ? t('Play') : t('Pause')} onclick={() => player.togglePause()}>{player.paused ? '' : ''}</button>
           <Volume />
           <span class="spacer"></span>
-          <button class="icon ctl" aria-label={t('Multi-view: 2 or 4 channels at once')} title={t('Multi-view: 2 or 4 channels at once')} onclick={() => multiview.show()}>&#xF0E2;</button>
+          <button class="icon ctl" aria-label={t('Multi-view: 2 or 4 channels at once (V)')} title={t('Multi-view: 2 or 4 channels at once (V)')} onclick={() => multiview.show()}>&#xF0E2;</button>
           <button class="icon ctl" aria-label={t('Mini player above the other windows (P)')} title={t('Mini player above the other windows (P)')} onclick={() => player.togglePip()}>&#xE8A7;</button>
           <button class="icon ctl" aria-pressed={options.cinema} aria-label={options.cinema ? t('Leave cinema mode (T)') : t('Cinema mode (T)')} title={options.cinema ? t('Leave cinema mode (T)') : t('Cinema mode (T)')} onclick={toggleCinema}>{options.cinema ? '' : ''}</button>
           <button class="icon ctl" aria-label={t('Fullscreen (F)')} title={t('Fullscreen (F)')} onclick={() => player.expand()}>&#xE740;</button>

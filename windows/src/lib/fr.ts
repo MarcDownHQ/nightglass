@@ -51,7 +51,7 @@ export const FR: Record<string, string> = {
   'Loading {name}…': 'Chargement de {name}…',
   'Signal lost: reconnecting (attempt {n})…': 'Signal perdu : reconnexion (tentative {n})…',
   Retry: 'Réessayer',
-  'Multi-view: 2 or 4 channels at once': 'Multi-vue : 2 ou 4 chaînes à la fois',
+  'Multi-view: 2 or 4 channels at once (V)': 'Multi-vue : 2 ou 4 chaînes à la fois (V)',
   'Order, feeds, countries, categories': 'Ordre, flux, pays, catégories',
   'All categories': 'Toutes les catégories',
   'Find a category': 'Chercher une catégorie',

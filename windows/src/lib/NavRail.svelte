@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { MAC, t } from './i18n.svelte';
+  import { ANDROID, MAC, t } from './i18n.svelte';
   import { nav, type Section } from './nav.svelte';
   import { panels } from './dialogs.svelte';
   import { player } from './player.svelte';
@@ -32,6 +32,11 @@
     <svg width="22" height="22" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="var(--accent)" /></svg>
   </div>
   {#each MAIN as s (s.id)}{@render item(s.id, s.title, s.glyph)}{/each}
+  {#if !ANDROID}
+    <button class="item" class:on={multiview.open} aria-current={multiview.open ? 'page' : undefined} title={t('Multi-view: 2 or 4 channels at once (V)')} onclick={() => void multiview.show()}>
+      <span class="icon">&#xF0E2;</span>{t('Multi-view')}
+    </button>
+  {/if}
   <div class="spacer" data-tauri-drag-region></div>
   {@render item('sources', 'Sources', '')}
   <button class="item" onclick={() => (panels.settings = true)}><span class="icon">&#xE713;</span>{t('Settings')}</button>
