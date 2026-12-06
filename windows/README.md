@@ -192,18 +192,18 @@ npm install
 npm run tauri dev
 ```
 
-L'app charge la libmpv du système (`libmpv.so.2`), rien à télécharger. `npm run tauri build` produit un `.deb` et un `.rpm` dans `target/release/bundle/`, qui dépendent du paquet libmpv de la distribution. Il faut un trousseau Secret Service actif (GNOME Keyring, KWallet) pour garder la clé des sources.
+L'app charge la libmpv du système (`libmpv.so.2`), rien à télécharger. `npm run tauri build` produit un `.deb` et un `.rpm` dans `target/release/bundle/`, qui dépendent du paquet libmpv de la distribution. `sh scripts/appimage.sh` produit l'AppImage, qui embarque la libmpv du système qui la construit et ce qu'elle charge : les releases la construisent sur Ubuntu 24.04, et le workflow Linux la lance sur Ubuntu, Debian, Fedora et Arch sans mpv installé. Il faut un trousseau Secret Service actif (GNOME Keyring, KWallet) pour garder la clé des sources.
 
 ## Publier une version
 
-Les workflows [Windows](../.github/workflows/windows.yml), [macOS](../.github/workflows/macos.yml) et [Linux](../.github/workflows/linux.yml) vérifient et construisent l'app à chaque PR et à chaque push sur `master` ; l'installeur, le `.dmg`, le `.deb` et le `.rpm` sont dans les artefacts des runs. Une version sort pour les trois plateformes à la fois ([Release](../.github/workflows/release.yml)) :
+Les workflows [Windows](../.github/workflows/windows.yml), [macOS](../.github/workflows/macos.yml) et [Linux](../.github/workflows/linux.yml) vérifient et construisent l'app à chaque PR et à chaque push sur `master` ; l'installeur, le `.dmg`, le `.deb`, le `.rpm` et l'AppImage sont dans les artefacts des runs. Une version sort pour les trois plateformes à la fois ([Release](../.github/workflows/release.yml)) :
 
 1. Monter `version` dans `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` et `package.json`.
 2. Pousser un tag `v<version>` (par exemple `v0.5.0`). Les anciens tags `windows-v*` ne déclenchent plus rien.
-3. Le workflow construit l'app pour chaque plateforme et crée une release **brouillon** avec l'installeur Windows, le `.dmg`, l'archive de mise à jour Mac (`Nightglass.app.tar.gz`), le `.deb`, le `.rpm` et `latest.json` : la relire sur GitHub, puis la publier.
+3. Le workflow construit l'app pour chaque plateforme et crée une release **brouillon** avec l'installeur Windows, le `.dmg`, l'archive de mise à jour Mac (`Nightglass.app.tar.gz`), le `.deb`, le `.rpm`, l'AppImage et `latest.json` : la relire sur GitHub, puis la publier.
 4. Déclarer l'installeur publié à Microsoft (voir [Faux positif Defender](#faux-positif-defender-à-faire-à-chaque-version)).
 
-Une fois la release publiée, les copies installées proposent la mise à jour dans leur barre de titre (bouton « Update ») : l'app lit `releases/latest/download/latest.json`, télécharge l'installeur (l'archive `.app` sur Mac, le `.deb` ou le `.rpm` selon le paquet installé sous Linux), vérifie sa signature et s'installe, puis redémarre. Sous Linux, l'installation passe par `pkexec`, qui demande le mot de passe administrateur. Ce fichier vient de la dernière release publiée : il liste toutes les plateformes, d'où une seule release pour toutes.
+Une fois la release publiée, les copies installées proposent la mise à jour dans leur barre de titre (bouton « Update ») : l'app lit `releases/latest/download/latest.json`, télécharge l'installeur (l'archive `.app` sur Mac, le `.deb`, le `.rpm` ou l'AppImage selon ce qui est installé sous Linux), vérifie sa signature et s'installe, puis redémarre. Sous Linux, l'installation d'un `.deb` ou d'un `.rpm` passe par `pkexec`, qui demande le mot de passe administrateur ; l'AppImage se remplace elle-même. Ce fichier vient de la dernière release publiée : il liste toutes les plateformes, d'où une seule release pour toutes.
 
 La signature des mises à jour utilise une paire de clés Tauri :
 
