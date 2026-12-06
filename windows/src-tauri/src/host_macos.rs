@@ -286,15 +286,24 @@ pub fn attach(host: isize, mpv: *mut c_void, fns: RenderFns) -> Result<Arc<Rende
     Ok(renderer)
 }
 
-/// A 3.2 core profile: mpv's renderer wants more than the legacy 2.1 one.
+/// A 3.2 core profile: mpv's renderer wants more than the legacy 2.1 one. Accelerated, or Apple's software renderer
+/// on a Mac without a GPU (a virtual machine).
 fn pixel_format() -> CGLPixelFormatObj {
-    // Profile 3.2 core, accelerated, double buffer, 24-bit colour; zero-terminated.
-    let attributes: [u32; 7] = [99, 0x3200, 73, 5, 8, 24, 0];
-    let (mut pf, mut count) = (std::ptr::null_mut(), 0);
-    let error = unsafe { CGLChoosePixelFormat(NonNull::from(&attributes).cast(), NonNull::from(&mut pf), NonNull::from(&mut count)) };
-    if pf.is_null() {
-        log::error!("CGLChoosePixelFormat: {error:?}");
+    // Profile 3.2 core, double buffer, 24-bit colour, then accelerated; zero-terminated.
+    let accelerated = choose_pixel_format(&[99, 0x3200, 5, 8, 24, 73, 0]);
+    if !accelerated.is_null() {
+        return accelerated;
     }
+    let any = choose_pixel_format(&[99, 0x3200, 5, 8, 24, 0]);
+    if any.is_null() {
+        log::error!("CGLChoosePixelFormat: no 3.2 core pixel format");
+    }
+    any
+}
+
+fn choose_pixel_format(attributes: &[u32]) -> CGLPixelFormatObj {
+    let (mut pf, mut count) = (std::ptr::null_mut(), 0);
+    let _ = unsafe { CGLChoosePixelFormat(NonNull::from(attributes).cast(), NonNull::from(&mut pf), NonNull::from(&mut count)) };
     pf
 }
 
