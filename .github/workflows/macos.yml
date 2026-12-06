@@ -63,3 +63,37 @@ jobs:
           path: |
             windows/target/universal-apple-darwin/release/bundle/dmg/*.dmg
             windows/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz*
+
+  # The app from the .dmg and the one the updater unpacks both have a valid signature and start.
+  install:
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: nightglass-macos
+          path: bundle
+      - name: Open the .dmg and the update archive, start the app
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/update" "$RUNNER_TEMP/mnt"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt" bundle/dmg/*.dmg
+          cp -R "$RUNNER_TEMP/mnt/Nightglass.app" "$RUNNER_TEMP/dmg/"
+          hdiutil detach "$RUNNER_TEMP/mnt"
+          apps="$RUNNER_TEMP/dmg/Nightglass.app"
+          # Only built with the update key, which forks do not have.
+          for archive in bundle/macos/*.app.tar.gz; do
+            [ -f "$archive" ] || continue
+            tar -xzf "$archive" -C "$RUNNER_TEMP/update"
+            apps="$apps $RUNNER_TEMP/update/Nightglass.app"
+          done
+          for app in $apps; do
+            codesign --verify --deep --strict "$app"
+            "$app/Contents/MacOS/nightglass" > "$RUNNER_TEMP/app.log" 2>&1 &
+            pid=$!
+            sleep 20
+            # The app exits when its setup cannot load libmpv.
+            if ! kill -0 "$pid"; then cat "$RUNNER_TEMP/app.log"; echo "$app exited"; exit 1; fi
+            kill "$pid"
+            wait "$pid" || true
+          done
