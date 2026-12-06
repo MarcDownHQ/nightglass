@@ -23,7 +23,8 @@
   });
 
   let grid: HTMLElement | undefined = $state();
-  const shape = $derived(tileGrid(multiview.layout, multiview.arrangement));
+  let box = $state({ width: 0, height: 0 });
+  const shape = $derived(tileGrid(multiview.layout, multiview.arrangement, box));
 
   /** Each tile's video area is a window onto its mpv instance: measured as a whole, whenever the grid changes. */
   function measure() {
@@ -46,6 +47,17 @@
       observer.disconnect();
       removeEventListener('resize', measure);
     };
+  });
+
+  // The grid's size picks the layout: tiles one above the other in a tall window.
+  $effect(() => {
+    if (!grid) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width !== box.width || height !== box.height) box = { width, height };
+    });
+    observer.observe(grid);
+    return () => observer.disconnect();
   });
 
   // A tile that gets a channel changes its caption, so its video area: measure again.
