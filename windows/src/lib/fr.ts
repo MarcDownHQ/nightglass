@@ -325,8 +325,9 @@ export const FR: Record<string, string> = {
   'Into tile {n}': 'Dans la tuile {n}',
   'Tile {n}': 'Tuile {n}',
   'Select it, then pick a channel': 'Sélectionnez-la, puis choisissez une chaîne',
-  Heard: 'Son actif',
-  'Muted (click the tile to hear it)': 'Muette (cliquez sur la tuile pour l’entendre)',
+  'Heard (M)': 'Entendue (M)',
+  'Sound off (M)': 'Son coupé (M)',
+  'Muted: click to hear it': 'Muette : cliquez pour l’entendre',
   'Empty this tile': 'Vider cette tuile',
   'Stream failed': 'Flux en échec',
 

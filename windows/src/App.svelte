@@ -69,6 +69,7 @@
     else if (e.key.toLowerCase() === 'm') player.toggleMute();
     else return;
     e.preventDefault();
+    if (multiview.open) void multiview.applySound();
   }
 
   onMount(async () => {

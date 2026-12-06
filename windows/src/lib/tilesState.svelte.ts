@@ -107,7 +107,8 @@ class MultiView {
       const p = await store.playable(item, rect[3]);
       const prefs = library.subtitles;
       const options = [`sid=${initialSid(prefs)}`, prefs.lang ? `slang=${prefs.lang}` : ''].filter(Boolean).join(',');
-      await invoke('tile_play', { index, load: { url: p.url, headers: p.headers ?? {}, options }, rect, muted: index !== this.active });
+      await invoke('tile_play', { index, load: { url: p.url, headers: p.headers ?? {}, options }, rect, muted: this.silent(index) });
+      await invoke('tile_set', { index, name: 'volume', value: String(library.volume) });
     } catch (e) {
       this.tiles[index] = { ...empty(), item, error: errorText(e) };
     }
@@ -125,10 +126,35 @@ class MultiView {
     return !!t.item && !t.loading && !t.error;
   }
 
-  /** The tile that is heard. */
+  /** The tile that is heard, unless the sound is off. */
   async focus(index: number) {
     this.active = index;
-    await Promise.all(this.tiles.map((t, i) => (t.item ? invoke('tile_mute', { index: i, muted: i !== index }) : null)));
+    await this.applySound();
+  }
+
+  /** The heard tile's speaker turns the sound off and on; another tile's makes it the heard one, sound on. */
+  async toggleSound(index: number) {
+    if (index === this.active) library.setVolume(library.volume, !library.muted);
+    else {
+      this.active = index;
+      library.setVolume(library.volume, false);
+    }
+    await this.applySound();
+  }
+
+  /** The app's volume and mute, as the main player has them, on every tile. */
+  async applySound() {
+    await Promise.all(
+      this.tiles.map((t, i) =>
+        t.item
+          ? Promise.all([invoke('tile_set', { index: i, name: 'volume', value: String(library.volume) }), invoke('tile_mute', { index: i, muted: this.silent(i) })])
+          : null,
+      ),
+    );
+  }
+
+  private silent(index: number) {
+    return index !== this.active || library.muted;
   }
 
   /** Remembered as in the main player, for every next channel. */

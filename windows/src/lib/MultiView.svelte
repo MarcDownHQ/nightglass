@@ -8,6 +8,7 @@
   import type { LiveItem } from './models';
   import { multiview } from './tilesState.svelte';
   import { tileGrid } from './tileLayout';
+  import { library } from './library.svelte';
   import { store } from './store.svelte';
   import SubtitleMenu from './SubtitleMenu.svelte';
   import { displayName, neon } from './theme';
@@ -107,9 +108,15 @@
         </div>
         {#if tile.item}
           <div class="caption">
-            <span class="icon sound" title={multiview.active === i ? t('Heard') : t('Muted (click the tile to hear it)')}>
-              {multiview.active === i ? '' : ''}
-            </span>
+            <button
+              class="icon sound"
+              title={multiview.active === i ? (library.muted ? t('Sound off (M)') : t('Heard (M)')) : t('Muted: click to hear it')}
+              aria-label={multiview.active === i ? (library.muted ? t('Sound off (M)') : t('Heard (M)')) : t('Muted: click to hear it')}
+              onclick={(e) => {
+                e.stopPropagation();
+                void multiview.toggleSound(i);
+              }}>{multiview.active === i && !library.muted ? '\uE767' : '\uE74F'}</button
+            >
             <b>{displayName(tile.item.channel.name)}</b>
             <SubtitleMenu tracks={tile.tracks} onpick={(id) => multiview.selectSubtitle(i, id)} />
             <button
@@ -281,8 +288,11 @@
     font-size: 10px;
     color: var(--dim);
   }
-  .sound {
+  .caption .sound {
     font-size: 13px;
     color: var(--cyan);
+  }
+  .caption .sound:hover {
+    color: #fff;
   }
 </style>
