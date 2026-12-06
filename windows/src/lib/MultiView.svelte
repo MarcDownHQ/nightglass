@@ -217,10 +217,12 @@
     gap: 14px;
   }
   .grid.two {
-    grid-template-rows: 1fr;
+    grid-template-rows: auto;
     align-content: center;
   }
+  /* Its width from its column, its height from that: stretched to the row instead, an item with a ratio takes its width from its height. */
   .grid.two .tile {
+    width: 100%;
     aspect-ratio: 16 / 10;
   }
   .tile {
