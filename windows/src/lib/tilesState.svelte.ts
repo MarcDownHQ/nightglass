@@ -64,20 +64,39 @@ class MultiView {
     });
   }
 
+  /** The channels on screen when multi-view last closed, back in their tiles when it opens again. */
+  private kept: { items: (LiveItem | null)[]; slots: number[]; active: number } | null = null;
+
   async show(item?: LiveItem) {
     if (!this.open) {
-      // The channel on screen carries on in the first tile.
       const playing = player.current?.live ? player.current.item : undefined;
       player.stop();
       await invoke('tiles_mode', { on: true });
       this.open = true;
-      if (playing) this.add(playing);
-      if (item?.id === playing?.id) return;
+      this.restore();
+      // The channel on screen carries on in a tile.
+      if (playing && !this.has(playing)) this.add(playing);
     }
-    if (item) this.add(item);
+    if (item && !this.has(item)) this.add(item);
+  }
+
+  private has(item: LiveItem) {
+    return this.shown.some((i) => this.tiles[i].item?.id === item.id);
+  }
+
+  private restore() {
+    const kept = this.kept;
+    this.kept = null;
+    if (!kept) return;
+    this.slots = kept.slots;
+    kept.items.forEach((item, i) => item && void this.assign(i, item));
+    this.active = kept.active;
   }
 
   async close() {
+    this.kept = this.tiles.some((t) => t.item)
+      ? { items: this.tiles.map((t) => $state.snapshot(t.item) as LiveItem | null), slots: [...this.slots], active: this.active }
+      : null;
     this.open = false;
     this.tiles = [empty(), empty(), empty(), empty()];
     this.slots = [0, 1, 2, 3];
