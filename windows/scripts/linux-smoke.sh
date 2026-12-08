@@ -1,7 +1,7 @@
 #!/bin/sh
-# Installs a Linux package and starts the app, as root in a container: sh scripts/linux-smoke.sh <.deb|.rpm|.AppImage>
+# Installs a Linux package and starts the app, as root in a container: sh scripts/linux-smoke.sh <.deb|.rpm|.pkg.tar.zst|.AppImage>
 # Installs first only what a desktop always has (X, Mesa with GLES, fonts, HarfBuzz, FriBidi, ALSA, com_err,
-# gpg-error, CA certificates): the .deb and .rpm must bring the rest through their dependencies, libmpv and WebKit
+# gpg-error, CA certificates): the .deb, .rpm and Arch package must bring the rest through their dependencies, libmpv and WebKit
 # among them, and the AppImage must carry it.
 set -eu
 package=$(realpath "$1")
@@ -26,6 +26,10 @@ case "$package" in
     run=/usr/bin/nightglass ;;
   *.rpm)
     dnf install -y -q "$package"
+    elves="/usr/bin/nightglass /usr/bin/nightglass-widevine"
+    run=/usr/bin/nightglass ;;
+  *.pkg.tar.zst)
+    pacman -U --noconfirm "$package" >/dev/null
     elves="/usr/bin/nightglass /usr/bin/nightglass-widevine"
     run=/usr/bin/nightglass ;;
   *.AppImage)

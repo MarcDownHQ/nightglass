@@ -72,7 +72,7 @@ jobs:
         if: env.SECRETS == 'true'
         env:
           DOWNLOADS: >-
-            Windows 10 and 11 (x64): the installer. macOS 13 or later (Apple silicon and Intel): the .dmg; not notarized, so the first launch must be allowed in System Settings > Privacy & Security. Linux (x64): the .deb (Debian, Ubuntu) or the .rpm (Fedora, openSUSE), which install mpv's library as a dependency, or the .AppImage, which carries it and runs on any recent distribution (glibc 2.39, as on Ubuntu 24.04, or later). Android TV / Google TV (Android 7 or later): nightglass-armv7.apk for 32-bit boxes, nightglass-aarch64.apk for 64-bit ones, installed with adb (see windows/README.md). Licences and third-party notices come with the desktop builds. SHA256SUMS lists every file's checksum and SHA256SUMS.asc signs it with the release key (nightglass-release-key.asc, fingerprint 2EFE 9661 4E8C CABB BDD9 390F BB8B BD54 3600 48DB): see windows/README.md to check a download. Installed desktop copies offer this update from their title bar.
+            Windows 10 and 11 (x64): the installer. macOS 13 or later (Apple silicon and Intel): the .dmg; not notarized, so the first launch must be allowed in System Settings > Privacy & Security. Linux (x64): the .deb (Debian, Ubuntu) or the .rpm (Fedora, openSUSE), or the .pkg.tar.zst (Arch, installed with pacman -U and updated the same way, not from the app), which install mpv's library as a dependency, or the .AppImage, which carries it and runs on any recent distribution (glibc 2.39, as on Ubuntu 24.04, or later). Android TV / Google TV (Android 7 or later): nightglass-armv7.apk for 32-bit boxes, nightglass-aarch64.apk for 64-bit ones, installed with adb (see windows/README.md). Licences and third-party notices come with the desktop builds. SHA256SUMS lists every file's checksum and SHA256SUMS.asc signs it with the release key (nightglass-release-key.asc, fingerprint 2EFE 9661 4E8C CABB BDD9 390F BB8B BD54 3600 48DB): see windows/README.md to check a download. Installed desktop copies offer this update from their title bar.
         run: |
           set -eu
           version=$(jq -r .version windows/src-tauri/tauri.conf.json)
@@ -83,9 +83,10 @@ jobs:
           deb=$(find artifacts -name '*.deb')
           rpm=$(find artifacts -name '*.rpm')
           appimage=$(find artifacts -name '*.AppImage')
+          pkg=$(find artifacts -name '*.pkg.tar.zst')
           apk32=$(find artifacts -name 'nightglass-armv7.apk')
           apk64=$(find artifacts -name 'nightglass-aarch64.apk')
-          for f in "$exe" "$exe.sig" "$dmg" "$app" "$app.sig" "$deb" "$deb.sig" "$rpm" "$rpm.sig" "$appimage" "$appimage.sig" "$apk32" "$apk64"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
+          for f in "$exe" "$exe.sig" "$dmg" "$app" "$app.sig" "$deb" "$deb.sig" "$rpm" "$rpm.sig" "$appimage" "$appimage.sig" "$pkg" "$apk32" "$apk64"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version"
           # What the apps' updater reads, at releases/latest/download/latest.json once the release is published.
           # The macOS app is universal: one archive for both architectures.
@@ -106,12 +107,15 @@ jobs:
           else notes=$(sh scripts/release.sh notes Unreleased 2>/dev/null || sh scripts/release.sh notes "$version" 2>/dev/null || true); fi
           { printf '%s\n' "$notes"; printf '\n## Downloads\n\n%s\n' "$DOWNLOADS"; } > notes.md
           mkdir dist
-          cp "$exe" "$dmg" "$app" "$deb" "$rpm" "$appimage" "$apk32" "$apk64" latest.json dist/
+          cp "$exe" "$dmg" "$app" "$deb" "$rpm" "$pkg" "$appimage" "$apk32" "$apk64" latest.json dist/
+          gpg="gpg --batch --yes --pinentry-mode loopback --passphrase-file $RUNNER_TEMP/passphrase --local-user $SIGNING_KEY"
+          # pacman checks a package against the detached signature next to it.
+          $gpg --detach-sign --no-armor --output "dist/$(basename "$pkg").sig" "$pkg"
           (cd dist && sha256sum -- * > SHA256SUMS)
           gpg --batch --yes --pinentry-mode loopback --passphrase-file "$RUNNER_TEMP/passphrase" --local-user "$SIGNING_KEY" \
             --armor --detach-sign --output dist/SHA256SUMS.asc dist/SHA256SUMS
           rm "$RUNNER_TEMP/passphrase"
-          GNUPGHOME=$(mktemp -d) sh -c 'gpg --batch --import nightglass-release-key.asc && gpg --batch --verify dist/SHA256SUMS.asc dist/SHA256SUMS'
+          GNUPGHOME=$(mktemp -d) sh -c 'gpg --batch --import nightglass-release-key.asc && gpg --batch --verify dist/SHA256SUMS.asc dist/SHA256SUMS && gpg --batch --verify dist/*.pkg.tar.zst.sig dist/*.pkg.tar.zst'
           cp nightglass-release-key.asc dist/
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Draft release

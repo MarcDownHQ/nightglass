@@ -1,4 +1,4 @@
-# Checks and builds the Linux app (.deb, .rpm and AppImage), then installs each package and starts
+# Checks and builds the Linux app (.deb, .rpm, Arch package and AppImage), then installs each package and starts
 # the app on distributions without mpv.
 # Releases (a `v*` tag) run it from release.yml.
 name: Linux
@@ -56,6 +56,15 @@ jobs:
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then updater='--config src-tauri/tauri.updater.conf.json'; fi
           npm run tauri build -- $updater
           sh scripts/appimage.sh $updater
+      - name: Arch package
+        env:
+          NFPM: 2.47.0
+          NFPM_SHA256: 0660ca602b2d2d2ae4781a06c692b3eeb9d437ffea05b831d76e41f4a3188783
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/nfpm.tar.gz" "https://github.com/goreleaser/nfpm/releases/download/v$NFPM/nfpm_${NFPM}_Linux_x86_64.tar.gz"
+          echo "$NFPM_SHA256  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/nfpm.tar.gz" -C "$RUNNER_TEMP" nfpm
+          PATH="$RUNNER_TEMP:$PATH" sh scripts/arch-package.sh target/release/bundle/deb/*.deb target/release/bundle/arch
       # The CDM helper ships next to the app, where it looks for it.
       - name: Check the CDM helper is packaged
         run: |
@@ -67,8 +76,9 @@ jobs:
             windows/target/release/bundle/deb/*.deb*
             windows/target/release/bundle/rpm/*.rpm*
             windows/target/release/bundle/appimage/*.AppImage*
+            windows/target/release/bundle/arch/*.pkg.tar.zst
 
-  # Each package installed where mpv is not: the .deb and .rpm through their dependencies, the AppImage on its own.
+  # Each package installed where mpv is not: the .deb, .rpm and Arch package through their dependencies, the AppImage on its own.
   install:
     needs: build
     runs-on: ubuntu-24.04
@@ -79,6 +89,7 @@ jobs:
           - { image: 'ubuntu:24.04', package: 'deb/*.deb' }
           - { image: 'debian:trixie', package: 'deb/*.deb' }
           - { image: 'fedora:latest', package: 'rpm/*.rpm' }
+          - { image: 'archlinux:latest', package: 'arch/*.pkg.tar.zst' }
           - { image: 'ubuntu:24.04', package: 'appimage/*.AppImage' }
           - { image: 'debian:trixie', package: 'appimage/*.AppImage' }
           - { image: 'fedora:latest', package: 'appimage/*.AppImage' }

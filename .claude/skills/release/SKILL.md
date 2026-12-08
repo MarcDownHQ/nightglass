@@ -11,7 +11,7 @@ builds the release; a bad tag is never moved or reused, the fix ships as the nex
 ## 0. What a release publishes
 
 One draft GitHub release for every platform (`.github/workflows/release.yml`): the Windows installer, the
-`.dmg` and the Mac update archive, the `.deb`, `.rpm` and AppImage, both Android APKs,
+`.dmg` and the Mac update archive, the `.deb`, `.rpm`, Arch package (and its `.sig`) and AppImage, both Android APKs,
 `latest.json` (what installed copies read to update), and `SHA256SUMS` with its signature `SHA256SUMS.asc`
 and the public key. The notes are the version's `CHANGELOG.md` section plus a fixed Downloads paragraph.
 Publishing the draft is what makes installed copies offer the update.
