@@ -33,37 +33,45 @@ export function press({ key, ctrlKey = false }: Press) {
   target.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }));
 }
 
+type Pad = Pick<Gamepad, 'index' | 'mapping' | 'axes' | 'buttons'>;
+
+/** One poll: the presses this frame produces, `held` (pad button → when it went down or last repeated) updated in place. */
+export function poll(pads: readonly (Pad | null)[], held: Map<number, number>, now: number): Press[] {
+  const presses: Press[] = [];
+  for (const pad of pads) {
+    if (!pad || pad.mapping !== 'standard') continue;
+    // The left stick works as a D-pad.
+    const [x, y] = pad.axes;
+    const stick: Record<number, boolean> = { 12: y < -0.6, 13: y > 0.6, 14: x < -0.6, 15: x > 0.6 };
+    for (const [i, mapping] of Object.entries(BUTTONS)) {
+      const index = Number(i);
+      const down = pad.buttons[index]?.pressed || stick[index] || false;
+      const id = pad.index * 100 + index;
+      const since = held.get(id);
+      if (!down) {
+        held.delete(id);
+      } else if (since === undefined) {
+        held.set(id, now);
+        presses.push(mapping);
+      } else if (REPEATS.has(mapping.key) && now - since > REPEAT_DELAY) {
+        held.set(id, now - REPEAT_DELAY + REPEAT_EVERY);
+        presses.push(mapping);
+      }
+    }
+  }
+  return presses;
+}
+
 /** Polls the pads while one is connected; returns the stop function. */
 export function startGamepad(): () => void {
   const held = new Map<number, number>();
   let frame = 0;
-  const poll = () => {
-    const now = performance.now();
-    for (const pad of navigator.getGamepads?.() ?? []) {
-      if (!pad || pad.mapping !== 'standard') continue;
-      // The left stick works as a D-pad.
-      const [x, y] = pad.axes;
-      const stick: Record<number, boolean> = { 12: y < -0.6, 13: y > 0.6, 14: x < -0.6, 15: x > 0.6 };
-      for (const [i, mapping] of Object.entries(BUTTONS)) {
-        const index = Number(i);
-        const down = pad.buttons[index]?.pressed || stick[index] || false;
-        const id = pad.index * 100 + index;
-        const since = held.get(id);
-        if (!down) {
-          held.delete(id);
-        } else if (since === undefined) {
-          held.set(id, now);
-          press(mapping);
-        } else if (REPEATS.has(mapping.key) && now - since > REPEAT_DELAY) {
-          held.set(id, now - REPEAT_DELAY + REPEAT_EVERY);
-          press(mapping);
-        }
-      }
-    }
-    frame = requestAnimationFrame(poll);
+  const loop = () => {
+    for (const mapping of poll(navigator.getGamepads?.() ?? [], held, performance.now())) press(mapping);
+    frame = requestAnimationFrame(loop);
   };
   const connected = () => {
-    if (!frame) frame = requestAnimationFrame(poll);
+    if (!frame) frame = requestAnimationFrame(loop);
   };
   addEventListener('gamepadconnected', connected);
   // A pad already plugged in before the page loaded announces itself on its first button press.
