@@ -9,6 +9,7 @@
   import { multiview } from './tilesState.svelte';
   import { tileGrid } from './tileLayout';
   import { library } from './library.svelte';
+  import { prefs } from './prefs';
   import { store } from './store.svelte';
   import SubtitleMenu from './SubtitleMenu.svelte';
   import { displayName, neon } from './theme';
@@ -16,6 +17,12 @@
 
   /** Two or four channels side by side: pick a tile, then a channel on the left. */
   let filter = $state('');
+  let collapsed = $state(prefs.json<boolean>('multiviewSideCollapsed', false));
+
+  function setCollapsed(on: boolean) {
+    collapsed = on;
+    prefs.setJson('multiviewSideCollapsed', on);
+  }
 
   const list = $derived.by(() => {
     const q = fold(filter.trim());
@@ -79,23 +86,31 @@
 
 <svelte:window {onkeydown} />
 
-<div class="multiview">
-  <div class="side">
-    <div class="tools">
-      <button class:on={multiview.layout === 2} onclick={() => multiview.setLayout(2)} title={t('Two channels')}><span class="icon">&#xE745;</span> 2</button>
-      <button class:on={multiview.layout === 4} onclick={() => multiview.setLayout(4)} title={t('Four channels')}><span class="icon">&#xF0E2;</span> 4</button>
-      <span class="spacer"></span>
-      <button class="close" onclick={() => multiview.close()} title={t('Close multi-view (Esc)')}>{t('Close')}</button>
+<div class="multiview" class:collapsed>
+  {#if collapsed}
+    <div class="side rail">
+      <button class="icon" title={t('Show the channels')} aria-label={t('Show the channels')} onclick={() => setCollapsed(false)}>&#xE76C;</button>
+      <button class="icon close" title={t('Close multi-view (Esc)')} aria-label={t('Close multi-view (Esc)')} onclick={() => multiview.close()}>&#xE8BB;</button>
     </div>
-    <div class="tools">
-      <button class:on={multiview.arrangement === 'equal'} onclick={() => multiview.setArrangement('equal')} title={t('All tiles the same size')}>{t('Equal')}</button>
-      <button class:on={multiview.arrangement === 'main'} onclick={() => multiview.setArrangement('main')} title={t('Tile 1 large, the others beside it')}>{t('Main')}</button>
+  {:else}
+    <div class="side">
+      <div class="tools">
+        <button class="fold" onclick={() => setCollapsed(true)} title={t('Hide the channels')} aria-label={t('Hide the channels')}><span class="icon">&#xE76B;</span></button>
+        <button class:on={multiview.layout === 2} onclick={() => multiview.setLayout(2)} title={t('Two channels')}><span class="icon">&#xE745;</span> 2</button>
+        <button class:on={multiview.layout === 4} onclick={() => multiview.setLayout(4)} title={t('Four channels')}><span class="icon">&#xF0E2;</span> 4</button>
+        <span class="spacer"></span>
+        <button class="close" onclick={() => multiview.close()} title={t('Close multi-view (Esc)')}>{t('Close')}</button>
+      </div>
+      <div class="tools">
+        <button class:on={multiview.arrangement === 'equal'} onclick={() => multiview.setArrangement('equal')} title={t('All tiles the same size')}>{t('Equal')}</button>
+        <button class:on={multiview.arrangement === 'main'} onclick={() => multiview.setArrangement('main')} title={t('Tile 1 large, the others beside it')}>{t('Main')}</button>
+      </div>
+      <input class="filter" placeholder={t('Filter channels')} bind:value={filter} spellcheck="false" />
+      <HudPanel caption={t('Into tile {n}', { n: multiview.slots.indexOf(multiview.active) + 1 })} trailing={String(list.length)} class="channels">
+        <VirtualList items={list} rowHeight={52} key={(c) => c.id} row={channelRow} />
+      </HudPanel>
     </div>
-    <input class="filter" placeholder={t('Filter channels')} bind:value={filter} spellcheck="false" />
-    <HudPanel caption={t('Into tile {n}', { n: multiview.slots.indexOf(multiview.active) + 1 })} trailing={String(list.length)} class="channels">
-      <VirtualList items={list} rowHeight={52} key={(c) => c.id} row={channelRow} />
-    </HudPanel>
-  </div>
+  {/if}
 
   <div class="grid" style:grid-template-columns={shape.columns} style:grid-template-rows={shape.rows} bind:this={grid}>
     {#each multiview.shown as i, place (place)}
@@ -164,11 +179,35 @@
     gap: 24px;
     padding: 4px 28px 20px;
   }
+  .multiview.collapsed {
+    grid-template-columns: auto 1fr;
+  }
   .side {
     min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+  .rail {
+    gap: 8px;
+  }
+  .rail button {
+    width: 33px;
+    height: 33px;
+    border-radius: 999px;
+    border: 1px solid rgb(233 236 242 / 0.15);
+    font-size: 13px;
+    color: var(--dim);
+  }
+  .rail button:hover,
+  .tools .fold:hover {
+    color: #fff;
+  }
+  .rail .close {
+    color: var(--cyan);
+  }
+  .tools .fold {
+    padding: 0 10px;
   }
   .side :global(.channels) {
     flex: 1;

@@ -323,6 +323,8 @@ export const FR: Record<string, string> = {
   'Four channels': 'Quatre chaînes',
   'Close multi-view (Esc)': 'Fermer la multi-vue (Échap)',
   'Filter channels': 'Filtrer les chaînes',
+  'Hide the channels': 'Masquer les chaînes',
+  'Show the channels': 'Afficher les chaînes',
   'Into tile {n}': 'Dans la tuile {n}',
   'Tile {n}': 'Tuile {n}',
   'Select it, then pick a channel': 'Sélectionnez-la, puis choisissez une chaîne',
