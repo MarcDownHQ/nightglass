@@ -192,11 +192,11 @@ npm install
 npm run tauri dev
 ```
 
-L'app charge la libmpv du système (`libmpv.so.2`), rien à télécharger. `npm run tauri build` produit un `.deb` et un `.rpm` dans `target/release/bundle/`, qui dépendent du paquet libmpv de la distribution. `sh scripts/appimage.sh` produit l'AppImage, qui embarque la libmpv du système qui la construit et ce qu'elle charge : les releases la construisent sur Ubuntu 24.04, et le workflow Linux la lance sur Ubuntu, Debian, Fedora et Arch sans mpv installé. Il faut un trousseau Secret Service actif (GNOME Keyring, KWallet) pour garder la clé des sources.
+L'app charge la libmpv du système (`libmpv.so.2`), rien à télécharger. `npm run tauri build` produit un `.deb` et un `.rpm` dans `target/release/bundle/`, qui dépendent du paquet libmpv de la distribution. `sh scripts/appimage.sh` produit l'AppImage, qui embarque la libmpv du système qui la construit et ce qu'elle charge : les releases la construisent sur Ubuntu 24.04. Il faut un trousseau Secret Service actif (GNOME Keyring, KWallet) pour garder la clé des sources.
 
 ## Publier une version
 
-Les workflows [Windows](../.github/workflows/windows.yml), [macOS](../.github/workflows/macos.yml) et [Linux](../.github/workflows/linux.yml) vérifient et construisent l'app à chaque PR et à chaque push sur `master` ; l'installeur, le `.dmg`, le `.deb`, le `.rpm` et l'AppImage sont dans les artefacts des runs. Une version sort pour les trois plateformes à la fois ([Release](../.github/workflows/release.yml)) :
+Les workflows [Windows](../.github/workflows/windows.yml), [macOS](../.github/workflows/macos.yml) et [Linux](../.github/workflows/linux.yml) vérifient et construisent l'app à chaque PR et à chaque push sur `master`, puis installent chaque paquet et lancent l'app : l'installeur Windows en silence (puis le désinstalleur), le `.dmg` et l'archive de mise à jour Mac, le `.deb` sur Ubuntu et Debian, le `.rpm` sur Fedora et l'AppImage sur les quatre, dans des conteneurs sans mpv (`scripts/linux-smoke.sh`), où le `.deb` et le `.rpm` doivent l'amener par leurs dépendances. Une release attend ces vérifications. L'installeur, le `.dmg`, le `.deb`, le `.rpm` et l'AppImage sont dans les artefacts des runs. Une version sort pour les trois plateformes à la fois ([Release](../.github/workflows/release.yml)) :
 
 1. Monter `version` dans `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` et `package.json`.
 2. Pousser un tag `v<version>` (par exemple `v0.5.0`). Les anciens tags `windows-v*` ne déclenchent plus rien.

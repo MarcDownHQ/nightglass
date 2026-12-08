@@ -65,3 +65,31 @@ jobs:
           path: |
             windows/target/release/bundle/nsis/*.exe
             windows/target/release/bundle/nsis/*.exe.sig
+
+  # The installer installs silently, the installed app starts, the uninstaller removes it.
+  install:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: nightglass-windows-installer
+          path: installer
+      - name: Install, start, uninstall
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem installer -Recurse -Filter *-setup.exe | Select-Object -First 1).FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $dir = "$env:LOCALAPPDATA\Nightglass"
+          foreach ($f in 'nightglass.exe', 'nightglass-widevine.exe', 'libmpv-2.dll', 'uninstall.exe') {
+            if (-not (Test-Path "$dir\$f")) { Get-ChildItem -Recurse $env:LOCALAPPDATA -Filter nightglass*.exe -ErrorAction SilentlyContinue; throw "not installed: $dir\$f" }
+          }
+          # The app exits when its setup cannot load libmpv.
+          $app = Start-Process "$dir\nightglass.exe" -PassThru
+          Start-Sleep 20
+          if ($app.HasExited) { throw "the app exited with code $($app.ExitCode)" }
+          Stop-Process -Id $app.Id -Force
+          Start-Sleep 2
+          Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path "$dir\nightglass.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\nightglass.exe") { throw "still installed after the uninstaller" }
