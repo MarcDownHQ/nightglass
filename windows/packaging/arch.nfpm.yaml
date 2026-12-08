@@ -1,0 +1,50 @@
+# The Arch package, built by scripts/arch-package.sh from inside the .deb's unpacked files.
+name: nightglass
+arch: amd64
+platform: linux
+version: ${VERSION}
+release: 1
+maintainer: MarcDownHQ
+archlinux:
+  packager: MarcDownHQ
+homepage: https://github.com/MarcDownHQ/nightglass
+license: MIT
+description: Neon IPTV player
+
+depends:
+  - libmpv.so=2-64
+  - webkit2gtk-4.1
+  - gtk3
+  - libsoup3
+  - glib2
+  - cairo
+  - gdk-pixbuf2
+  - dbus
+  - gcc-libs
+  - glibc
+
+contents:
+  - src: ./usr/bin/nightglass
+    dst: /usr/bin/nightglass
+    file_info: { mode: 0755 }
+  - src: ./usr/bin/nightglass-widevine
+    dst: /usr/bin/nightglass-widevine
+    file_info: { mode: 0755 }
+  - src: ./usr/share/applications/Nightglass.desktop
+    dst: /usr/share/applications/Nightglass.desktop
+    file_info: { mode: 0644 }
+  - src: ./usr/share/icons/hicolor/32x32/apps/nightglass.png
+    dst: /usr/share/icons/hicolor/32x32/apps/nightglass.png
+    file_info: { mode: 0644 }
+  - src: ./usr/share/icons/hicolor/128x128/apps/nightglass.png
+    dst: /usr/share/icons/hicolor/128x128/apps/nightglass.png
+    file_info: { mode: 0644 }
+  - src: ./usr/share/icons/hicolor/256x256@2/apps/nightglass.png
+    dst: /usr/share/icons/hicolor/256x256@2/apps/nightglass.png
+    file_info: { mode: 0644 }
+  - src: ./usr/lib/Nightglass/licenses/*
+    dst: /usr/lib/Nightglass/licenses/
+    file_info: { mode: 0644 }
+  - src: ./usr/lib/Nightglass/licenses/Nightglass-LICENSE.txt
+    dst: /usr/share/licenses/nightglass/LICENSE
+    file_info: { mode: 0644 }
