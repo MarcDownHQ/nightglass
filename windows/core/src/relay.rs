@@ -385,7 +385,7 @@ const STAMP_WITHIN: usize = 16 * 1024;
 
 /// The time stamp of the first PES packet in the first bytes of an MPEG-TS segment, in microseconds.
 fn first_pts(ts: &[u8]) -> Option<i64> {
-    for packet in ts.chunks_exact(188).take_while(|p| p[0] == 0x47) {
+    for packet in ts.as_chunks::<188>().0.iter().take_while(|p| p[0] == 0x47) {
         if packet[1] & 0x40 == 0 {
             continue;
         }
