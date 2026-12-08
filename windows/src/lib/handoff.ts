@@ -2,7 +2,7 @@
 // and how another copy of the app finds it in its own sources. The link runs in Rust (`handoff.rs`).
 import { fold } from './lineup';
 import type { Episode, LiveItem, MovieItem, SeriesItem } from './models';
-import { findChannel, streamRef, type StreamRef } from './sync';
+import { asStreamRef, findChannel, streamRef, type StreamRef } from './sync';
 
 /** A film or an episode as another copy of the app finds it in its own sources. */
 export interface MovieRef {
@@ -123,13 +123,35 @@ export function findEpisode(ref: EpisodeRef['episode'], episodes: Episode[]): Ep
   );
 }
 
-/** The tiles' channels found in `items`; null for an empty tile or one not in these sources. */
-export function findTiles(refs: (StreamRef | null)[], items: LiveItem[]): (LiveItem | null)[] {
-  return refs.map((ref) => (ref ? (findChannel(ref, items) ?? null) : null));
+/** The channel a peer named, found in `items`; undefined for anything malformed or not in these sources. */
+export function findPeerChannel(value: unknown, items: LiveItem[]): LiveItem | undefined {
+  const ref = asStreamRef(value);
+  return ref ? findChannel(ref, items) : undefined;
 }
 
-/** Whether `value` looks like a snapshot this version reads. */
+/** The tiles' channels found in `items`; null for an empty tile or one not in these sources. */
+export function findTiles(refs: unknown, items: LiveItem[]): (LiveItem | null)[] {
+  return Array.isArray(refs) ? refs.slice(0, 4).map((ref) => findPeerChannel(ref, items) ?? null) : [];
+}
+
+/** Whether `value` is a snapshot this version reads: what a peer sends is checked before anything is played. */
 export function isSnapshot(value: unknown): value is Snapshot {
   const s = value as Snapshot | null;
-  return !!s && typeof s === 'object' && s.v === 1 && typeof s.title === 'string' && typeof s.at === 'number';
+  if (!s || typeof s !== 'object' || s.v !== 1 || typeof s.title !== 'string' || !Number.isFinite(s.at)) return false;
+  if (s.multiview !== undefined) {
+    const m = s.multiview;
+    if (!m || (m.layout !== 2 && m.layout !== 4) || !Number.isInteger(m.active) || typeof m.arrangement !== 'string' || !Array.isArray(m.tiles)) return false;
+  }
+  const main = s.main as Record<string, unknown> | undefined;
+  if (main === undefined || main.kind === 'live') return true;
+  const text = (x: unknown) => typeof x === 'string';
+  const timed = Number.isFinite(main.time) && (main.time as number) >= 0 && typeof main.paused === 'boolean';
+  if (main.kind === 'movie') return timed && text(main.provider) && text(main.id) && text(main.name);
+  if (main.kind === 'episode') {
+    const series = main.series as Record<string, unknown> | null;
+    const e = main.episode as Record<string, unknown> | null;
+    const num = (x: unknown) => x === null || Number.isInteger(x);
+    return timed && text(main.provider) && !!series && text(series.id) && text(series.name) && !!e && text(e.id) && text(e.title) && num(e.season) && num(e.number);
+  }
+  return false;
 }

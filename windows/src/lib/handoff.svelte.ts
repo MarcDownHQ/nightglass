@@ -1,14 +1,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { untrack } from 'svelte';
-import { findEpisode, findMovie, findSeries, findTiles, isSnapshot, positionNow, snapshot, type Snapshot } from './handoff';
+import { findEpisode, findMovie, findPeerChannel, findSeries, findTiles, isSnapshot, positionNow, snapshot, type Snapshot } from './handoff';
 import { ANDROID, t } from './i18n.svelte';
 import { library } from './library.svelte';
 import type { LiveItem, MovieItem, SeriesItem } from './models';
 import { player } from './player.svelte';
 import { prefs } from './prefs';
 import { store } from './store.svelte';
-import { findChannel } from './sync';
 import type { Arrangement } from './tileLayout';
 import { multiview } from './tilesState.svelte';
 
@@ -214,13 +213,13 @@ class Handoff {
       await multiview.setLayout(s.multiview.layout);
       multiview.setArrangement(s.multiview.arrangement as Arrangement);
       await Promise.all(found.map((item, i) => (item ? multiview.assign(i, item) : null)));
-      return void multiview.focus(found.indexOf(heard));
+      return void multiview.focus(Math.min(found.indexOf(heard), s.multiview.layout - 1));
     }
     const main = s.main;
     if (!main) return;
     if (multiview.open) await multiview.close();
     if (main.kind === 'live') {
-      const item = findChannel(main.channel, all.channels);
+      const item = findPeerChannel(main.channel, all.channels);
       if (!item) return missing();
       await store.tune(item);
       return void player.expand();

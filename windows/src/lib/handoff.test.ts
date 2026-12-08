@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findEpisode, findMovie, findSeries, findTiles, isSnapshot, positionNow, snapshot } from './handoff';
+import { findEpisode, findMovie, findPeerChannel, findSeries, findTiles, isSnapshot, positionNow, snapshot } from './handoff';
 import type { Channel, Episode, LiveItem, Movie, MovieItem, Series, SeriesItem, Source } from './models';
 
 const source = (provider: string): Source => ({ id: `src-${provider}`, name: provider, provider, config: {} });
@@ -93,9 +93,21 @@ describe('finding what the other device plays', () => {
     expect(findTiles(refs, items)).toEqual([items[0], null, null]);
   });
 
-  it('reads only snapshots of this version', () => {
+  it('reads only well-formed snapshots of this version', () => {
     expect(isSnapshot({ v: 1, title: 'TF1', at: 0 })).toBe(true);
     expect(isSnapshot({ v: 2, title: 'TF1', at: 0 })).toBe(false);
     expect(isSnapshot(null)).toBe(false);
+    const movie = { kind: 'movie', provider: 'xtream', id: '7', name: 'Sintel', time: 600, paused: false };
+    expect(isSnapshot({ v: 1, title: 'Sintel', at: 0, main: movie })).toBe(true);
+    expect(isSnapshot({ v: 1, title: 'Sintel', at: 0, main: { ...movie, time: 'soon' } })).toBe(false);
+    expect(isSnapshot({ v: 1, title: 'Sintel', at: 0, main: { ...movie, kind: 'replay' } })).toBe(false);
+    expect(isSnapshot({ v: 1, title: 'TF1', at: 0, multiview: { layout: 3, arrangement: 'equal', active: 0, tiles: [] } })).toBe(false);
+  });
+
+  it('skips a malformed channel from a peer', () => {
+    const items = [live('m3u', '1', 'TF1')];
+    expect(findPeerChannel({ provider: 'm3u', channel: '1', name: 'TF1' }, items)).toBe(items[0]);
+    expect(findPeerChannel({ provider: 'm3u', channel: 1 }, items)).toBeUndefined();
+    expect(findTiles('not a list', items)).toEqual([]);
   });
 });
