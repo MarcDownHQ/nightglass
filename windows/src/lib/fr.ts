@@ -323,6 +323,8 @@ export const FR: Record<string, string> = {
   'Four channels': 'Quatre chaînes',
   'Close multi-view (Esc)': 'Fermer la multi-vue (Échap)',
   'Filter channels': 'Filtrer les chaînes',
+  'Hide the channels': 'Masquer les chaînes',
+  'Show the channels': 'Afficher les chaînes',
   'Into tile {n}': 'Dans la tuile {n}',
   'Tile {n}': 'Tuile {n}',
   'Select it, then pick a channel': 'Sélectionnez-la, puis choisissez une chaîne',
@@ -330,6 +332,9 @@ export const FR: Record<string, string> = {
   'Sound off (M)': 'Son coupé (M)',
   'Muted: click to hear it': 'Muette : cliquez pour l’entendre',
   'Empty this tile': 'Vider cette tuile',
+  'Make it the main tile': 'En faire la tuile principale',
+  'Swap with another tile': 'Échanger avec une autre tuile',
+  'Click another tile to swap (Esc to cancel)': 'Cliquez sur une autre tuile pour échanger (Échap pour annuler)',
   'Stream failed': 'Flux en échec',
 
   // Errors (errors.ts)

@@ -7,7 +7,7 @@ import type { LiveItem } from './models';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
-import type { Arrangement } from './tileLayout';
+import { decodedHeight, type Arrangement } from './tileLayout';
 import type { Track } from './tracks';
 import type { HoleRect } from './video.svelte';
 
@@ -18,6 +18,8 @@ export interface Tile {
   tracks: Track[];
   /** A subtitle track was picked by hand for this channel: the captions preference no longer overrides mpv. */
   subtitleChosen: boolean;
+  /** The height its protected channel is decoded at; null for a stream mpv reads as it comes. */
+  decoded: number | null;
 }
 
 type TileEvent = { tile: number } & (
@@ -27,7 +29,9 @@ type TileEvent = { tile: number } & (
   | { event: string }
 );
 
-const empty = (): Tile => ({ item: null, loading: false, error: null, tracks: [], subtitleChosen: false });
+const empty = (): Tile => ({ item: null, loading: false, error: null, tracks: [], subtitleChosen: false, decoded: null });
+
+const DECODED = 'nightglass-cdm://';
 
 /**
  * Two or four channels at once, each in its own mpv instance (Rust `tiles`). The main player stops
@@ -37,7 +41,10 @@ class MultiView {
   open = $state(false);
   layout = $state<2 | 4>(prefs.json<2 | 4>('multiviewLayout', 4));
   arrangement = $state<Arrangement>(prefs.json<Arrangement>('multiviewArrangement', 'equal'));
+  /** Indexed like the mpv instances, whatever their place in the grid. */
   tiles = $state<Tile[]>([empty(), empty(), empty(), empty()]);
+  /** The tile at each place of the grid. */
+  slots = $state([0, 1, 2, 3]);
   active = $state(0);
   /** Where each tile's video goes, in CSS pixels: holes in the page's backdrop. */
   rects = $state<(HoleRect | null)[]>([null, null, null, null]);
@@ -61,32 +68,57 @@ class MultiView {
     });
   }
 
+  /** The channels on screen when multi-view last closed, back in their tiles when it opens again. */
+  private kept: { items: (LiveItem | null)[]; slots: number[]; active: number } | null = null;
+
   async show(item?: LiveItem) {
     if (!this.open) {
-      // The channel on screen carries on in the first tile.
       const playing = player.current?.live ? player.current.item : undefined;
       player.stop();
       await invoke('tiles_mode', { on: true });
       this.open = true;
-      if (playing) this.add(playing);
-      if (item?.id === playing?.id) return;
+      this.restore();
+      // The channel on screen carries on in a tile.
+      if (playing && !this.has(playing)) this.add(playing);
     }
-    if (item) this.add(item);
+    if (item && !this.has(item)) this.add(item);
+  }
+
+  private has(item: LiveItem) {
+    return this.shown.some((i) => this.tiles[i].item?.id === item.id);
+  }
+
+  private restore() {
+    const kept = this.kept;
+    this.kept = null;
+    if (!kept) return;
+    this.slots = kept.slots;
+    kept.items.forEach((item, i) => item && void this.assign(i, item));
+    this.active = kept.active;
   }
 
   async close() {
+    this.kept = this.tiles.some((t) => t.item)
+      ? { items: this.tiles.map((t) => $state.snapshot(t.item) as LiveItem | null), slots: [...this.slots], active: this.active }
+      : null;
     this.open = false;
     this.tiles = [empty(), empty(), empty(), empty()];
+    this.slots = [0, 1, 2, 3];
     this.rects = [null, null, null, null];
     this.pending.clear();
     await invoke('tile_close', { index: null });
     await invoke('tiles_mode', { on: false });
   }
 
+  /** The tiles on screen, in the grid's order. */
+  get shown() {
+    return this.slots.slice(0, this.layout);
+  }
+
   /** Into the first empty tile, or the active one when all are taken. */
   add(item: LiveItem) {
-    const free = this.tiles.slice(0, this.layout).findIndex((t) => !t.item);
-    void this.assign(free >= 0 ? free : this.active, item);
+    const free = this.shown.find((i) => !this.tiles[i].item);
+    void this.assign(free ?? this.active, item);
   }
 
   /** Tiles with a channel whose window is not playing yet: waiting for the tile to be laid out. */
@@ -109,6 +141,8 @@ class MultiView {
       const options = [`sid=${initialSid(prefs)}`, prefs.lang ? `slang=${prefs.lang}` : ''].filter(Boolean).join(',');
       await invoke('tile_play', { index, load: { url: p.url, headers: p.headers ?? {}, options }, rect, muted: this.silent(index) });
       await invoke('tile_set', { index, name: 'volume', value: String(library.volume) });
+      const t = this.tiles[index];
+      if (t.item === item) t.decoded = p.url.startsWith(DECODED) ? decodedHeight(rect[3]) : null;
     } catch (e) {
       this.tiles[index] = { ...empty(), item, error: errorText(e) };
     }
@@ -170,8 +204,15 @@ class MultiView {
     this.layout = layout;
     prefs.setJson('multiviewLayout', layout);
     // Tiles that no longer fit stop.
-    for (let i = layout; i < 4; i++) if (this.tiles[i].item) await this.clear(i);
-    if (this.active >= layout) await this.focus(0);
+    for (const i of this.slots.slice(layout)) if (this.tiles[i].item) await this.clear(i);
+    if (!this.shown.includes(this.active)) await this.focus(this.slots[0]);
+  }
+
+  /** Two places of the grid trade tiles: their channels play on, their windows move. */
+  swap(a: number, b: number) {
+    const slots = [...this.slots];
+    [slots[a], slots[b]] = [slots[b], slots[a]];
+    this.slots = slots;
   }
 
   setArrangement(arrangement: Arrangement) {
@@ -185,7 +226,30 @@ class MultiView {
     const physical = this.physical(index);
     if (!physical || !this.tiles[index].item) return;
     if (this.pending.has(index)) void this.start(index);
-    else void invoke('tile_rect', { index, rect: physical });
+    else {
+      void invoke('tile_rect', { index, rect: physical });
+      const decoded = this.tiles[index].decoded;
+      if (decoded !== null && decodedHeight(physical[3]) !== decoded) this.reopen(index);
+    }
+  }
+
+  private reopening = new Map<number, ReturnType<typeof setTimeout>>();
+
+  /** A protected channel opens again at the height its tile's new size wants, once the tile stops changing. */
+  private reopen(index: number) {
+    clearTimeout(this.reopening.get(index));
+    this.reopening.set(
+      index,
+      setTimeout(() => {
+        this.reopening.delete(index);
+        const t = this.tiles[index];
+        const rect = this.physical(index);
+        if (!this.open || !t.item || t.loading || t.decoded === null || !rect || decodedHeight(rect[3]) === t.decoded) return;
+        t.loading = true;
+        this.pending.add(index);
+        void this.start(index);
+      }, 800),
+    );
   }
 
   private physical(index: number): [number, number, number, number] | null {

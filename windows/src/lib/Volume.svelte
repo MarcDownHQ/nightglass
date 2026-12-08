@@ -3,12 +3,18 @@
   import { library } from './library.svelte';
   import { player } from './player.svelte';
 
+  /** Called once the volume or mute changed, for players other than the main one. */
+  let { onchange }: { onchange?: () => void } = $props();
+
   /** Mute button and slider; the wheel over the picture and +/−/M do the same. */
   const icon = $derived(library.muted || library.volume === 0 ? '' : library.volume < 34 ? '' : library.volume < 67 ? '' : '');
 </script>
 
 <div class="volume">
-  <button class="icon" onclick={() => player.toggleMute()} title={library.muted ? t('Unmute (M)') : t('Mute (M)')}>{icon}</button>
+  <button class="icon" onclick={() => {
+      player.toggleMute();
+      onchange?.();
+    }} title={library.muted ? t('Unmute (M)') : t('Mute (M)')}>{icon}</button>
   <input
     type="range"
     min="0"
@@ -17,7 +23,10 @@
     value={library.muted ? 0 : library.volume}
     aria-label={t('Volume')}
     title="Volume {library.volume}% (+/−)"
-    oninput={(e) => player.setVolume(Number(e.currentTarget.value))}
+    oninput={(e) => {
+      player.setVolume(Number(e.currentTarget.value));
+      onchange?.();
+    }}
   />
 </div>
 
