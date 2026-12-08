@@ -1,0 +1,119 @@
+//! The messages on a sync channel, as JSON. Their version is the app offer (`nightglass-sync-v1`):
+//! a change that an older peer would misread needs a new offer.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// The id of the host's main player, the one with the sound.
+pub const MAIN: &str = "main";
+
+/// One picture the host shows. Times are milliseconds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct View {
+    /// Stable while the view exists: `MAIN` for the main player.
+    pub id: String,
+    /// What opens the same channel in another copy of the app; null when the view plays no live channel.
+    pub stream: Option<Value>,
+    /// The picture on screen, on the broadcaster's clock (ms since the epoch); null when the stream has none.
+    pub position: Option<i64>,
+    pub paused: bool,
+}
+
+/// What the host shows, as the followers need it. A follower syncs the views it can show and skips
+/// the others: version 1 shows only the main one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HostState {
+    pub views: Vec<View>,
+    /// The view with the sound.
+    pub main: Option<String>,
+    /// The host's clock when the positions were on screen.
+    pub at: i64,
+}
+
+impl HostState {
+    #[must_use]
+    pub fn view(&self, id: &str) -> Option<&View> {
+        self.views.iter().find(|v| v.id == id)
+    }
+
+    #[must_use]
+    pub fn main_view(&self) -> Option<&View> {
+        self.view(self.main.as_deref()?)
+    }
+
+    /// Where `view` is at `host_now` on the host's clock.
+    #[must_use]
+    pub fn position_at(&self, view: &View, host_now: i64) -> Option<i64> {
+        let position = view.position?;
+        Some(if view.paused { position } else { position + (host_now - self.at) })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Message {
+    /// Host to follower, every second and at once on a pause, a jump or another channel.
+    State(HostState),
+    /// Follower to host: `sent` on the follower's clock.
+    Ping { id: u32, sent: i64 },
+    /// Host to follower: `host` is the host's clock when it answered.
+    Pong { id: u32, sent: i64, host: i64 },
+}
+
+impl Message {
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        serde_json::to_vec(self).unwrap_or_default()
+    }
+
+    /// None for a message this version does not know: a newer peer's, skipped.
+    #[must_use]
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        serde_json::from_slice(bytes).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn messages_are_tagged_json() {
+        let view = View { id: MAIN.into(), stream: Some(json!({"name": "TF1"})), position: Some(5_000), paused: false };
+        let state = Message::State(HostState { views: vec![view], main: Some(MAIN.into()), at: 42 });
+        assert_eq!(
+            serde_json::to_value(&state).unwrap(),
+            json!({"type": "state", "views": [{"id": "main", "stream": {"name": "TF1"}, "position": 5000, "paused": false}], "main": "main", "at": 42})
+        );
+        assert_eq!(Message::decode(&state.encode()), Some(state));
+        let pong = Message::Pong { id: 3, sent: 10, host: 20 };
+        assert_eq!(serde_json::to_value(&pong).unwrap(), json!({"type": "pong", "id": 3, "sent": 10, "host": 20}));
+        assert_eq!(Message::decode(br#"{"type":"ping","id":1,"sent":7}"#), Some(Message::Ping { id: 1, sent: 7 }));
+    }
+
+    #[test]
+    fn an_unknown_message_is_skipped() {
+        assert_eq!(Message::decode(br#"{"type":"chat","text":"hi"}"#), None);
+        assert_eq!(Message::decode(b"not json"), None);
+    }
+
+    #[test]
+    fn a_newer_host_s_fields_and_views_are_read_past() {
+        let bytes = br#"{"type":"state","views":[{"id":"tile-1","stream":null,"position":null,"paused":false,"volume":0},{"id":"main","stream":null,"position":7,"paused":true}],"main":"main","layout":"grid","at":1}"#;
+        let Some(Message::State(state)) = Message::decode(bytes) else { panic!("not a state") };
+        assert_eq!(state.main_view().map(|v| v.position), Some(Some(7)));
+        assert!(state.view("tile-1").is_some());
+        assert_eq!(HostState { main: None, ..state }.main_view(), None);
+    }
+
+    #[test]
+    fn the_position_runs_on_while_playing_and_stays_while_paused() {
+        let playing = View { id: MAIN.into(), stream: None, position: Some(1_000), paused: false };
+        let state = HostState { views: vec![], main: None, at: 100 };
+        assert_eq!(state.position_at(&playing, 600), Some(1_500));
+        let paused = View { paused: true, ..playing.clone() };
+        assert_eq!(state.position_at(&paused, 600), Some(1_000));
+        assert_eq!(state.position_at(&View { position: None, ..playing }, 600), None);
+    }
+}
