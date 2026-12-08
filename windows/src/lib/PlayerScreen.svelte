@@ -18,6 +18,7 @@
   import type { LiveItem } from './models';
   import { friendly } from './errors';
   import { chapterAt } from './chapters';
+  import { sync } from './sync.svelte';
 
   /** Fullscreen playback: the picture, with bars that fade when the pointer rests. */
   let idle = $state(false);
@@ -263,6 +264,10 @@
             <button class="pill" class:recording={player.recording} onclick={() => player.toggleRecording()} title={player.recording ? t('Stop recording (R)') : t('Record to Videos\\Nightglass (R)')}>
               <span class="dot"></span>{player.recording ? t('Stop recording') : t('Record')}
             </button>
+          {/if}
+          {#if player.current?.live && !sync.status}
+            <button class="pill" onclick={() => sync.host()} title={t('Watch together: a code for others to follow this channel (Y)')}>{t('Sync')}<kbd>Y</kbd></button>
+            <button class="pill" onclick={() => (sync.joinOpen = true)} title={t('Follow someone else with their code (J)')}>{t('Join')}<kbd>J</kbd></button>
           {/if}
           <button class="pill" class:on={drawer} aria-expanded={drawer} onclick={() => (drawer = !drawer)}><span class="icon">&#xE8FD;</span>{t('Channels')}</button>
         </div>

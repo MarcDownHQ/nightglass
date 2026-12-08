@@ -78,6 +78,8 @@ class Player {
   private stallTimer: ReturnType<typeof setTimeout> | undefined;
   private onOnline: (() => void) | null = null;
   private wasFullscreen = false;
+  /** Called when the user pauses or moves the picture (not when the app does). */
+  onUser: (() => void) | null = null;
 
   constructor() {
     void listen<MpvEvent>('mpv', ({ payload }) => this.handle(payload));
@@ -265,12 +267,14 @@ class Player {
   }
 
   togglePause() {
+    this.onUser?.();
     if (this.current) void invoke('mpv_command', { args: ['cycle', 'pause'] });
   }
 
   /** Films: anywhere. Live TV: within what the cache holds, never past the live edge. */
   seek(by: number) {
     if (!this.current) return;
+    this.onUser?.();
     // Without `exact`, mpv lands on the next keyframe, which can be 10 s further.
     if (!this.current.live) void invoke('mpv_command', { args: ['seek', String(by), 'relative+exact'] });
     else if (by < 0 || this.behind > 0) {
@@ -283,6 +287,7 @@ class Player {
 
   /** Back to the live edge after a pause or a rewind. */
   goLive() {
+    this.onUser?.();
     if (this.current?.live && this.behind > 0) {
       void invoke('mpv_command', { args: ['seek', String(this.cacheTime - this.edgeLag), 'absolute'] });
     }
@@ -337,6 +342,7 @@ class Player {
 
   /** Films: anywhere. Live TV: within the cache; near the live edge is back to live. */
   seekTo(seconds: number) {
+    this.onUser?.();
     if (this.current?.live) {
       if (seconds >= this.liveEdge - 3) return this.goLive();
       seconds = Math.max(seconds, this.cacheStart);
