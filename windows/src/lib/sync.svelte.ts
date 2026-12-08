@@ -91,7 +91,6 @@ class Sync {
     this.opened = { id: item.id, ref };
     await store.tune(item);
     this.report();
-    void player.expand();
   }
 
   private userActed() {
