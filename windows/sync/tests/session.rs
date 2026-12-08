@@ -182,6 +182,15 @@ async fn a_follower_on_another_channel_waits() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_code_nobody_waits_on_gives_up() {
+    let server = MailboxServer::start().await;
+    let started = Instant::now();
+    let joined = Session::join_within(local(&server), "1234567-guitar-revenge", Duration::from_millis(500), Fake::at(0), |_| {}).await;
+    assert!(matches!(joined, Err(JoinError::NoHost)));
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_wrong_guess_retires_the_code_and_a_new_one_lets_followers_in() {
     let server = MailboxServer::start().await;
     let host = Session::host(local(&server), |_| {});

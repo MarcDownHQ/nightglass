@@ -4546,6 +4546,7 @@ dependencies = [
  "tauri-plugin-log",
  "tauri-plugin-notification",
  "tauri-plugin-updater",
+ "tokio",
  "url",
  "windows-sys 0.61.2",
 ]

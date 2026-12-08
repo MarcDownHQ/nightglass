@@ -24,6 +24,7 @@ tauri-plugin-log = "2"
 nightglass-core = { version = "0.1.0", path = "../core" }
 nightglass-plugin-host = { version = "0.1.0", path = "../plugin-host" }
 nightglass-sync = { version = "0.1.0", path = "../sync" }
+tokio = { version = "1.54.1", features = ["macros", "sync"] }
 url = { version = "2.5.8", features = ["serde"] }
 tauri-plugin-notification = "2"
 tauri-plugin-dialog = "2"

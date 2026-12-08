@@ -19,6 +19,8 @@ const WORDS: usize = 2;
 const STATE_EVERY: Duration = Duration::from_secs(1);
 const PING_EVERY: Duration = Duration::from_secs(2);
 const ACCEPT_AGAIN: Duration = Duration::from_secs(2);
+/// How long a follower waits for a host on the code it typed: an expired code has none.
+pub const JOIN_WAIT: Duration = Duration::from_secs(30);
 
 /// The public wormhole mailbox for pairing, then iroh (direct, or n0's relays).
 #[must_use]
@@ -100,6 +102,8 @@ pub enum JoinError {
     NotACode,
     #[error("Wrong code.")]
     WrongCode,
+    #[error("Nobody is waiting with this code.")]
+    NoHost,
     #[error("This code is not for stream sync.")]
     OtherApp,
     #[error("Could not connect: {0}")]
@@ -197,8 +201,20 @@ impl Session {
         player: impl Player,
         on_status: impl Fn(&Status) + Send + std::marker::Sync + 'static,
     ) -> Result<Self, JoinError> {
+        Self::join_within(settings, code, JOIN_WAIT, player, on_status).await
+    }
+
+    /// `join`, giving up after `wait` without a host.
+    pub async fn join_within(
+        settings: Settings,
+        code: &str,
+        wait: Duration,
+        player: impl Player,
+        on_status: impl Fn(&Status) + Send + std::marker::Sync + 'static,
+    ) -> Result<Self, JoinError> {
         let code = parse_code(code)?;
-        let channel = wyrmyon_link::join(&settings, code).await.map_err(|e| match e {
+        let joined = tokio::time::timeout(wait, wyrmyon_link::join(&settings, code)).await.map_err(|_| JoinError::NoHost)?;
+        let channel = joined.map_err(|e| match e {
             e if guessed(&e) => JoinError::WrongCode,
             Error::OtherApp(_) | Error::Refused(_) => JoinError::OtherApp,
             e => JoinError::Network(e.to_string()),
