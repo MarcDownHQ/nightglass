@@ -619,6 +619,69 @@ mod tests {
         assert_eq!(get(local.join("7.ts").unwrap().as_str(), None).await.0, 404);
     }
 
+    /// The start of an MPEG-TS segment: a PAT, then a video PES stamped `pts` (90 kHz) behind an adaptation field.
+    fn transport_stream(pts: u64) -> Vec<u8> {
+        let mut pat = vec![0x47, 0x40, 0x00, 0x10, 0x00, 0x00, 0xb0, 0x0d];
+        pat.resize(188, 0xff);
+        let stamp = [0x21 | ((pts >> 29) & 0x0e) as u8, (pts >> 22) as u8, 0x01 | ((pts >> 14) & 0xfe) as u8, (pts >> 7) as u8, 0x01 | ((pts << 1) & 0xfe) as u8];
+        let mut pes = vec![0x47, 0x41, 0x00, 0x30, 0x07, 0x50, 0, 0, 0, 0, 0, 0, 0x00, 0x00, 0x01, 0xe0, 0x00, 0x00, 0x80, 0x80, 0x05];
+        pes.extend_from_slice(&stamp);
+        pes.resize(188, 0xaa);
+        [pat, pes].concat()
+    }
+
+    #[test]
+    fn the_first_time_stamp_of_a_transport_stream() {
+        assert_eq!(first_pts(&transport_stream(3_198_904_200)), Some(35_543_380_000));
+        assert_eq!(first_pts(&transport_stream(0x1_ffff_fff7)), Some(0x1_ffff_fff7 * 100 / 9));
+        assert_eq!(first_pts(&transport_stream(90_000)[..188]), None, "no PES in the first packets");
+        assert_eq!(first_pts(b"#EXTM3U\n"), None);
+    }
+
+    #[test]
+    fn only_a_segment_read_from_its_start_sets_the_clock() {
+        assert!(from_start(None));
+        assert!(from_start(Some("bytes=0-")));
+        assert!(!from_start(Some("bytes=100-")));
+    }
+
+    #[tokio::test]
+    async fn a_dated_live_stream_gets_the_broadcaster_s_clock() {
+        let server = MockServer::start().await;
+        let media = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-PROGRAM-DATE-TIME:2026-12-08T20:00:00.000Z\n#EXTINF:5.005,\na.ts\n#EXTINF:5.005,\nb.ts\n";
+        Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(media, "application/vnd.apple.mpegurl")).mount(&server).await;
+        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(transport_stream(3_198_904_200), "video/mp2t")).mount(&server).await;
+
+        let (relay, local) = open(&server, "/live/index.m3u8", Relay::default()).await;
+        let clock = relay.new_load(local.as_str()).unwrap();
+        let (_, _, playlist) = get(local.as_str(), None).await;
+        assert_eq!(clock.wall_ms(35_543.38), None, "no segment fetched yet");
+        let (status, _, _) = get(&addresses(&playlist)[1], None).await;
+        assert_eq!(status, 200);
+        assert_eq!(clock.wall_ms(35_543.38), Some(1_796_760_005_005), "b.ts was shown 5.005 s after a.ts");
+        assert_eq!(clock.wall_ms(35_553.38), Some(1_796_760_015_005));
+        assert_eq!(clock.pts(1_796_760_015_005), Some(35_553.38));
+
+        let edl = format!("edl://!no_clip;%{}%{local}", local.as_str().len());
+        let next = relay.new_load(&edl).unwrap();
+        assert_eq!(next.wall_ms(0.0), None, "a new load waits for its own first segment");
+        get(&addresses(&playlist)[1], None).await;
+        assert_eq!(next.wall_ms(35_543.38), Some(1_796_760_005_005));
+        assert!(relay.new_load("http://cdn.test/live/index.m3u8").is_none());
+    }
+
+    #[tokio::test]
+    async fn an_undated_stream_has_no_clock() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw("#EXTM3U\n#EXTINF:5,\na.ts\n", "application/vnd.apple.mpegurl")).mount(&server).await;
+        Mock::given(path("/live/a.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(transport_stream(90_000), "video/mp2t")).mount(&server).await;
+        let (relay, local) = open(&server, "/live/index.m3u8", Relay::default()).await;
+        let clock = relay.new_load(local.as_str()).unwrap();
+        let (_, _, playlist) = get(local.as_str(), None).await;
+        get(&addresses(&playlist)[0], None).await;
+        assert_eq!(clock.wall_ms(1.0), None);
+    }
+
     #[test]
     fn extensions_survive_only_when_plain() {
         let session = Session {
