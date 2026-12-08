@@ -4,8 +4,6 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
-## [0.9.0] - 2026-12-08
-
 ### Added
 
 - Watch together: in the player, on a live channel, Sync (`Y`) shows a two-word code; others type it in Join (`J`)
@@ -13,6 +11,11 @@ What changed for people using Nightglass. A release's section becomes its notes 
   public magic-wormhole server, then each viewer talks to the host directly (iroh). Works on live HLS streams that
   carry program dates; only the main player is shared, not multi-view. Viewers need the same channel from the same
   kind of source; when the host's feed falls back to another, viewers follow it.
+
+## [0.9.0] - 2026-12-08
+
+### Added
+
 - Linux: an AppImage, which carries mpv's library and runs on any recent distribution (glibc 2.39, as on
   Ubuntu 24.04, or later). Installed copies update themselves like the other packages.
 - Linux: an Arch package (`.pkg.tar.zst`, signed with the release key), installed and updated with
