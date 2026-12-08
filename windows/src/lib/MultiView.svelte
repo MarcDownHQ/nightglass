@@ -14,6 +14,7 @@
   import SubtitleMenu from './SubtitleMenu.svelte';
   import { displayName, neon } from './theme';
   import VirtualList from './VirtualList.svelte';
+  import Volume from './Volume.svelte';
 
   /** Two or four channels side by side: pick a tile, then a channel on the left. */
   let filter = $state('');
@@ -118,6 +119,8 @@
       <div class="tools">
         <button class:on={multiview.arrangement === 'equal'} onclick={() => multiview.setArrangement('equal')} title={t('All tiles the same size')}>{t('Equal')}</button>
         <button class:on={multiview.arrangement === 'main'} onclick={() => multiview.setArrangement('main')} title={t('Tile 1 large, the others beside it')}>{t('Main')}</button>
+        <span class="spacer"></span>
+        <Volume onchange={() => multiview.applySound()} />
       </div>
       <input class="filter" placeholder={t('Filter channels')} bind:value={filter} spellcheck="false" />
       <HudPanel caption={t('Into tile {n}', { n: multiview.slots.indexOf(multiview.active) + 1 })} trailing={String(list.length)} class="channels">
