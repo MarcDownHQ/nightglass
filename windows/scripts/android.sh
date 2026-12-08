@@ -49,17 +49,23 @@ echo "ok: JDK $JAVA_HOME, SDK $ANDROID_HOME, NDK $NDK_HOME"
 
 rustup target add "$triple" >/dev/null
 [ -d node_modules ] || npm ci
-# Release build (stripped, ~60 MB instead of ~350 MB), signed with the debug key so that it installs: not for a store.
+# Release build (stripped, ~60 MB instead of ~350 MB). Signed with the release key when NIGHTGLASS_ANDROID_KEYSTORE (a PKCS12
+# file, alias nightglass) and NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD are set, otherwise with the debug key: an APK only replaces
+# an installed one signed with the same key.
 npm run tauri android build -- --target "$abi" --apk
 unsigned=$(ls src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk | head -1)
-key=$HOME/.android/debug.keystore
-if [ ! -f "$key" ]; then
-  mkdir -p "$HOME/.android"
-  keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+if [ -n "${NIGHTGLASS_ANDROID_KEYSTORE:-}" ]; then
+  key=$NIGHTGLASS_ANDROID_KEYSTORE alias=nightglass pass=pass:${NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD:?}
+else
+  key=$HOME/.android/debug.keystore alias=androiddebugkey pass=pass:android
+  if [ ! -f "$key" ]; then
+    mkdir -p "$HOME/.android"
+    keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+  fi
 fi
 apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort | tail -1)
 mkdir -p apk
-"$apksigner" sign --ks "$key" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "apk/nightglass-$abi.apk" "$unsigned"
+"$apksigner" sign --ks "$key" --ks-pass "$pass" --key-pass "$pass" --ks-key-alias "$alias" --out "apk/nightglass-$abi.apk" "$unsigned"
 echo "built: apk/nightglass-$abi.apk"
 if [ "$cmd" = install ]; then
   adb devices

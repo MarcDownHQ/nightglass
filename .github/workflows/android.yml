@@ -1,5 +1,7 @@
 # Builds the Android TV app (32-bit and 64-bit APKs) and attaches them to the build. A `v*` tag also adds them to the draft
-# release, which release.yml creates. The APKs are signed with the debug key: they install on any box, they are not for a store.
+# release, which release.yml creates. The APKs are signed with the release key (the ANDROID_KEYSTORE secret, whose
+# certificate RELEASE_CERT pins), so that each version installs over the last; without the secret, as on a fork's pull
+# request, with a throwaway debug key, which a tag refuses.
 name: Android
 
 on:
@@ -13,6 +15,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  RELEASE_CERT: a77610e3164bf246c9487257175d712f0d60353e6c6273ff8e121d49160a3717
 
 jobs:
   build:
@@ -45,7 +50,27 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
-      - run: sh scripts/android.sh build ${{ matrix.abi }}
+      - name: Release key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            if [ "$GITHUB_REF_TYPE" = tag ]; then echo "::error::a release needs the ANDROID_KEYSTORE secret"; exit 1; fi
+            echo "No release key here: the APK is signed with a debug key"; exit 0
+          fi
+          (umask 077 && printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.p12")
+          echo "NIGHTGLASS_ANDROID_KEYSTORE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+      - name: Build
+        env:
+          NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: sh scripts/android.sh build ${{ matrix.abi }}
+      - name: Signed with the release key
+        if: env.NIGHTGLASS_ANDROID_KEYSTORE != ''
+        run: |
+          rm -f "$NIGHTGLASS_ANDROID_KEYSTORE"
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort | tail -1)
+          "$apksigner" verify --print-certs "apk/nightglass-${{ matrix.abi }}.apk" | tee certs.txt
+          [ "$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | sort -u)" = "$RELEASE_CERT" ]
       - uses: actions/upload-artifact@v7
         with:
           name: nightglass-android-${{ matrix.abi }}

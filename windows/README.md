@@ -67,7 +67,7 @@ Pour se connecter à la box : Options pour les développeurs → Débogage USB o
 
 Pour qu'une compilation locale arrive avec un compte Xtream déjà rempli dans « Ajouter une source » (il ne reste qu'à appuyer sur Connecter), mettre `VITE_XTREAM_SERVER`, `VITE_XTREAM_USERNAME`, `VITE_XTREAM_PASSWORD` (et `VITE_XTREAM_NAME`) dans `windows/.env.local`, que git ignore.
 
-L'APK est signé avec la clé de debug (`~/.android/debug.keystore`, créée si besoin) : il s'installe partout mais n'est pas fait pour un store. Les APK de chaque version sont aussi sur la page des releases (workflow `android.yml`).
+L'APK est signé avec la clé de release quand `NIGHTGLASS_ANDROID_KEYSTORE` (un PKCS12, alias `nightglass`) et `NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD` sont définies, sinon avec la clé de debug (`~/.android/debug.keystore`, créée si besoin). Android ne remplace un APK installé que par un APK signé avec la même clé : une version de la page des releases ne s'installe pas par-dessus une build locale signée en debug, il faut d'abord désinstaller. Les APK de chaque version sont aussi sur la page des releases (workflow `android.yml`).
 
 ### Catalogue réduit
 
