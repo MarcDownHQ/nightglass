@@ -180,7 +180,7 @@ npm run fetch-libmpv:mac   # libmpv et ses bibliothèques, LGPL (media-kit/libmp
 npm run tauri dev
 ```
 
-`npm run tauri build -- --target universal-apple-darwin` (après `rustup target add x86_64-apple-darwin`) produit `Nightglass.app` et le `.dmg` dans `target/universal-apple-darwin/release/bundle/`. L'app est signée ad hoc, sans hardened runtime (qui refuserait de charger libmpv signé ad hoc) : sans identité Developer ID ni notarisation, macOS demande au premier lancement de l'autoriser dans Réglages Système → Confidentialité et sécurité.
+`npm run tauri build -- --target universal-apple-darwin` (après `rustup target add x86_64-apple-darwin`) produit `Nightglass.app` et le `.dmg` dans `target/universal-apple-darwin/release/bundle/`. L'app est signée ad hoc, sans hardened runtime (qui refuserait de charger libmpv signé ad hoc) : sans identité Developer ID ni notarisation, macOS demande au premier lancement de l'autoriser dans Réglages Système → Confidentialité et sécurité. Le workflow signe et notarise dès que les secrets Apple existent (voir [Signature de code](#signature-de-code)).
 
 ### Linux
 
@@ -222,7 +222,13 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-L'exe n'est pas signé : Windows affiche l'avertissement SmartScreen à l'installation tant qu'il n'est pas signé avec un certificat de signature de code.
+### Signature de code
+
+La signature macOS est payante et s'active seule dès que ses secrets existent ; sans eux, l'app reste signée ad hoc.
+
+Apple Developer Program : le certificat « Developer ID Application » exporté en `.p12`, en base64 dans `MACOS_CERTIFICATE_P12`, son mot de passe dans `MACOS_CERTIFICATE_PASSWORD`. L'app est alors signée avec, sous hardened runtime ([`Entitlements.plist`](src-tauri/Entitlements.plist) laisse l'aide CDM charger la bibliothèque Widevine de Google). Avec en plus une clé d'API App Store Connect (rôle Developer) : le `.p8` en base64 dans `APPLE_API_KEY_P8`, son identifiant dans `APPLE_API_KEY_ID`, l'émetteur dans `APPLE_API_ISSUER_ID`, l'app et le `.dmg` sont notarisés et agrafés, et les notes de release ne parlent plus de l'autorisation au premier lancement. La vérification d'installation contrôle alors `spctl` et l'agrafe.
+
+L'exe Windows n'est pas signé : Windows affiche l'avertissement SmartScreen à l'installation.
 
 ### Faux positif Defender, à faire à chaque version
 
