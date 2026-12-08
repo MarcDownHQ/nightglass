@@ -271,7 +271,11 @@ impl Session {
     /// Every address the playlist names, made to come back through the relay.
     fn rewrite(&self, playlist: &str, base: &Url, port: u16, token: &str) -> String {
         let listing = playlist.contains("#EXT-X-PROGRAM-DATE-TIME:").then(|| pull_hls::listing(playlist, base));
-        let dates: HashMap<&Url, i64> = listing.as_ref().map(|l| pull_hls::dates(l).into_iter().collect()).unwrap_or_default();
+        let mut dates: HashMap<&Url, i64> = HashMap::new();
+        // Byte ranges of one file share its address: only the first starts the file, where the clock is read.
+        for (url, date) in listing.as_ref().map(|l| pull_hls::dates(l)).unwrap_or_default() {
+            dates.entry(url).or_insert(date);
+        }
         let mut out = String::with_capacity(playlist.len() * 2);
         for line in playlist.lines() {
             let line = line.trim_end_matches('\r');
@@ -680,6 +684,24 @@ mod tests {
         let (_, _, playlist) = get(local.as_str(), None).await;
         get(&addresses(&playlist)[0], None).await;
         assert_eq!(clock.wall_ms(1.0), None);
+    }
+
+    #[test]
+    fn byte_ranges_of_one_file_keep_the_date_of_its_start() {
+        let session = Session {
+            provider: provider(),
+            config: Config::new(),
+            headers: Vec::new(),
+            relay: Relay::default(),
+            urls: Mutex::default(),
+            used: Mutex::new(Instant::now()),
+            protected: None,
+            dates: Mutex::default(),
+            clock: Mutex::default(),
+        };
+        let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-PROGRAM-DATE-TIME:1970-01-01T00:01:00Z\n#EXTINF:6,\n#EXT-X-BYTERANGE:1000@0\nall.ts\n#EXTINF:6,\n#EXT-X-BYTERANGE:1000@1000\nall.ts\n";
+        session.rewrite(playlist, &Url::parse("http://x.test/live/index.m3u8").unwrap(), 1, "t");
+        assert_eq!(lock(&session.dates).values().copied().collect::<Vec<_>>(), [60_000_000]);
     }
 
     #[test]
