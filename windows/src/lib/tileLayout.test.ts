@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tileGrid } from './tileLayout';
+import { decodedHeight, tileGrid } from './tileLayout';
 
 const wide = { width: 1500, height: 900 };
 const tall = { width: 800, height: 1300 };
@@ -64,5 +64,14 @@ describe('multi-view layout', () => {
       { column: '2', row: '2' },
       { column: '3', row: '2' },
     ]);
+  });
+});
+
+describe('decoded height', () => {
+  it('decodes a protected channel at 540p up to 540 pixels high, 720p above, like the core', () => {
+    expect(decodedHeight(400)).toBe(540);
+    expect(decodedHeight(540)).toBe(540);
+    expect(decodedHeight(700)).toBe(720);
+    expect(decodedHeight(2000)).toBe(720);
   });
 });
