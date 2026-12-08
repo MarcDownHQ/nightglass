@@ -391,4 +391,13 @@ big.m4s
         let aes = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXT-X-MAP:URI=\"i.mp4\"\n#EXTINF:2,\na.m4s\n";
         assert!(matches!(playlist(aes, &base(), 0, &HashMap::new()), Err(DrmError::Unsupported(_))));
     }
+
+    #[test]
+    fn dates_run_on_from_the_first_program_date_time() {
+        let dated = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\na.ts\n#EXT-X-PROGRAM-DATE-TIME:1970-01-01T00:01:00Z\n#EXTINF:5.005,\nb.ts\n#EXTINF:6,\nc.ts\n";
+        let listing = listing(dated, &base());
+        let found: Vec<(&str, i64)> = dates(&listing).into_iter().map(|(url, date)| (url.path(), date)).collect();
+        assert_eq!(found, [("/live/b.ts", 60 * SECOND), ("/live/c.ts", 65_005_000)]);
+        assert!(dates(&super::listing("#EXTM3U\n#EXTINF:6,\na.ts\n", &base())).is_empty());
+    }
 }
