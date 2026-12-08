@@ -9489,7 +9489,7 @@ dependencies = [
 [[package]]
 name = "wyrmyon-link"
 version = "0.9.0"
-source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=c88a964b9d6cb24dbfcda3b761162fe4b8b70e81#c88a964b9d6cb24dbfcda3b761162fe4b8b70e81"
+source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=7f8990c2a61467aa8edf003e79fa2a6c345c724b#7f8990c2a61467aa8edf003e79fa2a6c345c724b"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
@@ -9500,7 +9500,7 @@ dependencies = [
 [[package]]
 name = "wyrmyon-testkit"
 version = "0.9.0"
-source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=c88a964b9d6cb24dbfcda3b761162fe4b8b70e81#c88a964b9d6cb24dbfcda3b761162fe4b8b70e81"
+source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=7f8990c2a61467aa8edf003e79fa2a6c345c724b#7f8990c2a61467aa8edf003e79fa2a6c345c724b"
 dependencies = [
  "futures-util",
  "iroh-relay",
@@ -9512,7 +9512,7 @@ dependencies = [
 [[package]]
 name = "wyrmyon-transport-iroh"
 version = "0.9.0"
-source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=c88a964b9d6cb24dbfcda3b761162fe4b8b70e81#c88a964b9d6cb24dbfcda3b761162fe4b8b70e81"
+source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=7f8990c2a61467aa8edf003e79fa2a6c345c724b#7f8990c2a61467aa8edf003e79fa2a6c345c724b"
 dependencies = [
  "futures-util",
  "iroh",
@@ -9530,7 +9530,7 @@ dependencies = [
 [[package]]
 name = "wyrmyon-wormhole"
 version = "0.9.0"
-source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=c88a964b9d6cb24dbfcda3b761162fe4b8b70e81#c88a964b9d6cb24dbfcda3b761162fe4b8b70e81"
+source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=7f8990c2a61467aa8edf003e79fa2a6c345c724b#7f8990c2a61467aa8edf003e79fa2a6c345c724b"
 dependencies = [
  "crypto_secretbox",
  "futures-util",

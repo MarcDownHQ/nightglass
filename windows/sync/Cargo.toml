@@ -15,9 +15,9 @@ serde_json = "1.0.154"
 log = "0.4"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
-wyrmyon-link = { git = "https://github.com/MarcDownHQ/wyrmyon", rev = "c88a964b9d6cb24dbfcda3b761162fe4b8b70e81" }
-wyrmyon-wormhole = { git = "https://github.com/MarcDownHQ/wyrmyon", rev = "c88a964b9d6cb24dbfcda3b761162fe4b8b70e81" }
+wyrmyon-link = { git = "https://github.com/MarcDownHQ/wyrmyon", rev = "7f8990c2a61467aa8edf003e79fa2a6c345c724b" }
+wyrmyon-wormhole = { git = "https://github.com/MarcDownHQ/wyrmyon", rev = "7f8990c2a61467aa8edf003e79fa2a6c345c724b" }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
-wyrmyon-testkit = { git = "https://github.com/MarcDownHQ/wyrmyon", rev = "c88a964b9d6cb24dbfcda3b761162fe4b8b70e81" }
+wyrmyon-testkit = { git = "https://github.com/MarcDownHQ/wyrmyon", rev = "7f8990c2a61467aa8edf003e79fa2a6c345c724b" }
