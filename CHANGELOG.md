@@ -12,6 +12,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
   `pacman -U`.
 - Every release has `SHA256SUMS`, signed with the release key (`nightglass-release-key.asc`, fingerprint
   `2EFE 9661 4E8C CABB BDD9 390F BB8B BD54 3600 48DB`), to check a download.
+- Multi-view: the tiles keep their channels when you leave multi-view and come back.
+- Multi-view: swap two tiles (the swap button on a tile, then the other tile), or make one the main tile in
+  the Main layout; the channels play on while they move.
+- Multi-view: the channel list folds away, and a volume slider sits beside the layouts.
 
 ### Changed
 
@@ -24,6 +28,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - macOS: the app starts on a Mac without a GPU (a virtual machine), with Apple's software renderer.
 - A gamepad only drives Nightglass while its window has the focus: playing a game with the pad no longer
   pauses, mutes or browses Nightglass in the background.
+- Multi-view: a protected channel opens again at the right quality when its tile grows or shrinks.
+- Multi-view: no bright line along the top of a tile in the Main layout's lower row.
 
 ## [0.8.0] - 2026-12-06
 
