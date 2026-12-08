@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use nightglass_sync::{Player, Session, Status};
+use nightglass_sync::{Player, Session, Status, StreamRef};
 use serde_json::Value;
 use tokio::sync::Notify;
 use tauri::{AppHandle, Emitter, Listener, Manager, State};
@@ -113,7 +113,7 @@ impl Player for AppPlayer {
 
 /// Starts hosting: a new code, and the followers that join it.
 #[tauri::command]
-pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, stream: Option<Value>) -> Result<Status, String> {
+pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, stream: Option<StreamRef>) -> Result<Status, String> {
     let session = Session::host(nightglass_sync::settings(), sync.emitter(to_page(&app)));
     session.stream(stream);
     let status = session.status();
@@ -126,7 +126,7 @@ const CANCELLED: &str = "Cancelled.";
 
 /// Joins the host of `code` (words separated by spaces or hyphens). The error is a sentence for the user.
 #[tauri::command]
-pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, stream: Option<Value>) -> Result<Status, String> {
+pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, stream: Option<StreamRef>) -> Result<Status, String> {
     sync.stop();
     let emit = sync.emitter(to_page(&app));
     let generation = sync.generation.load(Ordering::SeqCst);
@@ -158,7 +158,7 @@ pub fn sync_status(sync: State<'_, Syncing>) -> Option<Status> {
 
 /// What the main player plays: a reference the page builds and matches, null for nothing live.
 #[tauri::command]
-pub fn sync_stream(sync: State<'_, Syncing>, stream: Option<Value>) {
+pub fn sync_stream(sync: State<'_, Syncing>, stream: Option<StreamRef>) {
     if let Some(session) = sync.current() {
         session.stream(stream);
     }

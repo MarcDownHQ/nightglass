@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use nightglass_sync::{JoinError, Player, Reason, Relays, Session, Settings, State, settings};
+use nightglass_sync::{JoinError, Player, Reason, Relays, Session, Settings, State, StreamRef, settings};
 use serde_json::{Value, json};
 use wyrmyon_testkit::MailboxServer;
 
@@ -111,8 +111,12 @@ async fn until(what: &str, check: impl Fn() -> bool) {
     }
 }
 
-fn channel() -> Option<Value> {
-    Some(json!({ "provider": "m3u", "channel": "tf1", "name": "TF1" }))
+fn stream(channel: &str, name: &str) -> Option<StreamRef> {
+    Some(StreamRef { provider: "m3u".into(), channel: channel.into(), name: name.into(), epg: None })
+}
+
+fn channel() -> Option<StreamRef> {
+    stream("tf1", "TF1")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -170,7 +174,7 @@ async fn a_follower_on_another_channel_waits() {
     let host_player = Fake::at(0);
     let fake = Fake::at(-10_000);
     let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), |_| {}).await.unwrap());
-    follower.stream(Some(json!({ "provider": "m3u", "channel": "fr2", "name": "France 2" })));
+    follower.stream(stream("fr2", "France 2"));
     report(vec![(host.clone(), host_player), (follower.clone(), fake.clone())]);
     until("the host's channel known", || follower.status().stream == channel()).await;
     tokio::time::sleep(Duration::from_secs(1)).await;

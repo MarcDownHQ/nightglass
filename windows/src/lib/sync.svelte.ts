@@ -5,7 +5,7 @@ import { t } from './i18n.svelte';
 import type { LiveItem } from './models';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
-import { findChannel, sameRef, streamRef, tidyCode, type StreamRef, type SyncStatus } from './sync';
+import { asStreamRef, findChannel, sameRef, streamRef, tidyCode, type StreamRef, type SyncStatus } from './sync';
 
 /** `sync_join`'s refusal (`JoinError` in the sync crate), in the user's language. */
 function joinError(said: string): string {
@@ -89,7 +89,8 @@ class Sync {
     if (this.status) void invoke('sync_stream', { stream: this.ref(player.current?.live ? player.current.item : undefined) });
   }
 
-  private update(status: SyncStatus) {
+  private update(received: SyncStatus) {
+    const status = { ...received, stream: asStreamRef(received.stream) };
     this.status = status;
     if (status.role !== 'follower' || status.state === 'desynced' || status.state === 'ended') return;
     const host = status.stream;

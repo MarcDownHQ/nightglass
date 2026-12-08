@@ -11,7 +11,7 @@ use wyrmyon_link::{Channel, Code, Error, Host, Settings};
 use crate::clock::ClockSync;
 use crate::follow::{Action, Follower, Sync};
 use crate::local::{Local, jumped};
-use crate::protocol::{HostState, MAIN, Message, View};
+use crate::protocol::{HostState, MAIN, Message, StreamRef, View};
 
 pub const APPID: &str = "github.com/MarcDownHQ/nightglass/sync";
 pub const APP: &str = "nightglass-sync-v1";
@@ -92,7 +92,7 @@ pub struct Status {
     pub code: Option<String>,
     pub followers: usize,
     /// A follower: what the host plays, to open the same.
-    pub stream: Option<Value>,
+    pub stream: Option<StreamRef>,
     pub reason: Option<Reason>,
 }
 
@@ -126,7 +126,7 @@ fn guessed(e: &Error) -> bool {
 
 #[derive(Debug, Default)]
 struct LocalSide {
-    stream: Option<Value>,
+    stream: Option<StreamRef>,
     local: Local,
     /// Counts the pauses, jumps and channel changes: each is sent to the followers at once.
     changes: u64,
@@ -244,7 +244,7 @@ impl Session {
     }
 
     /// What the app plays now: a stream reference the page understands, None for nothing live.
-    pub fn stream(&self, stream: Option<Value>) {
+    pub fn stream(&self, stream: Option<StreamRef>) {
         self.shared.local.send_modify(|side| {
             if side.stream != stream {
                 side.stream = stream;

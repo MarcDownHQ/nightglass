@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Channel, LiveItem, Source } from './models';
-import { findChannel, sameRef, streamRef, tidyCode } from './sync';
+import { asStreamRef, findChannel, sameRef, streamRef, tidyCode } from './sync';
 
 function item(provider: string, id: string, name: string, epgId: string | null = null): LiveItem {
   const source: Source = { id: `src-${provider}`, name: provider, provider, config: {} };
@@ -28,6 +28,18 @@ describe('sameRef', () => {
     expect(sameRef(ref, { ...ref, channel: '8' })).toBe(false);
     expect(sameRef(ref, { ...ref, provider: 'xtream' })).toBe(false);
     expect(sameRef(null, null)).toBe(false);
+  });
+});
+
+describe('asStreamRef', () => {
+  it('keeps a well-formed stream and nothing else', () => {
+    const ref = { provider: 'm3u', channel: '7', name: 'France 2', epg: null };
+    expect(asStreamRef(ref)).toEqual(ref);
+    expect(asStreamRef({ provider: 'm3u', channel: '7', name: 'France 2' })).toEqual(ref);
+    expect(asStreamRef({ provider: 'm3u', channel: '7' })).toBeNull();
+    expect(asStreamRef({ provider: 'm3u', channel: 7, name: 'x' })).toBeNull();
+    expect(asStreamRef('TF1')).toBeNull();
+    expect(asStreamRef(null)).toBeNull();
   });
 });
 
