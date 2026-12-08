@@ -17,6 +17,8 @@
 
   /** Two or four channels side by side: pick a tile, then a channel on the left. */
   let filter = $state('');
+  /** The place whose tile goes where the next click lands. */
+  let swapping = $state<number | null>(null);
   let collapsed = $state(prefs.json<boolean>('multiviewSideCollapsed', false));
 
   function setCollapsed(on: boolean) {
@@ -67,14 +69,26 @@
     return () => observer.disconnect();
   });
 
-  // A tile that gets a channel changes its caption, so its video area: measure again.
+  // A tile that gets a channel changes its caption, so its video area: measure again. Same when tiles trade places.
   $effect(() => {
     void multiview.tiles.map((t) => t.item);
+    void multiview.slots.join();
     queueMicrotask(measure);
   });
 
+  function pick(place: number) {
+    if (swapping === null) void multiview.focus(multiview.slots[place]);
+    else {
+      if (swapping !== place && swapping < multiview.layout) multiview.swap(swapping, place);
+      swapping = null;
+    }
+  }
+
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !e.defaultPrevented) {
+    if (e.key === 'Escape' && !e.defaultPrevented && swapping !== null) {
+      e.preventDefault();
+      swapping = null;
+    } else if (e.key === 'Escape' && !e.defaultPrevented) {
       e.preventDefault();
       void multiview.close();
     } else if (e.altKey && /^[1-4]$/.test(e.key) && Number(e.key) <= multiview.layout) {
@@ -112,7 +126,7 @@
     </div>
   {/if}
 
-  <div class="grid" style:grid-template-columns={shape.columns} style:grid-template-rows={shape.rows} bind:this={grid}>
+  <div class="grid" class:swapping={swapping !== null} style:grid-template-columns={shape.columns} style:grid-template-rows={shape.rows} bind:this={grid}>
     {#each multiview.shown as i, place (place)}
       {@const tile = multiview.tiles[i]}
       <div
@@ -122,10 +136,11 @@
         class:active={multiview.active === i}
         class:empty={!tile.item}
         class:dark={!multiview.playing(i)}
+        class:source={swapping === place}
         role="button"
         tabindex="0"
-        onclick={() => multiview.focus(i)}
-        onkeydown={(e) => e.key === 'Enter' && multiview.focus(i)}
+        onclick={() => pick(place)}
+        onkeydown={(e) => e.key === 'Enter' && pick(place)}
       >
         <div class="video">
           {#if !tile.item}
@@ -147,6 +162,28 @@
             >
             <b>{displayName(tile.item.channel.name)}</b>
             <SubtitleMenu tracks={tile.tracks} onpick={(id) => multiview.selectSubtitle(i, id)} />
+            {#if multiview.arrangement === 'main' && place > 0}
+              <button
+                class="icon"
+                title={t('Make it the main tile')}
+                aria-label={t('Make it the main tile')}
+                onclick={(e) => {
+                  e.stopPropagation();
+                  swapping = null;
+                  multiview.swap(0, place);
+                }}>&#xE740;</button
+              >
+            {/if}
+            <button
+              class="icon"
+              class:on={swapping === place}
+              title={swapping === place ? t('Click another tile to swap (Esc to cancel)') : t('Swap with another tile')}
+              aria-label={t('Swap with another tile')}
+              onclick={(e) => {
+                e.stopPropagation();
+                swapping = swapping === place ? null : place;
+              }}>&#xE8CB;</button
+            >
             <button
               class="icon"
               title={t('Empty this tile')}
@@ -293,6 +330,13 @@
   .tile.active {
     outline-color: var(--cyan);
   }
+  .grid.swapping .tile {
+    outline-style: dashed;
+    outline-color: var(--magenta);
+  }
+  .grid.swapping .tile.source {
+    outline-style: solid;
+  }
   .video {
     flex: 1;
     min-height: 0;
@@ -339,6 +383,10 @@
     padding: 4px;
     font-size: 10px;
     color: var(--dim);
+  }
+  .caption button:hover,
+  .caption button.on {
+    color: #fff;
   }
   .caption .sound {
     font-size: 13px;

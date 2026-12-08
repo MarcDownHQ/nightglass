@@ -202,6 +202,13 @@ class MultiView {
     if (!this.shown.includes(this.active)) await this.focus(this.slots[0]);
   }
 
+  /** Two places of the grid trade tiles: their channels play on, their windows move. */
+  swap(a: number, b: number) {
+    const slots = [...this.slots];
+    [slots[a], slots[b]] = [slots[b], slots[a]];
+    this.slots = slots;
+  }
+
   setArrangement(arrangement: Arrangement) {
     this.arrangement = arrangement;
     prefs.setJson('multiviewArrangement', arrangement);

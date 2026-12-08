@@ -332,6 +332,9 @@ export const FR: Record<string, string> = {
   'Sound off (M)': 'Son coupé (M)',
   'Muted: click to hear it': 'Muette : cliquez pour l’entendre',
   'Empty this tile': 'Vider cette tuile',
+  'Make it the main tile': 'En faire la tuile principale',
+  'Swap with another tile': 'Échanger avec une autre tuile',
+  'Click another tile to swap (Esc to cancel)': 'Cliquez sur une autre tuile pour échanger (Échap pour annuler)',
   'Stream failed': 'Flux en échec',
 
   // Errors (errors.ts)
