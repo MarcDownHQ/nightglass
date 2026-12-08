@@ -118,6 +118,8 @@ impl RelayServer {
             urls: Mutex::default(),
             used: Mutex::new(Instant::now()),
             protected: Some(Protected { protection: protection.clone(), resources: Mutex::default() }),
+            dates: Mutex::default(),
+            clock: Mutex::default(),
         });
         let http = &self.0.http;
         let fetched = session.fetch(http, &url, None).await?;
@@ -621,7 +623,7 @@ pub(super) async fn answer(http: &Http, session: &Session, protected: &Protected
     let Some(resource) = number.and_then(|n| lock(&protected.resources).get(n)) else { return status(StatusCode::NOT_FOUND) };
     let answered = match resource {
         Resource::Manifest(url) => manifest(http, session, protected, &url, port, token).await,
-        Resource::Plain(url) => session.relay_one(http, url, range, port, token).await,
+        Resource::Plain(url) => session.relay_one(http, url, range, port, token, None).await,
         Resource::Base { url, track } => {
             let rest = rest.unwrap_or_default();
             let relative = match query {

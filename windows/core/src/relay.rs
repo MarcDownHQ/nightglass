@@ -2,10 +2,10 @@
 //! itself (a browser handshake), or whose answers need changing before it can read them (`Provider::filter`).
 //! HLS playlists are rewritten so that every playlist, segment and key they name comes back through here.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -61,6 +61,26 @@ struct Session {
     urls: Mutex<Urls>,
     used: Mutex<Instant>,
     protected: Option<protected::Protected>,
+    /// The program date-time of the segments its playlists named, by number, in microseconds since the epoch.
+    dates: Mutex<BTreeMap<usize, i64>>,
+    clock: Mutex<StreamClock>,
+}
+
+/// The broadcaster's clock of one load of a relayed live stream: how far its `EXT-X-PROGRAM-DATE-TIME` is from the
+/// stream's own time stamps, read off the first dated MPEG-TS segment the player fetched.
+#[derive(Clone, Debug, Default)]
+pub struct StreamClock(Arc<OnceLock<i64>>);
+
+impl StreamClock {
+    /// When the broadcaster showed the picture stamped `pts` seconds, in milliseconds since the epoch.
+    pub fn wall_ms(&self, pts: f64) -> Option<i64> {
+        Some(self.0.get()?.div_euclid(1000) + (pts * 1000.0).round() as i64)
+    }
+
+    /// The stamp, in seconds, of the picture the broadcaster showed at `ms`.
+    pub fn pts(&self, ms: i64) -> Option<f64> {
+        Some((ms - self.0.get()?.div_euclid(1000)) as f64 / 1000.0)
+    }
 }
 
 /// A live stream names new segments on every refresh: past this many addresses, those unused for `FORGOTTEN` go.
@@ -109,12 +129,26 @@ impl RelayServer {
             urls: Mutex::default(),
             used: Mutex::new(Instant::now()),
             protected: None,
+            dates: Mutex::default(),
+            clock: Mutex::default(),
         });
         let local = session.local(port, &token, &playback.url);
         let mut sessions = lock(&self.0.sessions);
         forget_idle(&mut sessions);
         sessions.insert(token, session);
         Ok(local)
+    }
+
+    /// Starts a new load of the stream at `player`, an address `open` gave, alone or in an EDL: the clock that comes
+    /// back is set by the first dated segment the player fetches from now on. None for a stream the relay does not
+    /// serve as is.
+    pub fn new_load(&self, player: &str) -> Option<StreamClock> {
+        let prefix = format!("http://{}/", SocketAddr::from((Ipv4Addr::LOCALHOST, *self.0.port.get()?)));
+        let token = player.split_once(&prefix)?.1.split('/').next()?;
+        let session = lock(&self.0.sessions).get(token).cloned().filter(|s| s.protected.is_none())?;
+        let clock = StreamClock::default();
+        *lock(&session.clock) = clock.clone();
+        Some(clock)
     }
 
     async fn listen(&self) -> Result<u16> {
@@ -157,9 +191,10 @@ impl RelayServer {
             return protected::answer(&self.0.http, &session, protected, name, request.uri().query(), range, port, token).await;
         }
         let number = name.split('.').next().and_then(|n| n.parse::<usize>().ok());
-        let Some(upstream) = number.and_then(|n| lock(&session.urls).get(n)) else { return status(StatusCode::NOT_FOUND) };
+        let Some((number, upstream)) = number.and_then(|n| Some((n, lock(&session.urls).get(n)?))) else { return status(StatusCode::NOT_FOUND) };
         *lock(&session.used) = Instant::now();
-        match session.relay_one(&self.0.http, upstream, range, port, token).await {
+        let date = lock(&session.dates).get(&number).copied().filter(|_| from_start(range.as_deref()) && lock(&session.clock).0.get().is_none());
+        match session.relay_one(&self.0.http, upstream, range, port, token, date).await {
             Ok(response) => response,
             Err(e) => {
                 log::warn!("relay: {e}");
@@ -170,7 +205,8 @@ impl RelayServer {
 }
 
 impl Session {
-    async fn relay_one(&self, http: &Http, upstream: Url, range: Option<String>, port: u16, token: &str) -> Result<Response<Body>> {
+    /// `date`: the segment's program date-time, to set the clock with.
+    async fn relay_one(&self, http: &Http, upstream: Url, range: Option<String>, port: u16, token: &str, date: Option<i64>) -> Result<Response<Body>> {
         let mut answer = self.open_upstream(http, &upstream, range.filter(|_| !self.relay.filter)).await?;
         let content_type = answer.header("content-type").map(str::to_string);
         if !(200..300).contains(&answer.status) {
@@ -179,6 +215,17 @@ impl Session {
         let mut first = None;
         if !self.relay.filter && !is_playlist(&answer.url, content_type.as_deref()) {
             first = answer.chunk().await?;
+            if date.is_some() {
+                let mut head = first.map(Vec::from).unwrap_or_default();
+                while head.len() < STAMP_WITHIN
+                    && first_pts(&head).is_none()
+                    && let Some(chunk) = answer.chunk().await?
+                {
+                    head.extend_from_slice(&chunk);
+                }
+                self.set_clock(date, &head);
+                first = (!head.is_empty()).then(|| Bytes::from(head));
+            }
             if !first.as_deref().is_some_and(starts_playlist) {
                 return Ok(passed_on(answer, first));
             }
@@ -197,6 +244,8 @@ impl Session {
         if is_playlist(&answer.url, media.content_type.as_deref()) || starts_playlist(&media.body) {
             let text = String::from_utf8_lossy(&media.body);
             media = Media { content_type: Some("application/vnd.apple.mpegurl".into()), body: self.rewrite(text.trim_start_matches('\u{feff}'), &answer.url, port, token).into_bytes() };
+        } else {
+            self.set_clock(date, &media.body);
         }
         let mut response = Response::new(Full::new(Bytes::from(media.body)).map_err(|e| match e {}).boxed_unsync());
         if let Some(value) = media.content_type.and_then(|ct| HeaderValue::from_str(&ct).ok()) {
@@ -221,6 +270,8 @@ impl Session {
 
     /// Every address the playlist names, made to come back through the relay.
     fn rewrite(&self, playlist: &str, base: &Url, port: u16, token: &str) -> String {
+        let listing = playlist.contains("#EXT-X-PROGRAM-DATE-TIME:").then(|| pull_hls::listing(playlist, base));
+        let dates: HashMap<&Url, i64> = listing.as_ref().map(|l| pull_hls::dates(l).into_iter().collect()).unwrap_or_default();
         let mut out = String::with_capacity(playlist.len() * 2);
         for line in playlist.lines() {
             let line = line.trim_end_matches('\r');
@@ -230,7 +281,12 @@ impl Session {
                 out.push_str(line);
             } else {
                 match base.join(line.trim()) {
-                    Ok(url) => out.push_str(self.local(port, token, &url).as_str()),
+                    Ok(url) => {
+                        if let Some(&date) = dates.get(&url) {
+                            self.date(lock(&self.urls).number(&url), date);
+                        }
+                        out.push_str(self.local(port, token, &url).as_str())
+                    }
                     Err(_) => out.push_str(line),
                 }
             }
@@ -259,6 +315,20 @@ impl Session {
         }
         out.push_str(rest);
         out
+    }
+
+    fn set_clock(&self, date: Option<i64>, segment: &[u8]) {
+        if let Some((date, pts)) = date.zip(first_pts(segment)) {
+            let _ = lock(&self.clock).0.set(date - pts);
+        }
+    }
+
+    fn date(&self, number: usize, date: i64) {
+        let mut dates = lock(&self.dates);
+        dates.insert(number, date);
+        while dates.len() > KEPT {
+            dates.pop_first();
+        }
     }
 
     /// The relay's address for `url`, numbered in this session. The extension stays: players guess formats from it.
@@ -300,6 +370,32 @@ impl<K: Clone + Eq + std::hash::Hash> Urls<K> {
         *used = Instant::now();
         Some(url.clone())
     }
+}
+
+fn from_start(range: Option<&str>) -> bool {
+    range.is_none_or(|r| r.trim().strip_prefix("bytes=").is_some_and(|r| r.trim_start().starts_with("0-")))
+}
+
+/// How far into a segment its first time stamp is looked for.
+const STAMP_WITHIN: usize = 16 * 1024;
+
+/// The time stamp of the first PES packet in the first bytes of an MPEG-TS segment, in microseconds.
+fn first_pts(ts: &[u8]) -> Option<i64> {
+    for packet in ts.chunks_exact(188).take_while(|p| p[0] == 0x47) {
+        if packet[1] & 0x40 == 0 {
+            continue;
+        }
+        let at = match (packet[3] >> 4) & 3 {
+            1 => 4,
+            3 => 5 + packet[4] as usize,
+            _ => continue,
+        };
+        let Some(pes) = packet.get(at..).filter(|p| p.len() >= 14 && p[..3] == [0, 0, 1] && p[7] & 0x80 != 0) else { continue };
+        let b = |i: usize| i64::from(pes[i]);
+        let pts = ((b(9) >> 1) & 7) << 30 | b(10) << 22 | (b(11) >> 1) << 15 | b(12) << 7 | b(13) >> 1;
+        return Some(pts * 100 / 9);
+    }
+    None
 }
 
 /// A playlist served under a name or a type that does not say so.
@@ -533,6 +629,8 @@ mod tests {
             urls: Mutex::default(),
             used: Mutex::new(Instant::now()),
             protected: None,
+            dates: Mutex::default(),
+            clock: Mutex::default(),
         };
         let local = |s: &str| session.local(1, "t", &Url::parse(s).unwrap()).path().to_string();
         assert_eq!(local("http://x.test/a/seg.ts?x=1"), "/t/0.ts");
