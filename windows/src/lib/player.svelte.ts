@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { library } from './library.svelte';
 import { chapterAt, nextChapter, previousChapter } from './chapters';
+import type { Vod } from './handoff';
 import type { Chapter, LiveItem } from './models';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
 import { videoQualities, type Track } from './tracks';
@@ -30,6 +31,8 @@ export interface Playable {
   next?: { title: string; play: () => void };
   /** Films and episodes: sorted by start. */
   chapters?: Chapter[];
+  /** Films and episodes: which one, for another device to find it (handoff). */
+  vod?: Vod;
 }
 
 type MpvEvent =

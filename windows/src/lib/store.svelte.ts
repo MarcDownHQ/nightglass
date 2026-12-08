@@ -413,10 +413,10 @@ class Store {
     else player.notify(said(String(e)));
   }
 
-  /** From where it was left, unless `fromStart`. */
-  async playMovie(item: MovieItem, fromStart = false) {
+  /** From where it was left, unless `fromStart`; from `at` seconds when given (handoff). */
+  async playMovie(item: MovieItem, fromStart = false, at?: number) {
     const { id, source, movie } = item;
-    const again = () => this.playMovie(item, fromStart);
+    const again = () => this.playMovie(item, fromStart, at);
     if (locked(movie)) return widevine.blocked(movie.name, again);
     const playback = await this.vod(() => invoke<Playback>('movie_url', { source, movie }), id, movie.name, again);
     if (!playback) return;
@@ -428,16 +428,17 @@ class Store {
       url: playback.url,
       headers: playback.headers,
       live: false,
-      start: fromStart ? 0 : library.startAt(id),
+      start: at ?? (fromStart ? 0 : library.startAt(id)),
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
       chapters: playback.chapters,
+      vod: { kind: 'movie', item },
     });
     void player.expand();
   }
 
   /** `list` is the series' episodes, for the next one; asked for when missing (the Continue row). */
-  async playEpisode(item: SeriesItem, e: Episode, list?: Episode[], fromStart = false) {
-    const again = () => this.playEpisode(item, e, list, fromStart);
+  async playEpisode(item: SeriesItem, e: Episode, list?: Episode[], fromStart = false, at?: number) {
+    const again = () => this.playEpisode(item, e, list, fromStart, at);
     if (locked(e)) return widevine.blocked(e.title, again);
     let episodes = list;
     if (!episodes) {
@@ -461,8 +462,9 @@ class Store {
       url: playback.url,
       headers: playback.headers,
       live: false,
-      start: fromStart ? 0 : library.startAt(id),
+      start: at ?? (fromStart ? 0 : library.startAt(id)),
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
+      vod: { kind: 'episode', item, episode: e },
       next: next && {
         title: episodeLine(next),
         play: () => void this.playEpisode(item, next, episodes),
