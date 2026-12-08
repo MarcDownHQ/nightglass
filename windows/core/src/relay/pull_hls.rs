@@ -179,6 +179,14 @@ pub(super) struct Listed {
     pub gap: bool,
 }
 
+/// Each segment's time on the broadcaster's clock (microseconds since the epoch), from the first that carries an
+/// `EXT-X-PROGRAM-DATE-TIME`.
+pub(super) fn dates(listing: &Listing) -> Vec<(&Url, i64)> {
+    let Some(first) = listing.segments.iter().position(|l| l.date.is_some()) else { return Vec::new() };
+    let dated = &listing.segments[first..];
+    dated.iter().map(|l| &l.url).zip(timeline(dated, listing.live, 0, &Known::new())).collect()
+}
+
 /// When each segment starts: from its `EXT-X-PROGRAM-DATE-TIME` or the one before it; else as a previous fetch had
 /// it; else, live, so that the last ends now; else from 0.
 fn timeline(found: &[Listed], live: bool, now: i64, known: &Known) -> Vec<i64> {
