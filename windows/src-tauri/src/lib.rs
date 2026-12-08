@@ -7,6 +7,7 @@ mod host_linux;
 mod host_macos;
 #[cfg(desktop)]
 mod mpv;
+mod handoff;
 mod sources;
 mod sync;
 #[cfg(desktop)]
@@ -592,6 +593,9 @@ pub fn run() {
             app.manage(Widevine::new(app_data.join("widevine"), Arc::new(relay)));
             app.manage(http);
             sync::setup(app.handle());
+            if let Err(e) = handoff::setup(app.handle()) {
+                log::error!("handoff: {e}");
+            }
             Ok(())
         })
         .on_window_event(window_event)
@@ -643,7 +647,17 @@ pub fn run() {
             sync::sync_status,
             sync::sync_stream,
             sync::sync_desync,
-            sync::sync_renew
+            sync::sync_renew,
+            handoff::handoff_devices,
+            handoff::handoff_rename,
+            handoff::handoff_pair_start,
+            handoff::handoff_pair_cancel,
+            handoff::handoff_pair_join,
+            handoff::handoff_forget,
+            handoff::handoff_playing,
+            handoff::handoff_look,
+            handoff::handoff_take,
+            handoff::handoff_dismiss
         ])
         .run(tauri::generate_context!())
         .expect("error while running Nightglass");
