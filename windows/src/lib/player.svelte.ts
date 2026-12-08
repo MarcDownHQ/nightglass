@@ -285,6 +285,15 @@ class Player {
     }
   }
 
+  /**
+   * Live TV moved by a sync rather than following live: behind it until back to live. `forget` drops the live edge
+   * learnt meanwhile, which may hold the sync's jumps.
+   */
+  leaveLive(forget = false) {
+    this.atLive = false;
+    if (forget) this.edgeLag = 0;
+  }
+
   /** Back to the live edge after a pause or a rewind. */
   goLive() {
     this.onUser?.();
