@@ -3,6 +3,7 @@
 
 pub mod clock;
 pub mod follow;
+pub mod handoff;
 pub mod local;
 pub mod protocol;
 pub mod session;
