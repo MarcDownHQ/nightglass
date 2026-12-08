@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+const DAY: i64 = 86_400_000;
+
 /// The id of the host's main player, the one with the sound.
 pub const MAIN: &str = "main";
 
@@ -56,7 +58,16 @@ impl HostState {
     #[must_use]
     pub fn position_at(&self, view: &View, host_now: i64) -> Option<i64> {
         let position = view.position?;
-        Some(if view.paused { position } else { position + (host_now - self.at) })
+        Some(if view.paused { position } else { position.saturating_add(host_now.saturating_sub(self.at)) })
+    }
+
+    /// Whether a host could have sent this at `host_now` (None while unknown), with the wall clock at `wall_now`: no
+    /// time before its start or a day away, no picture before 1970 or a day ahead. Anything else is dropped.
+    #[must_use]
+    pub fn plausible(&self, host_now: Option<i64>, wall_now: i64) -> bool {
+        self.at >= 0
+            && host_now.is_none_or(|now| now.saturating_sub(self.at).saturating_abs() <= DAY)
+            && self.views.iter().filter_map(|v| v.position).all(|p| p >= 0 && p <= wall_now.saturating_add(DAY))
     }
 }
 
@@ -125,6 +136,21 @@ mod tests {
         assert_eq!(state.main_view().map(|v| v.position), Some(Some(7)));
         assert!(state.view("tile-1").is_some());
         assert_eq!(HostState { main: None, ..state }.main_view(), None);
+    }
+
+    #[test]
+    fn absurd_times_are_not_plausible_and_never_overflow() {
+        let view = |position| View { id: MAIN.into(), stream: None, position: Some(position), paused: false };
+        let state = |at, position| HostState { views: vec![view(position)], main: Some(MAIN.into()), at };
+        let wall = 1_765_000_000_000;
+        assert!(state(5_000, wall).plausible(Some(6_000), wall));
+        assert!(state(5_000, wall).plausible(None, wall));
+        assert!(!state(-1, wall).plausible(None, wall));
+        assert!(!state(i64::MAX, wall).plausible(Some(0), wall));
+        assert!(!state(5_000, -3).plausible(None, wall));
+        assert!(!state(5_000, i64::MAX).plausible(None, wall));
+        let s = state(i64::MIN, i64::MAX);
+        assert_eq!(s.position_at(&s.views[0], i64::MAX), Some(i64::MAX));
     }
 
     #[test]

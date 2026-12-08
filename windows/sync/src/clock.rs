@@ -12,14 +12,15 @@ pub struct ClockSync {
 impl ClockSync {
     /// A pong: `sent` and `received` on the follower's clock, `host` on the host's.
     pub fn record(&mut self, sent: i64, host: i64, received: i64) {
-        let rtt = received - sent;
+        let (Some(rtt), Some(middle)) = (received.checked_sub(sent), sent.checked_add(received).map(|sum| sum / 2)) else { return };
+        let Some(offset) = host.checked_sub(middle) else { return };
         if rtt < 0 {
             return;
         }
         if self.samples.len() == SAMPLES {
             self.samples.pop_front();
         }
-        self.samples.push_back((rtt, host - (sent + received) / 2));
+        self.samples.push_back((rtt, offset));
     }
 
     /// What to add to the follower's clock to read the host's.
@@ -30,7 +31,7 @@ impl ClockSync {
 
     #[must_use]
     pub fn host_now(&self, local_now: i64) -> Option<i64> {
-        Some(local_now + self.offset()?)
+        local_now.checked_add(self.offset()?)
     }
 }
 
@@ -58,6 +59,17 @@ mod tests {
             clock.record(i * 1_000, i * 1_000 + 700, i * 1_000 + 100);
         }
         assert_eq!(clock.offset(), Some(650));
+    }
+
+    #[test]
+    fn an_answer_out_of_range_is_ignored() {
+        let mut clock = ClockSync::default();
+        clock.record(i64::MIN, 0, i64::MAX);
+        clock.record(i64::MAX, 0, i64::MAX);
+        clock.record(0, i64::MIN, 10);
+        assert_eq!(clock.offset(), None);
+        clock.record(0, i64::MAX, 10);
+        assert_eq!(clock.host_now(10), None);
     }
 
     #[test]
