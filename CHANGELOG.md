@@ -1,0 +1,70 @@
+# Changelog
+
+What changed for people using Nightglass. A release's section becomes its notes on GitHub.
+
+## [Unreleased]
+
+### Added
+
+- Linux: an AppImage, which carries mpv's library and runs on any recent distribution (glibc 2.39, as on
+  Ubuntu 24.04, or later). Installed copies update themselves like the other packages.
+- Every release has `SHA256SUMS`, signed with the release key (`nightglass-release-key.asc`, fingerprint
+  `2EFE 9661 4E8C CABB BDD9 390F BB8B BD54 3600 48DB`), to check a download.
+
+### Changed
+
+- Android TV: the APKs are signed with a fixed release key. **Uninstall the app once before installing this
+  version**: Android refuses to update an app signed by another key, and every earlier APK had its own.
+  Later versions install over this one.
+
+### Fixed
+
+- macOS: the app starts on a Mac without a GPU (a virtual machine), with Apple's software renderer.
+
+## [0.8.0] - 2026-12-06
+
+### Changed
+
+- Multi-view: subtitles and sound per tile, a layout (Equal or Main, 2 or 4 tiles) that follows the window's
+  shape, a Multi-view entry in the navigation rail and the V key in Live.
+- Fullscreen: previous and next channel sit together after play, only for live channels.
+
+### Fixed
+
+- Subtitle menus stay inside the window.
+- Closed captions no longer turn on by themselves; they show only when chosen, and the subtitle choice is
+  remembered for the next stream.
+- Icons are centred, and on Linux no longer sit too high.
+
+## [0.7.0] - 2026-12-05
+
+### Changed
+
+- Plugins: contract 0.6.0, with optional interfaces, the `nightglass-plugin` crate and the WIT package.
+  Plugins built for 0.5.0 still load.
+
+## [0.6.0] - 2026-12-03
+
+### Added
+
+- Android TV / Google TV app.
+- Linux app: `.deb` and `.rpm`.
+- Provider plugins in WebAssembly, with browsers, relays, filters, programmes, tracks, chapters, storage and
+  replay.
+- Protected content (Widevine), off by default: Google's module is downloaded on request and runs in its own
+  process.
+- A Quality menu.
+
+### Fixed
+
+- Protected streams play the best quality the licence gives a key for, instead of a higher one that stays
+  black.
+
+## [0.5.0] - 2026-11-11
+
+### Added
+
+- macOS app, a universal `.dmg` for Apple silicon and Intel.
+- Cinema mode in Live (T key): the categories column disappears and the preview takes the room.
+
+Earlier Windows-only versions were tagged `windows-v*`.
