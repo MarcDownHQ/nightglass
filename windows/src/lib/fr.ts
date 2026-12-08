@@ -521,5 +521,6 @@ export const FR: Record<string, string> = {
   'Waiting for the host…': 'En attente de l\'hôte…',
   'The host is further than what your player keeps.': 'L\'hôte est plus loin que ce que garde votre lecteur.',
   Resync: 'Resynchroniser',
+  "The host's feed does not play here": "Le flux de l'hôte ne passe pas chez vous",
   Leave: 'Quitter',
 };

@@ -25,7 +25,7 @@ class Sync {
   /** The host's channel is not in this app's sources. */
   missing = $state(false);
   /** The channel opened for the host, and the host's name for it. */
-  private opened: { id: string; ref: StreamRef } | null = null;
+  private opened = $state.raw<{ id: string; ref: StreamRef } | null>(null);
   /** The host channel last opened, not opened again unless asked. */
   private tried: StreamRef | null = null;
 
@@ -33,6 +33,7 @@ class Sync {
     void listen<SyncStatus>('sync', ({ payload }) => this.update(payload));
     void invoke<SyncStatus | null>('sync_status').then((s) => s && this.update(s));
     player.onUser = () => this.userActed();
+    store.onFallback = (failed) => this.hostFeedFailed(failed);
     $effect.root(() => {
       $effect(() => {
         const current = player.current;
@@ -55,9 +56,31 @@ class Sync {
     return this.opened?.id === item.id ? this.opened.ref : streamRef(item);
   }
 
-  /** Another channel, or none: a follower that did not open it for the host leaves its sync. */
+  /** The host's feed failed here: true when it should stay on it rather than fall back to another feed. */
+  private hostFeedFailed(failed: LiveItem): boolean {
+    if (!this.following || this.status?.state === 'desynced' || this.status?.state === 'ended' || failed.id !== this.opened?.id) return false;
+    player.error = 'Stream ended.';
+    return true;
+  }
+
+  /** A follower on the host's feed, and that feed fails here. */
+  get failing(): boolean {
+    return this.following && !!player.error && !!player.current && player.current.id === this.opened?.id;
+  }
+
+  /** The host's feed, once more. */
+  retry() {
+    player.retry();
+  }
+
+  /**
+   * Another channel, or none: a follower that did not open it for the host leaves its sync, unless the app
+   * tuned it (a fallback to another feed).
+   */
   private playing(item: LiveItem | undefined) {
-    if (this.following && item?.id !== this.opened?.id) this.desync();
+    const automatic = !!item && item.id === store.fallingBack;
+    store.fallingBack = null;
+    if (this.following && !automatic && item?.id !== this.opened?.id) this.desync();
     this.report();
   }
 
