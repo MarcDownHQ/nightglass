@@ -8,6 +8,7 @@ mod host_macos;
 #[cfg(desktop)]
 mod mpv;
 mod sources;
+mod sync;
 #[cfg(desktop)]
 mod tiles;
 mod widevine;
@@ -590,6 +591,7 @@ pub fn run() {
             app.manage(relay.clone());
             app.manage(Widevine::new(app_data.join("widevine"), Arc::new(relay)));
             app.manage(http);
+            sync::setup(app.handle());
             Ok(())
         })
         .on_window_event(window_event)
@@ -634,7 +636,14 @@ pub fn run() {
             automation,
             widevine::widevine_status,
             widevine::widevine_install,
-            widevine::widevine_remove
+            widevine::widevine_remove,
+            sync::sync_host,
+            sync::sync_join,
+            sync::sync_stop,
+            sync::sync_status,
+            sync::sync_stream,
+            sync::sync_desync,
+            sync::sync_renew
         ])
         .run(tauri::generate_context!())
         .expect("error while running Nightglass");

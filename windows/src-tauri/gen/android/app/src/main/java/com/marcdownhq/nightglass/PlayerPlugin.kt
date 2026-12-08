@@ -421,6 +421,10 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     muted = args.value == "yes"
                     applyVolume()
                 }
+                "pause" -> player?.let {
+                    it.playWhenReady = args.value != "yes"
+                    reportPause()
+                }
                 "aid", "sid" -> pickTrack(args.name, args.value)
                 "alang" -> editParameters { it.setPreferredAudioLanguage(args.value.ifBlank { null }) }
                 "slang" -> editParameters { it.setPreferredTextLanguage(args.value.ifBlank { null }) }
