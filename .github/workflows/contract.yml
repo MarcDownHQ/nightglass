@@ -24,12 +24,12 @@ jobs:
       run:
         working-directory: contract
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy
           targets: wasm32-wasip2
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: contract
       - name: Every feature combination builds
@@ -50,7 +50,7 @@ jobs:
           wit=$(sed -n 's/^package nightglass:provider@\(.*\);/\1/p' wit/provider.wit)
           echo "tag $tag, crate $crate, wit $wit"
           [ "$tag" = "$crate" ] && [ "$tag" = "$wit" ]
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wit-package
           path: ${{ runner.temp }}/provider.wasm
@@ -63,8 +63,8 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: wit-package
           path: ${{ runner.temp }}
