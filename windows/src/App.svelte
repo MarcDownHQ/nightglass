@@ -34,6 +34,9 @@
   import TitleBar from './lib/TitleBar.svelte';
   import ResizeEdges from './lib/ResizeEdges.svelte';
   import { updater } from './lib/updater.svelte';
+  import JoinDialog from './lib/JoinDialog.svelte';
+  import { sync } from './lib/sync.svelte';
+  import SyncCard from './lib/SyncCard.svelte';
   import { backdropClip, hole } from './lib/video.svelte';
   import PlayPromptDialog from './lib/PlayPromptDialog.svelte';
   import WidevineDialog from './lib/WidevineDialog.svelte';
@@ -67,6 +70,10 @@
     else if (e.key === '+' || e.key === '=') player.setVolume(library.volume + 5);
     else if (e.key === '-') player.setVolume(library.volume - 5);
     else if (e.key.toLowerCase() === 'm') player.toggleMute();
+    else if (e.key.toLowerCase() === 'y' && sync.hosting) sync.stop();
+    else if (e.key.toLowerCase() === 'y' && player.current?.live && !sync.following) void sync.host();
+    else if (e.key.toLowerCase() === 'j' && sync.status?.state === 'desynced') sync.resync();
+    else if (e.key.toLowerCase() === 'j' && !sync.following) sync.joinOpen = true;
     else return;
     e.preventDefault();
     if (multiview.open) void multiview.applySound();
@@ -141,6 +148,8 @@
 {/if}
 
 <ReminderBanner />
+<SyncCard />
+<JoinDialog />
 {#if panels.settings}<SettingsDialog />{/if}
 {#if panels.help}<HelpDialog />{/if}
 <ContextMenu />

@@ -1,0 +1,148 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { untrack } from 'svelte';
+import { t } from './i18n.svelte';
+import type { LiveItem } from './models';
+import { player } from './player.svelte';
+import { store } from './store.svelte';
+import { findChannel, sameRef, streamRef, tidyCode, type StreamRef, type SyncStatus } from './sync';
+
+/** `sync_join`'s refusal (`JoinError` in the sync crate), in the user's language. */
+function joinError(said: string): string {
+  if (said === 'This is not a code.') return t('This is not a code.');
+  if (said === 'Wrong code.') return t('Wrong code.');
+  if (said === 'This code is not for stream sync.') return t('This code is not for stream sync.');
+  return t('Could not connect: {error}', { error: said.replace(/^Could not connect: /, '') });
+}
+
+/** Watching together: this app hosting a session or following another's. The engine runs in Rust. */
+class Sync {
+  status = $state<SyncStatus | null>(null);
+  /** The Join window is open. */
+  joinOpen = $state(false);
+  joining = $state(false);
+  joinError = $state<string | null>(null);
+  /** The host's channel is not in this app's sources. */
+  missing = $state(false);
+  /** The channel opened for the host, and the host's name for it. */
+  private opened: { id: string; ref: StreamRef } | null = null;
+  /** The host channel last opened, not opened again unless asked. */
+  private tried: StreamRef | null = null;
+
+  constructor() {
+    void listen<SyncStatus>('sync', ({ payload }) => this.update(payload));
+    void invoke<SyncStatus | null>('sync_status').then((s) => s && this.update(s));
+    player.onUser = () => this.userActed();
+    $effect.root(() => {
+      $effect(() => {
+        const current = player.current;
+        untrack(() => this.playing(current?.live ? current.item : undefined));
+      });
+    });
+  }
+
+  get hosting(): boolean {
+    return this.status?.role === 'host';
+  }
+
+  get following(): boolean {
+    return this.status?.role === 'follower';
+  }
+
+  /** What this app reports it plays: the host's name for a channel opened for the host. */
+  private ref(item: LiveItem | undefined): StreamRef | null {
+    if (!item) return null;
+    return this.opened?.id === item.id ? this.opened.ref : streamRef(item);
+  }
+
+  /** Another channel, or none: a follower that did not open it for the host leaves its sync. */
+  private playing(item: LiveItem | undefined) {
+    if (this.following && item?.id !== this.opened?.id) this.desync();
+    this.report();
+  }
+
+  private report() {
+    if (this.status) void invoke('sync_stream', { stream: this.ref(player.current?.live ? player.current.item : undefined) });
+  }
+
+  private update(status: SyncStatus) {
+    this.status = status;
+    if (status.role !== 'follower' || status.state === 'desynced' || status.state === 'ended') return;
+    const host = status.stream;
+    const mine = this.ref(player.current?.item);
+    if (!host || sameRef(host, mine) || sameRef(host, this.tried)) return;
+    this.tried = host;
+    void this.open(host);
+  }
+
+  private async open(ref: StreamRef) {
+    const items = store.sources.flatMap((source) => (store.catalogs[source.id]?.channels ?? []).map((channel) => ({ id: source.id + channel.id, source, channel })));
+    const item = findChannel(ref, items);
+    this.missing = !item;
+    if (!item) return;
+    this.opened = { id: item.id, ref };
+    await store.tune(item);
+    this.report();
+    void player.expand();
+  }
+
+  private userActed() {
+    if (this.following) this.desync();
+  }
+
+  private desync() {
+    if (this.status?.state === 'desynced' || this.status?.state === 'ended') return;
+    void invoke('sync_desync', { desynced: true });
+  }
+
+  /** A follower: back with the host, on its channel. */
+  resync() {
+    this.tried = null;
+    this.missing = false;
+    void invoke('sync_desync', { desynced: false });
+  }
+
+  /** Starts hosting what plays: a code to share. */
+  async host() {
+    this.reset();
+    this.status = null;
+    const status = await invoke<SyncStatus>('sync_host', { stream: this.ref(player.current?.item) });
+    if (!this.status) this.update(status);
+  }
+
+  /** A host whose code was guessed at: another code. */
+  renew() {
+    void invoke('sync_renew');
+  }
+
+  async join(code: string) {
+    this.joining = true;
+    this.joinError = null;
+    this.reset();
+    try {
+      this.status = null;
+      const status = await invoke<SyncStatus>('sync_join', { code: tidyCode(code), stream: this.ref(player.current?.item) });
+      if (!this.status) this.update(status);
+      this.joinOpen = false;
+    } catch (e) {
+      this.joinError = joinError(String(e));
+    } finally {
+      this.joining = false;
+    }
+  }
+
+  /** Ends hosting, or leaves the host. */
+  stop() {
+    void invoke('sync_stop');
+    this.status = null;
+    this.reset();
+  }
+
+  private reset() {
+    this.opened = null;
+    this.tried = null;
+    this.missing = false;
+  }
+}
+
+export const sync = new Sync();

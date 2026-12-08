@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from './i18n.svelte';
+  import { sync } from './sync.svelte';
   import ChannelLogo from './ChannelLogo.svelte';
   import { episodeLine, library, listLabel } from './library.svelte';
   import type { LiveItem } from './models';
@@ -85,6 +86,7 @@
   <header>
     <h1>{greeting}</h1>
     <span class="today">{today}</span>
+    {#if !sync.status}<button class="join" onclick={() => (sync.joinOpen = true)} title={t('Follow someone else with their code (J)')}>{t('Join a sync')}</button>{/if}
   </header>
 
   {#if last || continuing.length}
@@ -190,6 +192,18 @@
     display: flex;
     align-items: baseline;
     gap: 16px;
+  }
+  .join {
+    margin-left: auto;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--soft);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .join:hover {
+    background: var(--hover);
   }
   h1 {
     margin: 0;

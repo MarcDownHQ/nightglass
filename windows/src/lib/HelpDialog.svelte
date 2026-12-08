@@ -14,6 +14,8 @@
         ['F11', 'Fullscreen window'],
         ['+ / − / M', 'Volume, mute'],
         ['Ctrl .', 'Stop playback'],
+        ['Y', 'Watch together: share this channel, or stop'],
+        ['J', 'Join with a code, or resync'],
         ['? or F1', 'This help'],
       ],
     ],
