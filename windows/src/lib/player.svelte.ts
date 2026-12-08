@@ -33,7 +33,7 @@ export interface Playable {
 }
 
 type MpvEvent =
-  | { event: 'property'; name: string; value: unknown }
+  | { event: 'property'; name: string; value: unknown; absolute?: number }
   | { event: 'end-file'; reason: string; error: string | null }
   | { event: 'file-loaded' }
   | { event: 'playback-restart' };
@@ -57,6 +57,8 @@ class Player {
   cacheTime = $state(0);
   /** Start of what the cache holds: how far back the picture can go. */
   cacheStart = $state(0);
+  /** Live HLS with `EXT-X-PROGRAM-DATE-TIME`: the picture's time on the broadcaster's clock, in ms since the epoch. */
+  absoluteTime = $state<number | null>(null);
   /** The file a recording goes to, while it records. */
   recording = $state<string | null>(null);
   /** Picture in picture: the video in its own small window above the others, the app free behind it. */
@@ -163,6 +165,7 @@ class Player {
     this.qualityChosen = false;
     this.subtitleChosen = false;
     this.time = 0;
+    this.absoluteTime = null;
     this.cacheTime = 0;
     this.cacheStart = 0;
     this.edgeLag = 0;
@@ -188,6 +191,7 @@ class Player {
     this.loading = false;
     this.error = null;
     this.tracks = [];
+    this.absoluteTime = null;
     void (this.pip ? invoke('pip_close') : this.leaveFullscreen());
   }
 
@@ -341,6 +345,17 @@ class Player {
     void invoke('mpv_command', { args: ['seek', String(seconds), 'absolute'] });
   }
 
+  /** Live HLS: to the picture shown at `ms` on the broadcaster's clock (see `absoluteTime`). */
+  seekAbsolute(ms: number): Promise<void> {
+    this.atLive = false;
+    return invoke('mpv_seek_absolute', { ms: Math.round(ms) });
+  }
+
+  /** 1 is normal speed. */
+  setSpeed(speed: number): Promise<void> {
+    return invoke('mpv_speed', { speed });
+  }
+
   /** The language of the track picked becomes the preferred one, for every next file; for a video, its height. */
   selectTrack(type: 'video' | 'audio' | 'sub', id: number | 'no') {
     void invoke('mpv_set', { name: { video: 'vid', audio: 'aid', sub: 'sid' }[type], value: String(id) });
@@ -435,6 +450,7 @@ class Player {
         break;
       }
       case 'property':
+        if (e.name === 'time-pos') this.absoluteTime = e.absolute ?? null;
         this.property(e.name, e.value);
         break;
     }

@@ -16,6 +16,15 @@ impl Player {
     fn call(&self, command: &str, payload: Value) -> Result<(), String> {
         self.0.run_mobile_plugin::<Value>(command, payload).map(|_| ()).map_err(|e| e.to_string())
     }
+
+    /// To the picture shown at `ms` on the broadcaster's clock.
+    pub fn seek_absolute(&self, ms: i64) -> Result<(), String> {
+        self.call("seekAbsolute", json!({ "ms": ms }))
+    }
+
+    pub fn set_speed(&self, speed: f64) -> Result<(), String> {
+        self.call("speed", json!({ "speed": speed }))
+    }
 }
 
 /// Registers the Kotlin plugin and wires its events to the page's `mpv` listener.
@@ -52,6 +61,17 @@ pub fn mpv_command(player: State<'_, Player>, args: Vec<String>) -> Result<(), S
 #[tauri::command(async)]
 pub fn mpv_set(player: State<'_, Player>, name: String, value: String) -> Result<(), String> {
     player.call("set", json!({ "name": name, "value": value }))
+}
+
+/// Live HLS: to the picture shown at `ms` (milliseconds since the epoch) on the broadcaster's clock.
+#[tauri::command(async)]
+pub fn mpv_seek_absolute(player: State<'_, Player>, ms: i64) -> Result<(), String> {
+    player.seek_absolute(ms)
+}
+
+#[tauri::command(async)]
+pub fn mpv_speed(player: State<'_, Player>, speed: f64) -> Result<(), String> {
+    player.set_speed(speed)
 }
 
 /// Where the video goes in the window: x, y, width, height in physical pixels.

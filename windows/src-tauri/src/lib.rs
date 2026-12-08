@@ -84,8 +84,9 @@ const PAST: i64 = 3 * 86_400;
 #[cfg(desktop)]
 #[tauri::command(async)]
 /// `options` are per-file mpv options, such as `start=93,sid=no`: they don't stick to the next file.
-fn mpv_play(mpv: State<'_, Mpv>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
+fn mpv_play(mpv: State<'_, Mpv>, relay: State<'_, RelayServer>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
     mpv.headers(&headers)?;
+    mpv.set_clock(relay.new_load(&url));
     let options = mpv::with_decoded_options(&url, options.as_deref().unwrap_or(""), false);
     let options = options.as_str();
     // mpv before 0.38 (the macOS build is 0.36) has no index argument: options come third there.
@@ -102,6 +103,19 @@ fn mpv_command(mpv: State<'_, Mpv>, args: Vec<String>) -> Result<(), String> {
 #[tauri::command(async)]
 fn mpv_set(mpv: State<'_, Mpv>, name: String, value: String) -> Result<(), String> {
     mpv.set(&name, &value)
+}
+
+/// Live HLS: to the picture shown at `ms` (milliseconds since the epoch) on the broadcaster's clock.
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn mpv_seek_absolute(mpv: State<'_, Mpv>, ms: i64) -> Result<(), String> {
+    mpv.seek_absolute(ms)
+}
+
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn mpv_speed(mpv: State<'_, Mpv>, speed: f64) -> Result<(), String> {
+    mpv.set_speed(speed)
 }
 
 /// Where the video goes in the main window: x, y, width, height in physical pixels. The video window
@@ -173,7 +187,7 @@ async fn pip_close(app: AppHandle) -> Result<(), String> {
 }
 
 #[cfg(mobile)]
-use android::{mpv_command, mpv_play, mpv_set, pip_close, pip_open, video_place};
+use android::{mpv_command, mpv_play, mpv_seek_absolute, mpv_set, mpv_speed, pip_close, pip_open, video_place};
 
 /// Write-locked while the plugins load, so commands wait for them rather than miss them.
 struct Registry {
@@ -583,6 +597,8 @@ pub fn run() {
             mpv_play,
             mpv_command,
             mpv_set,
+            mpv_seek_absolute,
+            mpv_speed,
             video_place,
             pip_open,
             pip_close,
