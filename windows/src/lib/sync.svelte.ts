@@ -11,6 +11,7 @@ import { findChannel, sameRef, streamRef, tidyCode, type StreamRef, type SyncSta
 function joinError(said: string): string {
   if (said === 'This is not a code.') return t('This is not a code.');
   if (said === 'Wrong code.') return t('Wrong code.');
+  if (said === 'Nobody is waiting with this code.') return t('Nobody is waiting with this code.');
   if (said === 'This code is not for stream sync.') return t('This code is not for stream sync.');
   return t('Could not connect: {error}', { error: said.replace(/^Could not connect: /, '') });
 }
@@ -134,6 +135,7 @@ class Sync {
 
   /** Starts hosting what plays: a code to share. */
   async host() {
+    if (this.joining) return;
     this.reset();
     this.status = null;
     const status = await invoke<SyncStatus>('sync_host', { stream: this.ref(player.current?.item) });
@@ -145,20 +147,32 @@ class Sync {
     void invoke('sync_renew');
   }
 
+  /** Counts the joins: a cancelled one's answer is not shown. */
+  private attempt = 0;
+
   async join(code: string) {
+    const attempt = ++this.attempt;
     this.joining = true;
     this.joinError = null;
     this.reset();
     try {
       this.status = null;
       const status = await invoke<SyncStatus>('sync_join', { code: tidyCode(code), stream: this.ref(player.current?.item) });
+      if (attempt !== this.attempt) return;
       if (!this.status) this.update(status);
       this.joinOpen = false;
     } catch (e) {
-      this.joinError = joinError(String(e));
+      if (attempt === this.attempt) this.joinError = joinError(String(e));
     } finally {
-      this.joining = false;
+      if (attempt === this.attempt) this.joining = false;
     }
+  }
+
+  /** Gives up a join still waiting for its host. */
+  cancelJoin() {
+    this.attempt++;
+    this.joining = false;
+    void invoke('sync_stop');
   }
 
   /** Ends hosting, or leaves the host. */

@@ -505,6 +505,7 @@ export const FR: Record<string, string> = {
   'Code given by the host': 'Code donné par l\'hôte',
   'This is not a code.': 'Ce n\'est pas un code.',
   'Wrong code.': 'Code incorrect.',
+  'Nobody is waiting with this code.': 'Personne n\'attend avec ce code.',
   'This code is not for stream sync.': 'Ce code n\'est pas un code de synchronisation.',
   'Could not connect: {error}': 'Connexion impossible : {error}',
   Copy: 'Copier',

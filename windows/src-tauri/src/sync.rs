@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use nightglass_sync::{Player, Session, Status};
 use serde_json::Value;
+use tokio::sync::Notify;
 use tauri::{AppHandle, Emitter, Listener, Manager, State};
 
 #[derive(Default)]
@@ -13,6 +14,8 @@ pub struct Syncing {
     session: Mutex<Option<Arc<Session>>>,
     /// Bumped by each new session and each stop: the status of an older session is not sent.
     generation: Arc<AtomicU64>,
+    /// Wakes a join still waiting for its host when another session starts or the page stops.
+    cancel: Notify,
 }
 
 impl Syncing {
@@ -28,6 +31,7 @@ impl Syncing {
     }
 
     fn bump(&self) -> u64 {
+        self.cancel.notify_waiters();
         self.generation.fetch_add(1, Ordering::SeqCst) + 1
     }
 
@@ -117,11 +121,24 @@ pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, stream: Option<
     Ok(status)
 }
 
+/// A join given up for another session or a stop: the page asked for it and shows nothing.
+const CANCELLED: &str = "Cancelled.";
+
 /// Joins the host of `code` (words separated by spaces or hyphens). The error is a sentence for the user.
 #[tauri::command]
 pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, stream: Option<Value>) -> Result<Status, String> {
-    sync.replace(None);
-    let session = Session::join(nightglass_sync::settings(), &code, AppPlayer(app.clone()), sync.emitter(to_page(&app))).await.map_err(|e| e.to_string())?;
+    sync.stop();
+    let emit = sync.emitter(to_page(&app));
+    let generation = sync.generation.load(Ordering::SeqCst);
+    let cancelled = sync.cancel.notified();
+    let session = tokio::select! {
+        joined = Session::join(nightglass_sync::settings(), &code, AppPlayer(app.clone()), emit) => joined.map_err(|e| e.to_string())?,
+        () = cancelled => return Err(CANCELLED.into()),
+    };
+    if sync.generation.load(Ordering::SeqCst) != generation {
+        session.stop();
+        return Err(CANCELLED.into());
+    }
     session.stream(stream);
     let status = session.status();
     sync.replace(Some(session));

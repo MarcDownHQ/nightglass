@@ -6,7 +6,8 @@
   let code = $state('');
 
   function close() {
-    if (!sync.joining) sync.joinOpen = false;
+    if (sync.joining) sync.cancelJoin();
+    sync.joinOpen = false;
     sync.joinError = null;
   }
 
@@ -29,7 +30,7 @@
       <input id="sync-code" class="mono" bind:value={code} {onkeydown} placeholder="1234567 guitar revenge" autofocus spellcheck="false" autocomplete="off" disabled={sync.joining} />
       {#if sync.joinError}<p class="error" role="alert">{sync.joinError}</p>{/if}
       <div class="buttons">
-        <button onclick={close} disabled={sync.joining}>{t('Cancel')}</button>
+        <button onclick={close}>{t('Cancel')}</button>
         <button class="ok" onclick={join} disabled={sync.joining || !code.trim()}>{sync.joining ? t('Connecting…') : t('Join')}</button>
       </div>
     </div>
