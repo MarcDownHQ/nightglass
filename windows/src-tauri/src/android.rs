@@ -25,6 +25,10 @@ impl Player {
     pub fn set_speed(&self, speed: f64) -> Result<(), String> {
         self.call("speed", json!({ "speed": speed }))
     }
+
+    pub fn set(&self, name: &str, value: &str) -> Result<(), String> {
+        self.call("set", json!({ "name": name, "value": value }))
+    }
 }
 
 /// Registers the Kotlin plugin and wires its events to the page's `mpv` listener.
@@ -60,7 +64,7 @@ pub fn mpv_command(player: State<'_, Player>, args: Vec<String>) -> Result<(), S
 
 #[tauri::command(async)]
 pub fn mpv_set(player: State<'_, Player>, name: String, value: String) -> Result<(), String> {
-    player.call("set", json!({ "name": name, "value": value }))
+    player.set(&name, &value)
 }
 
 /// Live HLS: to the picture shown at `ms` (milliseconds since the epoch) on the broadcaster's clock.
