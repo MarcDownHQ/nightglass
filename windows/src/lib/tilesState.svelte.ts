@@ -7,7 +7,7 @@ import type { LiveItem } from './models';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
-import type { Arrangement } from './tileLayout';
+import { decodedHeight, type Arrangement } from './tileLayout';
 import type { Track } from './tracks';
 import type { HoleRect } from './video.svelte';
 
@@ -18,6 +18,8 @@ export interface Tile {
   tracks: Track[];
   /** A subtitle track was picked by hand for this channel: the captions preference no longer overrides mpv. */
   subtitleChosen: boolean;
+  /** The height its protected channel is decoded at; null for a stream mpv reads as it comes. */
+  decoded: number | null;
 }
 
 type TileEvent = { tile: number } & (
@@ -27,7 +29,9 @@ type TileEvent = { tile: number } & (
   | { event: string }
 );
 
-const empty = (): Tile => ({ item: null, loading: false, error: null, tracks: [], subtitleChosen: false });
+const empty = (): Tile => ({ item: null, loading: false, error: null, tracks: [], subtitleChosen: false, decoded: null });
+
+const DECODED = 'nightglass-cdm://';
 
 /**
  * Two or four channels at once, each in its own mpv instance (Rust `tiles`). The main player stops
@@ -137,6 +141,8 @@ class MultiView {
       const options = [`sid=${initialSid(prefs)}`, prefs.lang ? `slang=${prefs.lang}` : ''].filter(Boolean).join(',');
       await invoke('tile_play', { index, load: { url: p.url, headers: p.headers ?? {}, options }, rect, muted: this.silent(index) });
       await invoke('tile_set', { index, name: 'volume', value: String(library.volume) });
+      const t = this.tiles[index];
+      if (t.item === item) t.decoded = p.url.startsWith(DECODED) ? decodedHeight(rect[3]) : null;
     } catch (e) {
       this.tiles[index] = { ...empty(), item, error: errorText(e) };
     }
@@ -220,7 +226,30 @@ class MultiView {
     const physical = this.physical(index);
     if (!physical || !this.tiles[index].item) return;
     if (this.pending.has(index)) void this.start(index);
-    else void invoke('tile_rect', { index, rect: physical });
+    else {
+      void invoke('tile_rect', { index, rect: physical });
+      const decoded = this.tiles[index].decoded;
+      if (decoded !== null && decodedHeight(physical[3]) !== decoded) this.reopen(index);
+    }
+  }
+
+  private reopening = new Map<number, ReturnType<typeof setTimeout>>();
+
+  /** A protected channel opens again at the height its tile's new size wants, once the tile stops changing. */
+  private reopen(index: number) {
+    clearTimeout(this.reopening.get(index));
+    this.reopening.set(
+      index,
+      setTimeout(() => {
+        this.reopening.delete(index);
+        const t = this.tiles[index];
+        const rect = this.physical(index);
+        if (!this.open || !t.item || t.loading || t.decoded === null || !rect || decodedHeight(rect[3]) === t.decoded) return;
+        t.loading = true;
+        this.pending.add(index);
+        void this.start(index);
+      }, 800),
+    );
   }
 
   private physical(index: number): [number, number, number, number] | null {
