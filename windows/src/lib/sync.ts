@@ -1,7 +1,6 @@
 // Stream sync, the parts without the app: what names a channel across two copies of the app, and the
 // session's status as `sync.rs` sends it.
-import { channelKey } from './lineup';
-import { epgKey, type LiveItem } from './models';
+import type { LiveItem } from './models';
 
 /** A channel as another copy of the app finds it in its own sources. */
 export interface StreamRef {
@@ -30,22 +29,14 @@ export function streamRef(item: LiveItem): StreamRef {
   return { provider: item.source.provider, channel: item.channel.id, name: item.channel.name, epg: item.channel.epgId };
 }
 
+/** The same channel of the same source type: the stream the host watches, whatever it is called. */
 export function sameRef(a: StreamRef | null | undefined, b: StreamRef | null | undefined): boolean {
-  return !!a && !!b && a.provider === b.provider && a.channel === b.channel && a.name === b.name && a.epg === b.epg;
+  return !!a && !!b && a.provider === b.provider && a.channel === b.channel;
 }
 
-/**
- * The channel of `items` that plays `ref`: the same channel of the same source type first, then the
- * same guide id, then the same name once prefixes and quality are left out.
- */
+/** The channel of `items` that plays `ref`: the same channel of the same source type, nothing else. */
 export function findChannel(ref: StreamRef, items: LiveItem[]): LiveItem | undefined {
-  const epg = ref.epg ? epgKey(ref.epg) : null;
-  const name = channelKey(ref.name);
-  return (
-    items.find((i) => i.source.provider === ref.provider && i.channel.id === ref.channel) ??
-    (epg ? items.find((i) => i.channel.epgId && epgKey(i.channel.epgId) === epg) : undefined) ??
-    (name ? items.find((i) => channelKey(i.channel.name) === name) : undefined)
-  );
+  return items.find((i) => sameRef(streamRef(i), ref));
 }
 
 /** A code as the host reads it out: words separated by spaces or hyphens. */

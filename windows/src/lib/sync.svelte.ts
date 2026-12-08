@@ -69,8 +69,16 @@ class Sync {
     this.status = status;
     if (status.role !== 'follower' || status.state === 'desynced' || status.state === 'ended') return;
     const host = status.stream;
-    const mine = this.ref(player.current?.item);
-    if (!host || sameRef(host, mine) || sameRef(host, this.tried)) return;
+    const item = player.current?.live ? player.current.item : undefined;
+    if (!host) return;
+    if (item && sameRef(host, this.ref(item))) {
+      if (this.opened?.id !== item.id || JSON.stringify(this.opened.ref) !== JSON.stringify(host)) {
+        this.opened = { id: item.id, ref: host };
+        this.report();
+      }
+      return;
+    }
+    if (sameRef(host, this.tried)) return;
     this.tried = host;
     void this.open(host);
   }
