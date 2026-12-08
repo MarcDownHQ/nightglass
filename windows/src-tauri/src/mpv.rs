@@ -58,6 +58,9 @@ const FORMAT_DOUBLE: c_int = 5;
 #[cfg(target_os = "linux")]
 const VID: u64 = u64::MAX;
 
+/// The file's first time stamp, which `time-pos` counts from: with the relay's clock, the picture's wall-clock time.
+const START_TIME: u64 = u64::MAX - 1;
+
 /// Properties the UI follows, with the format mpv reports them in.
 const OBSERVED: &[(&str, c_int)] = &[
     ("pause", FORMAT_FLAG),
@@ -222,6 +225,9 @@ pub struct Mpv {
     renderer: Option<std::sync::Arc<Renderer>>,
     /// The last `loadfile` mpv took.
     loaded: std::sync::Mutex<Vec<String>>,
+    /// The broadcaster's clock of the file, when the relay serves it.
+    clock: std::sync::Mutex<Option<nightglass_core::StreamClock>>,
+    start_time: std::sync::Mutex<Option<f64>>,
 }
 
 // The libmpv client API is thread-safe.
@@ -247,6 +253,8 @@ impl Mpv {
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             renderer: None,
             loaded: Default::default(),
+            clock: Default::default(),
+            start_time: Default::default(),
         };
         let wid = wid.to_string();
         // macOS and Linux: no `wid` there; the render API draws into the host view's layer, or the host area.
@@ -304,6 +312,7 @@ impl Mpv {
         unsafe {
             (mpv.api.observe_property)(handle, VID, c("vid").as_ptr(), FORMAT_STRING)
         };
+        unsafe { (mpv.api.observe_property)(handle, START_TIME, c("demuxer-start-time").as_ptr(), FORMAT_DOUBLE) };
         Ok(mpv)
     }
 
@@ -329,6 +338,33 @@ impl Mpv {
                 false
             }
         }
+    }
+
+    /// The broadcaster's clock of the next file.
+    pub fn set_clock(&self, clock: Option<nightglass_core::StreamClock>) {
+        *self.clock.lock().unwrap_or_else(|e| e.into_inner()) = clock;
+    }
+
+    fn clock(&self) -> Option<(nightglass_core::StreamClock, f64)> {
+        let start_time = (*self.start_time.lock().unwrap_or_else(|e| e.into_inner()))?;
+        Some((self.clock.lock().unwrap_or_else(|e| e.into_inner()).clone()?, start_time))
+    }
+
+    /// When the broadcaster showed the picture at `time_pos`, in milliseconds since the epoch.
+    fn absolute(&self, time_pos: f64) -> Option<i64> {
+        let (clock, start_time) = self.clock()?;
+        clock.wall_ms(start_time + time_pos)
+    }
+
+    /// To the picture the broadcaster showed at `ms`.
+    pub fn seek_absolute(&self, ms: i64) -> Result<(), String> {
+        let (clock, start_time) = self.clock().ok_or("No absolute position in this stream.")?;
+        let pts = clock.pts(ms).ok_or("No absolute position in this stream.")?;
+        self.command(&["seek", &format!("{:.3}", pts - start_time), "absolute+exact"])
+    }
+
+    pub fn set_speed(&self, speed: f64) -> Result<(), String> {
+        self.set("speed", &speed.to_string())
     }
 
     /// The headers of the next file. mpv has its own options for the user agent and the referrer.
@@ -399,8 +435,13 @@ impl Mpv {
                     }
                     continue;
                 }
+                22 if event.reply_userdata == START_TIME => {
+                    *self.start_time.lock().unwrap_or_else(|e| e.into_inner()) = property(event).1.as_f64();
+                    continue;
+                }
                 22 => {
                     let (name, value) = property(event);
+                    let mut absolute = None;
                     // time-pos changes every frame; a few updates a second are enough for a clock.
                     if name == "time-pos" {
                         let t = value.as_f64().unwrap_or(0.0);
@@ -408,6 +449,7 @@ impl Mpv {
                             continue;
                         }
                         last_time = t;
+                        absolute = value.as_f64().and_then(|t| self.absolute(t));
                     }
                     if name == "demuxer-cache-time" {
                         let t = value.as_f64().unwrap_or(0.0);
@@ -423,6 +465,8 @@ impl Mpv {
                         }
                         last_start = start;
                         json!({ "event": "property", "name": "cache-start", "value": start })
+                    } else if let Some(absolute) = absolute {
+                        json!({ "event": "property", "name": name, "value": value, "absolute": absolute })
                     } else {
                         json!({ "event": "property", "name": name, "value": value })
                     }
