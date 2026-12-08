@@ -503,6 +503,11 @@ class Store {
     return matches.find((c) => c.source.id === player.current?.item?.source.id) ?? matches[0];
   }
 
+  /** Asked before a failed feed falls back to the next one: true keeps it on the failed feed. */
+  onFallback: ((failed: LiveItem) => boolean) | null = null;
+  /** The feed a fallback is tuning: the app's choice, not the user's. */
+  fallingBack: string | null = null;
+
   /** When a feed fails, the next one of the same channel, saying so. */
   private fallback(item: LiveItem): (() => void) | undefined {
     const variants = item.variants;
@@ -510,7 +515,9 @@ class Store {
     const next = variants[variants.indexOf(variants.find((v) => v.id === item.id)!) + 1];
     if (!next) return undefined;
     return () => {
+      if (this.onFallback?.(item)) return;
       player.notify(t('Feed failed: trying {name}', { name: next.channel.name }));
+      this.fallingBack = next.id;
       void this.tune({ ...next, variants });
     };
   }

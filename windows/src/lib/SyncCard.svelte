@@ -18,6 +18,7 @@
     if (!s) return '';
     if (s.state === 'ended') return s.reason === 'hostLeft' ? t('The host ended the sync') : t('Connection to the host lost');
     if (s.state === 'desynced') return t('Out of sync');
+    if (sync.failing) return t("The host's feed does not play here");
     if (s.state === 'outOfReach') return t('Out of reach');
     if (s.state === 'following') return t('In sync with the host');
     if (sync.missing && s.stream) return t('{name} is not in your sources', { name: displayName(s.stream.name) });
@@ -50,6 +51,7 @@
       {#if s.state === 'outOfReach'}<span class="line muted">{t('The host is further than what your player keeps.')}</span>{/if}
       <div class="actions">
         {#if s.state === 'desynced'}<button class="small" onclick={() => sync.resync()}>{t('Resync')} <kbd>J</kbd></button>{/if}
+        {#if sync.failing && s.state !== 'desynced'}<button class="small" onclick={() => sync.retry()}>{t('Retry')}</button>{/if}
         <button class="small" onclick={() => sync.stop()}>{s.state === 'ended' ? t('Close') : t('Leave')}</button>
       </div>
     {/if}
