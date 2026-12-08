@@ -92,6 +92,10 @@ class Sync {
   private update(received: SyncStatus) {
     const status = { ...received, stream: asStreamRef(received.stream) };
     this.status = status;
+    if (status.role === 'follower' && (status.state === 'following' || status.state === 'outOfReach')) {
+      this.driven = true;
+      player.leaveLive();
+    } else if (status.state === 'ended') this.release();
     if (status.role !== 'follower' || status.state === 'desynced' || status.state === 'ended') return;
     const host = status.stream;
     const item = player.current?.live ? player.current.item : undefined;
@@ -176,8 +180,17 @@ class Sync {
     void invoke('sync_stop');
   }
 
+  /** The player was moved by the host: where live is, it learns again. */
+  private driven = false;
+
+  private release() {
+    if (this.driven) player.leaveLive(true);
+    this.driven = false;
+  }
+
   /** Ends hosting, or leaves the host. */
   stop() {
+    this.release();
     void invoke('sync_stop');
     this.status = null;
     this.reset();
