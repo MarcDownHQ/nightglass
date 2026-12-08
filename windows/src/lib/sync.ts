@@ -25,6 +25,16 @@ export interface SyncStatus {
   reason: SyncReason | null;
 }
 
+/** A stream from a peer, checked: anything else is no stream. */
+export function asStreamRef(v: unknown): StreamRef | null {
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  const text = (x: unknown) => typeof x === 'string';
+  return text(r.provider) && text(r.channel) && text(r.name) && (r.epg == null || text(r.epg))
+    ? { provider: r.provider as string, channel: r.channel as string, name: r.name as string, epg: (r.epg as string | null | undefined) ?? null }
+    : null;
+}
+
 export function streamRef(item: LiveItem): StreamRef {
   return { provider: item.source.provider, channel: item.channel.id, name: item.channel.name, epg: item.channel.epgId };
 }

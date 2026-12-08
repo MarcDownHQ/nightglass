@@ -2,18 +2,29 @@
 //! a change that an older peer would misread needs a new offer.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 /// The id of the host's main player, the one with the sound.
 pub const MAIN: &str = "main";
+
+/// What opens the same channel in another copy of the app: the same channel of the same source type.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamRef {
+    /// The source type: `m3u`, `xtream`, `stalker` or a plugin's.
+    pub provider: String,
+    /// The channel's id in that source.
+    pub channel: String,
+    pub name: String,
+    #[serde(default)]
+    pub epg: Option<String>,
+}
 
 /// One picture the host shows. Times are milliseconds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct View {
     /// Stable while the view exists: `MAIN` for the main player.
     pub id: String,
-    /// What opens the same channel in another copy of the app; null when the view plays no live channel.
-    pub stream: Option<Value>,
+    /// Null when the view plays no live channel.
+    pub stream: Option<StreamRef>,
     /// The picture on screen, on the broadcaster's clock (ms since the epoch); null when the stream has none.
     pub position: Option<i64>,
     pub paused: bool,
@@ -80,16 +91,25 @@ mod tests {
 
     #[test]
     fn messages_are_tagged_json() {
-        let view = View { id: MAIN.into(), stream: Some(json!({"name": "TF1"})), position: Some(5_000), paused: false };
+        let tf1 = StreamRef { provider: "m3u".into(), channel: "7".into(), name: "TF1".into(), epg: None };
+        let view = View { id: MAIN.into(), stream: Some(tf1), position: Some(5_000), paused: false };
         let state = Message::State(HostState { views: vec![view], main: Some(MAIN.into()), at: 42 });
         assert_eq!(
             serde_json::to_value(&state).unwrap(),
-            json!({"type": "state", "views": [{"id": "main", "stream": {"name": "TF1"}, "position": 5000, "paused": false}], "main": "main", "at": 42})
+            json!({"type": "state", "views": [{"id": "main", "stream": {"provider": "m3u", "channel": "7", "name": "TF1", "epg": null}, "position": 5000, "paused": false}], "main": "main", "at": 42})
         );
         assert_eq!(Message::decode(&state.encode()), Some(state));
         let pong = Message::Pong { id: 3, sent: 10, host: 20 };
         assert_eq!(serde_json::to_value(&pong).unwrap(), json!({"type": "pong", "id": 3, "sent": 10, "host": 20}));
         assert_eq!(Message::decode(br#"{"type":"ping","id":1,"sent":7}"#), Some(Message::Ping { id: 1, sent: 7 }));
+    }
+
+    #[test]
+    fn a_state_with_a_malformed_stream_is_skipped() {
+        let bad = br#"{"type":"state","views":[{"id":"main","stream":{"provider":"m3u","channel":"7"},"position":1,"paused":false}],"main":"main","at":1}"#;
+        assert_eq!(Message::decode(bad), None);
+        let good = br#"{"type":"state","views":[{"id":"main","stream":{"provider":"m3u","channel":"7","name":"TF1","logo":"x"},"position":1,"paused":false}],"main":"main","at":1}"#;
+        assert!(Message::decode(good).is_some());
     }
 
     #[test]
