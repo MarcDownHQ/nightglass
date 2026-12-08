@@ -103,7 +103,7 @@ jobs:
               "linux-x86_64-rpm": {signature: $rpmsig, url: $rpmurl},
               "linux-x86_64-appimage": {signature: $appimagesig, url: $appimageurl}}}' > latest.json
           if [ "$TAG" = true ]; then notes=$(sh scripts/release.sh notes "$version")
-          else notes=$(sh scripts/release.sh notes "$version" 2>/dev/null || sh scripts/release.sh notes Unreleased 2>/dev/null || true); fi
+          else notes=$(sh scripts/release.sh notes Unreleased 2>/dev/null || sh scripts/release.sh notes "$version" 2>/dev/null || true); fi
           { printf '%s\n' "$notes"; printf '\n## Downloads\n\n%s\n' "$DOWNLOADS"; } > notes.md
           mkdir dist
           cp "$exe" "$dmg" "$app" "$deb" "$rpm" "$appimage" "$apk32" "$apk64" latest.json dist/
