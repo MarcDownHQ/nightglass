@@ -22,6 +22,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 ### Fixed
 
 - macOS: the app starts on a Mac without a GPU (a virtual machine), with Apple's software renderer.
+- A gamepad only drives Nightglass while its window has the focus: playing a game with the pad no longer
+  pauses, mutes or browses Nightglass in the background.
 
 ## [0.8.0] - 2026-12-06
 
