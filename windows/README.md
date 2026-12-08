@@ -29,7 +29,7 @@ En plus de la version macOS :
 - **timeshift du direct** : pause, retour arrière (`←`) dans le tampon de mpv (300 Mo), bouton « Go live » (`L`) ;
 - **rappels** : clic sur un programme à venir dans le guide ; notification Windows et bandeau « Watch » quand il commence ;
 - **enregistrement** du direct (`R`) dans `VidéosNightglass` ;
-- **multi-vue** 2 ou 4 chaînes (bouton à côté des onglets, ou clic droit « Add to multi-view »), une instance mpv par tuile, le son sur la tuile choisie ;
+- **multi-vue** 2 ou 4 chaînes (bouton à côté des onglets, ou clic droit « Add to multi-view »), une instance mpv par tuile, le son sur la tuile choisie, les tuiles échangeables (ou promues en tuile principale) et gardées d'une visite à l'autre ;
 - **mini-lecteur** (`P`) : la vidéo dans sa propre petite fenêtre au-dessus des autres, l'app reste utilisable derrière (changer de chaîne, parcourir le guide) ;
 - **contrôle parental** : un PIN pour cacher des catégories (direct, films, séries), déverrouillables pour la session avec le cadenas de la barre de titre ;
 - **export / import** des sources et réglages dans un fichier JSON (écran Sources ; le fichier contient les mots de passe en clair) ;
