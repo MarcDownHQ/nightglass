@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
 ### Added
 
 - Linux: an AppImage, which carries mpv's library and runs on any recent distribution (glibc 2.39, as on
