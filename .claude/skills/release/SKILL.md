@@ -41,7 +41,7 @@ git commit -am "[release-<x.y.z>] Version <x.y.z>"
 ```
 
 Open the PR titled `[release-<x.y.z>] Version <x.y.z>` with the changelog section as its body. The
-Windows, macOS, Linux and Android workflows run on it:
+Windows, macOS, Linux and Android workflows run on it, and so does Release (everything but publishing):
 wait for all of them, then merge.
 
 ## 4. Tag
