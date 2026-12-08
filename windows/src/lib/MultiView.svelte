@@ -29,9 +29,9 @@
   /** Each tile's video area is a window onto its mpv instance: measured as a whole, whenever the grid changes. */
   function measure() {
     const videos = grid ? [...grid.querySelectorAll<HTMLElement>('.video')] : [];
-    for (let i = 0; i < 4; i++) {
-      const r = videos[i]?.getBoundingClientRect();
-      multiview.place(i, r ? { x: r.left, y: r.top, w: r.width, h: r.height, radius: 10 } : null);
+    for (let place = 0; place < 4; place++) {
+      const r = videos[place]?.getBoundingClientRect();
+      multiview.place(multiview.slots[place], r ? { x: r.left, y: r.top, w: r.width, h: r.height, radius: 10 } : null);
     }
   }
 
@@ -72,7 +72,7 @@
       void multiview.close();
     } else if (e.altKey && /^[1-4]$/.test(e.key) && Number(e.key) <= multiview.layout) {
       e.preventDefault();
-      void multiview.focus(Number(e.key) - 1);
+      void multiview.focus(multiview.slots[Number(e.key) - 1]);
     }
   }
 </script>
@@ -92,17 +92,18 @@
       <button class:on={multiview.arrangement === 'main'} onclick={() => multiview.setArrangement('main')} title={t('Tile 1 large, the others beside it')}>{t('Main')}</button>
     </div>
     <input class="filter" placeholder={t('Filter channels')} bind:value={filter} spellcheck="false" />
-    <HudPanel caption={t('Into tile {n}', { n: multiview.active + 1 })} trailing={String(list.length)} class="channels">
+    <HudPanel caption={t('Into tile {n}', { n: multiview.slots.indexOf(multiview.active) + 1 })} trailing={String(list.length)} class="channels">
       <VirtualList items={list} rowHeight={52} key={(c) => c.id} row={channelRow} />
     </HudPanel>
   </div>
 
   <div class="grid" style:grid-template-columns={shape.columns} style:grid-template-rows={shape.rows} bind:this={grid}>
-    {#each multiview.tiles.slice(0, multiview.layout) as tile, i (i)}
+    {#each multiview.shown as i, place (place)}
+      {@const tile = multiview.tiles[i]}
       <div
         class="tile"
-        style:grid-column={shape.tiles[i].column}
-        style:grid-row={shape.tiles[i].row}
+        style:grid-column={shape.tiles[place].column}
+        style:grid-row={shape.tiles[place].row}
         class:active={multiview.active === i}
         class:empty={!tile.item}
         class:dark={!multiview.playing(i)}
@@ -113,7 +114,7 @@
       >
         <div class="video">
           {#if !tile.item}
-            <p class="hint">{t('Tile {n}', { n: i + 1 })}<br /><small>{t('Select it, then pick a channel')}</small></p>
+            <p class="hint">{t('Tile {n}', { n: place + 1 })}<br /><small>{t('Select it, then pick a channel')}</small></p>
           {:else if tile.loading || tile.error}
             <p class="hint" class:error={tile.error}>{tile.error ? friendly(tile.error) : t('Loading…')}</p>
           {/if}

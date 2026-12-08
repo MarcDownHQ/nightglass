@@ -37,7 +37,10 @@ class MultiView {
   open = $state(false);
   layout = $state<2 | 4>(prefs.json<2 | 4>('multiviewLayout', 4));
   arrangement = $state<Arrangement>(prefs.json<Arrangement>('multiviewArrangement', 'equal'));
+  /** Indexed like the mpv instances, whatever their place in the grid. */
   tiles = $state<Tile[]>([empty(), empty(), empty(), empty()]);
+  /** The tile at each place of the grid. */
+  slots = $state([0, 1, 2, 3]);
   active = $state(0);
   /** Where each tile's video goes, in CSS pixels: holes in the page's backdrop. */
   rects = $state<(HoleRect | null)[]>([null, null, null, null]);
@@ -77,16 +80,22 @@ class MultiView {
   async close() {
     this.open = false;
     this.tiles = [empty(), empty(), empty(), empty()];
+    this.slots = [0, 1, 2, 3];
     this.rects = [null, null, null, null];
     this.pending.clear();
     await invoke('tile_close', { index: null });
     await invoke('tiles_mode', { on: false });
   }
 
+  /** The tiles on screen, in the grid's order. */
+  get shown() {
+    return this.slots.slice(0, this.layout);
+  }
+
   /** Into the first empty tile, or the active one when all are taken. */
   add(item: LiveItem) {
-    const free = this.tiles.slice(0, this.layout).findIndex((t) => !t.item);
-    void this.assign(free >= 0 ? free : this.active, item);
+    const free = this.shown.find((i) => !this.tiles[i].item);
+    void this.assign(free ?? this.active, item);
   }
 
   /** Tiles with a channel whose window is not playing yet: waiting for the tile to be laid out. */
@@ -170,8 +179,8 @@ class MultiView {
     this.layout = layout;
     prefs.setJson('multiviewLayout', layout);
     // Tiles that no longer fit stop.
-    for (let i = layout; i < 4; i++) if (this.tiles[i].item) await this.clear(i);
-    if (this.active >= layout) await this.focus(0);
+    for (const i of this.slots.slice(layout)) if (this.tiles[i].item) await this.clear(i);
+    if (!this.shown.includes(this.active)) await this.focus(this.slots[0]);
   }
 
   setArrangement(arrangement: Arrangement) {
