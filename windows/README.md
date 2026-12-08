@@ -32,6 +32,7 @@ En plus de la version macOS :
 - **multi-vue** 2 ou 4 chaînes (bouton à côté des onglets, ou clic droit « Add to multi-view »), une instance mpv par tuile, le son sur la tuile choisie ;
 - **mini-lecteur** (`P`) : la vidéo dans sa propre petite fenêtre au-dessus des autres, l'app reste utilisable derrière (changer de chaîne, parcourir le guide) ;
 - **regarder ensemble** (`Y` dans le lecteur, en direct) : un code de deux mots à donner aux autres, qui le tapent dans « Rejoindre » (`J`, ou le bouton de l'accueil) ; leur lecteur suit la chaîne, les pauses et la position de l'hôte, à quelques images près (voir [Regarder ensemble](#regarder-ensemble)) ;
+- **reprendre sur un autre appareil** : deux appareils associés une fois (Réglages › Mes appareils), celui qu'on lance reprend ce que lit l'autre, au même endroit, et l'autre se met en pause (voir [Reprendre sur un autre appareil](#reprendre-sur-un-autre-appareil)) ;
 - **contrôle parental** : un PIN pour cacher des catégories (direct, films, séries), déverrouillables pour la session avec le cadenas de la barre de titre ;
 - **export / import** des sources et réglages dans un fichier JSON (écran Sources ; le fichier contient les mots de passe en clair) ;
 - **correspondance EPG à la main** (clic droit « Match the guide… ») pour une chaîne que le guide ne reconnaît pas ;
@@ -87,7 +88,7 @@ core/            # crate nightglass-core : fournisseurs (M3U, Xtream, Stalker), 
 drm/             # crate nightglass-drm : protocole de l'hôte CDM, boîtes CENC, déchiffrement, sans réseau
 cdm-helper/      # binaire nightglass-cdm : héberge le module Widevine de Google hors du processus de l'app
 plugin-host/     # crate nightglass-plugin-host : fournisseurs en plugins WebAssembly (wasmtime)
-sync/            # crate nightglass-sync : regarder ensemble, messages, suivi de la position de l'hôte, sessions sur wyrmyon-link
+sync/            # crate nightglass-sync : regarder ensemble (sessions sur wyrmyon-link, suivi de la position de l'hôte) et reprise d'un appareil à l'autre (handoff)
 plugin-example/  # un plugin d'exemple, compilé à part pour wasm32-wasip2
 wit/             # provider.wit : le contrat d'un plugin
 src-tauri/       # app Tauri : lecteur mpv, sources chiffrées (DPAPI), commandes appelées par l'interface
@@ -131,6 +132,20 @@ L'hôte lance la synchronisation depuis le lecteur, sur une chaîne en direct (`
 - **Multi-vue** : seul le lecteur principal est partagé ; pendant la multi-vue de l'hôte, les invités attendent. Les messages décrivent déjà une liste de vues pour la suite.
 
 Le moteur tourne côté Rust (`sync/`, et `src-tauri/src/sync.rs` qui le nourrit des événements `mpv` du lecteur principal et l'expose en commandes `sync_*` et en événement `sync`) ; la page dit ce qu'elle joue et quand l'utilisateur reprend la main, et ouvre la chaîne de l'hôte. Les tests de `cargo test -p nightglass-sync` montent un serveur mailbox local et relient un hôte à deux invités sans aucun serveur public.
+
+### Reprendre sur un autre appareil
+
+On regarde quelque chose sur l'ordinateur, on part dans la cuisine : on lance Nightglass sur un autre appareil et il reprend la même chose.
+
+- **Association, une fois** : dans Réglages › Mes appareils, « Associer un appareil… ». L'un affiche un code de deux mots, l'autre le tape. Ils passent par le même serveur public de magic-wormhole que « Regarder ensemble » (offre `nightglass-pair-v1`), puis l'appareil qui a affiché le code envoie à l'autre, par le lien chiffré, son identifiant, son nom et un secret de 32 octets tiré au hasard ; l'autre répond par son identifiant et son nom. Chacun garde l'autre dans `devices.bin`, chiffré comme les sources (DPAPI, trousseau, keyring). « Oublier » retire un appareil d'un seul côté : l'autre ne le trouve plus, sans autre effet.
+- **Un code par appareil et par jour, sans le taper** : de ce secret, chaque appareil tire le code sur lequel l'autre l'attend : une plaque de 7 chiffres, que le serveur n'attribue jamais lui-même, et 128 bits de mot de passe (BLAKE3 en mode clé sur l'identifiant de l'appareil qui écoute et le jour UTC). Personne d'autre ne peut l'ouvrir ; un inconnu tombé sur la même plaque échoue à l'échange de clés. Le code change chaque jour ; à 10 minutes de minuit, l'appareil écoute aussi celui du jour voisin, pour une horloge un peu en avance ou en retard.
+- **Qui écoute** : seul un appareil qui lit quelque chose écoute, sur le code de chaque appareil associé, et seulement tant qu'il lit (offre `nightglass-handoff-v1`). Un appareil qui cesse d'attendre rend la plaque au serveur (`accept_until` / `join_until` de `wyrmyon-link`) : sinon le serveur garde sa place et les deux suivants trouvent la boîte pleine.
+- **Au lancement** : une fois les sources chargées, l'appareil demande à chaque appareil associé ce qu'il lit, 8 s au plus. Selon le réglage « Au lancement, quand un autre appareil lit quelque chose », il reprend aussitôt (s'il n'y en a qu'un), propose de reprendre (un bandeau « Reprendre ici »), ou ne fait rien. Le bouton « Reprendre depuis… » de l'accueil pose la même question à tout moment. Si quelque chose a commencé ici entre-temps, rien n'est repris.
+- **Ce qui passe** : un instantané que la page construit, jamais une adresse de flux (qui porte un mot de passe Xtream, expire chez Stalker, ou pointe vers le relais local d'un contenu protégé). Pour le direct, la référence de chaîne de « Regarder ensemble » ; pour un film ou un épisode, le type de source, les identifiants, le nom (et saison, numéro et titre de l'épisode), la position et la pause ; pour la multi-vue, la disposition, les chaînes des tuiles et celle qu'on entend. L'appareil qui reprend les retrouve dans ses propres sources (même identifiant, sinon même nom ; pour un épisode, même saison et numéro, sinon même titre) et ajoute à la position le temps écoulé depuis, sauf en pause (10 minutes au plus, contre une horloge très décalée). Les deux appareils doivent donc avoir les mêmes sources : l'export des réglages les copie. Le replay n'est pas repris.
+- **Pendant qu'on hésite** : l'appareil qui lit renvoie l'instantané à chaque changement et toutes les 10 s, et l'autre le tient à jour ; la position reprise est celle du moment où l'on choisit.
+- **Ensuite** : l'appareil quitté l'apprend (« Repris sur… ») et se met en pause, ou coupe le son en multi-vue ; « Mettre en pause ici quand un autre appareil reprend » le désactive. Sous Android TV, sans multi-vue, c'est la tuile entendue qui est reprise.
+
+Le moteur est dans `sync/src/handoff.rs` (association, codes, écoute, demande), exposé par `src-tauri/src/handoff.rs` (commandes `handoff_*`, événements `handoff-offer`, `handoff-taken`, `handoff-paired`) ; la page construit l'instantané et le retrouve ([src/lib/handoff.ts](src/lib/handoff.ts)). `cargo test -p nightglass-sync --test handoff` associe deux appareils et en fait reprendre un par l'autre sur un serveur mailbox local.
 
 ## Plugins
 

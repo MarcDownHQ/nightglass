@@ -11,6 +11,11 @@ What changed for people using Nightglass. A release's section becomes its notes 
   public magic-wormhole server, then each viewer talks to the host directly (iroh). Works on live HLS streams that
   carry program dates; only the main player is shared, not multi-view. Viewers need the same channel from the same
   kind of source; when the host's feed falls back to another, viewers follow it.
+- Continue on another device: pair two devices once (Settings › My devices › Pair a device), then a device that
+  starts picks up what the other plays (the channel, the film or the episode where it was, or the multi-view's
+  channels) and the other pauses. At launch it carries on at once, offers to, or does nothing, as set; Home also has
+  Continue from. Only a reference to what plays crosses, never a stream address or a password: each device plays it
+  from its own sources. Works on any network, through the same public server and direct link as Watch together.
 - Linux: an AppImage, which carries mpv's library and runs on any recent distribution (glibc 2.39, as on
   Ubuntu 24.04, or later). Installed copies update themselves like the other packages.
 - Linux: an Arch package (`.pkg.tar.zst`, signed with the release key), installed and updated with
