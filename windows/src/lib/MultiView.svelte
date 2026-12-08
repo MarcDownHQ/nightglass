@@ -147,7 +147,7 @@
         role="button"
         tabindex="0"
         onclick={() => pick(place)}
-        onkeydown={(e) => e.key === 'Enter' && pick(place)}
+        onkeydown={(e) => e.key === 'Enter' && e.target === e.currentTarget && pick(place)}
       >
         <div class="video">
           {#if !tile.item}
