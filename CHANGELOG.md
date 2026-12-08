@@ -8,6 +8,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 - Linux: an AppImage, which carries mpv's library and runs on any recent distribution (glibc 2.39, as on
   Ubuntu 24.04, or later). Installed copies update themselves like the other packages.
+- Linux: an Arch package (`.pkg.tar.zst`, signed with the release key), installed and updated with
+  `pacman -U`.
 - Every release has `SHA256SUMS`, signed with the release key (`nightglass-release-key.asc`, fingerprint
   `2EFE 9661 4E8C CABB BDD9 390F BB8B BD54 3600 48DB`), to check a download.
 
