@@ -34,7 +34,10 @@
   import TitleBar from './lib/TitleBar.svelte';
   import ResizeEdges from './lib/ResizeEdges.svelte';
   import { updater } from './lib/updater.svelte';
+  import HandoffBanner from './lib/HandoffBanner.svelte';
+  import { handoff } from './lib/handoff.svelte';
   import JoinDialog from './lib/JoinDialog.svelte';
+  import PairDialog from './lib/PairDialog.svelte';
   import { sync } from './lib/sync.svelte';
   import SyncCard from './lib/SyncCard.svelte';
   import { backdropClip, hole } from './lib/video.svelte';
@@ -90,6 +93,8 @@
     await store.init();
     ready = true;
     if (options.startScreen === 'last' && library.recents[0]) nav.focusChannel = library.recents[0];
+    // With the sources there to find it in: what another device plays, carried on here.
+    void handoff.lookAtLaunch();
     await runAutomation();
   });
 </script>
@@ -150,6 +155,8 @@
 <ReminderBanner />
 <SyncCard />
 <JoinDialog />
+<HandoffBanner />
+<PairDialog />
 {#if panels.settings}<SettingsDialog />{/if}
 {#if panels.help}<HelpDialog />{/if}
 <ContextMenu />

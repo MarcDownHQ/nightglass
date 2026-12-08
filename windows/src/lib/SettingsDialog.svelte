@@ -4,6 +4,7 @@
   import { organizer, panels } from './dialogs.svelte';
   import Modal from './Modal.svelte';
   import { options, type StartScreen } from './options.svelte';
+  import { handoff, type HandoffStart } from './handoff.svelte';
   import { exportSettings, importSettings } from './settings';
   import { updater } from './updater.svelte';
   import { widevine } from './widevine.svelte';
@@ -15,6 +16,12 @@
     ['home', 'Home', 'The last channel, recents, favourites and what was left half-watched'],
     ['live', 'Live', 'The channel list'],
     ['last', 'Last channel', 'Live, playing the channel watched last'],
+  ];
+
+  const HANDOFF: [HandoffStart, string][] = [
+    ['auto', 'continue it at once'],
+    ['ask', 'offer to continue it'],
+    ['off', 'do nothing'],
   ];
 </script>
 
@@ -101,6 +108,45 @@
           organizer.open = true;
         }}>{t('Categories, favourites lists and PIN…')}</button
       >
+    </section>
+
+    <section>
+      <h3 class="mono">{t('My devices')}</h3>
+      <label class="select">
+        {t('This device')}
+        <input
+          class="name"
+          value={handoff.me?.name ?? ''}
+          maxlength="40"
+          aria-label={t('Name of this device')}
+          onchange={(e) => void handoff.rename(e.currentTarget.value)}
+        />
+      </label>
+      {#each handoff.peers as device (device.id)}
+        <div class="device">
+          <span>{device.name}</span>
+          <button class="link" onclick={() => void handoff.forget(device)}>{t('Forget')}</button>
+        </div>
+      {/each}
+      <button
+        class="link"
+        onclick={() => {
+          panels.settings = false;
+          handoff.openPair();
+        }}>{t('Pair a device…')}</button
+      >
+      {#if handoff.peers.length}
+        <label class="select">
+          {t('At launch, when another device plays:')}
+          <select value={handoff.start} onchange={(e) => handoff.setStart(e.currentTarget.value as HandoffStart)}>
+            {#each HANDOFF as [value, label] (value)}<option {value}>{t(label)}</option>{/each}
+          </select>
+        </label>
+        <label class="choice">
+          <input type="checkbox" checked={handoff.pauseHere} onchange={(e) => handoff.setPauseHere(e.currentTarget.checked)} />
+          <span><b>{t('Pause here when another device continues')}</b><small>{t('Multi-view goes quiet instead.')}</small></span>
+        </label>
+      {/if}
     </section>
 
     <section>
@@ -210,6 +256,20 @@
   .row {
     display: flex;
     gap: 20px;
+  }
+  .name {
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid rgb(233 236 242 / 0.2);
+    background: var(--night);
+    color: var(--text);
+    font: inherit;
+  }
+  .device {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    font-size: 15px;
   }
   /* 19 px: an odd line for the capitals, an odd number of pixels tall, to sit in its middle. */
   .link {

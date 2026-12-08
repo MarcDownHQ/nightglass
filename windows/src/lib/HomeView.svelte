@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from './i18n.svelte';
+  import { handoff } from './handoff.svelte';
   import { sync } from './sync.svelte';
   import ChannelLogo from './ChannelLogo.svelte';
   import { episodeLine, library, listLabel } from './library.svelte';
@@ -86,6 +87,11 @@
   <header>
     <h1>{greeting}</h1>
     <span class="today">{today}</span>
+    {#if handoff.peers.length}
+      <button class="join" onclick={() => void handoff.look()} disabled={handoff.looking} title={t('Continue here what another of your devices plays')}
+        >{handoff.looking ? t('Looking…') : handoff.peers.length === 1 ? t('Continue from {name}', { name: handoff.peers[0].name }) : t('Continue from another device')}</button
+      >
+    {/if}
     {#if !sync.status}<button class="join" onclick={() => (sync.joinOpen = true)} title={t('Follow someone else with their code (J)')}>{t('Join a sync')}</button>{/if}
   </header>
 
@@ -194,13 +200,19 @@
     gap: 16px;
   }
   .join {
-    margin-left: auto;
+    margin-left: 8px;
     padding: 6px 14px;
     border-radius: 999px;
     background: var(--raised);
     color: var(--soft);
     font-size: 13px;
     font-weight: 600;
+  }
+  .join:first-of-type {
+    margin-left: auto;
+  }
+  .join:disabled {
+    opacity: 0.6;
   }
   .join:hover {
     background: var(--hover);
