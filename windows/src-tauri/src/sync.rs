@@ -11,8 +11,8 @@ use tauri::{AppHandle, Emitter, Listener, Manager, State};
 #[derive(Default)]
 pub struct Syncing {
     session: Mutex<Option<Arc<Session>>>,
-    /// Bumped by each new session: the status of an older one is not sent.
-    generation: AtomicU64,
+    /// Bumped by each new session and each stop: the status of an older session is not sent.
+    generation: Arc<AtomicU64>,
 }
 
 impl Syncing {
@@ -27,15 +27,32 @@ impl Syncing {
         }
     }
 
-    /// The status callback of the next session.
-    fn emitter(&self, app: &AppHandle) -> impl Fn(&Status) + Send + std::marker::Sync + 'static {
-        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let app = app.clone();
+    fn bump(&self) -> u64 {
+        self.generation.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// The status callback of the next session: `emit`, until another session starts or this one stops.
+    fn emitter(&self, emit: impl Fn(&Status) + Send + std::marker::Sync + 'static) -> impl Fn(&Status) + Send + std::marker::Sync + 'static {
+        let generation = self.bump();
+        let current = self.generation.clone();
         move |status| {
-            if app.state::<Syncing>().generation.load(Ordering::SeqCst) == generation {
-                let _ = app.emit("sync", status);
+            if current.load(Ordering::SeqCst) == generation {
+                emit(status);
             }
         }
+    }
+
+    /// Ends the session: its last words (followers gone, the end of a follow) stay unsent.
+    fn stop(&self) {
+        self.bump();
+        self.replace(None);
+    }
+}
+
+fn to_page(app: &AppHandle) -> impl Fn(&Status) + Send + std::marker::Sync + 'static {
+    let app = app.clone();
+    move |status| {
+        let _ = app.emit("sync", status);
     }
 }
 
@@ -93,7 +110,7 @@ impl Player for AppPlayer {
 /// Starts hosting: a new code, and the followers that join it.
 #[tauri::command]
 pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, stream: Option<Value>) -> Result<Status, String> {
-    let session = Session::host(nightglass_sync::settings(), sync.emitter(&app));
+    let session = Session::host(nightglass_sync::settings(), sync.emitter(to_page(&app)));
     session.stream(stream);
     let status = session.status();
     sync.replace(Some(session));
@@ -104,7 +121,7 @@ pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, stream: Option<
 #[tauri::command]
 pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, stream: Option<Value>) -> Result<Status, String> {
     sync.replace(None);
-    let session = Session::join(nightglass_sync::settings(), &code, AppPlayer(app.clone()), sync.emitter(&app)).await.map_err(|e| e.to_string())?;
+    let session = Session::join(nightglass_sync::settings(), &code, AppPlayer(app.clone()), sync.emitter(to_page(&app))).await.map_err(|e| e.to_string())?;
     session.stream(stream);
     let status = session.status();
     sync.replace(Some(session));
@@ -113,7 +130,7 @@ pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, s
 
 #[tauri::command]
 pub fn sync_stop(sync: State<'_, Syncing>) {
-    sync.replace(None);
+    sync.stop();
 }
 
 /// The session running, after a reload of the page.
@@ -143,5 +160,28 @@ pub fn sync_desync(sync: State<'_, Syncing>, desynced: bool) {
 pub fn sync_renew(sync: State<'_, Syncing>) {
     if let Some(session) = sync.current() {
         session.renew_code();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nightglass_sync::{Role, State as SyncState};
+
+    #[test]
+    fn a_stopped_session_says_nothing_more() {
+        let sync = Syncing::default();
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let heard = said.clone();
+        let emit = sync.emitter(move |s: &Status| heard.lock().unwrap().push(s.state));
+        let status = Status { role: Role::Host, state: SyncState::Hosting, code: None, followers: 0, stream: None, reason: None };
+        emit(&status);
+        sync.stop();
+        emit(&Status { state: SyncState::Ended, ..status.clone() });
+        assert_eq!(*said.lock().unwrap(), [SyncState::Hosting]);
+        let next = sync.emitter(|_| {});
+        next(&status);
+        emit(&status);
+        assert_eq!(said.lock().unwrap().len(), 1, "a newer session mutes an older one");
     }
 }
