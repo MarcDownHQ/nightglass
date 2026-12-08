@@ -37,11 +37,11 @@ impl Playing {
         if self.paused {
             return Some(absolute);
         }
-        Some(absolute + ((now - self.at) as f64 * speed) as i64)
+        Some(absolute.saturating_add((now.saturating_sub(self.at) as f64 * speed) as i64))
     }
 
     fn reaches(&self, target: i64) -> bool {
-        self.reach.is_none_or(|(start, end)| start <= target && target <= end - EDGE)
+        self.reach.is_none_or(|(start, end)| start <= target && target <= end.saturating_sub(EDGE))
     }
 }
 
@@ -107,23 +107,23 @@ impl Follower {
         };
         if own.paused == host_paused {
             self.pause_asked = None;
-        } else if self.pause_asked.is_none_or(|(asked, when)| asked != host_paused || now - when >= PAUSE_AGAIN) {
+        } else if self.pause_asked.is_none_or(|(asked, when)| asked != host_paused || now.saturating_sub(when) >= PAUSE_AGAIN) {
             self.pause_asked = Some((host_paused, now));
             actions.push(Action::Pause(host_paused));
         }
         if now < self.landing_until {
             return (actions, Sync::Following);
         }
-        let error = position - target;
-        if host_paused || error.abs() > SEEK_BEYOND {
+        let error = position.saturating_sub(target);
+        if host_paused || error.saturating_abs() > SEEK_BEYOND {
             actions.extend(self.set_speed(1.0));
-            if error.abs() <= if host_paused { PAUSED_OFF } else { SEEK_BEYOND } {
+            if error.saturating_abs() <= if host_paused { PAUSED_OFF } else { SEEK_BEYOND } {
                 return (actions, Sync::Following);
             }
             if !own.reaches(target) {
                 return (actions, Sync::OutOfReach);
             }
-            self.landing_until = now + LANDING;
+            self.landing_until = now.saturating_add(LANDING);
             actions.push(Action::Seek(target));
             return (actions, Sync::Following);
         }
@@ -133,7 +133,7 @@ impl Follower {
                 e if e < -CORRECT_BEYOND => FASTER,
                 _ => 1.0,
             }
-        } else if error.abs() <= SETTLED || (error > 0) != (self.speed < 1.0) {
+        } else if error.saturating_abs() <= SETTLED || (error > 0) != (self.speed < 1.0) {
             1.0
         } else {
             self.speed
@@ -306,6 +306,17 @@ mod tests {
         assert_eq!((actions.as_slice(), sync), ([Action::Speed(1.0)].as_slice(), Sync::Waiting));
         let blind = Playing { absolute: None, ..own };
         assert_eq!(follower.step(Some(1_000_500), false, &blind, 500), (vec![], Sync::Waiting));
+    }
+
+    #[test]
+    fn extreme_times_neither_panic_nor_wrap() {
+        let mut follower = Follower::default();
+        let own = Playing { absolute: Some(i64::MAX - 1), at: i64::MIN, paused: false, reach: Some((i64::MIN + 1_000, i64::MIN + 2_000)) };
+        let (actions, sync) = follower.step(Some(i64::MIN), false, &own, i64::MAX);
+        assert_eq!((actions.as_slice(), sync), ([].as_slice(), Sync::OutOfReach));
+        let own = Playing { absolute: Some(i64::MIN), at: 0, paused: true, reach: None };
+        let (actions, _) = follower.step(Some(i64::MAX), true, &own, i64::MAX);
+        assert_eq!(actions, [Action::Seek(i64::MAX)]);
     }
 
     #[test]

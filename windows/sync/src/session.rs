@@ -119,6 +119,10 @@ pub fn parse_code(typed: &str) -> Result<Code, JoinError> {
     words.join("-").parse().map_err(|_| JoinError::NotACode)
 }
 
+fn wall_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
 fn guessed(e: &Error) -> bool {
     use wyrmyon_wormhole::Error as W;
     matches!(e, Error::Wormhole(W::WrongCode | W::Tampered | W::Protocol(_)))
@@ -452,7 +456,13 @@ async fn follow(shared: Arc<Shared>, channel: Channel, player: impl Player) {
             }
             received = channel.receive() => match received {
                 Ok(Some(bytes)) => match Message::decode(&bytes) {
-                    Some(Message::State(state)) => following.host = Some(state),
+                    Some(Message::State(state)) => {
+                        if !state.plausible(following.clock.host_now(shared.now()), wall_ms()) {
+                            log::info!("sync: an implausible state from the host is dropped");
+                            continue;
+                        }
+                        following.host = Some(state);
+                    }
                     Some(Message::Pong { sent, host, .. }) => following.clock.record(sent, host, shared.now()),
                     _ => continue,
                 },

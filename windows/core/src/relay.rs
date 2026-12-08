@@ -74,12 +74,12 @@ pub struct StreamClock(Arc<OnceLock<i64>>);
 impl StreamClock {
     /// When the broadcaster showed the picture stamped `pts` seconds, in milliseconds since the epoch.
     pub fn wall_ms(&self, pts: f64) -> Option<i64> {
-        Some(self.0.get()?.div_euclid(1000) + (pts * 1000.0).round() as i64)
+        Some(self.0.get()?.div_euclid(1000).saturating_add((pts * 1000.0).round() as i64))
     }
 
     /// The stamp, in seconds, of the picture the broadcaster showed at `ms`.
     pub fn pts(&self, ms: i64) -> Option<f64> {
-        Some((ms - self.0.get()?.div_euclid(1000)) as f64 / 1000.0)
+        Some(ms.saturating_sub(self.0.get()?.div_euclid(1000)) as f64 / 1000.0)
     }
 }
 

@@ -70,7 +70,7 @@ impl Local {
     pub fn playing(&self) -> Playing {
         let reach = match (self.absolute, self.time, self.cache_start, self.cache_end) {
             (Some(absolute), Some(time), Some(start), Some(end)) if end > start => {
-                Some((absolute - ((time - start) * 1000.0) as i64, absolute + ((end - time) * 1000.0) as i64))
+                Some((absolute.saturating_sub(((time - start) * 1000.0) as i64), absolute.saturating_add(((end - time) * 1000.0) as i64)))
             }
             _ => None,
         };
@@ -82,7 +82,7 @@ impl Local {
 #[must_use]
 pub fn jumped(before: &Playing, after: &Playing) -> bool {
     match (before.absolute_at(after.at, 1.0), after.absolute) {
-        (Some(expected), Some(absolute)) => (absolute - expected).abs() > JUMP,
+        (Some(expected), Some(absolute)) => absolute.saturating_sub(expected).saturating_abs() > JUMP,
         (None, None) => false,
         _ => true,
     }
