@@ -43,13 +43,44 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       # With the update key (not on forks), the app is also packed and signed for the in-app updater (.app.tar.gz and .sig).
+      # With a Developer ID certificate, the app is signed with it under the hardened runtime instead of ad hoc, and
+      # with an App Store Connect API key, notarized (Tauri staples the app, the step below the .dmg).
       - name: Build
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          API_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: |
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then npm run tauri build -- --target universal-apple-darwin --config src-tauri/tauri.updater.conf.json
-          else npm run tauri build -- --target universal-apple-darwin; fi
+          set -eu
+          set -- --target universal-apple-darwin
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then set -- "$@" --config src-tauri/tauri.updater.conf.json; fi
+          # Tauri reads these when they exist, even empty: only set them with a certificate.
+          if [ -n "$CERTIFICATE" ]; then
+            export APPLE_CERTIFICATE="$CERTIFICATE" APPLE_CERTIFICATE_PASSWORD="$CERTIFICATE_PASSWORD" APPLE_SIGNING_IDENTITY="Developer ID Application"
+            set -- "$@" --config src-tauri/tauri.macos-signed.conf.json
+            if [ -n "$API_KEY" ]; then
+              printf '%s' "$API_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+              export APPLE_API_KEY="$API_KEY_ID" APPLE_API_ISSUER="$API_ISSUER_ID" APPLE_API_KEY_PATH="$RUNNER_TEMP/notary.p8"
+              echo "NOTARIZED=true" >> "$GITHUB_ENV"
+            fi
+          fi
+          npm run tauri build -- "$@"
+      - name: Notarize the .dmg
+        if: env.NOTARIZED == 'true'
+        env:
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          set -eu
+          dmg=$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+          xcrun notarytool submit "$dmg" --key "$RUNNER_TEMP/notary.p8" --key-id "$API_KEY_ID" --issuer "$API_ISSUER_ID" --wait --timeout 60m
+          # The stapler's connection to Apple drops now and then.
+          for try in 1 2 3 4 5; do xcrun stapler staple "$dmg" && break; [ "$try" = 5 ] && exit 1; sleep 30; done
+          rm "$RUNNER_TEMP/notary.p8"
       # The CDM helper ships next to the app, for both architectures, signed with it.
       - name: Check the CDM helper is packaged
         run: |
@@ -68,6 +99,8 @@ jobs:
   install:
     needs: build
     runs-on: macos-latest
+    env:
+      NOTARIZED: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.APPLE_API_KEY_P8 != '' }}
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -87,8 +120,10 @@ jobs:
             tar -xzf "$archive" -C "$RUNNER_TEMP/update"
             apps="$apps $RUNNER_TEMP/update/Nightglass.app"
           done
+          if [ "$NOTARIZED" = true ]; then xcrun stapler validate bundle/dmg/*.dmg; fi
           for app in $apps; do
             codesign --verify --deep --strict "$app"
+            if [ "$NOTARIZED" = true ]; then spctl --assess --type execute --verbose=2 "$app"; xcrun stapler validate "$app"; fi
             "$app/Contents/MacOS/nightglass" > "$RUNNER_TEMP/app.log" 2>&1 &
             pid=$!
             sleep 20
