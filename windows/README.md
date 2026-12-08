@@ -200,7 +200,7 @@ Les workflows [Windows](../.github/workflows/windows.yml), [macOS](../.github/wo
 
 1. Monter `version` dans `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` et `package.json`.
 2. Pousser un tag `v<version>` (par exemple `v0.5.0`). Les anciens tags `windows-v*` ne déclenchent plus rien.
-3. Le workflow construit l'app pour chaque plateforme et crée une release **brouillon** avec l'installeur Windows, le `.dmg`, l'archive de mise à jour Mac (`Nightglass.app.tar.gz`), le `.deb`, le `.rpm`, l'AppImage et `latest.json` : la relire sur GitHub, puis la publier.
+3. Le workflow construit l'app pour chaque plateforme et crée une release **brouillon** avec l'installeur Windows, le `.dmg`, l'archive de mise à jour Mac (`Nightglass.app.tar.gz`), le `.deb`, le `.rpm`, l'AppImage, `latest.json` et `SHA256SUMS` signé : la relire sur GitHub, puis la publier.
 4. Déclarer l'installeur publié à Microsoft (voir [Faux positif Defender](#faux-positif-defender-à-faire-à-chaque-version)).
 
 Une fois la release publiée, les copies installées proposent la mise à jour dans leur barre de titre (bouton « Update ») : l'app lit `releases/latest/download/latest.json`, télécharge l'installeur (l'archive `.app` sur Mac, le `.deb`, le `.rpm` ou l'AppImage selon ce qui est installé sous Linux), vérifie sa signature et s'installe, puis redémarre. Sous Linux, l'installation d'un `.deb` ou d'un `.rpm` passe par `pkexec`, qui demande le mot de passe administrateur ; l'AppImage se remplace elle-même. Ce fichier vient de la dernière release publiée : il liste toutes les plateformes, d'où une seule release pour toutes.
@@ -211,6 +211,14 @@ La signature des mises à jour utilise une paire de clés Tauri :
 - la clé privée et son mot de passe sont dans les secrets du dépôt (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`), avec une copie hors du dépôt.
 
 **Perdre la clé privée empêche toute mise à jour** des copies déjà installées : il faudrait réinstaller à la main. Une build locale n'a pas besoin de la clé ; pour produire aussi le `.sig`, ajouter `--config src-tauri/tauri.updater.conf.json` avec la clé dans `TAURI_SIGNING_PRIVATE_KEY`.
+
+Chaque release porte aussi `SHA256SUMS`, l'empreinte de chaque fichier, signée par la clé GPG de release dans `SHA256SUMS.asc`. La clé publique est [`nightglass-release-key.asc`](../nightglass-release-key.asc), à la racine du dépôt et jointe à chaque release, empreinte `2EFE 9661 4E8C CABB BDD9 390F BB8B BD54 3600 48DB`. La clé privée et sa phrase de passe sont dans les secrets du dépôt (`RELEASE_GPG_KEY`, `RELEASE_GPG_PASSPHRASE`), avec une copie hors du dépôt ; le workflow refuse une clé d'une autre empreinte. Pour vérifier un téléchargement :
+
+```sh
+gpg --import nightglass-release-key.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+```
 
 L'exe n'est pas signé : Windows affiche l'avertissement SmartScreen à l'installation tant qu'il n'est pas signé avec un certificat de signature de code.
 
