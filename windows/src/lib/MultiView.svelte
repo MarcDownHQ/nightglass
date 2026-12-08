@@ -39,9 +39,13 @@
   /** Each tile's video area is a window onto its mpv instance: measured as a whole, whenever the grid changes. */
   function measure() {
     const videos = grid ? [...grid.querySelectorAll<HTMLElement>('.video')] : [];
+    // On whole device pixels, as mpv's window is: a fractional edge leaves a half-open row along the hole.
+    const k = devicePixelRatio;
+    const snap = (v: number) => Math.round(v * k) / k;
     for (let place = 0; place < 4; place++) {
       const r = videos[place]?.getBoundingClientRect();
-      multiview.place(multiview.slots[place], r ? { x: r.left, y: r.top, w: r.width, h: r.height, radius: 10 } : null);
+      const [x, y] = r ? [snap(r.left), snap(r.top)] : [0, 0];
+      multiview.place(multiview.slots[place], r ? { x, y, w: snap(r.right) - x, h: snap(r.bottom) - y, radius: 10 } : null);
     }
   }
 
