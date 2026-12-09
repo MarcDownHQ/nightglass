@@ -91,10 +91,43 @@ pub(super) type Known = HashMap<u64, (i64, u64)>;
 /// same playlist said of its segments, by media sequence number, so that a live playlist keeps one timeline and one
 /// numbering of its discontinuities.
 pub(super) fn playlist(text: &str, url: &Url, now: i64, known: &Known) -> Result<Playlist, DrmError> {
+    let Listing { live, target, segments: found, whole_key_at } = listing(text, url);
+    let untyped = found.iter().position(|l| l.init.is_none());
+    if let Some(at) = whole_key_at
+        && untyped.is_none_or(|u| at <= u)
+    {
+        return Err(DrmError::Unsupported("HLS segments encrypted whole (AES-128) under Widevine".into()));
+    }
+    if untyped.is_some() {
+        return Err(DrmError::Unsupported("HLS in MPEG-TS through Widevine's decoder".into()));
+    }
+    let starts = timeline(&found, live, now, known);
+    let renumbered = found.iter().find_map(|l| known.get(&l.number).map(|&(_, era)| era.wrapping_sub(l.era))).unwrap_or(0);
+    let segments = found
+        .into_iter()
+        .zip(starts)
+        .filter(|(listed, _)| !listed.gap)
+        .filter_map(|(l, start)| Some((l.number, Seg { start, duration: l.length, url: l.url, range: l.range, clock: MEDIA_CLOCK, discontinuity: Some(l.era.wrapping_add(renumbered)) }, l.init?)))
+        .collect();
+    Ok(Playlist { live, target, segments })
+}
+
+/// A media playlist as it lists its segments.
+pub(super) struct Listing {
+    pub live: bool,
+    /// `EXT-X-TARGETDURATION`, in microseconds.
+    pub target: i64,
+    pub segments: Vec<Listed>,
+    /// How many segments come before the first `EXT-X-KEY` with `METHOD=AES-128`.
+    pub whole_key_at: Option<usize>,
+}
+
+pub(super) fn listing(text: &str, url: &Url) -> Listing {
     let mut live = true;
     let (mut target, mut sequence, mut era) = (0, 0u64, 0u64);
     let (mut init, mut duration, mut date, mut range, mut gap) = (None::<Source>, None::<i64>, None::<i64>, None, false);
     let mut next_offset = 0;
+    let mut whole_key_at = None;
     let mut found: Vec<Listed> = Vec::new();
     for line in text.trim_start_matches('\u{feff}').lines().map(str::trim).filter(|l| !l.is_empty()) {
         if let Some(value) = line.strip_prefix("#EXT-X-TARGETDURATION:") {
@@ -111,7 +144,7 @@ pub(super) fn playlist(text: &str, url: &Url, now: i64, known: &Known) -> Result
             init = map(line, url);
         } else if line.starts_with("#EXT-X-KEY:") {
             if attribute(line, "METHOD").is_some_and(|m| m.eq_ignore_ascii_case("AES-128")) {
-                return Err(DrmError::Unsupported("HLS segments encrypted whole (AES-128) under Widevine".into()));
+                whole_key_at.get_or_insert(found.len());
             }
         } else if let Some(value) = line.strip_prefix("#EXTINF:") {
             duration = value.split(',').next().and_then(|d| d.trim().parse::<f64>().ok()).map(|d| (d * SECOND as f64).round() as i64);
@@ -123,36 +156,35 @@ pub(super) fn playlist(text: &str, url: &Url, now: i64, known: &Known) -> Result
             gap = true;
         } else if !line.starts_with('#') {
             let Ok(address) = url.join(line) else { continue };
-            let Some(init) = init.clone() else { return Err(DrmError::Unsupported("HLS in MPEG-TS through Widevine's decoder".into())) };
             if let Some((_, end)) = range {
                 next_offset = end.saturating_add(1);
             }
             let length = duration.take().unwrap_or(target);
-            found.push(Listed { number: sequence, era, date: date.take(), length, url: address, range: range.take(), init, gap: std::mem::take(&mut gap) });
+            found.push(Listed { number: sequence, era, date: date.take(), length, url: address, range: range.take(), init: init.clone(), gap: std::mem::take(&mut gap) });
             sequence = sequence.saturating_add(1);
         }
     }
-    let starts = timeline(&found, live, now, known);
-    let renumbered = found.iter().find_map(|l| known.get(&l.number).map(|&(_, era)| era.wrapping_sub(l.era))).unwrap_or(0);
-    let segments = found
-        .into_iter()
-        .zip(starts)
-        .filter(|(listed, _)| !listed.gap)
-        .map(|(l, start)| (l.number, Seg { start, duration: l.length, url: l.url, range: l.range, clock: MEDIA_CLOCK, discontinuity: Some(l.era.wrapping_add(renumbered)) }, l.init))
-        .collect();
-    Ok(Playlist { live, target, segments })
+    Listing { live, target, segments: found, whole_key_at }
 }
 
 /// A segment as its playlist lists it.
-struct Listed {
-    number: u64,
-    era: u64,
-    date: Option<i64>,
-    length: i64,
-    url: Url,
-    range: Option<(u64, u64)>,
-    init: Source,
-    gap: bool,
+pub(super) struct Listed {
+    pub number: u64,
+    pub era: u64,
+    pub date: Option<i64>,
+    pub length: i64,
+    pub url: Url,
+    pub range: Option<(u64, u64)>,
+    pub init: Option<Source>,
+    pub gap: bool,
+}
+
+/// Each segment's time on the broadcaster's clock (microseconds since the epoch), from the first that carries an
+/// `EXT-X-PROGRAM-DATE-TIME`.
+pub(super) fn dates(listing: &Listing) -> Vec<(&Url, i64)> {
+    let Some(first) = listing.segments.iter().position(|l| l.date.is_some()) else { return Vec::new() };
+    let dated = &listing.segments[first..];
+    dated.iter().map(|l| &l.url).zip(timeline(dated, listing.live, 0, &Known::new())).collect()
 }
 
 /// When each segment starts: from its `EXT-X-PROGRAM-DATE-TIME` or the one before it; else as a previous fetch had
@@ -358,5 +390,14 @@ big.m4s
         assert_eq!(playlist(ts, &base(), 0, &HashMap::new()).unwrap_err(), DrmError::Unsupported("HLS in MPEG-TS through Widevine's decoder".into()));
         let aes = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXT-X-MAP:URI=\"i.mp4\"\n#EXTINF:2,\na.m4s\n";
         assert!(matches!(playlist(aes, &base(), 0, &HashMap::new()), Err(DrmError::Unsupported(_))));
+    }
+
+    #[test]
+    fn dates_run_on_from_the_first_program_date_time() {
+        let dated = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\na.ts\n#EXT-X-PROGRAM-DATE-TIME:1970-01-01T00:01:00Z\n#EXTINF:5.005,\nb.ts\n#EXTINF:6,\nc.ts\n";
+        let listing = listing(dated, &base());
+        let found: Vec<(&str, i64)> = dates(&listing).into_iter().map(|(url, date)| (url.path(), date)).collect();
+        assert_eq!(found, [("/live/b.ts", 60 * SECOND), ("/live/c.ts", 65_005_000)]);
+        assert!(dates(&super::listing("#EXTM3U\n#EXTINF:6,\na.ts\n", &base())).is_empty());
     }
 }

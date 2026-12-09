@@ -15,6 +15,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -57,6 +58,16 @@ class CommandArgs {
 class SetArgs {
     lateinit var name: String
     lateinit var value: String
+}
+
+@InvokeArg
+class SeekAbsoluteArgs {
+    var ms: Long = 0
+}
+
+@InvokeArg
+class SpeedArgs {
+    var speed: Double = 1.0
 }
 
 @InvokeArg
@@ -107,6 +118,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     private var lastTime = Double.NEGATIVE_INFINITY
     private var lastDuration = Double.NEGATIVE_INFINITY
     private var lastCache = Double.NEGATIVE_INFINITY
+    private val window = Timeline.Window()
 
     /** mpv's track ids, 1-based per type, and what they pick in the player. */
     private class Pick(val type: String, val group: Tracks.Group, val index: Int)
@@ -236,10 +248,13 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     private fun tick() {
         val p = player ?: return
         if (p.playbackState == Player.STATE_IDLE) return
-        val time = p.currentPosition / 1000.0
+        val position = p.currentPosition
+        val time = position / 1000.0
         if (Math.abs(time - lastTime) >= 0.25) {
             lastTime = time
-            property("time-pos", time)
+            val obj = JSONObject().put("event", "property").put("name", "time-pos").put("value", time)
+            windowStartMs(p)?.let { obj.put("absolute", it + position) }
+            send(obj)
         }
         val duration = durationSeconds(p)
         if (duration != lastDuration) {
@@ -251,6 +266,14 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             lastCache = cache
             property("demuxer-cache-time", cache)
         }
+    }
+
+    /** Live HLS with `EXT-X-PROGRAM-DATE-TIME`: where the window starts on the broadcaster's clock, in ms since the epoch. */
+    private fun windowStartMs(p: ExoPlayer): Long? {
+        val timeline = p.currentTimeline
+        if (timeline.isEmpty) return null
+        timeline.getWindow(p.currentMediaItemIndex, window)
+        return window.windowStartTimeMs.takeIf { window.isLive() && it != C.TIME_UNSET }
     }
 
     private fun reportTracks(tracks: Tracks) {
@@ -370,6 +393,22 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     @Command
+    fun seekAbsolute(invoke: Invoke) {
+        val ms = invoke.parseArgs(SeekAbsoluteArgs::class.java).ms
+        onMain(invoke) {
+            val p = player ?: throw IllegalStateException("Nothing is playing.")
+            val start = windowStartMs(p) ?: throw IllegalStateException("No absolute position in this stream.")
+            p.seekTo(Math.max(0L, ms - start))
+        }
+    }
+
+    @Command
+    fun speed(invoke: Invoke) {
+        val speed = invoke.parseArgs(SpeedArgs::class.java).speed
+        onMain(invoke) { player?.setPlaybackSpeed(speed.toFloat()) }
+    }
+
+    @Command
     fun set(invoke: Invoke) {
         val args = invoke.parseArgs(SetArgs::class.java)
         onMain(invoke) {
@@ -381,6 +420,10 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 "mute" -> {
                     muted = args.value == "yes"
                     applyVolume()
+                }
+                "pause" -> player?.let {
+                    it.playWhenReady = args.value != "yes"
+                    reportPause()
                 }
                 "aid", "sid" -> pickTrack(args.name, args.value)
                 "alang" -> editParameters { it.setPreferredAudioLanguage(args.value.ifBlank { null }) }

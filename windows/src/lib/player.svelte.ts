@@ -33,7 +33,7 @@ export interface Playable {
 }
 
 type MpvEvent =
-  | { event: 'property'; name: string; value: unknown }
+  | { event: 'property'; name: string; value: unknown; absolute?: number }
   | { event: 'end-file'; reason: string; error: string | null }
   | { event: 'file-loaded' }
   | { event: 'playback-restart' };
@@ -57,6 +57,8 @@ class Player {
   cacheTime = $state(0);
   /** Start of what the cache holds: how far back the picture can go. */
   cacheStart = $state(0);
+  /** Live HLS with `EXT-X-PROGRAM-DATE-TIME`: the picture's time on the broadcaster's clock, in ms since the epoch. */
+  absoluteTime = $state<number | null>(null);
   /** The file a recording goes to, while it records. */
   recording = $state<string | null>(null);
   /** Picture in picture: the video in its own small window above the others, the app free behind it. */
@@ -76,6 +78,8 @@ class Player {
   private stallTimer: ReturnType<typeof setTimeout> | undefined;
   private onOnline: (() => void) | null = null;
   private wasFullscreen = false;
+  /** Called when the user pauses or moves the picture (not when the app does). */
+  onUser: (() => void) | null = null;
 
   constructor() {
     void listen<MpvEvent>('mpv', ({ payload }) => this.handle(payload));
@@ -163,6 +167,7 @@ class Player {
     this.qualityChosen = false;
     this.subtitleChosen = false;
     this.time = 0;
+    this.absoluteTime = null;
     this.cacheTime = 0;
     this.cacheStart = 0;
     this.edgeLag = 0;
@@ -188,6 +193,7 @@ class Player {
     this.loading = false;
     this.error = null;
     this.tracks = [];
+    this.absoluteTime = null;
     void (this.pip ? invoke('pip_close') : this.leaveFullscreen());
   }
 
@@ -261,12 +267,14 @@ class Player {
   }
 
   togglePause() {
+    this.onUser?.();
     if (this.current) void invoke('mpv_command', { args: ['cycle', 'pause'] });
   }
 
   /** Films: anywhere. Live TV: within what the cache holds, never past the live edge. */
   seek(by: number) {
     if (!this.current) return;
+    this.onUser?.();
     // Without `exact`, mpv lands on the next keyframe, which can be 10 s further.
     if (!this.current.live) void invoke('mpv_command', { args: ['seek', String(by), 'relative+exact'] });
     else if (by < 0 || this.behind > 0) {
@@ -277,8 +285,18 @@ class Player {
     }
   }
 
+  /**
+   * Live TV moved by a sync rather than following live: behind it until back to live. `forget` drops the live edge
+   * learnt meanwhile, which may hold the sync's jumps.
+   */
+  leaveLive(forget = false) {
+    this.atLive = false;
+    if (forget) this.edgeLag = 0;
+  }
+
   /** Back to the live edge after a pause or a rewind. */
   goLive() {
+    this.onUser?.();
     if (this.current?.live && this.behind > 0) {
       void invoke('mpv_command', { args: ['seek', String(this.cacheTime - this.edgeLag), 'absolute'] });
     }
@@ -333,12 +351,24 @@ class Player {
 
   /** Films: anywhere. Live TV: within the cache; near the live edge is back to live. */
   seekTo(seconds: number) {
+    this.onUser?.();
     if (this.current?.live) {
       if (seconds >= this.liveEdge - 3) return this.goLive();
       seconds = Math.max(seconds, this.cacheStart);
       this.atLive = false;
     }
     void invoke('mpv_command', { args: ['seek', String(seconds), 'absolute'] });
+  }
+
+  /** Live HLS: to the picture shown at `ms` on the broadcaster's clock (see `absoluteTime`). */
+  seekAbsolute(ms: number): Promise<void> {
+    this.atLive = false;
+    return invoke('mpv_seek_absolute', { ms: Math.round(ms) });
+  }
+
+  /** 1 is normal speed. */
+  setSpeed(speed: number): Promise<void> {
+    return invoke('mpv_speed', { speed });
   }
 
   /** The language of the track picked becomes the preferred one, for every next file; for a video, its height. */
@@ -435,6 +465,7 @@ class Player {
         break;
       }
       case 'property':
+        if (e.name === 'time-pos') this.absoluteTime = e.absolute ?? null;
         this.property(e.name, e.value);
         break;
     }
