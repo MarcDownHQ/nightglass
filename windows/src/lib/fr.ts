@@ -516,6 +516,7 @@ export const FR: Record<string, string> = {
   'Someone tried a wrong code: this one no longer lets anyone in.': 'Quelqu\'un a essayé un mauvais code : celui-ci ne laisse plus entrer personne.',
   'Pairing server unreachable, trying again…': 'Serveur de jumelage injoignable, nouvel essai…',
   'Watch together: a code for others to follow these channels (Y)': 'Regarder ensemble : un code pour que d\'autres suivent ces chaînes (Y)',
+  'Show the sync': 'Afficher la synchro',
   'New code': 'Nouveau code',
   'The host ended the sync': 'L\'hôte a arrêté la synchronisation',
   'Connection to the host lost': 'Connexion à l\'hôte perdue',
