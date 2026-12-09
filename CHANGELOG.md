@@ -4,6 +4,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Fixed
+
+- Sync and Join are now also on the Live screen, under the channel playing, not only in the full-screen player.
+
 ## [0.10.0] - 2026-12-09
 
 ### Added
