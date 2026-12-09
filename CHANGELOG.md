@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-09
+
 ### Added
 
 - Watch together: in the player, on a live channel, Sync (`Y`) shows a two-word code; others type it in Join (`J`)
