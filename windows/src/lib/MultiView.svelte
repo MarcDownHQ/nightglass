@@ -11,6 +11,7 @@
   import { library } from './library.svelte';
   import { prefs } from './prefs';
   import { store } from './store.svelte';
+  import { sync } from './sync.svelte';
   import SubtitleMenu from './SubtitleMenu.svelte';
   import { displayName, neon } from './theme';
   import VirtualList from './VirtualList.svelte';
@@ -126,6 +127,12 @@
         <span class="spacer"></span>
         <Volume onchange={() => multiview.applySound()} />
       </div>
+      {#if !sync.status}
+        <div class="tools">
+          <button onclick={() => sync.host()} title={t('Watch together: a code for others to follow these channels (Y)')}>{t('Sync')}</button>
+          <button onclick={() => (sync.joinOpen = true)} title={t('Follow someone else with their code (J)')}>{t('Join')}</button>
+        </div>
+      {/if}
       <input class="filter" placeholder={t('Filter channels')} bind:value={filter} spellcheck="false" />
       <HudPanel caption={t('Into tile {n}', { n: multiview.slots.indexOf(multiview.active) + 1 })} trailing={String(list.length)} class="channels">
         <VirtualList items={list} rowHeight={52} key={(c) => c.id} row={channelRow} />

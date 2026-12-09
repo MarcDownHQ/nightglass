@@ -1,10 +1,10 @@
-//! Stream sync for the page: the session runs here, fed by the main player's `mpv` events; the page
-//! says what it plays and when the user takes the player back, and hears `sync` events.
+//! Stream sync for the page: the session runs here, fed by the players' `mpv` and `tile` events; the
+//! page says what they play and when the user takes them back, and hears `sync` events.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use nightglass_sync::{Player, Session, Status, StreamRef};
+use nightglass_sync::{Grid, LocalView, MAIN, Player, Session, Status};
 use serde_json::Value;
 use tokio::sync::Notify;
 use tauri::{AppHandle, Emitter, Listener, Manager, State};
@@ -60,34 +60,62 @@ fn to_page(app: &AppHandle) -> impl Fn(&Status) + Send + std::marker::Sync + 'st
     }
 }
 
-/// Manages the state and feeds the main player's events to the session.
-pub fn setup(app: &AppHandle) {
-    app.manage(Syncing::default());
-    let handle = app.clone();
-    app.listen("mpv", move |event| {
-        if let Some(session) = handle.state::<Syncing>().current()
-            && let Ok(payload) = serde_json::from_str::<Value>(event.payload())
-        {
-            session.event(&payload);
-        }
-    });
+/// What the page shows: its players in the grid's order, the one with the sound, and the grid.
+#[derive(serde::Deserialize)]
+pub struct Shows {
+    views: Vec<LocalView>,
+    main: Option<String>,
+    grid: Option<Grid>,
 }
 
-/// The app's main player, moved by a follower's session.
+impl Shows {
+    fn report(self, session: &Session) {
+        session.views(self.views, self.main, self.grid);
+    }
+}
+
+/// Manages the state and feeds the players' events to the session: the main player's, and each tile's.
+pub fn setup(app: &AppHandle) {
+    app.manage(Syncing::default());
+    for name in ["mpv", "tile"] {
+        let handle = app.clone();
+        app.listen(name, move |event| {
+            if let Some(session) = handle.state::<Syncing>().current()
+                && let Ok(payload) = serde_json::from_str::<Value>(event.payload())
+            {
+                let view = match payload["tile"].as_u64() {
+                    Some(i) => nightglass_sync::tile(usize::try_from(i).unwrap_or(usize::MAX)),
+                    None => MAIN.to_owned(),
+                };
+                session.event(&view, &payload);
+            }
+        });
+    }
+}
+
+/// The app's players, moved by a follower's session.
 struct AppPlayer(AppHandle);
 
 #[cfg(desktop)]
 impl AppPlayer {
-    fn run(&self, what: &str, call: impl FnOnce(&crate::mpv::Mpv) -> Result<(), String>) {
-        if let Err(e) = call(&self.0.state::<crate::mpv::Mpv>()) {
-            log::info!("sync: {what}: {e}");
+    fn run(&self, view: &str, what: &str, call: impl FnOnce(&crate::mpv::Mpv) -> Result<(), String>) {
+        let done = match nightglass_sync::tile_index(view) {
+            Some(i) => match self.0.state::<crate::tiles::Tiles>().mpv(i) {
+                Some(mpv) => call(&mpv),
+                None => return,
+            },
+            None => call(&self.0.state::<crate::mpv::Mpv>()),
+        };
+        if let Err(e) = done {
+            log::info!("sync: {view} {what}: {e}");
         }
     }
 }
 
+/// One player: the host's view with the sound.
 #[cfg(mobile)]
 impl AppPlayer {
-    fn run(&self, what: &'static str, call: impl FnOnce(&crate::android::Player) -> Result<(), String> + Send + 'static) {
+    fn run(&self, _view: &str, what: &'static str, call: impl FnOnce(&crate::android::Player) -> Result<(), String> + Send + 'static) {
         let app = self.0.clone();
         tauri::async_runtime::spawn_blocking(move || {
             if let Err(e) = call(&app.state::<crate::android::Player>()) {
@@ -98,24 +126,24 @@ impl AppPlayer {
 }
 
 impl Player for AppPlayer {
-    fn seek(&self, absolute: i64) {
-        self.run("seek", move |p| p.seek_absolute(absolute));
+    fn seek(&self, view: &str, absolute: i64) {
+        self.run(view, "seek", move |p| p.seek_absolute(absolute));
     }
 
-    fn speed(&self, speed: f64) {
-        self.run("speed", move |p| p.set_speed(speed));
+    fn speed(&self, view: &str, speed: f64) {
+        self.run(view, "speed", move |p| p.set_speed(speed));
     }
 
-    fn pause(&self, paused: bool) {
-        self.run("pause", move |p| p.set("pause", if paused { "yes" } else { "no" }));
+    fn pause(&self, view: &str, paused: bool) {
+        self.run(view, "pause", move |p| p.set("pause", if paused { "yes" } else { "no" }));
     }
 }
 
-/// Starts hosting: a new code, and the followers that join it.
+/// Starts hosting what `shows`: a new code, and the followers that join it.
 #[tauri::command]
-pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, stream: Option<StreamRef>) -> Result<Status, String> {
+pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, shows: Shows) -> Result<Status, String> {
     let session = Session::host(nightglass_sync::settings(), sync.emitter(to_page(&app)));
-    session.stream(stream);
+    shows.report(&session);
     let status = session.status();
     sync.replace(Some(session));
     Ok(status)
@@ -126,7 +154,7 @@ const CANCELLED: &str = "Cancelled.";
 
 /// Joins the host of `code` (words separated by spaces or hyphens). The error is a sentence for the user.
 #[tauri::command]
-pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, stream: Option<StreamRef>) -> Result<Status, String> {
+pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, shows: Shows) -> Result<Status, String> {
     sync.stop();
     let emit = sync.emitter(to_page(&app));
     let generation = sync.generation.load(Ordering::SeqCst);
@@ -139,7 +167,7 @@ pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, s
         session.stop();
         return Err(CANCELLED.into());
     }
-    session.stream(stream);
+    shows.report(&session);
     let status = session.status();
     sync.replace(Some(session));
     Ok(status)
@@ -156,11 +184,11 @@ pub fn sync_status(sync: State<'_, Syncing>) -> Option<Status> {
     sync.current().map(|s| s.status())
 }
 
-/// What the main player plays: a reference the page builds and matches, null for nothing live.
+/// What the page shows now: references the page builds and matches, a null stream for a player with nothing live.
 #[tauri::command]
-pub fn sync_stream(sync: State<'_, Syncing>, stream: Option<StreamRef>) {
+pub fn sync_views(sync: State<'_, Syncing>, shows: Shows) {
     if let Some(session) = sync.current() {
-        session.stream(stream);
+        shows.report(&session);
     }
 }
 
@@ -191,7 +219,7 @@ mod tests {
         let said = Arc::new(Mutex::new(Vec::new()));
         let heard = said.clone();
         let emit = sync.emitter(move |s: &Status| heard.lock().unwrap().push(s.state));
-        let status = Status { role: Role::Host, state: SyncState::Hosting, code: None, followers: 0, stream: None, reason: None };
+        let status = Status { role: Role::Host, state: SyncState::Hosting, code: None, followers: 0, host: None, reason: None };
         emit(&status);
         sync.stop();
         emit(&Status { state: SyncState::Ended, ..status.clone() });

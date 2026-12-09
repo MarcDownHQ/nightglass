@@ -1,8 +1,6 @@
 <script lang="ts">
   import { plural, t } from './i18n.svelte';
-  import { displayName } from './theme';
   import { sync } from './sync.svelte';
-  import { multiview } from './tilesState.svelte';
 
   /** The sync session over every screen: the host's code, a follower's state. */
   const s = $derived(sync.status);
@@ -21,8 +19,8 @@
     if (sync.failing) return t("The host's feed does not play here");
     if (s.state === 'outOfReach') return t('Out of reach');
     if (s.state === 'following') return t('In sync with the host');
-    if (sync.missing && s.stream) return t('{name} is not in your sources', { name: displayName(s.stream.name) });
-    return s.stream ? t('Catching up with the host…') : t('Waiting for the host…');
+    if (sync.missing.length) return t('Not in your sources: {name}', { name: sync.missing.join(', ') });
+    return s.host?.views.some((v) => v.stream) ? t('Catching up with the host…') : t('Waiting for the host…');
   });
 </script>
 
@@ -41,7 +39,6 @@
         <span class="line">{plural(s.followers, '{n} viewer', '{n} viewers')}</span>
       {/if}
       {#if s.reason === 'unreachable'}<span class="line muted">{t('Pairing server unreachable, trying again…')}</span>{/if}
-      {#if multiview.open}<span class="line muted">{t('Only the main player is shared: viewers wait during multi-view.')}</span>{/if}
       <div class="actions">
         {#if !s.code && s.reason === 'codeGuessed'}<button class="small" onclick={() => sync.renew()}>{t('New code')}</button>{/if}
         <button class="small" onclick={() => sync.stop()}>{t('Stop')} <kbd>Y</kbd></button>

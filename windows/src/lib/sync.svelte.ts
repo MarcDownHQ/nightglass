@@ -1,11 +1,29 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { untrack } from 'svelte';
-import { t } from './i18n.svelte';
+import { ANDROID, t } from './i18n.svelte';
 import type { LiveItem } from './models';
+import { nav } from './nav.svelte';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
-import { asStreamRef, findChannel, sameRef, streamRef, tidyCode, type StreamRef, type SyncStatus } from './sync';
+import {
+  MAIN,
+  asShown,
+  findChannel,
+  heardView,
+  placedTiles,
+  sameRef,
+  streamRef,
+  tidyCode,
+  tileId,
+  tileIndex,
+  type Shown,
+  type Shows,
+  type StreamRef,
+  type SyncStatus,
+} from './sync';
+import { displayName } from './theme';
+import { multiview } from './tilesState.svelte';
 
 /** `sync_join`'s refusal (`JoinError` in the sync crate), in the user's language. */
 function joinError(said: string): string {
@@ -23,24 +41,43 @@ class Sync {
   joinOpen = $state(false);
   joining = $state(false);
   joinError = $state<string | null>(null);
-  /** The host's channel is not in this app's sources. */
-  missing = $state(false);
-  /** The channel opened for the host, and the host's name for it. */
-  private opened = $state.raw<{ id: string; ref: StreamRef } | null>(null);
-  /** The host channel last opened, not opened again unless asked. */
-  private tried: StreamRef | null = null;
+  /** The host's channels that are not in this app's sources. */
+  missing = $state<string[]>([]);
+  /** The host's name for each channel opened for it, by the app's channel id. */
+  private opened = $state.raw<Map<string, StreamRef>>(new Map());
+  /** What the host showed when last opened here: not opened again unless asked. */
+  private tried: string | null = null;
+  /** What was last told to the session. */
+  private told = '';
 
   constructor() {
     void listen<SyncStatus>('sync', ({ payload }) => this.update(payload));
     void invoke<SyncStatus | null>('sync_status').then((s) => s && this.update(s));
     player.onUser = () => this.userActed();
+    multiview.onUser = () => this.userActed();
     store.onFallback = (failed) => this.hostFeedFailed(failed);
     $effect.root(() => {
       $effect(() => {
         const current = player.current;
         untrack(() => this.playing(current?.live ? current.item : undefined));
       });
+      $effect(() => {
+        void [multiview.open, multiview.shown, multiview.tiles.map((t) => t.item?.id), multiview.active, multiview.layout, multiview.arrangement];
+        untrack(() => this.report());
+      });
+      $effect(() => {
+        void store.catalogs;
+        untrack(() => {
+          if (this.missing.length) this.tried = null;
+          this.mirror();
+        });
+      });
     });
+  }
+
+  /** Something to share: a live channel, or multi-view. */
+  get canHost(): boolean {
+    return !this.following && (multiview.open || !!player.current?.live);
   }
 
   get hosting(): boolean {
@@ -52,21 +89,35 @@ class Sync {
   }
 
   /** What this app reports it plays: the host's name for a channel opened for the host. */
-  private ref(item: LiveItem | undefined): StreamRef | null {
+  private ref(item: LiveItem | null | undefined): StreamRef | null {
     if (!item) return null;
-    return this.opened?.id === item.id ? this.opened.ref : streamRef(item);
+    return this.opened.get(item.id) ?? streamRef(item);
+  }
+
+  /** What this app shows: the tiles in the grid's order in multi-view, else the main player. */
+  private shows(): Shows {
+    if (multiview.open) {
+      return {
+        views: multiview.shown.map((i) => ({ id: tileId(i), stream: this.ref(multiview.tiles[i].item), follows: null })),
+        main: tileId(multiview.active),
+        grid: { count: multiview.layout, arrangement: multiview.arrangement },
+      };
+    }
+    const host = this.following ? this.status?.host : null;
+    const follows = host ? (heardView(host)?.id ?? null) : null;
+    return { views: [{ id: MAIN, stream: this.ref(player.current?.live ? player.current.item : undefined), follows }], main: MAIN, grid: null };
   }
 
   /** The host's feed failed here: true when it should stay on it rather than fall back to another feed. */
   private hostFeedFailed(failed: LiveItem): boolean {
-    if (!this.following || this.status?.state === 'desynced' || this.status?.state === 'ended' || failed.id !== this.opened?.id) return false;
+    if (!this.following || this.status?.state === 'desynced' || this.status?.state === 'ended' || !this.opened.has(failed.id)) return false;
     player.error = 'Stream ended.';
     return true;
   }
 
   /** A follower on the host's feed, and that feed fails here. */
   get failing(): boolean {
-    return this.following && !!player.error && !!player.current && player.current.id === this.opened?.id;
+    return this.following && !!player.error && !!player.current && this.opened.has(player.current.id);
   }
 
   /** The host's feed, once more. */
@@ -75,51 +126,83 @@ class Sync {
   }
 
   /**
-   * Another channel, or none: a follower that did not open it for the host leaves its sync, unless the app
-   * tuned it (a fallback to another feed).
+   * Another channel, or none, in the main player: a follower that did not open it for the host leaves its sync,
+   * unless the app tuned it (a fallback to another feed) or multi-view took over.
    */
   private playing(item: LiveItem | undefined) {
     const automatic = !!item && item.id === store.fallingBack;
     store.fallingBack = null;
-    if (this.following && !automatic && item?.id !== this.opened?.id) this.desync();
+    if (this.following && !multiview.open && !this.opening && !automatic && (!item || !this.opened.has(item.id))) this.desync();
     this.report();
   }
 
   private report() {
-    if (this.status) void invoke('sync_stream', { stream: this.ref(player.current?.live ? player.current.item : undefined) });
+    if (!this.status) return;
+    const shows = this.shows();
+    const told = JSON.stringify(shows);
+    if (told === this.told) return;
+    this.told = told;
+    void invoke('sync_views', { shows });
   }
 
   private update(received: SyncStatus) {
-    const status = { ...received, stream: asStreamRef(received.stream) };
+    const status = { ...received, host: asShown(received.host) };
     this.status = status;
     if (status.role === 'follower' && (status.state === 'following' || status.state === 'outOfReach')) {
       this.driven = true;
       player.leaveLive();
     } else if (status.state === 'ended') this.release();
-    if (status.role !== 'follower' || status.state === 'desynced' || status.state === 'ended') return;
-    const host = status.stream;
-    const item = player.current?.live ? player.current.item : undefined;
-    if (!host) return;
-    if (item && sameRef(host, this.ref(item))) {
-      if (this.opened?.id !== item.id || JSON.stringify(this.opened.ref) !== JSON.stringify(host)) {
-        this.opened = { id: item.id, ref: host };
-        this.report();
-      }
-      return;
-    }
-    if (sameRef(host, this.tried)) return;
-    this.tried = host;
-    void this.open(host);
+    this.mirror();
   }
 
-  private async open(ref: StreamRef) {
+  /** A follower opens what the host shows, once for each change of it. */
+  private mirror() {
+    const s = this.status;
+    if (s?.role !== 'follower' || s.state === 'desynced' || s.state === 'ended' || !s.host) return;
+    const key = JSON.stringify(s.host);
+    if (key === this.tried) return;
+    this.tried = key;
+    void this.open(s.host);
+  }
+
+  /** Opening what the host shows: the players change, not by the user. */
+  private opening = false;
+
+  private async open(host: Shown) {
     const items = store.sources.flatMap((source) => (store.catalogs[source.id]?.channels ?? []).map((channel) => ({ id: source.id + channel.id, source, channel })));
-    const item = findChannel(ref, items);
-    this.missing = !item;
-    if (!item) return;
-    this.opened = { id: item.id, ref };
-    await store.tune(item);
+    this.opening = true;
+    try {
+      if (host.grid && !ANDROID) await this.openTiles(host, items);
+      else await this.openMain(host, items);
+    } finally {
+      this.opening = false;
+    }
     this.report();
+  }
+
+  private async openTiles(host: Shown, items: LiveItem[]) {
+    const placed = placedTiles(host).map(({ index, stream }) => ({ index, stream, item: stream ? (findChannel(stream, items) ?? null) : null }));
+    this.missing = placed.flatMap((p) => (p.stream && !p.item ? [displayName(p.stream.name)] : []));
+    this.opened = new Map(placed.flatMap((p) => (p.item && p.stream ? [[p.item.id, p.stream] as const] : [])));
+    const grid = host.grid!;
+    await multiview.mirror(grid.count, grid.arrangement, placed, tileIndex(host.main));
+  }
+
+  private async openMain(host: Shown, items: LiveItem[]) {
+    if (multiview.open) await multiview.close(false);
+    const ref = heardView(host)?.stream;
+    if (!ref) {
+      this.missing = [];
+      return;
+    }
+    const current = player.current?.live ? player.current.item : undefined;
+    const item = current && sameRef(streamRef(current), ref) ? current : findChannel(ref, items);
+    this.missing = item ? [] : [displayName(ref.name)];
+    if (!item) return;
+    this.opened = new Map([[item.id, ref]]);
+    if (item === current) return;
+    if (!player.expanded) nav.section = 'live';
+    await store.tune(item);
   }
 
   private userActed() {
@@ -134,7 +217,7 @@ class Sync {
   /** A follower: back with the host, on its channel. */
   resync() {
     this.tried = null;
-    this.missing = false;
+    this.missing = [];
     void invoke('sync_desync', { desynced: false });
   }
 
@@ -143,7 +226,9 @@ class Sync {
     if (this.joining) return;
     this.reset();
     this.status = null;
-    const status = await invoke<SyncStatus>('sync_host', { stream: this.ref(player.current?.item) });
+    const shows = this.shows();
+    this.told = JSON.stringify(shows);
+    const status = await invoke<SyncStatus>('sync_host', { shows });
     if (!this.status) this.update(status);
   }
 
@@ -162,7 +247,9 @@ class Sync {
     this.reset();
     try {
       this.status = null;
-      const status = await invoke<SyncStatus>('sync_join', { code: tidyCode(code), stream: this.ref(player.current?.item) });
+      const shows = this.shows();
+      this.told = JSON.stringify(shows);
+      const status = await invoke<SyncStatus>('sync_join', { code: tidyCode(code), shows });
       if (attempt !== this.attempt) return;
       if (!this.status) this.update(status);
       this.joinOpen = false;
@@ -197,9 +284,9 @@ class Sync {
   }
 
   private reset() {
-    this.opened = null;
+    this.opened = new Map();
     this.tried = null;
-    this.missing = false;
+    this.missing = [];
   }
 }
 

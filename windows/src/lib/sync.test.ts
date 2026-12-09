@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Channel, LiveItem, Source } from './models';
-import { asStreamRef, findChannel, sameRef, streamRef, tidyCode } from './sync';
+import { asShown, asStreamRef, findChannel, heardView, placedTiles, sameRef, streamRef, tidyCode, tileIndex } from './sync';
 
 function item(provider: string, id: string, name: string, epgId: string | null = null): LiveItem {
   const source: Source = { id: `src-${provider}`, name: provider, provider, config: {} };
@@ -50,5 +50,45 @@ describe('tidyCode', () => {
     ['1234567 - guitar - revenge', '1234567-guitar-revenge'],
   ])('%s', (typed, code) => {
     expect(tidyCode(typed)).toBe(code);
+  });
+});
+
+describe('what the host shows', () => {
+  const tf1 = { provider: 'm3u', channel: '7', name: 'TF1', epg: null };
+  const fr2 = { provider: 'm3u', channel: '8', name: 'France 2', epg: null };
+
+  it('is read from the session, a grid this app cannot lay out being a single picture', () => {
+    const shown = asShown({ views: [{ id: 'tile2', stream: tf1 }, { id: 'tile0', stream: null }, { nope: 1 }], main: 'tile0', grid: { count: 2, arrangement: 'main' } });
+    expect(shown).toEqual({ views: [{ id: 'tile2', stream: tf1 }, { id: 'tile0', stream: null }], main: 'tile0', grid: { count: 2, arrangement: 'main' } });
+    expect(asShown({ views: [], main: null, grid: { count: 3, arrangement: 'main' } })?.grid).toBeNull();
+    expect(asShown({ views: [], main: 'x', grid: { count: 4, arrangement: 'odd' } })?.grid).toEqual({ count: 4, arrangement: 'equal' });
+    expect(asShown({ main: 'main' })).toBeNull();
+    expect(asShown(null)).toBeNull();
+  });
+
+  it('is followed by a single player on the view with the sound, else the first', () => {
+    expect(heardView({ views: [{ id: 'tile0', stream: tf1 }, { id: 'tile1', stream: fr2 }], main: 'tile1', grid: null })?.stream).toBe(fr2);
+    expect(heardView({ views: [{ id: 'main', stream: tf1 }], main: null, grid: null })?.stream).toBe(tf1);
+    expect(heardView({ views: [], main: 'main', grid: null })).toBeUndefined();
+  });
+
+  it('places each tile once, in the grid\'s order, no more than the grid holds', () => {
+    const shown = {
+      views: [
+        { id: 'tile3', stream: fr2 },
+        { id: 'main', stream: tf1 },
+        { id: 'tile3', stream: tf1 },
+        { id: 'tile1', stream: null },
+        { id: 'tile0', stream: tf1 },
+      ],
+      main: 'tile3',
+      grid: { count: 2 as const, arrangement: 'equal' as const },
+    };
+    expect(placedTiles(shown)).toEqual([
+      { index: 3, stream: fr2 },
+      { index: 1, stream: null },
+    ]);
+    expect(tileIndex('tile9')).toBeNull();
+    expect(tileIndex(null)).toBeNull();
   });
 });
