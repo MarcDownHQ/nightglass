@@ -641,7 +641,7 @@ pub fn run() {
             sync::sync_join,
             sync::sync_stop,
             sync::sync_status,
-            sync::sync_stream,
+            sync::sync_views,
             sync::sync_desync,
             sync::sync_renew
         ])

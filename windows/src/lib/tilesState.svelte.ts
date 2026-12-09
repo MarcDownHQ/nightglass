@@ -68,6 +68,9 @@ class MultiView {
     });
   }
 
+  /** Called when the user changes the tiles: a channel, the layout, the order, or closing. */
+  onUser: (() => void) | null = null;
+
   /** The channels on screen when multi-view last closed, back in their tiles when it opens again. */
   private kept: { items: (LiveItem | null)[]; slots: number[]; active: number } | null = null;
 
@@ -93,11 +96,12 @@ class MultiView {
     this.kept = null;
     if (!kept) return;
     this.slots = kept.slots;
-    kept.items.forEach((item, i) => item && void this.assign(i, item));
+    kept.items.forEach((item, i) => item && void this.load(i, item));
     this.active = kept.active;
   }
 
-  async close() {
+  async close(byUser = true) {
+    if (byUser) this.onUser?.();
     this.kept = this.tiles.some((t) => t.item)
       ? { items: this.tiles.map((t) => $state.snapshot(t.item) as LiveItem | null), slots: [...this.slots], active: this.active }
       : null;
@@ -125,6 +129,11 @@ class MultiView {
   private pending = new Set<number>();
 
   async assign(index: number, item: LiveItem) {
+    this.onUser?.();
+    await this.load(index, item);
+  }
+
+  private async load(index: number, item: LiveItem) {
     this.tiles[index] = { ...empty(), item, loading: true };
     if (!this.tiles.some((t, i) => i !== index && t.item)) this.active = index;
     this.pending.add(index);
@@ -149,6 +158,11 @@ class MultiView {
   }
 
   async clear(index: number) {
+    this.onUser?.();
+    await this.empty(index);
+  }
+
+  private async empty(index: number) {
     this.pending.delete(index);
     this.tiles[index] = empty();
     await invoke('tile_close', { index });
@@ -201,23 +215,51 @@ class MultiView {
   }
 
   async setLayout(layout: 2 | 4) {
+    this.onUser?.();
     this.layout = layout;
     prefs.setJson('multiviewLayout', layout);
     // Tiles that no longer fit stop.
-    for (const i of this.slots.slice(layout)) if (this.tiles[i].item) await this.clear(i);
+    for (const i of this.slots.slice(layout)) if (this.tiles[i].item) await this.empty(i);
     if (!this.shown.includes(this.active)) await this.focus(this.slots[0]);
   }
 
   /** Two places of the grid trade tiles: their channels play on, their windows move. */
   swap(a: number, b: number) {
+    this.onUser?.();
     const slots = [...this.slots];
     [slots[a], slots[b]] = [slots[b], slots[a]];
     this.slots = slots;
   }
 
   setArrangement(arrangement: Arrangement) {
+    this.onUser?.();
     this.arrangement = arrangement;
     prefs.setJson('multiviewArrangement', arrangement);
+  }
+
+  /**
+   * The tiles as a sync host shows them, `placed` in the grid's order, the sound on `active`'s. Tiles already
+   * playing the right channel play on. The user's own layout preferences stay as they were.
+   */
+  async mirror(layout: 2 | 4, arrangement: Arrangement, placed: { index: number; item: LiveItem | null }[], active: number | null) {
+    if (!this.open) {
+      this.open = true;
+      this.kept = null;
+      player.stop();
+      await invoke('tiles_mode', { on: true });
+    }
+    this.layout = layout;
+    this.arrangement = arrangement;
+    const order = placed.map((p) => p.index);
+    this.slots = [...order, ...[0, 1, 2, 3].filter((i) => !order.includes(i))];
+    await Promise.all(
+      [0, 1, 2, 3].map((i) => {
+        const want = this.shown.includes(i) ? (placed.find((p) => p.index === i)?.item ?? null) : null;
+        if ((this.tiles[i].item?.id ?? null) === (want?.id ?? null)) return null;
+        return want ? this.load(i, want) : this.empty(i);
+      }),
+    );
+    if (active !== null && this.shown.includes(active) && active !== this.active) await this.focus(active);
   }
 
   /** A tile's element moved or resized: its window follows. */

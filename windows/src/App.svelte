@@ -71,7 +71,7 @@
     else if (e.key === '-') player.setVolume(library.volume - 5);
     else if (e.key.toLowerCase() === 'm') player.toggleMute();
     else if (e.key.toLowerCase() === 'y' && sync.hosting) sync.stop();
-    else if (e.key.toLowerCase() === 'y' && player.current?.live && !sync.following) void sync.host();
+    else if (e.key.toLowerCase() === 'y' && sync.canHost) void sync.host();
     else if (e.key.toLowerCase() === 'j' && sync.status?.state === 'desynced') sync.resync();
     else if (e.key.toLowerCase() === 'j' && !sync.following) sync.joinOpen = true;
     else return;

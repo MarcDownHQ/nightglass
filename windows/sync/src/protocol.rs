@@ -5,8 +5,20 @@ use serde::{Deserialize, Serialize};
 
 const DAY: i64 = 86_400_000;
 
-/// The id of the host's main player, the one with the sound.
+/// The id of the host's main player.
 pub const MAIN: &str = "main";
+
+/// The id of multi-view tile `index` (its mpv instance, whatever its place in the grid).
+#[must_use]
+pub fn tile(index: usize) -> String {
+    format!("tile{index}")
+}
+
+/// The index of a multi-view tile's id: `tile2` is 2.
+#[must_use]
+pub fn tile_index(id: &str) -> Option<usize> {
+    id.strip_prefix("tile")?.parse().ok()
+}
 
 /// What opens the same channel in another copy of the app: the same channel of the same source type.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,13 +44,25 @@ pub struct View {
     pub paused: bool,
 }
 
+/// The host's multi-view: how many places its grid has and how they are sized. Its views are listed in the
+/// grid's order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Grid {
+    pub count: u8,
+    /// The app's name for the sizes of the places (`equal`, ...).
+    pub arrangement: String,
+}
+
 /// What the host shows, as the followers need it. A follower syncs the views it can show and skips
-/// the others: version 1 shows only the main one.
+/// the others: one that shows a single picture follows the view with the sound.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostState {
     pub views: Vec<View>,
     /// The view with the sound.
     pub main: Option<String>,
+    /// Absent while the host shows one picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<Grid>,
     /// The host's clock when the positions were on screen.
     pub at: i64,
 }
@@ -104,7 +128,7 @@ mod tests {
     fn messages_are_tagged_json() {
         let tf1 = StreamRef { provider: "m3u".into(), channel: "7".into(), name: "TF1".into(), epg: None };
         let view = View { id: MAIN.into(), stream: Some(tf1), position: Some(5_000), paused: false };
-        let state = Message::State(HostState { views: vec![view], main: Some(MAIN.into()), at: 42 });
+        let state = Message::State(HostState { views: vec![view], main: Some(MAIN.into()), grid: None, at: 42 });
         assert_eq!(
             serde_json::to_value(&state).unwrap(),
             json!({"type": "state", "views": [{"id": "main", "stream": {"provider": "m3u", "channel": "7", "name": "TF1", "epg": null}, "position": 5000, "paused": false}], "main": "main", "at": 42})
@@ -121,6 +145,24 @@ mod tests {
         assert_eq!(Message::decode(bad), None);
         let good = br#"{"type":"state","views":[{"id":"main","stream":{"provider":"m3u","channel":"7","name":"TF1","logo":"x"},"position":1,"paused":false}],"main":"main","at":1}"#;
         assert!(Message::decode(good).is_some());
+    }
+
+    #[test]
+    fn a_multi_view_host_sends_its_grid_and_a_single_picture_none() {
+        let grid = Grid { count: 4, arrangement: "focus".into() };
+        let view = |i| View { id: tile(i), stream: None, position: None, paused: false };
+        let state = Message::State(HostState { views: vec![view(2), view(0)], main: Some(tile(0)), grid: Some(grid), at: 1 });
+        let json = serde_json::to_value(&state).unwrap();
+        assert_eq!(json["grid"], json!({"count": 4, "arrangement": "focus"}));
+        assert_eq!(json["views"][0]["id"], "tile2");
+        assert_eq!(Message::decode(&state.encode()), Some(state));
+        let single = br#"{"type":"state","views":[],"main":null,"at":1}"#;
+        let Some(Message::State(single)) = Message::decode(single) else { panic!("not a state") };
+        assert_eq!(single.grid, None);
+        assert!(serde_json::to_value(Message::State(single)).unwrap().get("grid").is_none());
+        assert_eq!(tile_index("tile3"), Some(3));
+        assert_eq!(tile_index(MAIN), None);
+        assert_eq!(tile_index("tilex"), None);
     }
 
     #[test]
@@ -141,7 +183,7 @@ mod tests {
     #[test]
     fn absurd_times_are_not_plausible_and_never_overflow() {
         let view = |position| View { id: MAIN.into(), stream: None, position: Some(position), paused: false };
-        let state = |at, position| HostState { views: vec![view(position)], main: Some(MAIN.into()), at };
+        let state = |at, position| HostState { views: vec![view(position)], main: Some(MAIN.into()), grid: None, at };
         let wall = 1_765_000_000_000;
         assert!(state(5_000, wall).plausible(Some(6_000), wall));
         assert!(state(5_000, wall).plausible(None, wall));
@@ -156,7 +198,7 @@ mod tests {
     #[test]
     fn the_position_runs_on_while_playing_and_stays_while_paused() {
         let playing = View { id: MAIN.into(), stream: None, position: Some(1_000), paused: false };
-        let state = HostState { views: vec![], main: None, at: 100 };
+        let state = HostState { views: vec![], main: None, grid: None, at: 100 };
         assert_eq!(state.position_at(&playing, 600), Some(1_500));
         let paused = View { paused: true, ..playing.clone() };
         assert_eq!(state.position_at(&paused, 600), Some(1_000));

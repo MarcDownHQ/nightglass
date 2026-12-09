@@ -1,12 +1,29 @@
 <script lang="ts">
   import { plural, t } from './i18n.svelte';
-  import { displayName } from './theme';
   import { sync } from './sync.svelte';
-  import { multiview } from './tilesState.svelte';
 
-  /** The sync session over every screen: the host's code, a follower's state. */
+  /** The sync session over every screen: the host's code, a follower's state. Folds into a pill once all is well. */
   const s = $derived(sync.status);
   let copied = $state(false);
+  let folded = $state(false);
+
+  /** Something the user should see: the card opens. Steady following or hosting with viewers: it folds after a moment. */
+  const attention = $derived.by(() => {
+    if (!s) return 'none';
+    if (s.role === 'host') return s.code ? (s.followers ? 'steady' : 'code') : 'renew';
+    if (s.state === 'following' && !sync.failing && !sync.missing.length) return 'steady';
+    return `${s.state}:${sync.failing}:${sync.missing.join()}`;
+  });
+
+  $effect(() => {
+    if (attention === 'none') return;
+    if (attention !== 'steady') {
+      folded = false;
+      return;
+    }
+    const timer = setTimeout(() => (folded = true), 4000);
+    return () => clearTimeout(timer);
+  });
 
   async function copy(code: string) {
     await navigator.clipboard.writeText(code).catch(() => {});
@@ -21,13 +38,18 @@
     if (sync.failing) return t("The host's feed does not play here");
     if (s.state === 'outOfReach') return t('Out of reach');
     if (s.state === 'following') return t('In sync with the host');
-    if (sync.missing && s.stream) return t('{name} is not in your sources', { name: displayName(s.stream.name) });
-    return s.stream ? t('Catching up with the host…') : t('Waiting for the host…');
+    if (sync.missing.length) return t('Not in your sources: {name}', { name: sync.missing.join(', ') });
+    return s.host?.views.some((v) => v.stream) ? t('Catching up with the host…') : t('Waiting for the host…');
   });
 </script>
 
-{#if s}
+{#if s && folded}
+  <button class="pill" class:on={s.role === 'host' || s.state === 'following'} onclick={() => (folded = false)} title={t('Show the sync')}>
+    <span class="dot"></span>{s.role === 'host' ? (s.followers || !s.code ? plural(s.followers, '{n} viewer', '{n} viewers') : s.code) : followerText}
+  </button>
+{:else if s}
   <div class="card" role="status" aria-label={t('Watch together')}>
+    <button class="fold icon" onclick={() => (folded = true)} title={t('Hide')} aria-label={t('Hide')}>&#xE921;</button>
     {#if s.role === 'host'}
       <span class="label">{t('Watch together')}</span>
       {#if s.code}
@@ -41,7 +63,6 @@
         <span class="line">{plural(s.followers, '{n} viewer', '{n} viewers')}</span>
       {/if}
       {#if s.reason === 'unreachable'}<span class="line muted">{t('Pairing server unreachable, trying again…')}</span>{/if}
-      {#if multiview.open}<span class="line muted">{t('Only the main player is shared: viewers wait during multi-view.')}</span>{/if}
       <div class="actions">
         {#if !s.code && s.reason === 'codeGuessed'}<button class="small" onclick={() => sync.renew()}>{t('New code')}</button>{/if}
         <button class="small" onclick={() => sync.stop()}>{t('Stop')} <kbd>Y</kbd></button>
@@ -68,11 +89,56 @@
     flex-direction: column;
     gap: 6px;
     max-width: 340px;
-    padding: 12px 14px;
+    padding: 12px 34px 12px 14px;
     border-radius: 12px;
     background: rgb(16 19 26 / 0.92);
     border: 1px solid var(--border);
     font-size: 13px;
+  }
+  .fold {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: var(--soft);
+  }
+  .fold:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .pill {
+    position: fixed;
+    top: 110px;
+    right: 36px;
+    z-index: 95;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgb(16 19 26 / 0.85);
+    border: 1px solid var(--border);
+    color: var(--soft);
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.55;
+    transition: opacity 0.15s;
+  }
+  .pill:hover,
+  .pill:focus-visible {
+    opacity: 1;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .pill.on .dot {
+    background: var(--accent);
   }
   .label {
     color: var(--muted);

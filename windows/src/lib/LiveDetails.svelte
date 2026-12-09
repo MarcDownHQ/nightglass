@@ -6,6 +6,7 @@
   import { player } from './player.svelte';
   import SignalBars from './SignalBars.svelte';
   import { store } from './store.svelte';
+  import { sync } from './sync.svelte';
   import { displayName, hm, progress, qualityTag } from './theme';
   import TrackMenus from './TrackMenus.svelte';
 
@@ -57,6 +58,12 @@
           <button class="chip" class:recording={player.recording} onclick={() => player.toggleRecording()}>
             <span class="dot"></span>{player.recording ? t('Stop recording') : t('Record')}
           </button>
+          {#if !sync.status}
+            <button class="chip" onclick={() => sync.host()} title={t('Watch together: a code for others to follow this channel (Y)')}>{t('Sync')}</button>
+          {/if}
+        {/if}
+        {#if !sync.status}
+          <button class="chip" onclick={() => (sync.joinOpen = true)} title={t('Follow someone else with their code (J)')}>{t('Join')}</button>
         {/if}
       </div>
     </div>

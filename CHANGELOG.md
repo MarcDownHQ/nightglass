@@ -4,6 +4,23 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- Watch together in multi-view: the host shares every tile, in its order, with the 2 or 4 layout and the arrangement;
+  viewers on a computer get the same multi-view, each tile kept on the host's. On Android, the player follows the tile
+  the host hears.
+
+### Changed
+
+- Joining a sync needs nothing open first: the app finds the host's channels in its sources and plays them, from any
+  screen.
+- The sync card folds into a small pill once all is well, or with its hide button, and opens again when there is
+  something to see.
+
+### Fixed
+
+- Sync and Join are now also on the Live screen, under the channel playing, not only in the full-screen player.
+
 ## [0.10.0] - 2026-12-09
 
 ### Added

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{Notify, watch};
 use tokio::time::{MissedTickBehavior, interval};
@@ -11,7 +11,7 @@ use wyrmyon_link::{Channel, Code, Error, Host, Settings};
 use crate::clock::ClockSync;
 use crate::follow::{Action, Follower, Sync};
 use crate::local::{Local, jumped};
-use crate::protocol::{HostState, MAIN, Message, StreamRef, View};
+use crate::protocol::{Grid, HostState, MAIN, Message, StreamRef, View};
 
 pub const APPID: &str = "github.com/MarcDownHQ/nightglass/sync";
 pub const APP: &str = "nightglass-sync-v1";
@@ -28,25 +28,73 @@ pub fn settings() -> Settings {
     Settings::new(APPID, APP)
 }
 
-/// The follower's player, which the session moves.
+/// The follower's players, which the session moves: `view` is the id the page gave the player.
 pub trait Player: Send + std::marker::Sync + 'static {
     /// To this time on the broadcaster's clock.
-    fn seek(&self, absolute: i64);
-    fn speed(&self, speed: f64);
-    fn pause(&self, paused: bool);
+    fn seek(&self, view: &str, absolute: i64);
+    fn speed(&self, view: &str, speed: f64);
+    fn pause(&self, view: &str, paused: bool);
 }
 
 impl<P: Player> Player for Arc<P> {
-    fn seek(&self, absolute: i64) {
-        (**self).seek(absolute);
+    fn seek(&self, view: &str, absolute: i64) {
+        (**self).seek(view, absolute);
     }
 
-    fn speed(&self, speed: f64) {
-        (**self).speed(speed);
+    fn speed(&self, view: &str, speed: f64) {
+        (**self).speed(view, speed);
     }
 
-    fn pause(&self, paused: bool) {
-        (**self).pause(paused);
+    fn pause(&self, view: &str, paused: bool) {
+        (**self).pause(view, paused);
+    }
+}
+
+/// One of the app's players as the page reports it: the main player (`MAIN`) or a multi-view tile (`tile(i)`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct LocalView {
+    pub id: String,
+    /// Null when it plays no live channel.
+    pub stream: Option<StreamRef>,
+    /// A follower: the host's view it keeps to, when not the one with its own id.
+    #[serde(default)]
+    pub follows: Option<String>,
+}
+
+impl LocalView {
+    #[must_use]
+    pub fn main(stream: Option<StreamRef>) -> Self {
+        Self { id: MAIN.into(), stream, follows: None }
+    }
+
+    fn follows(&self) -> &str {
+        self.follows.as_deref().unwrap_or(&self.id)
+    }
+}
+
+/// One view of the host, as a follower opens it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ShownView {
+    pub id: String,
+    pub stream: Option<StreamRef>,
+}
+
+/// What the host shows, for a follower to open the same: its views in the grid's order.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Shown {
+    pub views: Vec<ShownView>,
+    /// The view with the sound.
+    pub main: Option<String>,
+    pub grid: Option<Grid>,
+}
+
+impl Shown {
+    fn of(host: &HostState) -> Self {
+        Self {
+            views: host.views.iter().map(|v| ShownView { id: v.id.clone(), stream: v.stream.clone() }).collect(),
+            main: host.main.clone(),
+            grid: host.grid.clone(),
+        }
     }
 }
 
@@ -91,8 +139,8 @@ pub struct Status {
     /// The host's code to share, while it lets followers in.
     pub code: Option<String>,
     pub followers: usize,
-    /// A follower: what the host plays, to open the same.
-    pub stream: Option<StreamRef>,
+    /// A follower: what the host shows, to open the same.
+    pub host: Option<Shown>,
     pub reason: Option<Reason>,
 }
 
@@ -130,10 +178,19 @@ fn guessed(e: &Error) -> bool {
 
 #[derive(Debug, Default)]
 struct LocalSide {
-    stream: Option<StreamRef>,
-    local: Local,
-    /// Counts the pauses, jumps and channel changes: each is sent to the followers at once.
+    views: Vec<LocalView>,
+    main: Option<String>,
+    grid: Option<Grid>,
+    /// Each player's events, by view id.
+    players: HashMap<String, Local>,
+    /// Counts the pauses, jumps, channel and layout changes: each is sent to the followers at once.
     changes: u64,
+}
+
+impl LocalSide {
+    fn playing(&self, view: &str) -> crate::follow::Playing {
+        self.players.get(view).map(Local::playing).unwrap_or_default()
+    }
 }
 
 type OnStatus = Box<dyn Fn(&Status) + Send + std::marker::Sync>;
@@ -156,7 +213,7 @@ impl Shared {
             desynced: watch::Sender::new(false),
             stop: watch::Sender::new(false),
             renew: Notify::new(),
-            status: Mutex::new(Status { role, state, code: None, followers: 0, stream: None, reason: None }),
+            status: Mutex::new(Status { role, state, code: None, followers: 0, host: None, reason: None }),
             on_status,
         })
     }
@@ -233,13 +290,14 @@ impl Session {
         self.shared.status()
     }
 
-    /// An event of the app's own player (`mpv`, or Media3's in the same shape).
-    pub fn event(&self, event: &Value) {
+    /// An event of one of the app's players (`mpv`, or Media3's in the same shape).
+    pub fn event(&self, view: &str, event: &Value) {
         let now = self.shared.now();
         self.shared.local.send_modify(|side| {
-            let before = side.local.playing();
-            if side.local.event(event, now) {
-                let after = side.local.playing();
+            let local = side.players.entry(view.to_owned()).or_default();
+            let before = local.playing();
+            if local.event(event, now) {
+                let after = local.playing();
                 if before.paused != after.paused || jumped(&before, &after) {
                     side.changes += 1;
                 }
@@ -247,15 +305,31 @@ impl Session {
         });
     }
 
-    /// What the app plays now: a stream reference the page understands, None for nothing live.
-    pub fn stream(&self, stream: Option<StreamRef>) {
+    /// What the app shows now: its players in the grid's order, the one with the sound, and the grid.
+    pub fn views(&self, views: Vec<LocalView>, main: Option<String>, grid: Option<Grid>) {
         self.shared.local.send_modify(|side| {
-            if side.stream != stream {
-                side.stream = stream;
-                side.local.forget();
-                side.changes += 1;
+            if side.views == views && side.main == main && side.grid == grid {
+                return;
             }
+            for view in &views {
+                let before = side.views.iter().find(|v| v.id == view.id).map(|v| &v.stream);
+                if before != Some(&view.stream)
+                    && let Some(local) = side.players.get_mut(&view.id)
+                {
+                    local.forget();
+                }
+            }
+            side.players.retain(|id, _| views.iter().any(|v| &v.id == id));
+            side.views = views;
+            side.main = main;
+            side.grid = grid;
+            side.changes += 1;
         });
+    }
+
+    /// The main player alone: what it plays, None for nothing live.
+    pub fn stream(&self, stream: Option<StreamRef>) {
+        self.views(vec![LocalView::main(stream)], Some(MAIN.into()), None);
     }
 
     /// A follower that acted on its own player stops being moved; `false` follows the host again.
@@ -321,9 +395,15 @@ async fn accept(shared: Arc<Shared>, settings: Settings, mut host: Host) {
 
 fn host_state(shared: &Shared, side: &LocalSide) -> HostState {
     let now = shared.now();
-    let playing = side.local.playing();
-    let main = View { id: MAIN.into(), stream: side.stream.clone(), position: playing.absolute_at(now, 1.0), paused: playing.paused };
-    HostState { views: vec![main], main: Some(MAIN.into()), at: now }
+    let views = side
+        .views
+        .iter()
+        .map(|v| {
+            let playing = side.playing(&v.id);
+            View { id: v.id.clone(), stream: v.stream.clone(), position: playing.absolute_at(now, 1.0), paused: playing.paused }
+        })
+        .collect();
+    HostState { views, main: side.main.clone(), grid: side.grid.clone(), at: now }
 }
 
 async fn serve(shared: Arc<Shared>, channel: Channel) {
@@ -370,7 +450,7 @@ async fn serve(shared: Arc<Shared>, channel: Channel) {
     }
 }
 
-/// A follower's player kept on the host's main view, one controller per host view followed.
+/// A follower's players kept on the host's views, one controller per player that follows one.
 struct Following<P> {
     player: P,
     controllers: HashMap<String, Follower>,
@@ -379,62 +459,66 @@ struct Following<P> {
 }
 
 impl<P: Player> Following<P> {
-    fn apply(&self, actions: impl IntoIterator<Item = Action>) {
+    fn apply(&self, view: &str, actions: impl IntoIterator<Item = Action>) {
         for action in actions {
             match action {
-                Action::Seek(to) => self.player.seek(to),
-                Action::Speed(speed) => self.player.speed(speed),
-                Action::Pause(paused) => self.player.pause(paused),
+                Action::Seek(to) => self.player.seek(view, to),
+                Action::Speed(speed) => self.player.speed(view, speed),
+                Action::Pause(paused) => self.player.pause(view, paused),
             }
         }
     }
 
-    /// Every controller but `keep`'s stops: its player back at normal speed.
-    fn release(&mut self, keep: Option<&str>) {
-        let mut actions = Vec::new();
+    /// Every controller but those of `keep` stops: its player back at normal speed.
+    fn release(&mut self, keep: &[&str]) {
+        let mut released = Vec::new();
         self.controllers.retain(|id, controller| {
-            if keep == Some(id.as_str()) {
+            if keep.contains(&id.as_str()) {
                 return true;
             }
-            actions.extend(controller.release());
+            released.push((id.clone(), controller.release()));
             false
         });
-        self.apply(actions);
+        for (id, actions) in released {
+            self.apply(&id, actions);
+        }
     }
 
-    /// One look at both sides: moves the player, says where it is.
+    /// One look at both sides: moves the players, says where they are.
     fn step(&mut self, shared: &Shared) {
         let now = shared.now();
         let desynced = *shared.desynced.borrow();
         let side = shared.local.borrow();
-        let view = self.host.as_ref().and_then(|host| Some((host, host.main_view()?)));
-        let stream = view.and_then(|(_, view)| view.stream.clone());
-        let target = match view {
-            _ if desynced => None,
-            Some((host, view)) if view.stream.is_some() && view.stream == side.stream => {
-                self.clock.host_now(now).map(|host_now| (view.id.clone(), host.position_at(view, host_now), view.paused))
+        let host_now = self.clock.host_now(now);
+        let mut targets = Vec::new();
+        if let (false, Some(host), Some(host_now)) = (desynced, self.host.as_ref(), host_now) {
+            for view in side.views.iter().filter(|v| v.stream.is_some()) {
+                if let Some(theirs) = host.view(view.follows()).filter(|h| h.stream == view.stream) {
+                    targets.push((view.id.clone(), host.position_at(theirs, host_now), theirs.paused, side.playing(&view.id)));
+                }
             }
-            _ => None,
-        };
-        let playing = side.local.playing();
+        }
         drop(side);
-        self.release(target.as_ref().map(|(id, ..)| id.as_str()));
-        let state = if let Some((id, target, paused)) = target {
-            let (actions, sync) = self.controllers.entry(id).or_default().step(target, paused, &playing, now);
-            self.apply(actions);
-            match sync {
-                Sync::Waiting => State::Waiting,
-                Sync::Following => State::Following,
-                Sync::OutOfReach => State::OutOfReach,
-            }
-        } else if desynced {
+        self.release(&targets.iter().map(|(id, ..)| id.as_str()).collect::<Vec<_>>());
+        let mut syncs = Vec::new();
+        for (id, target, paused, playing) in targets {
+            let (actions, sync) = self.controllers.entry(id.clone()).or_default().step(target, paused, &playing, now);
+            self.apply(&id, actions);
+            syncs.push(sync);
+        }
+        let state = if desynced {
             State::Desynced
-        } else {
+        } else if syncs.is_empty() || syncs.contains(&Sync::Waiting) {
             State::Waiting
+        } else if syncs.contains(&Sync::OutOfReach) {
+            State::OutOfReach
+        } else {
+            State::Following
         };
+        let shown = self.host.as_ref().map(Shown::of);
         shared.update(|s| {
             s.state = state;
-            s.stream = stream;
+            s.host = shown;
         });
     }
 }
@@ -475,7 +559,7 @@ async fn follow(shared: Arc<Shared>, channel: Channel, player: impl Player) {
         }
         following.step(&shared);
     };
-    following.release(None);
+    following.release(&[]);
     shared.update(|s| {
         s.state = State::Ended;
         s.reason = reason;

@@ -21,6 +21,13 @@ struct Tile {
 #[derive(Default)]
 pub struct Tiles(Mutex<HashMap<usize, Tile>>);
 
+impl Tiles {
+    /// Tile `index`'s player, while it has one.
+    pub fn mpv(&self, index: usize) -> Option<Arc<Mpv>> {
+        self.0.lock().ok()?.get(&index).map(|t| t.mpv.clone())
+    }
+}
+
 /// Where libmpv is (libmpv-2.dll, @rpath/libmpv.dylib, libmpv.so.2), for the tiles' instances.
 pub struct MpvDll(pub PathBuf);
 
@@ -70,6 +77,7 @@ pub fn tile_play(
     };
     mpv::move_host(tile.host, rect);
     tile.mpv.headers(&headers)?;
+    tile.mpv.set_clock(app.state::<nightglass_core::RelayServer>().new_load(&url));
     tile.mpv.set("mute", if muted { "yes" } else { "no" })?;
     let options = mpv::with_decoded_options(&url, &options, true);
     if options.is_empty() {
