@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-09
+
 ### Added
 
 - Watch together in multi-view: the host shares every tile, in its order, with the 2 or 4 layout and the arrangement;
