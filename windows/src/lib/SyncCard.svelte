@@ -102,8 +102,8 @@
     width: 24px;
     height: 24px;
     border-radius: 6px;
-    font-size: 10px;
-    color: var(--muted);
+    font-size: 13px;
+    color: var(--soft);
   }
   .fold:hover {
     background: var(--hover);
