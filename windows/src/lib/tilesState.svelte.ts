@@ -106,6 +106,7 @@ class MultiView {
       ? { items: this.tiles.map((t) => $state.snapshot(t.item) as LiveItem | null), slots: [...this.slots], active: this.active }
       : null;
     this.open = false;
+    for (let i = 0; i < 4; i++) this.loads[i]++;
     this.tiles = [empty(), empty(), empty(), empty()];
     this.slots = [0, 1, 2, 3];
     this.rects = [null, null, null, null];
@@ -133,7 +134,11 @@ class MultiView {
     await this.load(index, item);
   }
 
+  /** Counts each tile's loads: a load overtaken by another, or by emptying the tile, does not reach mpv. */
+  private loads = [0, 0, 0, 0];
+
   private async load(index: number, item: LiveItem) {
+    this.loads[index]++;
     this.tiles[index] = { ...empty(), item, loading: true };
     if (!this.tiles.some((t, i) => i !== index && t.item)) this.active = index;
     this.pending.add(index);
@@ -141,19 +146,25 @@ class MultiView {
   }
 
   private async start(index: number) {
-    const rect = this.physical(index);
+    const asked = this.physical(index);
     const item = this.tiles[index].item;
-    if (!rect || !item || !this.pending.delete(index)) return;
+    if (!asked || !item || !this.pending.delete(index)) return;
+    const load = this.loads[index];
     try {
-      const p = await store.playable(item, rect[3]);
+      const p = await store.playable(item, asked[3]);
+      if (load !== this.loads[index]) return;
+      // The tile may have moved while the stream was being found: its window opens where it is now.
+      const rect = this.physical(index) ?? asked;
       const prefs = library.subtitles;
       const options = [`sid=${initialSid(prefs)}`, prefs.lang ? `slang=${prefs.lang}` : ''].filter(Boolean).join(',');
       await invoke('tile_play', { index, load: { url: p.url, headers: p.headers ?? {}, options }, rect, muted: this.silent(index) });
       await invoke('tile_set', { index, name: 'volume', value: String(library.volume) });
-      const t = this.tiles[index];
-      if (t.item === item) t.decoded = p.url.startsWith(DECODED) ? decodedHeight(rect[3]) : null;
+      if (load !== this.loads[index]) return;
+      this.tiles[index].decoded = p.url.startsWith(DECODED) ? decodedHeight(asked[3]) : null;
+      const now = this.physical(index);
+      if (now && now.join() !== rect.join()) this.follow(index, now);
     } catch (e) {
-      this.tiles[index] = { ...empty(), item, error: errorText(e) };
+      if (load === this.loads[index]) this.tiles[index] = { ...empty(), item, error: errorText(e) };
     }
   }
 
@@ -163,6 +174,7 @@ class MultiView {
   }
 
   private async empty(index: number) {
+    this.loads[index]++;
     this.pending.delete(index);
     this.tiles[index] = empty();
     await invoke('tile_close', { index });
@@ -268,11 +280,14 @@ class MultiView {
     const physical = this.physical(index);
     if (!physical || !this.tiles[index].item) return;
     if (this.pending.has(index)) void this.start(index);
-    else {
-      void invoke('tile_rect', { index, rect: physical });
-      const decoded = this.tiles[index].decoded;
-      if (decoded !== null && decodedHeight(physical[3]) !== decoded) this.reopen(index);
-    }
+    else this.follow(index, physical);
+  }
+
+  /** The tile's window goes to `physical`, and a protected channel decoded for another size opens again. */
+  private follow(index: number, physical: [number, number, number, number]) {
+    void invoke('tile_rect', { index, rect: physical });
+    const decoded = this.tiles[index].decoded;
+    if (decoded !== null && decodedHeight(physical[3]) !== decoded) this.reopen(index);
   }
 
   private reopening = new Map<number, ReturnType<typeof setTimeout>>();
