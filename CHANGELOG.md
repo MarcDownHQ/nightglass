@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-10
+
 ### Added
 
 - A multi-view tile whose stream fails or drops reconnects by itself, then shows a Retry button. Following a sync, the
