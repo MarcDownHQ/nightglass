@@ -4,6 +4,16 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- A multi-view tile whose stream fails or drops reconnects by itself, then shows a Retry button. Following a sync, the
+  card says when one of the host's tiles does not play here.
+
+### Fixed
+
+- Multi-view tiles no longer show their picture in the wrong place, over another tile or cut short, after joining a
+  sync in multi-view or opening multi-view again.
+
 ## [0.11.0] - 2026-12-09
 
 ### Added

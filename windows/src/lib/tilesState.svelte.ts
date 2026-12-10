@@ -20,6 +20,8 @@ export interface Tile {
   subtitleChosen: boolean;
   /** The height its protected channel is decoded at; null for a stream mpv reads as it comes. */
   decoded: number | null;
+  /** The attempt it is waiting to make again after its stream failed, from 1; 0 when not reconnecting. */
+  reconnecting: number;
 }
 
 type TileEvent = { tile: number } & (
@@ -29,7 +31,7 @@ type TileEvent = { tile: number } & (
   | { event: string }
 );
 
-const empty = (): Tile => ({ item: null, loading: false, error: null, tracks: [], subtitleChosen: false, decoded: null });
+const empty = (): Tile => ({ item: null, loading: false, error: null, tracks: [], subtitleChosen: false, decoded: null, reconnecting: 0 });
 
 const DECODED = 'nightglass-cdm://';
 
@@ -56,10 +58,13 @@ class MultiView {
     void listen<TileEvent>('tile', ({ payload }) => {
       const t = this.tiles[payload.tile];
       if (!t) return;
-      if (payload.event === 'playback-restart') t.loading = false;
-      else if (payload.event === 'end-file' && 'reason' in payload && payload.reason === 'error') {
+      if (payload.event === 'playback-restart') {
         t.loading = false;
-        t.error = payload.error ?? 'Stream ended.';
+        t.reconnecting = 0;
+        this.started[payload.tile] = true;
+        this.retunes[payload.tile] = 0;
+      } else if (payload.event === 'end-file' && 'reason' in payload && (payload.reason === 'error' || payload.reason === 'eof')) {
+        this.failed(payload.tile, payload.error ?? 'Stream ended.');
       } else if (payload.event === 'property' && 'name' in payload && payload.name === 'track-list') {
         t.tracks = Array.isArray(payload.value) ? (payload.value as Track[]) : [];
         const sid = t.subtitleChosen ? null : captionCorrection(t.tracks, library.subtitles);
@@ -106,6 +111,10 @@ class MultiView {
       ? { items: this.tiles.map((t) => $state.snapshot(t.item) as LiveItem | null), slots: [...this.slots], active: this.active }
       : null;
     this.open = false;
+    for (let i = 0; i < 4; i++) {
+      this.loads[i]++;
+      clearTimeout(this.retryTimers[i]);
+    }
     this.tiles = [empty(), empty(), empty(), empty()];
     this.slots = [0, 1, 2, 3];
     this.rects = [null, null, null, null];
@@ -133,28 +142,81 @@ class MultiView {
     await this.load(index, item);
   }
 
-  private async load(index: number, item: LiveItem) {
-    this.tiles[index] = { ...empty(), item, loading: true };
+  /** Counts each tile's loads: a load overtaken by another, or by emptying the tile, does not reach mpv. */
+  private loads = [0, 0, 0, 0];
+  /** Each tile's channel has shown pictures since it was put there. */
+  private started = [false, false, false, false];
+  /** Each tile's attempts since it last played. */
+  private retunes = [0, 0, 0, 0];
+  private retryTimers: (ReturnType<typeof setTimeout> | undefined)[] = [undefined, undefined, undefined, undefined];
+
+  private async load(index: number, item: LiveItem, again = false) {
+    this.loads[index]++;
+    clearTimeout(this.retryTimers[index]);
+    if (!again) {
+      this.started[index] = false;
+      this.retunes[index] = 0;
+    }
+    const reconnecting = again ? this.tiles[index].reconnecting : 0;
+    this.tiles[index] = { ...empty(), item, loading: true, reconnecting };
     if (!this.tiles.some((t, i) => i !== index && t.item)) this.active = index;
     this.pending.add(index);
     await this.start(index);
   }
 
   private async start(index: number) {
-    const rect = this.physical(index);
+    const asked = this.physical(index);
     const item = this.tiles[index].item;
-    if (!rect || !item || !this.pending.delete(index)) return;
+    if (!asked || !item || !this.pending.delete(index)) return;
+    const load = this.loads[index];
     try {
-      const p = await store.playable(item, rect[3]);
+      const p = await store.playable(item, asked[3]);
+      if (load !== this.loads[index]) return;
+      // The tile may have moved while the stream was being found: its window opens where it is now.
+      const rect = this.physical(index) ?? asked;
       const prefs = library.subtitles;
       const options = [`sid=${initialSid(prefs)}`, prefs.lang ? `slang=${prefs.lang}` : ''].filter(Boolean).join(',');
       await invoke('tile_play', { index, load: { url: p.url, headers: p.headers ?? {}, options }, rect, muted: this.silent(index) });
       await invoke('tile_set', { index, name: 'volume', value: String(library.volume) });
-      const t = this.tiles[index];
-      if (t.item === item) t.decoded = p.url.startsWith(DECODED) ? decodedHeight(rect[3]) : null;
+      if (load !== this.loads[index]) return;
+      this.tiles[index].decoded = p.url.startsWith(DECODED) ? decodedHeight(asked[3]) : null;
+      const now = this.physical(index);
+      if (now && now.join() !== rect.join()) this.follow(index, now);
     } catch (e) {
-      this.tiles[index] = { ...empty(), item, error: errorText(e) };
+      if (load === this.loads[index]) this.failed(index, errorText(e));
     }
+  }
+
+  /**
+   * A tile's stream failed or dropped: tried again after 1, 2, 4… up to 30 s, for about two and a half minutes
+   * once it played, a few seconds when it never did. Then its error shows, with a button to try again.
+   */
+  private failed(index: number, error: string) {
+    const t = this.tiles[index];
+    if (!t.item) return;
+    const delays = this.started[index] ? [1, 2, 4, 8, 15, 30, 30, 30] : [1, 2, 4];
+    t.loading = false;
+    if (this.retunes[index] >= delays.length) {
+      t.reconnecting = 0;
+      t.error = error;
+      return;
+    }
+    const delay = delays[this.retunes[index]++];
+    t.reconnecting = this.retunes[index];
+    t.loading = true;
+    t.error = null;
+    const item = $state.snapshot(t.item) as LiveItem;
+    const load = this.loads[index];
+    clearTimeout(this.retryTimers[index]);
+    this.retryTimers[index] = setTimeout(() => {
+      if (this.open && load === this.loads[index] && this.tiles[index].item?.id === item.id) void this.load(index, item, true);
+    }, delay * 1000);
+  }
+
+  /** A tile whose stream gave up: the same channel, from a fresh series of attempts. */
+  retry(index: number) {
+    const item = this.tiles[index]?.item;
+    if (item) void this.load(index, $state.snapshot(item) as LiveItem);
   }
 
   async clear(index: number) {
@@ -163,6 +225,8 @@ class MultiView {
   }
 
   private async empty(index: number) {
+    this.loads[index]++;
+    clearTimeout(this.retryTimers[index]);
     this.pending.delete(index);
     this.tiles[index] = empty();
     await invoke('tile_close', { index });
@@ -268,11 +332,14 @@ class MultiView {
     const physical = this.physical(index);
     if (!physical || !this.tiles[index].item) return;
     if (this.pending.has(index)) void this.start(index);
-    else {
-      void invoke('tile_rect', { index, rect: physical });
-      const decoded = this.tiles[index].decoded;
-      if (decoded !== null && decodedHeight(physical[3]) !== decoded) this.reopen(index);
-    }
+    else this.follow(index, physical);
+  }
+
+  /** The tile's window goes to `physical`, and a protected channel decoded for another size opens again. */
+  private follow(index: number, physical: [number, number, number, number]) {
+    void invoke('tile_rect', { index, rect: physical });
+    const decoded = this.tiles[index].decoded;
+    if (decoded !== null && decodedHeight(physical[3]) !== decoded) this.reopen(index);
   }
 
   private reopening = new Map<number, ReturnType<typeof setTimeout>>();
