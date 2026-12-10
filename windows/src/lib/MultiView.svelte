@@ -160,7 +160,18 @@
           {#if !tile.item}
             <p class="hint">{t('Tile {n}', { n: place + 1 })}<br /><small>{t('Select it, then pick a channel')}</small></p>
           {:else if tile.loading || tile.error}
-            <p class="hint" class:error={tile.error}>{tile.error ? friendly(tile.error) : t('Loading…')}</p>
+            <p class="hint" class:error={tile.error}>
+              {tile.error ? friendly(tile.error) : tile.reconnecting ? t('Signal lost: reconnecting (attempt {n})…', { n: tile.reconnecting }) : t('Loading…')}
+              {#if tile.error}
+                <button
+                  class="retry"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    multiview.retry(i);
+                  }}>{t('Retry')}</button
+                >
+              {/if}
+            </p>
           {/if}
         </div>
         {#if tile.item}
@@ -376,6 +387,16 @@
   }
   .hint.error {
     color: var(--live);
+  }
+  .retry {
+    display: block;
+    margin: 10px auto 0;
+    padding: 6px 16px;
+    border-radius: 9px;
+    background: var(--accent);
+    color: var(--bg);
+    font-size: 13px;
+    font-weight: 600;
   }
   .caption {
     flex: none;

@@ -115,14 +115,24 @@ class Sync {
     return true;
   }
 
-  /** A follower on the host's feed, and that feed fails here. */
+  /** A follower on the host's feeds, and one of them fails here. */
   get failing(): boolean {
-    return this.following && !!player.error && !!player.current && this.opened.has(player.current.id);
+    if (!this.following) return false;
+    if (multiview.open) return this.failedTiles().length > 0;
+    return !!player.error && !!player.current && this.opened.has(player.current.id);
   }
 
-  /** The host's feed, once more. */
+  private failedTiles(): number[] {
+    return multiview.shown.filter((i) => {
+      const t = multiview.tiles[i];
+      return !!t.error && !!t.item && this.opened.has(t.item.id);
+    });
+  }
+
+  /** The host's feeds, once more. */
   retry() {
-    player.retry();
+    if (multiview.open) for (const i of this.failedTiles()) multiview.retry(i);
+    else player.retry();
   }
 
   /**
