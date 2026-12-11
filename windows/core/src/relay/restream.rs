@@ -14,7 +14,7 @@ use tokio::sync::Notify;
 use url::Url;
 use uuid::Uuid;
 
-use super::pool::{Held, WINDOW_MS};
+use super::pool::{BYTES_MAX, Held, SEGMENT_MAX, WINDOW_MS};
 use super::{Body, RelayServer, StreamClock, first_pts, lock, status};
 use crate::Result;
 
@@ -23,6 +23,8 @@ const GAP_WAIT: Duration = Duration::from_secs(4);
 /// A playlist asked for before any segment came waits this long for one.
 const FIRST_WAIT: Duration = Duration::from_secs(15);
 const PLAYLIST: &str = "index.m3u8";
+/// Segments a feed lists or keeps waiting, at most.
+const SEGMENTS_MAX: usize = 512;
 
 /// What the relay serves of one view passed on: gone once the `Restream` is dropped.
 #[derive(Default)]
@@ -41,6 +43,8 @@ struct Listed {
     segments: VecDeque<Segment>,
     /// Segments that came before the one listed before them, by id.
     waiting: BTreeMap<i64, (Held, Bytes, Instant)>,
+    /// The bytes of the segments listed and waiting.
+    bytes: usize,
 }
 
 struct Segment {
@@ -57,11 +61,38 @@ fn slack(held: &Held) -> i64 {
 
 impl Listed {
     fn push(&mut self, held: Held, body: Bytes, now: Instant) {
-        if self.segments.back().is_some_and(|last| held.id <= last.held.id) {
+        if body.len() > SEGMENT_MAX || self.segments.back().is_some_and(|last| held.id <= last.held.id) {
             return;
         }
-        self.waiting.insert(held.id, (held, body, now));
+        self.bytes += body.len();
+        if let Some((_, old, _)) = self.waiting.insert(held.id, (held, body, now)) {
+            self.bytes -= old.len();
+        }
         self.promote(now);
+        self.trim();
+    }
+
+    /// Past `BYTES_MAX` or `SEGMENTS_MAX`, the furthest waiting segments go, then the oldest listed.
+    fn trim(&mut self) {
+        while self.bytes > BYTES_MAX || self.segments.len() + self.waiting.len() > SEGMENTS_MAX {
+            if let Some((_, (_, gone, _))) = self.waiting.pop_last() {
+                self.bytes -= gone.len();
+            } else if self.segments.len() > 1 {
+                self.drop_front();
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn drop_front(&mut self) {
+        if let Some(gone) = self.segments.pop_front() {
+            self.bytes -= gone.body.len();
+            if gone.gap {
+                self.discontinuities += 1;
+            }
+            self.first += 1;
+        }
     }
 
     /// Lists the waiting segments that follow the last one listed, or that waited long enough for the gap.
@@ -73,7 +104,7 @@ impl Listed {
                 Some(last) => {
                     let end = last.held.id.saturating_add(i64::from(last.held.duration));
                     if held.id < end.saturating_sub(slack(held)) {
-                        entry.remove();
+                        self.bytes -= entry.remove().1.len();
                         continue;
                     }
                     held.id > end.saturating_add(slack(held))
@@ -87,10 +118,7 @@ impl Listed {
         }
         let Some(newest) = self.segments.back().map(|s| s.held.id) else { return };
         while self.segments.len() > 1 && self.segments.front().is_some_and(|s| s.held.id < newest.saturating_sub(WINDOW_MS)) {
-            if self.segments.pop_front().is_some_and(|s| s.gap) {
-                self.discontinuities += 1;
-            }
-            self.first += 1;
+            self.drop_front();
         }
     }
 
