@@ -13,6 +13,7 @@ use crate::protocol::{Grid, HostState, MAIN, Message, StreamRef};
 mod follower;
 mod host;
 mod restream;
+mod streams;
 
 pub use restream::{Pool, Sink};
 use follower::follow;

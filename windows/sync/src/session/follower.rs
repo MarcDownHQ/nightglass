@@ -4,22 +4,18 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::{Semaphore, mpsc, watch};
-use tokio::task::JoinSet;
+use tokio::sync::{mpsc, watch};
 use tokio::time::{MissedTickBehavior, interval};
 use wyrmyon_link::Channel;
 
 use super::restream::{Event, Restreamed, Sink};
+use super::streams::{ARRIVED_MAX, incoming};
 use super::{LocalView, Player, Reason, Shared, Shown, State, send_all, wall_ms};
-use crate::chunk::{Framed, read_chunk};
 use crate::clock::ClockSync;
 use crate::follow::{Action, Follower, Sync};
 use crate::protocol::{HostState, Message, View};
 
 const PING_EVERY: Duration = Duration::from_secs(2);
-/// Chunks read from the host and not yet handed to the sink, and chunks being read, at most: past them, the readers
-/// wait.
-const ARRIVED_MAX: usize = 16;
 
 /// A follower's players kept on the host's views, one controller per player that follows one.
 struct Following<P> {
@@ -143,28 +139,6 @@ impl<P: Player> Following<P> {
     }
 }
 
-/// The chunks the host sends on streams of their own, each into `out` once read whole.
-async fn incoming(channel: Arc<Channel>, out: mpsc::Sender<Framed>) {
-    let reading = Arc::new(Semaphore::new(ARRIVED_MAX));
-    let mut readers = JoinSet::new();
-    while let Ok(permit) = reading.clone().acquire_owned().await
-        && let Ok(Some(mut stream)) = channel.accept_stream().await
-    {
-        let out = out.clone();
-        readers.spawn(async move {
-            let _permit = permit;
-            match read_chunk(&mut stream).await {
-                Ok(framed) => {
-                    let _ = out.send(framed).await;
-                }
-                Err(e) => log::info!("sync: a chunk from the host was dropped: {e}"),
-            }
-        });
-        while readers.try_join_next().is_some() {}
-    }
-    while readers.join_next().await.is_some() {}
-}
-
 /// `missing`: the host's views this follower cannot open, as the page tells them.
 pub(super) async fn follow(shared: Arc<Shared>, channel: Channel, player: impl Player, sink: Arc<dyn Sink>, mut missing: watch::Receiver<Vec<String>>) {
     let channel = Arc::new(channel);
@@ -242,6 +216,7 @@ mod tests {
     use bytes::Bytes;
 
     use super::*;
+    use crate::chunk::Framed;
     use crate::protocol::{Chunk, MAIN};
     use crate::session::Side;
 

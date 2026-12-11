@@ -11,8 +11,8 @@ use tokio::time::{MissedTickBehavior, interval};
 use wyrmyon_link::{Channel, Error, Host, Settings};
 
 use super::restream::{MISSING_MAX, Pool};
+use super::streams::upload;
 use super::{LocalSide, Reason, Shared, Upload, WORDS, guessed, send_all};
-use crate::chunk::write_chunk;
 use crate::protocol::{Chunk, HAVE_MAX, HostState, Message, View};
 
 const STATE_EVERY: Duration = Duration::from_secs(1);
@@ -170,21 +170,6 @@ impl Uploader {
         let rate = total.saturating_sub(self.counted.0).saturating_mul(1000) / elapsed;
         self.counted = (total, now);
         rate
-    }
-}
-
-/// One chunk to a follower, on a stream of its own.
-async fn upload(channel: Arc<Channel>, view: String, id: i64, body: Bytes, uploaded: Arc<AtomicU64>) {
-    let written = async {
-        let mut stream = channel.open_stream().await.map_err(std::io::Error::other)?;
-        write_chunk(&mut stream, &view, id, &body).await
-    }
-    .await;
-    match written {
-        Ok(()) => {
-            uploaded.fetch_add(u64::try_from(body.len()).unwrap_or(u64::MAX), Ordering::Relaxed);
-        }
-        Err(e) => log::info!("sync: chunk {id} of {view} not sent: {e}"),
     }
 }
 

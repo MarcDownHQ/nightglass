@@ -21,8 +21,8 @@ pub struct Syncing {
     generation: Arc<AtomicU64>,
     /// Wakes a join still waiting for its host when another session starts or the page stops.
     cancel: Notify,
-    /// A host: the pools of the shared views its players opened.
-    pools: Arc<HostPools>,
+    /// The pools of the shared views its players opened.
+    pools: Arc<Pools>,
     /// A follower: the views the host passes on, as the relay serves them.
     restreams: Arc<Restreams>,
 }
@@ -33,7 +33,7 @@ impl Syncing {
             session: Mutex::default(),
             generation: Arc::default(),
             cancel: Notify::new(),
-            pools: Arc::new(HostPools { relay: relay.clone(), opened }),
+            pools: Arc::new(Pools { relay: relay.clone(), opened }),
             restreams: Arc::new(Restreams { relay, feeds: Mutex::default() }),
         }
     }
@@ -107,19 +107,19 @@ impl Shows {
     }
 }
 
-/// A host's pools: those of the shared views its players opened through the relay.
-struct HostPools {
+/// The pools of the shared views this app's players opened through the relay.
+struct Pools {
     relay: RelayServer,
     opened: Opened,
 }
 
-impl HostPools {
+impl Pools {
     fn pool(&self, view: &str) -> Option<Arc<nightglass_core::Pool>> {
         self.relay.pool(&self.opened.get(view)?)
     }
 }
 
-impl Pool for HostPools {
+impl Pool for Pools {
     fn chunks(&self, view: &str) -> Option<Vec<Chunk>> {
         let chunks: Vec<Chunk> = self.pool(view)?.chunks().into_iter().map(|h| Chunk { id: h.id, duration: h.duration }).collect();
         (!chunks.is_empty()).then_some(chunks)
