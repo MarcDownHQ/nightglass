@@ -624,7 +624,7 @@ mod tests {
         }
     }
 
-    fn provider() -> Arc<dyn Provider> {
+    pub(super) fn provider() -> Arc<dyn Provider> {
         Arc::new(Shouting(ProviderInfo { id: "s".into(), name: "S".into(), fields: Vec::new(), resolves_streams: true, presets: Vec::new() }))
     }
 

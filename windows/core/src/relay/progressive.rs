@@ -142,3 +142,159 @@ impl Progressive {
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read as _, Write as _};
+    use std::sync::Mutex;
+
+    use wiremock::matchers::path;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use super::super::mpegts::tests::stream;
+    use super::super::tests::{bytes, open, open_shared, provider};
+    use super::*;
+    use crate::{Config, Playback, Relay, RelayServer, Sharing};
+
+    const PTS: i64 = 1_000_000;
+
+    /// The chunks of `ts` as a relay cuts them now.
+    fn chunks_of(ts: &[u8]) -> Vec<(Held, Bytes)> {
+        Chunker::default().push(ts, now_ms())
+    }
+
+    fn first_pts_seconds(body: &[u8]) -> f64 {
+        super::super::first_pts(body).unwrap() as f64 / 1e6
+    }
+
+    #[tokio::test]
+    async fn a_shared_progressive_stream_passes_as_is_and_keeps_its_chunks_on_the_clock() {
+        let server = MockServer::start().await;
+        let ts = stream(PTS, 9);
+        Mock::given(path("/live.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(ts.clone(), "video/mp2t")).mount(&server).await;
+        let (relay, local) = open_shared(&server, "/live.ts").await;
+        let clock = relay.new_load(local.as_str()).expect("a clock");
+        assert_eq!(bytes(local.as_str()).await, (200, ts.clone()), "the stream as it came");
+        let pool = relay.pool(local.as_str()).unwrap();
+        let expected = chunks_of(&ts);
+        assert!(expected.len() >= 3);
+        assert_eq!(pool.chunks(), expected.iter().map(|(held, _)| *held).collect::<Vec<_>>());
+        assert!(expected.iter().all(|(held, body)| pool.chunk(held.id).as_ref() == Some(body)), "the same bytes as any member's");
+        let (held, body) = &expected[0];
+        let shown = clock.wall_ms(first_pts_seconds(body)).expect("the clock set");
+        assert!(shown >= held.id && shown < held.id + 40, "{shown} for {}", held.id);
+    }
+
+    #[tokio::test]
+    async fn its_chunks_passed_on_play_on_the_same_clock() {
+        let chunks = chunks_of(&stream(PTS, 9));
+        let relay = RelayServer::new(Http::new());
+        let restream = relay.restream();
+        let url = restream.url().await.unwrap();
+        for (held, body) in &chunks {
+            restream.push(*held, body.clone());
+        }
+        let clock = relay.new_load(url.as_str()).unwrap();
+        let (held, body) = &chunks[1];
+        let (status, _) = bytes(url.join(&format!("{}.ts", held.id)).unwrap().as_str()).await;
+        assert_eq!(status, 200);
+        let shown = clock.wall_ms(first_pts_seconds(body)).unwrap();
+        assert!((shown - held.id).abs() <= 1, "its first picture at its line, within a picture of the host: {shown} for {}", held.id);
+    }
+
+    #[tokio::test]
+    async fn a_progressive_stream_not_shared_or_read_from_the_middle_keeps_nothing() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(stream(PTS, 5), "video/mp2t")).mount(&server).await;
+        let (relay, local) = open(&server, "/live.ts", Relay::default()).await;
+        assert_eq!(bytes(local.as_str()).await.0, 200);
+        assert!(relay.pool(local.as_str()).is_none());
+        let (relay, local) = open_shared(&server, "/live.ts").await;
+        let ranged = reqwest::Client::new().get(local.as_str()).header("Range", "bytes=1000-").send().await.unwrap();
+        ranged.bytes().await.unwrap();
+        assert!(relay.pool(local.as_str()).unwrap().chunks().is_empty());
+    }
+
+    /// The people watching together: each want counted, answered with `answer` into `pool`.
+    struct Group {
+        answer: Vec<u8>,
+        pool: Mutex<Option<Arc<Pool>>>,
+        wants: Mutex<Vec<Held>>,
+    }
+
+    impl Repair for Group {
+        fn want(&self, _token: &str, held: Held) {
+            lock(&self.wants).push(held);
+            if let Some(pool) = lock(&self.pool).as_ref() {
+                pool.keep(held, Bytes::from(self.answer.clone()));
+            }
+        }
+    }
+
+    fn group(relay: &RelayServer, local: &Url) -> Arc<Group> {
+        let group = Arc::new(Group { answer: vec![0x47; 188], pool: Mutex::new(relay.pool(local.as_str())), wants: Mutex::default() });
+        relay.repair(Some(group.clone()));
+        group
+    }
+
+    /// A live server that sends `ts` with no length announced, then stops, on every connection.
+    fn live_server(ts: Vec<u8>) -> Url {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut connection in listener.incoming().flatten() {
+                let mut request = Vec::new();
+                let mut buf = [0; 1024];
+                while !request.ends_with(b"\r\n\r\n") {
+                    match connection.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => request.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let _ = connection.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n");
+                let _ = connection.write_all(&ts);
+            }
+        });
+        Url::parse(&format!("http://{address}/live.ts")).unwrap()
+    }
+
+    async fn shared(relay: &RelayServer, url: Url) -> Url {
+        relay.keep_pools(true);
+        let playback = Playback { relay: Some(Relay::default()), ..url.into() };
+        relay.relay(provider(), Config::new(), playback, Sharing::Allowed).await.unwrap().url
+    }
+
+    #[tokio::test]
+    async fn a_live_stream_its_server_stops_carries_on_from_the_group() {
+        let ts = stream(PTS, 5);
+        let relay = RelayServer::new(Http::new());
+        let local = shared(&relay, live_server(ts.clone())).await;
+        let group = group(&relay, &local);
+        let mut response = reqwest::get(local.as_str()).await.unwrap();
+        let mut got = Vec::new();
+        while got.len() < ts.len() + 2 * 188 {
+            got.extend_from_slice(&response.chunk().await.unwrap().expect("carried on"));
+        }
+        drop(response);
+        assert_eq!(got[..ts.len()], ts[..], "the server's, then");
+        assert_eq!(got[ts.len()..], [0x47; 2 * 188], "the group's");
+        let line = chunks_of(&ts).last().unwrap().0.id + GRID_MS;
+        let wants: Vec<i64> = lock(&group.wants).iter().map(|held| held.id).collect();
+        assert_eq!(wants[..2], [line + GRID_MS, line + 2 * GRID_MS], "each chunk past the line the server reached");
+    }
+
+    #[tokio::test]
+    async fn a_stream_of_a_known_length_or_watched_alone_ends_where_it_does() {
+        let server = MockServer::start().await;
+        let ts = stream(PTS, 5);
+        Mock::given(path("/live.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(ts.clone(), "video/mp2t")).mount(&server).await;
+        let (relay, local) = open_shared(&server, "/live.ts").await;
+        let group = group(&relay, &local);
+        assert_eq!(bytes(local.as_str()).await, (200, ts.clone()), "its length announced");
+        assert!(lock(&group.wants).is_empty());
+
+        let relay = RelayServer::new(Http::new());
+        let local = shared(&relay, live_server(ts.clone())).await;
+        assert_eq!(bytes(local.as_str()).await, (200, ts), "nobody to carry on from");
+    }
+}
