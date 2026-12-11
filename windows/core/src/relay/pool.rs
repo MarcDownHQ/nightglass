@@ -3,6 +3,7 @@
 //! pooled is decided here: `poolable` for a playback, `Pooling::list` for a playlist and its segments.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
@@ -106,6 +107,8 @@ impl Held {
 pub(super) struct Pooling {
     pub(super) pool: Arc<Pool>,
     listed: Mutex<BTreeMap<usize, Held>>,
+    /// Its master playlist names renditions of their own, whose segments share the dates of the variant's.
+    renditions: AtomicBool,
 }
 
 /// A playlist whose segments are encrypted.
@@ -114,10 +117,11 @@ fn keyed(playlist: &str) -> bool {
 }
 
 impl Pooling {
-    /// Notes the segments of `listing` a pool keeps: those of a live, clear playlist that are whole segments with a
-    /// date in `dates` (microseconds), numbered by `number`. At most `kept` are remembered, the newest.
+    /// Notes the segments of `listing` a pool keeps: those of a live, clear playlist with no renditions of their own
+    /// (`master`) that are whole segments with a date in `dates` (microseconds), numbered by `number`. At most `kept`
+    /// are remembered, the newest.
     pub(super) fn list(&self, listing: &Listing, playlist: &str, dates: &HashMap<&Url, i64>, kept: usize, mut number: impl FnMut(&Url) -> usize) {
-        if !listing.live || keyed(playlist) {
+        if !listing.live || keyed(playlist) || self.renditions.load(Ordering::Relaxed) {
             return;
         }
         let named: Vec<(usize, Held)> = listing
@@ -130,6 +134,16 @@ impl Pooling {
         listed.extend(named);
         while listed.len() > kept {
             listed.pop_first();
+        }
+    }
+
+    /// Notes a playlist that names renditions of their own (`EXT-X-MEDIA` with a `URI`): nothing of the stream is kept
+    /// from then on.
+    pub(super) fn master(&self, playlist: &str) {
+        if playlist.lines().any(|l| l.starts_with("#EXT-X-MEDIA:") && hls::attribute(l, "URI").is_some()) {
+            self.renditions.store(true, Ordering::Relaxed);
+            lock(&self.listed).clear();
+            self.pool.clear();
         }
     }
 

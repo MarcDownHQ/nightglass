@@ -340,6 +340,9 @@ impl Session {
         for (url, date) in listing.as_ref().map(|l| pull_hls::dates(l)).unwrap_or_default() {
             dates.entry(url).or_insert(date);
         }
+        if let Some(pooling) = &self.pooling {
+            pooling.master(playlist);
+        }
         if let (Some(pooling), Some(listing)) = (&self.pooling, &listing) {
             pooling.list(listing, playlist, &dates, KEPT, |url| lock(&self.urls).number(url));
         }
