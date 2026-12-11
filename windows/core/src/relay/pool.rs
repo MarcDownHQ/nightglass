@@ -304,4 +304,21 @@ mod tests {
         }
         assert_eq!((1..=6).filter(|&n| pooling.held(n).is_some()).collect::<Vec<_>>(), [4, 5, 6]);
     }
+
+    #[test]
+    fn a_stream_with_renditions_of_its_own_is_not_pooled() {
+        let base = Url::parse("http://s.test/live/index.m3u8").unwrap();
+        let listing = super::super::pull_hls::listing(PLAYLIST, &base);
+        let dates: HashMap<&Url, i64> = super::super::pull_hls::dates(&listing).into_iter().collect();
+        let pooling = Pooling::default();
+        pooling.master("#EXTM3U\n#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID=\"cc\",NAME=\"en\",INSTREAM-ID=\"CC1\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n");
+        pooling.list(&listing, PLAYLIST, &dates, 8, |_| 0);
+        assert!(pooling.held(0).is_some(), "captions in the picture are no rendition of their own");
+        pooling.pool.keep(held(0), Bytes::from_static(b"v"));
+        pooling.master("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"fr\",URI=\"fr.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"a\"\nv.m3u8\n");
+        assert!(pooling.held(0).is_none());
+        assert_eq!(pooling.pool.bytes(), 0);
+        pooling.list(&listing, PLAYLIST, &dates, 8, |_| 0);
+        assert!(pooling.held(0).is_none());
+    }
 }
