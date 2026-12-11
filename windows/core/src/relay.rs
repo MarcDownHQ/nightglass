@@ -30,9 +30,11 @@ mod pool;
 mod pull;
 mod pull_hls;
 mod protected;
+mod restream;
 
 pub use pool::{Held, Pool};
 pub use protected::widevine_helper;
+pub use restream::Restream;
 
 /// A session nobody asked anything of for this long is forgotten.
 const IDLE: Duration = Duration::from_secs(6 * 3600);
@@ -53,6 +55,7 @@ struct Inner {
     http: Http,
     port: OnceCell<u16>,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
+    restreams: Mutex<restream::Feeds>,
 }
 
 struct Session {
@@ -113,7 +116,7 @@ impl<K> Default for Urls<K> {
 
 impl RelayServer {
     pub fn new(http: Http) -> Self {
-        RelayServer(Arc::new(Inner { http, port: OnceCell::new(), sessions: Mutex::default() }))
+        RelayServer(Arc::new(Inner { http, port: OnceCell::new(), sessions: Mutex::default(), restreams: Mutex::default() }))
     }
 
     /// `playback` with its stream and each of its tracks on 127.0.0.1.
@@ -170,6 +173,9 @@ impl RelayServer {
     pub fn new_load(&self, player: &str) -> Option<StreamClock> {
         let prefix = format!("http://{}/", SocketAddr::from((Ipv4Addr::LOCALHOST, *self.0.port.get()?)));
         let token = player.split_once(&prefix)?.1.split('/').next()?;
+        if let Some(feed) = self.restreamed(token) {
+            return Some(feed.new_load());
+        }
         let session = lock(&self.0.sessions).get(token).cloned().filter(|s| s.protected.is_none())?;
         let clock = StreamClock::default();
         *lock(&session.clock) = clock.clone();
@@ -226,6 +232,9 @@ impl RelayServer {
     async fn answer(&self, request: hyper::Request<hyper::body::Incoming>, port: u16) -> Response<Body> {
         let mut parts = request.uri().path().trim_start_matches('/').splitn(2, '/');
         let (token, name) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+        if let Some(feed) = self.restreamed(token) {
+            return feed.answer(name).await;
+        }
         let Some(session) = lock(&self.0.sessions).get(token).cloned() else { return status(StatusCode::NOT_FOUND) };
         let range = request.headers().get(RANGE).and_then(|v| v.to_str().ok()).map(str::to_string);
         if let Some(protected) = &session.protected {

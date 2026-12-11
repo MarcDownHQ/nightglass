@@ -1,0 +1,212 @@
+//! A view the host of a watch-together passes on, played here as a live HLS stream on 127.0.0.1: its playlist lists
+//! the segments that came from the host's pool, each dated on the broadcaster's clock.
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::fmt::Write as _;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use bytes::Bytes;
+use http_body_util::{BodyExt, Full};
+use hyper::header::{CONTENT_TYPE, HeaderValue};
+use hyper::{Response, StatusCode};
+use tokio::sync::Notify;
+use url::Url;
+use uuid::Uuid;
+
+use super::pool::{Held, WINDOW_MS};
+use super::{Body, RelayServer, StreamClock, first_pts, lock, status};
+use crate::Result;
+
+/// A segment that came after a gap waits this long for the ones before it.
+const GAP_WAIT: Duration = Duration::from_secs(4);
+/// A playlist asked for before any segment came waits this long for one.
+const FIRST_WAIT: Duration = Duration::from_secs(15);
+const PLAYLIST: &str = "index.m3u8";
+
+/// What the relay serves of one view passed on: gone once the `Restream` is dropped.
+#[derive(Default)]
+pub(super) struct Feed {
+    listed: Mutex<Listed>,
+    clock: Mutex<StreamClock>,
+    arrived: Notify,
+}
+
+#[derive(Default)]
+struct Listed {
+    /// The media sequence number of the first segment listed.
+    first: u64,
+    /// The discontinuities dropped off the front of the playlist.
+    discontinuities: u64,
+    segments: VecDeque<Segment>,
+    /// Segments that came before the one listed before them, by id.
+    waiting: BTreeMap<i64, (Held, Bytes, Instant)>,
+}
+
+struct Segment {
+    held: Held,
+    body: Bytes,
+    /// Not right after the segment listed before it.
+    gap: bool,
+}
+
+/// How far a segment may start from where the one before it ends and still follow it.
+fn slack(held: &Held) -> i64 {
+    i64::from(held.duration / 4).max(500)
+}
+
+impl Listed {
+    fn push(&mut self, held: Held, body: Bytes, now: Instant) {
+        if self.segments.back().is_some_and(|last| held.id <= last.held.id) {
+            return;
+        }
+        self.waiting.insert(held.id, (held, body, now));
+        self.promote(now);
+    }
+
+    /// Lists the waiting segments that follow the last one listed, or that waited long enough for the gap.
+    fn promote(&mut self, now: Instant) {
+        while let Some(entry) = self.waiting.first_entry() {
+            let (held, _, since) = entry.get();
+            let gap = match self.segments.back() {
+                None => false,
+                Some(last) => {
+                    let end = last.held.id.saturating_add(i64::from(last.held.duration));
+                    if held.id < end.saturating_sub(slack(held)) {
+                        entry.remove();
+                        continue;
+                    }
+                    held.id > end.saturating_add(slack(held))
+                }
+            };
+            if gap && now.duration_since(*since) < GAP_WAIT {
+                break;
+            }
+            let (held, body, _) = entry.remove();
+            self.segments.push_back(Segment { held, body, gap });
+        }
+        let Some(newest) = self.segments.back().map(|s| s.held.id) else { return };
+        while self.segments.len() > 1 && self.segments.front().is_some_and(|s| s.held.id < newest.saturating_sub(WINDOW_MS)) {
+            if self.segments.pop_front().is_some_and(|s| s.gap) {
+                self.discontinuities += 1;
+            }
+            self.first += 1;
+        }
+    }
+
+    fn playlist(&self) -> String {
+        let target = self.segments.iter().map(|s| s.held.duration.div_ceil(1000)).max().unwrap_or(1).max(1);
+        let mut out = format!(
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{target}\n#EXT-X-MEDIA-SEQUENCE:{}\n#EXT-X-DISCONTINUITY-SEQUENCE:{}\n",
+            self.first, self.discontinuities
+        );
+        for segment in &self.segments {
+            if segment.gap {
+                out.push_str("#EXT-X-DISCONTINUITY\n");
+            }
+            let Held { id, duration } = segment.held;
+            let _ = write!(out, "#EXT-X-PROGRAM-DATE-TIME:{}\n#EXTINF:{}.{:03},\n{id}.ts\n", date_time(id), duration / 1000, duration % 1000);
+        }
+        out
+    }
+}
+
+/// `ms` since the epoch as an `EXT-X-PROGRAM-DATE-TIME`.
+fn date_time(ms: i64) -> String {
+    let (seconds, millis) = (ms.div_euclid(1000), ms.rem_euclid(1000));
+    let (y, mo, d) = crate::xmltv::civil_from_days(seconds.div_euclid(86_400));
+    let day = seconds.rem_euclid(86_400);
+    format!("{y:04}-{mo:02}-{d:02}T{:02}:{:02}:{:02}.{millis:03}Z", day / 3600, day % 3600 / 60, day % 60)
+}
+
+impl Feed {
+    pub(super) fn new_load(&self) -> StreamClock {
+        let clock = StreamClock::default();
+        *lock(&self.clock) = clock.clone();
+        clock
+    }
+
+    pub(super) async fn answer(&self, name: &str) -> Response<Body> {
+        if name == PLAYLIST {
+            return self.playlist().await;
+        }
+        let Some(id) = name.strip_suffix(".ts").and_then(|n| n.parse::<i64>().ok()) else { return status(StatusCode::NOT_FOUND) };
+        let body = lock(&self.listed).segments.iter().find(|s| s.held.id == id).map(|s| s.body.clone());
+        let Some(body) = body else { return status(StatusCode::NOT_FOUND) };
+        if let Some(pts) = first_pts(&body) {
+            let _ = lock(&self.clock).0.set(id.saturating_mul(1000).saturating_sub(pts));
+        }
+        answer(body, "video/mp2t")
+    }
+
+    async fn playlist(&self) -> Response<Body> {
+        let deadline = tokio::time::Instant::now() + FIRST_WAIT;
+        loop {
+            let arrived = self.arrived.notified();
+            let text = {
+                let mut listed = lock(&self.listed);
+                listed.promote(Instant::now());
+                (!listed.segments.is_empty()).then(|| listed.playlist())
+            };
+            if let Some(text) = text {
+                return answer(Bytes::from(text), "application/vnd.apple.mpegurl");
+            }
+            if tokio::time::timeout_at(deadline, arrived).await.is_err() {
+                return status(StatusCode::SERVICE_UNAVAILABLE);
+            }
+        }
+    }
+}
+
+fn answer(body: Bytes, content_type: &'static str) -> Response<Body> {
+    let mut response = Response::new(Full::new(body).map_err(|e| match e {}).boxed_unsync());
+    response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response
+}
+
+/// One view passed on to this app, which the player opens at `url`. Dropping it stops serving it.
+pub struct Restream {
+    server: RelayServer,
+    token: String,
+    feed: Arc<Feed>,
+}
+
+impl RelayServer {
+    /// A live stream made of the segments given to what comes back.
+    pub fn restream(&self) -> Restream {
+        let token = Uuid::new_v4().simple().to_string();
+        let feed = Arc::new(Feed::default());
+        lock(&self.0.restreams).insert(token.clone(), feed.clone());
+        Restream { server: self.clone(), token, feed }
+    }
+
+    pub(super) fn restreamed(&self, token: &str) -> Option<Arc<Feed>> {
+        lock(&self.0.restreams).get(token).cloned()
+    }
+}
+
+impl Restream {
+    /// Where the player opens it.
+    pub fn url(&self) -> impl Future<Output = Result<Url>> + Send + 'static {
+        let (server, token) = (self.server.clone(), self.token.clone());
+        async move {
+            let port = server.port().await?;
+            Url::parse(&format!("http://127.0.0.1:{port}/{token}/{PLAYLIST}")).map_err(|e| crate::IptvError::Network(format!("relay: {e}")))
+        }
+    }
+
+    /// One segment of the view: listed once those before it came, or after a while without them.
+    pub fn push(&self, held: Held, body: impl Into<Bytes>) {
+        lock(&self.feed.listed).push(held, body.into(), Instant::now());
+        self.feed.arrived.notify_waiters();
+    }
+}
+
+impl Drop for Restream {
+    fn drop(&mut self) {
+        lock(&self.server.0.restreams).remove(&self.token);
+    }
+}
+
+pub(super) type Feeds = HashMap<String, Arc<Feed>>;
+
