@@ -946,6 +946,7 @@ mod tests {
         assert!(pool.chunks().is_empty(), "the session ended");
         bytes(&addresses(&playlist)[1]).await;
         assert!(pool.chunks().is_empty(), "no session");
+        assert!(relay.pool(local.as_str()).is_none(), "nothing the group sends back is kept");
         relay.keep_pools(true);
         bytes(&addresses(&playlist)[1]).await;
         assert_eq!(pool.chunks().len(), 1, "a new session");
