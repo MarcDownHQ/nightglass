@@ -2,7 +2,7 @@
 //! and the first whole answer is served.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
@@ -17,6 +17,12 @@ use crate::{Http, IptvError, Result};
 const REFETCH_AFTER: Duration = Duration::from_millis(500);
 /// A shared view's segment that neither its server nor the group sent within this long is a failure for the player.
 const REPAIR_FOR: Duration = Duration::from_secs(30);
+/// What a player needs buffered past where it is: a segment that would come later is asked of the group.
+const BUFFER_MS: i64 = 2_000;
+/// A player's position older than this no longer says when it needs a segment.
+const PLAYHEAD_FRESH: Duration = Duration::from_secs(10);
+/// The longest a segment's fetch is waited for before the group is asked.
+const PATIENCE_MAX_MS: i64 = 30_000;
 
 /// The people watching together, as a relay asks them for a segment of a shared view it could not fetch in time.
 pub trait Repair: Send + Sync + 'static {
@@ -42,7 +48,7 @@ pub(super) async fn repaired(http: &Http, session: &Session, fetch: &Fetch<'_>, 
     };
     let group = async {
         tokio::select! {
-            () = tokio::time::sleep(pool.patience(held)) => {}
+            () = tokio::time::sleep(patience(pool.played(), held)) => {}
             () = failed.notified() => {}
         }
         repair.want(&pool, held);
@@ -66,6 +72,19 @@ pub(super) async fn repaired(http: &Http, session: &Session, fetch: &Fetch<'_>, 
     response
 }
 
+/// How long the fetch of `held` may take before the group is asked for it: until the player would come within
+/// `BUFFER_MS` of it, by where it last said it was (`played`); the segment's own length while that is unknown.
+fn patience(played: Option<(i64, Instant)>, held: Held) -> Duration {
+    let left = match played {
+        Some((at, when)) if when.elapsed() < PLAYHEAD_FRESH => {
+            let now = at.saturating_add(i64::try_from(when.elapsed().as_millis()).unwrap_or(i64::MAX));
+            held.id.saturating_sub(now).saturating_sub(BUFFER_MS)
+        }
+        _ => i64::from(held.duration),
+    };
+    Duration::from_millis(u64::try_from(left.clamp(0, PATIENCE_MAX_MS)).unwrap_or(0))
+}
+
 /// A segment whole, with its type: a refusal, or a body past `pool::SEGMENT_MAX`, is an error.
 async fn whole(http: &Http, session: &Session, fetch: &Fetch<'_>) -> Result<(Option<HeaderValue>, Bytes)> {
     let upstream = &fetch.upstream;
@@ -81,7 +100,6 @@ async fn whole(http: &Http, session: &Session, fetch: &Fetch<'_>) -> Result<(Opt
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
-    use std::time::Instant;
 
     use wiremock::matchers::path;
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -166,5 +184,17 @@ mod tests {
         let (_, _, playlist) = get(local.as_str(), None).await;
         assert_eq!(bytes(&addresses(&playlist)[1]).await.0, 500, "the server's answer, as it came");
         assert!(lock(&group.wants).is_empty());
+    }
+
+    #[test]
+    fn the_group_is_asked_once_the_player_would_come_within_its_buffer() {
+        let held = |id| Held { id, duration: 2_000 };
+        assert_eq!(patience(None, held(10_000)), Duration::from_millis(2_000), "the segment's length, the player unknown");
+        let now = Some((0, Instant::now()));
+        let waited = patience(now, held(10_000));
+        assert!(waited <= Duration::from_millis(8_000) && waited > Duration::from_millis(7_000), "{waited:?}");
+        assert_eq!(patience(now, held(1_000)), Duration::ZERO, "already within the buffer");
+        assert_eq!(patience(now, held(3_600_000)), Duration::from_millis(PATIENCE_MAX_MS as u64), "at most");
+        assert_eq!(patience(Some((0, Instant::now() - PLAYHEAD_FRESH)), held(10_000)), Duration::from_millis(2_000), "a stale position");
     }
 }

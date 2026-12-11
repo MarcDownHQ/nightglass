@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 
 use bytes::Bytes;
 use tokio::sync::Notify;
@@ -21,12 +21,6 @@ pub const WINDOW_MS: i64 = 60_000;
 pub const BYTES_MAX: usize = 128 << 20;
 /// A segment larger than this is not kept: no segment of a live channel comes near, and a follower refuses one.
 pub const SEGMENT_MAX: usize = 32 << 20;
-/// What a player needs buffered past where it is: a segment that would come later is asked of the group.
-const BUFFER_MS: i64 = 2_000;
-/// A player's position older than this no longer says when it needs a segment.
-const PLAYHEAD_FRESH: Duration = Duration::from_secs(10);
-/// The longest a segment's fetch is waited for before the group is asked.
-const PATIENCE_MAX_MS: i64 = 30_000;
 
 /// Whether the relay may keep `playback` for the people watching together: a clear http(s) stream with no tracks
 /// of its own. Its playlists then decide (`Pooling::list`).
@@ -64,9 +58,15 @@ pub struct Pool {
 
 #[derive(Default)]
 struct Kept {
-    /// The duration, body and fingerprint of each, by id.
-    chunks: BTreeMap<i64, (u32, Bytes, u64)>,
+    chunks: BTreeMap<i64, Segment>,
     bytes: usize,
+}
+
+struct Segment {
+    duration: u32,
+    body: Bytes,
+    /// Taken when first asked for: most pools are never asked.
+    print: Arc<OnceLock<u64>>,
 }
 
 impl Pool {
@@ -75,19 +75,18 @@ impl Pool {
         if body.is_empty() || body.len() > BYTES_MAX {
             return;
         }
-        let print = fingerprint(&body);
         let mut kept = lock(&self.kept);
         kept.bytes += body.len();
-        if let Some((_, old, _)) = kept.chunks.insert(held.id, (held.duration, body, print)) {
-            kept.bytes -= old.len();
+        if let Some(old) = kept.chunks.insert(held.id, Segment { duration: held.duration, body, print: Arc::default() }) {
+            kept.bytes -= old.body.len();
         }
         let Some(&newest) = kept.chunks.keys().next_back() else { return };
         while let Some((&oldest, _)) = kept.chunks.first_key_value() {
             if oldest >= newest.saturating_sub(WINDOW_MS) && kept.bytes <= BYTES_MAX {
                 break;
             }
-            if let Some((_, (_, gone, _))) = kept.chunks.pop_first() {
-                kept.bytes -= gone.len();
+            if let Some((_, gone)) = kept.chunks.pop_first() {
+                kept.bytes -= gone.body.len();
             }
         }
         drop(kept);
@@ -112,31 +111,24 @@ impl Pool {
         *lock(&self.playhead) = Some((at, Instant::now()));
     }
 
-    /// How long the fetch of `held` may take before the group is asked for it: until the player would come within
-    /// `BUFFER_MS` of it, by where it last said it was; the segment's own length while that is unknown.
-    pub fn patience(&self, held: Held) -> Duration {
-        let left = match *lock(&self.playhead) {
-            Some((at, when)) if when.elapsed() < PLAYHEAD_FRESH => {
-                let now = at.saturating_add(i64::try_from(when.elapsed().as_millis()).unwrap_or(i64::MAX));
-                held.id.saturating_sub(now).saturating_sub(BUFFER_MS)
-            }
-            _ => i64::from(held.duration),
-        };
-        Duration::from_millis(u64::try_from(left.clamp(0, PATIENCE_MAX_MS)).unwrap_or(0))
+    /// Where its player last said it was, and when.
+    pub(super) fn played(&self) -> Option<(i64, Instant)> {
+        *lock(&self.playhead)
     }
 
     /// Oldest first.
     pub fn chunks(&self) -> Vec<Held> {
-        lock(&self.kept).chunks.iter().map(|(&id, &(duration, ..))| Held { id, duration }).collect()
+        lock(&self.kept).chunks.iter().map(|(&id, segment)| Held { id, duration: segment.duration }).collect()
     }
 
     pub fn chunk(&self, id: i64) -> Option<Bytes> {
-        lock(&self.kept).chunks.get(&id).map(|(_, body, _)| body.clone())
+        lock(&self.kept).chunks.get(&id).map(|segment| segment.body.clone())
     }
 
     /// Segment `id`'s fingerprint: the same for the same rendition of a channel, whoever fetched it.
     pub fn print(&self, id: i64) -> Option<u64> {
-        lock(&self.kept).chunks.get(&id).map(|&(.., print)| print)
+        let (body, print) = lock(&self.kept).chunks.get(&id).map(|segment| (segment.body.clone(), segment.print.clone()))?;
+        Some(*print.get_or_init(|| fingerprint(&body)))
     }
 
     pub fn bytes(&self) -> usize {
@@ -406,18 +398,5 @@ mod tests {
         pool.keep(held(2_000), Bytes::from_static(b"wanted"));
         assert_eq!(waiting.await.unwrap(), Bytes::from_static(b"wanted"));
         assert_eq!(pool.wait(0).await, Bytes::from_static(b"other"), "kept already");
-    }
-
-    #[test]
-    fn the_group_is_asked_once_the_player_would_come_within_its_buffer() {
-        let pool = Pool::default();
-        assert_eq!(pool.patience(held(10_000)), Duration::from_millis(2_000), "the segment's length, the player unknown");
-        pool.playhead(0);
-        let patience = pool.patience(held(10_000));
-        assert!(patience <= Duration::from_millis(8_000) && patience > Duration::from_millis(7_000), "{patience:?}");
-        assert_eq!(pool.patience(held(1_000)), Duration::ZERO, "already within the buffer");
-        assert_eq!(pool.patience(held(3_600_000)), Duration::from_millis(PATIENCE_MAX_MS as u64), "at most");
-        *lock(&pool.playhead) = Some((0, Instant::now() - PLAYHEAD_FRESH));
-        assert_eq!(pool.patience(held(10_000)), Duration::from_millis(2_000), "a stale position");
     }
 }
