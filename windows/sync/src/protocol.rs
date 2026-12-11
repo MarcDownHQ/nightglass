@@ -200,7 +200,9 @@ mod tests {
         assert_eq!(serde_json::to_value(&have).unwrap(), json!({"type": "have", "view": "main", "chunks": [{"id": 1_765_000_000_000_i64, "duration": 6000}]}));
         let want = Message::Want { view: MAIN.into(), chunk: 1_765_000_000_000 };
         assert_eq!(serde_json::to_value(&want).unwrap(), json!({"type": "want", "view": "main", "chunk": 1_765_000_000_000_i64}));
-        for message in [missing, restream, have, want] {
+        let print = Message::Print { view: MAIN.into(), chunk: 1_765_000_000_000, hash: u64::MAX };
+        assert_eq!(serde_json::to_value(&print).unwrap(), json!({"type": "print", "view": "main", "chunk": 1_765_000_000_000_i64, "hash": u64::MAX}));
+        for message in [missing, restream, have, want, print] {
             assert_eq!(Message::decode(&message.encode()), Some(message));
         }
     }

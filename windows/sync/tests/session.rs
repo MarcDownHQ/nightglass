@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use nightglass_sync::{
-    Chunk, Framed, Grid, JoinError, LocalView, MAIN, Player, Pool, Reason, Relays, Session, Settings, Sink, State, StreamRef, read_chunk, settings, tile, tile_index, write_chunk,
+    Chunk, Coop, Framed, Grid, JoinError, LocalView, MAIN, Player, Pool, Reason, Relays, Session, Settings, Sink, State, StreamRef, read_chunk, settings, tile, tile_index, write_chunk,
 };
 use serde_json::{Value, json};
 use wyrmyon_testkit::MailboxServer;
@@ -411,5 +413,126 @@ async fn a_follower_without_the_channel_watches_it_through_the_host_in_sync() {
     assert!(got.0.lock().unwrap().is_empty(), "the view's chunks are dropped");
     until("the host's upload gone", || host.status().uploads.is_empty()).await;
     follower.stop();
+    host.stop();
+}
+
+/// Chunks of a fake stream, each 2 s on the broadcaster's clock from `ORIGIN`.
+const CHUNKS: i64 = 20;
+
+fn chunk_id(i: i64) -> i64 {
+    ORIGIN + i * 2_000
+}
+
+/// Chunk `i` as a member playing `rendition` fetches it.
+fn rendition_of(rendition: u8, i: i64) -> Bytes {
+    [&[rendition; 8][..], &chunk_id(i).to_be_bytes()].concat().repeat(500).into()
+}
+
+/// What one member's relay keeps of the main view: the fake stream in its `rendition`, but the chunks it lost. A
+/// `protected` one keeps nothing it could pass on, as a relay keeps nothing of a protected or decoded stream.
+struct Fetched {
+    rendition: u8,
+    protected: bool,
+    kept: Mutex<BTreeMap<i64, Bytes>>,
+}
+
+impl Fetched {
+    fn losing(rendition: u8, lost: &[i64]) -> Arc<Self> {
+        let kept = (0..CHUNKS).filter(|i| !lost.contains(i)).map(|i| (chunk_id(i), rendition_of(rendition, i))).collect();
+        Arc::new(Self { rendition, protected: false, kept: Mutex::new(kept) })
+    }
+
+    fn protected(rendition: u8) -> Arc<Self> {
+        Arc::new(Self { protected: true, ..Arc::into_inner(Self::losing(rendition, &[])).unwrap() })
+    }
+
+    /// The chunks it still lacks, by number.
+    fn missing(&self) -> Vec<i64> {
+        let kept = self.kept.lock().unwrap();
+        (0..CHUNKS).filter(|i| !kept.contains_key(&chunk_id(*i))).collect()
+    }
+
+    /// Whether each chunk it keeps is of its own rendition.
+    fn all_its_own(&self) -> bool {
+        self.kept.lock().unwrap().iter().all(|(&id, body)| *body == rendition_of(self.rendition, (id - ORIGIN) / 2_000))
+    }
+
+    /// The relay asks for what it lacks, as it does for each segment that fails or comes too late.
+    fn wants(self: &Arc<Self>, session: Arc<Session>) {
+        let fetched = self.clone();
+        tokio::spawn(async move {
+            loop {
+                for i in fetched.missing() {
+                    session.want(MAIN, Chunk { id: chunk_id(i), duration: 2_000 });
+                }
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        });
+    }
+}
+
+impl Pool for Fetched {
+    fn chunks(&self, view: &str) -> Option<Vec<Chunk>> {
+        (view == MAIN && !self.protected).then(|| self.kept.lock().unwrap().keys().map(|&id| Chunk { id, duration: 2_000 }).collect())
+    }
+
+    fn chunk(&self, view: &str, id: i64) -> Option<Bytes> {
+        if view != MAIN || self.protected {
+            return None;
+        }
+        self.kept.lock().unwrap().get(&id).cloned()
+    }
+}
+
+impl Coop for Fetched {
+    fn repaired(&self, view: &str, chunk: Chunk, body: Bytes) {
+        if view == MAIN && !self.protected {
+            self.kept.lock().unwrap().insert(chunk.id, body);
+        }
+    }
+
+    fn playhead(&self, _: &str, _: i64) {}
+
+    fn print(&self, view: &str, id: i64) -> Option<u64> {
+        let body = self.chunk(view, id)?;
+        let mut hasher = DefaultHasher::new();
+        body.hash(&mut hasher);
+        Some(hasher.finish())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn members_that_lost_different_chunks_put_the_whole_stream_back_together() {
+    let server = MailboxServer::start().await;
+    let host = Arc::new(Session::host(local(&server), None, |_| {}));
+    host.stream(channel());
+    let code = host.status().code.unwrap();
+    let mut followers = Vec::new();
+    for _ in 0..4 {
+        let follower = Arc::new(Session::join(local(&server), &code, Fake::at(0), nowhere(), |_| {}).await.unwrap());
+        follower.stream(channel());
+        followers.push(follower);
+    }
+    let (first, second, other, protected) = (&followers[0], &followers[1], &followers[2], &followers[3]);
+    let kept_by_host = Fetched::losing(0, &[3, 4, 16]);
+    let kept_by_first = Fetched::losing(0, &[5, 10, 16]);
+    let kept_by_second = Fetched::losing(0, &[3, 12, 16]);
+    let other_rendition = Fetched::losing(1, &[7]);
+    let kept_protected = Fetched::protected(0);
+    for (session, fetched) in [(&host, &kept_by_host), (first, &kept_by_first), (second, &kept_by_second), (other, &other_rendition), (protected, &kept_protected)] {
+        session.coop(Some(fetched.clone()));
+        fetched.wants(session.clone());
+    }
+
+    until("the same rendition repaired from one another", || [&kept_by_host, &kept_by_first, &kept_by_second].iter().all(|f| f.missing() == [16])).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(kept_by_host.missing(), [16], "only another rendition and a protected stream keep it");
+    assert_eq!(other_rendition.missing(), [7], "never repaired from another rendition");
+    for fetched in [&kept_by_host, &kept_by_first, &kept_by_second, &other_rendition] {
+        assert!(fetched.all_its_own());
+    }
+    for follower in &followers {
+        follower.stop();
+    }
     host.stop();
 }
