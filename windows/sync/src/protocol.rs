@@ -123,7 +123,8 @@ pub enum Message {
     /// Host to follower: the chunks it keeps of a view it passes on, oldest first. Follower to host: those its relay
     /// keeps of a host's view it plays itself; an empty list takes the view back.
     Have { view: String, chunks: Vec<Chunk> },
-    /// Follower to host: one chunk of a view it passes on, sent back on a stream of its own.
+    /// Follower to host: one chunk of a view it passes on, or one its relay could not fetch in time of a view it plays
+    /// itself. Host to follower: one chunk the follower keeps, for another member. Sent back on a stream of its own.
     Want { view: String, chunk: i64 },
 }
 

@@ -5,8 +5,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use tokio::sync::Notify;
 use url::Url;
 
 use super::pull_hls::Listing;
@@ -19,6 +21,12 @@ pub const WINDOW_MS: i64 = 60_000;
 pub const BYTES_MAX: usize = 128 << 20;
 /// A segment larger than this is not kept: no segment of a live channel comes near, and a follower refuses one.
 pub const SEGMENT_MAX: usize = 32 << 20;
+/// What a player needs buffered past where it is: a segment that would come later is asked of the group.
+const BUFFER_MS: i64 = 2_000;
+/// A player's position older than this no longer says when it needs a segment.
+const PLAYHEAD_FRESH: Duration = Duration::from_secs(10);
+/// The longest a segment's fetch is waited for before the group is asked.
+const PATIENCE_MAX_MS: i64 = 30_000;
 
 /// Whether the relay may keep `playback` for the people watching together: a clear http(s) stream with no tracks
 /// of its own. Its playlists then decide (`Pooling::list`).
@@ -46,7 +54,13 @@ pub struct Held {
 
 /// The segments kept of one relayed stream. Never made for a protected or decoded one.
 #[derive(Default)]
-pub struct Pool(Mutex<Kept>);
+pub struct Pool {
+    kept: Mutex<Kept>,
+    /// Wakes those waiting for a segment, each time one is kept.
+    arrived: Notify,
+    /// Where its player last said it was, on the broadcaster's clock, and when.
+    playhead: Mutex<Option<(i64, Instant)>>,
+}
 
 #[derive(Default)]
 struct Kept {
@@ -60,7 +74,7 @@ impl Pool {
         if body.is_empty() || body.len() > BYTES_MAX {
             return;
         }
-        let mut kept = lock(&self.0);
+        let mut kept = lock(&self.kept);
         kept.bytes += body.len();
         if let Some((_, old)) = kept.chunks.insert(held.id, (held.duration, body)) {
             kept.bytes -= old.len();
@@ -74,24 +88,57 @@ impl Pool {
                 kept.bytes -= gone.len();
             }
         }
+        drop(kept);
+        self.arrived.notify_waiters();
+    }
+
+    /// Segment `id`, once kept: fetched by the relay, or sent by the group.
+    pub async fn wait(&self, id: i64) -> Bytes {
+        loop {
+            let arrived = self.arrived.notified();
+            tokio::pin!(arrived);
+            arrived.as_mut().enable();
+            if let Some(body) = self.chunk(id) {
+                return body;
+            }
+            arrived.await;
+        }
+    }
+
+    /// Where its player is now, on the broadcaster's clock.
+    pub fn playhead(&self, at: i64) {
+        *lock(&self.playhead) = Some((at, Instant::now()));
+    }
+
+    /// How long the fetch of `held` may take before the group is asked for it: until the player would come within
+    /// `BUFFER_MS` of it, by where it last said it was; the segment's own length while that is unknown.
+    pub fn patience(&self, held: Held) -> Duration {
+        let left = match *lock(&self.playhead) {
+            Some((at, when)) if when.elapsed() < PLAYHEAD_FRESH => {
+                let now = at.saturating_add(i64::try_from(when.elapsed().as_millis()).unwrap_or(i64::MAX));
+                held.id.saturating_sub(now).saturating_sub(BUFFER_MS)
+            }
+            _ => i64::from(held.duration),
+        };
+        Duration::from_millis(u64::try_from(left.clamp(0, PATIENCE_MAX_MS)).unwrap_or(0))
     }
 
     /// Oldest first.
     pub fn chunks(&self) -> Vec<Held> {
-        lock(&self.0).chunks.iter().map(|(&id, &(duration, _))| Held { id, duration }).collect()
+        lock(&self.kept).chunks.iter().map(|(&id, &(duration, _))| Held { id, duration }).collect()
     }
 
     pub fn chunk(&self, id: i64) -> Option<Bytes> {
-        lock(&self.0).chunks.get(&id).map(|(_, body)| body.clone())
+        lock(&self.kept).chunks.get(&id).map(|(_, body)| body.clone())
     }
 
     pub fn bytes(&self) -> usize {
-        lock(&self.0).bytes
+        lock(&self.kept).bytes
     }
 
     /// Lets go of everything kept: the view is no longer played.
     pub fn clear(&self) {
-        *lock(&self.0) = Kept::default();
+        *lock(&self.kept) = Kept::default();
     }
 }
 

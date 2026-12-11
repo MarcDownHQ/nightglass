@@ -11,13 +11,13 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http_body_util::combinators::UnsyncBoxBody;
-use http_body_util::{BodyExt, Full, StreamBody};
+use http_body_util::{BodyExt, Full, Limited, StreamBody};
 use hyper::body::Frame;
 use hyper::header::{HeaderValue, CONTENT_LENGTH, CONTENT_TYPE, RANGE};
 use hyper::{Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
-use tokio::sync::OnceCell;
+use tokio::sync::{Notify, OnceCell};
 use url::Url;
 use uuid::Uuid;
 
@@ -46,6 +46,11 @@ const PROTECTED_IDLE: Duration = Duration::from_secs(120);
 const POOL_IDLE: Duration = Duration::from_secs(60);
 const SWEEP_EVERY: Duration = if cfg!(test) { Duration::from_millis(50) } else { POOL_IDLE };
 
+/// A shared view's segment that failed is fetched again after this long, while the group is asked for it.
+const REFETCH_AFTER: Duration = Duration::from_millis(500);
+/// A shared view's segment that neither its server nor the group sent within this long is a failure for the player.
+const REPAIR_FOR: Duration = Duration::from_secs(30);
+
 /// Passed on from the upstream answer when the body is passed on as is.
 const PASSED_ON: [&str; 5] = ["content-type", "content-length", "content-range", "accept-ranges", "cache-control"];
 
@@ -62,6 +67,14 @@ struct Inner {
     served: Mutex<HashMap<String, Served>>,
     /// Shared views keep their segments only while a sync session needs them.
     keeping: AtomicBool,
+    /// Where the segments of shared views that come too late are asked for, while people watch together.
+    repair: Mutex<Option<Arc<dyn Repair>>>,
+}
+
+/// The people watching together, as a relay asks them for a segment of a shared view it could not fetch in time.
+pub trait Repair: Send + Sync + 'static {
+    /// Asks for `held` of the stream `pool` keeps: whoever sends it back keeps it in `pool`.
+    fn want(&self, pool: &Arc<Pool>, held: Held);
 }
 
 /// What the relay serves under one token.
@@ -123,7 +136,13 @@ impl<K> Default for Urls<K> {
 
 impl RelayServer {
     pub fn new(http: Http) -> Self {
-        RelayServer(Arc::new(Inner { http, port: OnceCell::new(), served: Mutex::default(), keeping: AtomicBool::new(false) }))
+        RelayServer(Arc::new(Inner { http, port: OnceCell::new(), served: Mutex::default(), keeping: AtomicBool::new(false), repair: Mutex::default() }))
+    }
+
+    /// While people watch together: a shared view's segment that fails or comes too late for the player is asked of
+    /// `repair` too, and the first whole answer is served. None fetches each from its server alone.
+    pub fn repair(&self, repair: Option<Arc<dyn Repair>>) {
+        *lock(&self.0.repair) = repair;
     }
 
     /// `playback` with its stream and each of its tracks on 127.0.0.1. `Sharing::Allowed` on a `poolable` playback:
@@ -272,6 +291,10 @@ impl RelayServer {
         *lock(&session.used) = Instant::now();
         let date = lock(&session.dates).get(&number).copied().filter(|_| from_start(range.as_deref()) && lock(&session.clock).0.get().is_none());
         let kept = session.pooling.as_ref().filter(|_| range.is_none() && self.0.keeping.load(Ordering::SeqCst)).and_then(|p| Some((p.pool.clone(), p.held(number)?)));
+        let repair = lock(&self.0.repair).clone();
+        if let (Some(kept), Some(repair)) = (&kept, repair) {
+            return self.repaired(&session, upstream, port, token, date, kept.clone(), repair).await;
+        }
         match session.relay_one(&self.0.http, upstream, range, port, token, date).await {
             Ok(response) => match kept {
                 Some((pool, held)) if response.status() == StatusCode::OK => keep(response, pool, held),
@@ -285,7 +308,63 @@ impl RelayServer {
     }
 }
 
+impl RelayServer {
+    /// A shared view's segment while people watch together, fetched whole: fetched again after a failure, and asked
+    /// of the group once a fetch failed or would come too late for the player. The first whole body is served.
+    #[expect(clippy::too_many_arguments, reason = "what answer read of the request, passed on")]
+    async fn repaired(&self, session: &Session, upstream: Url, port: u16, token: &str, date: Option<i64>, (pool, held): (Arc<Pool>, Held), repair: Arc<dyn Repair>) -> Response<Body> {
+        let failed = Notify::new();
+        let fetched = async {
+            loop {
+                match session.whole(&self.0.http, &upstream, port, token, date).await {
+                    Ok(fetched) => break fetched,
+                    Err(e) => {
+                        log::info!("relay: {e}: asked of the group, and again");
+                        failed.notify_one();
+                        tokio::time::sleep(REFETCH_AFTER).await;
+                    }
+                }
+            }
+        };
+        let group = async {
+            tokio::select! {
+                () = tokio::time::sleep(pool.patience(held)) => {}
+                () = failed.notified() => {}
+            }
+            repair.want(&pool, held);
+            pool.wait(held.id).await
+        };
+        let (content_type, body) = tokio::select! {
+            (content_type, body) = fetched => {
+                pool.keep(held, body.clone());
+                (content_type, body)
+            }
+            body = group => {
+                session.set_clock(date, &body);
+                (None, body)
+            }
+            () = tokio::time::sleep(REPAIR_FOR) => return status(StatusCode::BAD_GATEWAY),
+        };
+        let mut response = Response::new(Full::new(body).map_err(|e| match e {}).boxed_unsync());
+        if let Some(content_type) = content_type {
+            response.headers_mut().insert(CONTENT_TYPE, content_type);
+        }
+        response
+    }
+}
+
 impl Session {
+    /// A segment whole, with its type: a refusal, or a body past `pool::SEGMENT_MAX`, is an error.
+    async fn whole(&self, http: &Http, upstream: &Url, port: u16, token: &str, date: Option<i64>) -> Result<(Option<HeaderValue>, Bytes)> {
+        let response = self.relay_one(http, upstream.clone(), None, port, token, date).await?;
+        if response.status() != StatusCode::OK {
+            return Err(IptvError::Network(format!("{upstream}: {}", response.status())));
+        }
+        let content_type = response.headers().get(CONTENT_TYPE).cloned();
+        let body = Limited::new(response.into_body(), pool::SEGMENT_MAX).collect().await.map_err(|e| IptvError::Network(format!("{upstream}: {e}")))?;
+        Ok((content_type, body.to_bytes()))
+    }
+
     /// `date`: the segment's program date-time, to set the clock with.
     async fn relay_one(&self, http: &Http, upstream: Url, range: Option<String>, port: u16, token: &str, date: Option<i64>) -> Result<Response<Body>> {
         let mut answer = self.open_upstream(http, &upstream, range.filter(|_| !self.relay.filter)).await?;

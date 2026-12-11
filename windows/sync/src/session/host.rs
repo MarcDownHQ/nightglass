@@ -1,4 +1,5 @@
-//! The host's side of a session: it lets followers in, sends each its state, and passes on what it keeps.
+//! The host's side of a session: it lets followers in, sends each its state, passes on what it keeps, and routes the
+//! chunks its members repair with one another.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -6,13 +7,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::{MissedTickBehavior, interval};
 use wyrmyon_link::{Channel, Error, Host, Settings};
 
 use super::restream::{MISSING_MAX, Pool};
-use super::streams::upload;
+use super::coop::Order;
+use super::streams::{incoming, upload};
 use super::{LocalSide, Reason, Shared, Upload, WORDS, guessed, send_all};
+use crate::chunk::Framed;
 use crate::protocol::{Chunk, HAVE_MAX, HostState, Message, View};
 
 const STATE_EVERY: Duration = Duration::from_secs(1);
@@ -21,6 +25,10 @@ const ACCEPT_AGAIN: Duration = Duration::from_secs(2);
 const UPLOADS_MAX: usize = 8;
 /// Wants a host keeps waiting for one follower, at most: past them, the oldest are dropped.
 const QUEUED_MAX: usize = 256;
+/// What the host's hub tells one follower's loop and it has not done yet, at most: past them, an order is dropped.
+const ORDERS_MAX: usize = 64;
+/// Chunks read from one follower and not yet passed on, at most: past them, the readers wait.
+const ARRIVED_MAX: usize = 16;
 
 pub(super) async fn accept(shared: Arc<Shared>, settings: Settings, mut host: Host) {
     let mut joined = 0u32;
@@ -189,6 +197,10 @@ enum Woke {
     /// What the host shows changed: this many changes so far.
     Changed(u64),
     Heard(Message),
+    /// What the hub tells this follower's loop.
+    Order(Order),
+    /// A chunk the follower sent.
+    Arrived(Framed),
     /// An upload done, or a message this version does not know.
     Idle,
     /// The follower left or the session ended (`true`: say goodbye), or the channel failed.
@@ -206,6 +218,13 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
     let mut passing = Passing::default();
     let mut uploads = JoinSet::new();
     let mut uploader = Uploader::new(Instant::now());
+    let repairs = Arc::new(AtomicU64::new(0));
+    let (order, mut orders) = mpsc::channel(ORDERS_MAX);
+    if let Some(mut hub) = shared.hub() {
+        hub.joined(follower, order);
+    }
+    let (arrive, mut arrived) = mpsc::channel(ARRIVED_MAX);
+    let reading = tokio::spawn(incoming(channel.clone(), arrive));
     let closing = loop {
         let woke = tokio::select! {
             _ = tick.tick() => Woke::Tick,
@@ -218,6 +237,8 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 Ok(None) => Woke::Over(true),
                 Err(_) => Woke::Over(false),
             },
+            Some(order) = orders.recv() => Woke::Order(order),
+            Some(framed) = arrived.recv() => Woke::Arrived(framed),
             Some(_) = uploads.join_next(), if !uploads.is_empty() => Woke::Idle,
             () = shared.stopped() => Woke::Over(true),
         };
@@ -231,6 +252,7 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 out.extend(passing.look(shared.pool().as_deref()));
                 uploader.forget(&passing.had);
                 report_upload(&shared, follower, &passing.offered, uploader.rate(Instant::now()));
+                shared.playheads();
             }
             Woke::Changed(changes) if sent != Some(changes) => {
                 out.push(Message::State(host_state(&shared, &local.borrow())));
@@ -245,6 +267,23 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 uploader.forget(&passing.had);
             }
             Woke::Heard(Message::Want { view, chunk }) if passing.offered.contains(&view) => uploader.want(view, chunk),
+            Woke::Heard(Message::Want { view, chunk }) => {
+                let coop = shared.coop();
+                let body = shared.hub().and_then(|mut hub| hub.want(follower, &view, Chunk { id: chunk, duration: 0 }, coop.as_deref(), Instant::now()));
+                if let Some(body) = body {
+                    uploads.spawn(upload(channel.clone(), view, chunk, body, repairs.clone()));
+                }
+            }
+            Woke::Order(Order::Ask { view, chunk }) => out.push(Message::Want { view, chunk }),
+            Woke::Order(Order::Send { view, chunk, body }) => {
+                uploads.spawn(upload(channel.clone(), view, chunk, body, repairs.clone()));
+            }
+            Woke::Arrived(framed) => {
+                let coop = shared.coop();
+                if let Some(mut hub) = shared.hub() {
+                    hub.arrived(&framed.view, framed.id, &framed.body, coop.as_deref());
+                }
+            }
             Woke::Heard(Message::Have { view, chunks }) => {
                 if let Some(mut hub) = shared.hub() {
                     hub.have(follower, view, &chunks);
@@ -260,6 +299,8 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
         }
     };
     uploads.shutdown().await;
+    reading.abort();
+    let _ = reading.await;
     if let Some(mut hub) = shared.hub() {
         hub.left(follower);
     }

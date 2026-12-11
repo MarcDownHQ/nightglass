@@ -1,14 +1,15 @@
 //! Stream sync for the page: the session runs here, fed by the players' `mpv` and `tile` events; the
 //! page says what they play and when the user takes them back, and hears `sync` events. A host passes on
-//! what the relay keeps of its shared views; a follower plays what it gets through the relay too.
+//! what the relay keeps of its shared views; a follower plays what it gets through the relay too. Every member's relay
+//! asks the others for a segment of a shared view it could not fetch in time.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use bytes::Bytes;
-use nightglass_core::{Held, RelayServer, Restream, lock};
-use nightglass_sync::{Chunk, Grid, LocalView, MAIN, Player, Pool, Session, Sink, Status};
+use nightglass_core::{Held, RelayServer, Repair, Restream, lock};
+use nightglass_sync::{Chunk, Coop, Grid, LocalView, MAIN, Player, Pool, Session, Sink, Status};
 
 use crate::Opened;
 use serde_json::Value;
@@ -44,13 +45,20 @@ impl Syncing {
 
     fn replace(&self, session: Option<Session>) {
         self.pools.relay.keep_pools(session.is_some());
-        let old = std::mem::replace(&mut *lock(&self.session), session.map(Arc::new));
+        let session = session.map(Arc::new);
+        let repair = session.as_ref().map(|s| Arc::new(Repairs { session: Arc::downgrade(s), pools: self.pools.clone() }) as Arc<dyn Repair>);
+        self.pools.relay.repair(repair);
+        let old = std::mem::replace(&mut *lock(&self.session), session);
         if let Some(old) = old {
             old.stop();
         }
     }
 
     fn pools(&self) -> Arc<dyn Pool> {
+        self.pools.clone()
+    }
+
+    fn coop(&self) -> Arc<dyn Coop> {
         self.pools.clone()
     }
 
@@ -117,6 +125,11 @@ impl Pools {
     fn pool(&self, view: &str) -> Option<Arc<nightglass_core::Pool>> {
         self.relay.pool(&self.opened.get(view)?)
     }
+
+    /// The view whose player opened the stream `pool` keeps.
+    fn view_of(&self, pool: &Arc<nightglass_core::Pool>) -> Option<String> {
+        self.opened.views().into_iter().find(|view| self.pool(view).is_some_and(|p| Arc::ptr_eq(&p, pool)))
+    }
 }
 
 impl Pool for Pools {
@@ -127,6 +140,34 @@ impl Pool for Pools {
 
     fn chunk(&self, view: &str, id: i64) -> Option<Bytes> {
         self.pool(view)?.chunk(id)
+    }
+}
+
+impl Coop for Pools {
+    fn repaired(&self, view: &str, chunk: Chunk, body: Bytes) {
+        if let Some(pool) = self.pool(view) {
+            pool.keep(Held { id: chunk.id, duration: chunk.duration }, body);
+        }
+    }
+
+    fn playhead(&self, view: &str, at: i64) {
+        if let Some(pool) = self.pool(view) {
+            pool.playhead(at);
+        }
+    }
+}
+
+/// The relay's wants, to the session running: for the view whose pool wants.
+struct Repairs {
+    session: Weak<Session>,
+    pools: Arc<Pools>,
+}
+
+impl Repair for Repairs {
+    fn want(&self, pool: &Arc<nightglass_core::Pool>, held: Held) {
+        if let (Some(session), Some(view)) = (self.session.upgrade(), self.pools.view_of(pool)) {
+            session.want(&view, Chunk { id: held.id, duration: held.duration });
+        }
     }
 }
 
@@ -223,7 +264,7 @@ impl Player for AppPlayer {
 #[tauri::command]
 pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, shows: Shows, share: Option<bool>) -> Result<Status, String> {
     let session = Session::host(nightglass_sync::settings(), share.unwrap_or(false).then(|| sync.pools()), sync.emitter(to_page(&app)));
-    session.coop(Some(sync.pools()));
+    session.coop(Some(sync.coop()));
     shows.report(&session);
     let status = session.status();
     sync.replace(Some(session));
@@ -248,7 +289,7 @@ pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, s
         session.stop();
         return Err(CANCELLED.into());
     }
-    session.coop(Some(sync.pools()));
+    session.coop(Some(sync.coop()));
     shows.report(&session);
     let status = session.status();
     sync.replace(Some(session));

@@ -1,16 +1,22 @@
-//! The follower's side of a session: its players kept on the host's, and the views the host passes on.
+//! The follower's side of a session: its players kept on the host's, the views the host passes on, and the chunks it
+//! repairs with the others.
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::AtomicU64;
+use std::time::{Duration, Instant};
 
+use bytes::Bytes;
 use tokio::sync::{mpsc, watch};
+use tokio::task::JoinSet;
 use tokio::time::{MissedTickBehavior, interval};
 use wyrmyon_link::Channel;
 
+use super::coop::Member;
 use super::restream::{Event, Restreamed, Sink};
-use super::streams::{ARRIVED_MAX, incoming};
+use super::streams::{ARRIVED_MAX, incoming, upload};
 use super::{LocalView, Player, Reason, Shared, Shown, State, send_all, wall_ms};
+use crate::chunk::Framed;
 use crate::clock::ClockSync;
 use crate::follow::{Action, Follower, Sync};
 use crate::protocol::{Chunk, HAVE_MAX, HostState, Message, View};
@@ -25,8 +31,7 @@ struct Following<P> {
     host: Option<HostState>,
     restream: Restreamed,
     sink: Arc<dyn Sink>,
-    /// What this follower last told the host it keeps, by the host's view.
-    announced: HashMap<String, Vec<Chunk>>,
+    member: Member,
 }
 
 impl<P: Player> Following<P> {
@@ -100,28 +105,46 @@ impl<P: Player> Following<P> {
         }
     }
 
+    /// The host's view the app's `local` view plays itself.
+    fn played(&self, shared: &Shared, local: &str) -> Option<String> {
+        let side = shared.local.borrow();
+        let view = side.views.iter().find(|v| v.id == local && !v.restream)?;
+        Some(self.host.as_ref()?.view(view.follows()).filter(|h| self.shows(view, h))?.id.clone())
+    }
+
+    /// The app's `local` view wants `chunk`: the `Want` to send the host.
+    fn want(&mut self, shared: &Shared, local: String, chunk: Chunk) -> Option<Message> {
+        let view = self.played(shared, &local)?;
+        self.member.ask(view, local, chunk, Instant::now())
+    }
+
+    /// A chunk of the host's `view` the host asks for, from the app's view that keeps it.
+    fn lend(&self, shared: &Shared, view: &str, chunk: i64) -> Option<Bytes> {
+        shared.coop()?.chunk(self.member.keeper(view)?, chunk)
+    }
+
+    /// A chunk come back for a want, into the relay of the app's view it is for.
+    fn repaired(&mut self, shared: &Shared, framed: Framed) {
+        if let (Some((local, chunk)), Some(coop)) = (self.member.answered(&framed), shared.coop()) {
+            coop.repaired(&local, chunk, framed.body);
+        }
+    }
+
     /// What its relay keeps of the host's views it plays itself, for the host to know: each change once, an empty list
     /// for a view no longer kept.
     fn announce(&mut self, shared: &Shared) -> Vec<Message> {
-        let mut kept: HashMap<String, Vec<Chunk>> = HashMap::new();
+        let mut kept: HashMap<String, (String, Vec<Chunk>)> = HashMap::new();
         if let (Some(coop), Some(host)) = (shared.coop(), &self.host) {
             let side = shared.local.borrow();
             for view in side.views.iter().filter(|v| !v.restream) {
                 let Some(theirs) = host.view(view.follows()).filter(|h| self.shows(view, h)) else { continue };
                 if let Some(mut chunks) = coop.chunks(&view.id).filter(|c| !c.is_empty()) {
                     chunks.drain(..chunks.len().saturating_sub(HAVE_MAX));
-                    kept.insert(theirs.id.clone(), chunks);
+                    kept.insert(theirs.id.clone(), (view.id.clone(), chunks));
                 }
             }
         }
-        let mut out: Vec<Message> = self.announced.keys().filter(|v| !kept.contains_key(*v)).map(|view| Message::Have { view: view.clone(), chunks: Vec::new() }).collect();
-        for (view, chunks) in &kept {
-            if self.announced.get(view) != Some(chunks) {
-                out.push(Message::Have { view: view.clone(), chunks: chunks.clone() });
-            }
-        }
-        self.announced = kept;
-        out
+        self.member.announce(kept)
     }
 
     /// One look at both sides: moves the players, says where they are.
@@ -166,9 +189,17 @@ impl<P: Player> Following<P> {
 }
 
 /// `missing`: the host's views this follower cannot open, as the page tells them.
-pub(super) async fn follow(shared: Arc<Shared>, channel: Channel, player: impl Player, sink: Arc<dyn Sink>, mut missing: watch::Receiver<Vec<String>>) {
+/// `wanted`: the chunks the app's relay wants of the group, by its own view.
+pub(super) async fn follow(
+    shared: Arc<Shared>,
+    channel: Channel,
+    player: impl Player,
+    sink: Arc<dyn Sink>,
+    mut missing: watch::Receiver<Vec<String>>,
+    mut wanted: mpsc::Receiver<(String, Chunk)>,
+) {
     let channel = Arc::new(channel);
-    let mut following = Following { player, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default(), sink, announced: HashMap::new() };
+    let mut following = Following { player, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default(), sink, member: Member::default() };
     let mut local = shared.local.subscribe();
     let mut desynced = shared.desynced.subscribe();
     missing.mark_changed();
@@ -177,10 +208,13 @@ pub(super) async fn follow(shared: Arc<Shared>, channel: Channel, player: impl P
     let mut id = 0u32;
     let (arrive, mut arrived) = mpsc::channel(ARRIVED_MAX);
     let reading = tokio::spawn(incoming(channel.clone(), arrive));
+    let mut uploads = JoinSet::new();
+    let lent = Arc::new(AtomicU64::new(0));
     let reason = loop {
         let moved = tokio::select! {
             _ = ping.tick() => {
                 id = id.wrapping_add(1);
+                shared.playheads();
                 let ping = Message::Ping { id, sent: shared.now() };
                 if !send_all(&channel, std::iter::once(ping).chain(following.announce(&shared))).await {
                     break Some(Reason::ConnectionLost);
@@ -197,6 +231,12 @@ pub(super) async fn follow(shared: Arc<Shared>, channel: Channel, player: impl P
             received = channel.receive() => match received {
                 Ok(Some(bytes)) => {
                     let Some(message) = Message::decode(&bytes) else { continue };
+                    if let Message::Want { view, chunk } = message {
+                        if let Some(body) = following.lend(&shared, &view, chunk) {
+                            uploads.spawn(upload(channel.clone(), view, chunk, body, lent.clone()));
+                        }
+                        continue;
+                    }
                     let (answers, moved) = following.heard(message, &shared);
                     if !send_all(&channel, answers).await {
                         break Some(Reason::ConnectionLost);
@@ -207,9 +247,22 @@ pub(super) async fn follow(shared: Arc<Shared>, channel: Channel, player: impl P
                 Err(_) => break Some(Reason::ConnectionLost),
             },
             Some(framed) = arrived.recv() => {
-                following.deliver(following.restream.arrived(framed));
+                if following.restream.views.contains(&framed.view) {
+                    following.deliver(following.restream.arrived(framed));
+                } else {
+                    following.repaired(&shared, framed);
+                }
                 false
             }
+            Some((local, chunk)) = wanted.recv() => {
+                if let Some(want) = following.want(&shared, local, chunk)
+                    && channel.send(&want.encode()).await.is_err()
+                {
+                    break Some(Reason::ConnectionLost);
+                }
+                false
+            }
+            Some(_) = uploads.join_next(), if !uploads.is_empty() => false,
             Ok(()) = local.changed() => true,
             Ok(()) = desynced.changed() => true,
             () = shared.stopped() => break None,
@@ -218,6 +271,7 @@ pub(super) async fn follow(shared: Arc<Shared>, channel: Channel, player: impl P
             following.step(&shared);
         }
     };
+    uploads.shutdown().await;
     reading.abort();
     let _ = reading.await;
     following.release(&[]);
@@ -270,9 +324,9 @@ mod tests {
 
     #[test]
     fn the_host_s_views_and_clock_move_the_players_and_what_it_keeps_is_asked_for() {
-        let shared = Shared::new(Side::Follower { missing: watch::Sender::new(Vec::new()) }, Box::new(|_| {}));
+        let shared = Shared::new(Side::Follower { missing: watch::Sender::new(Vec::new()), wants: mpsc::channel(1).0 }, Box::new(|_| {}));
         let heard = Arc::new(Heard::default());
-        let mut following = Following { player: Still, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default(), sink: heard.clone(), announced: HashMap::new() };
+        let mut following = Following { player: Still, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default(), sink: heard.clone(), member: Member::default() };
         assert_eq!(following.heard(Message::Restream { views: vec![MAIN.into()] }, &shared), (Vec::new(), true));
         let have = Message::Have { view: MAIN.into(), chunks: vec![Chunk { id: 0, duration: 2_000 }] };
         assert_eq!(following.heard(have, &shared), (vec![Message::Want { view: MAIN.into(), chunk: 0 }], false));

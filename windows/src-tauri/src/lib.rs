@@ -94,6 +94,10 @@ impl Opened {
     pub fn get(&self, view: &str) -> Option<String> {
         nightglass_core::lock(&self.0).get(view).cloned()
     }
+
+    pub fn views(&self) -> Vec<String> {
+        nightglass_core::lock(&self.0).keys().cloned().collect()
+    }
 }
 
 #[cfg(desktop)]
