@@ -325,7 +325,7 @@ class Store {
   /** What a player opens: asked at play time for providers whose links are short-lived (Stalker, plugins). `shown` is
    * the picture's height on screen, in pixels, when smaller than the player: a multi-view tile. */
   async playback(source: Source, channel: Channel, shown?: number): Promise<Playback> {
-    const share = options.restream;
+    const share = options.restream || this.together;
     if (share || this.provider(source)?.resolvesStreams) return invoke<Playback>('stream_url', { source, channel, shown: shown ?? null, share });
     return { url: channel.stream, headers: channel.headers };
   }
@@ -509,6 +509,8 @@ class Store {
     return matches.find((c) => c.source.id === player.current?.item?.source.id) ?? matches[0];
   }
 
+  /** Watching together: what plays keeps its last minute, for the others to repair theirs from. */
+  together = false;
   /** Asked before a failed feed falls back to the next one: true keeps it on the failed feed. */
   onFallback: ((failed: LiveItem) => boolean) | null = null;
   /** The feed a fallback is tuning: the app's choice, not the user's. */

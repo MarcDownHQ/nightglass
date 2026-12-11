@@ -4,9 +4,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 
 use bytes::Bytes;
+use tokio::sync::Notify;
 use url::Url;
 
 use super::pull_hls::Listing;
@@ -46,12 +48,25 @@ pub struct Held {
 
 /// The segments kept of one relayed stream. Never made for a protected or decoded one.
 #[derive(Default)]
-pub struct Pool(Mutex<Kept>);
+pub struct Pool {
+    kept: Mutex<Kept>,
+    /// Wakes those waiting for a segment, each time one is kept.
+    arrived: Notify,
+    /// Where its player last said it was, on the broadcaster's clock, and when.
+    playhead: Mutex<Option<(i64, Instant)>>,
+}
 
 #[derive(Default)]
 struct Kept {
-    chunks: BTreeMap<i64, (u32, Bytes)>,
+    chunks: BTreeMap<i64, Segment>,
     bytes: usize,
+}
+
+struct Segment {
+    duration: u32,
+    body: Bytes,
+    /// Taken when first asked for: most pools are never asked.
+    print: Arc<OnceLock<u64>>,
 }
 
 impl Pool {
@@ -60,39 +75,75 @@ impl Pool {
         if body.is_empty() || body.len() > BYTES_MAX {
             return;
         }
-        let mut kept = lock(&self.0);
+        let mut kept = lock(&self.kept);
         kept.bytes += body.len();
-        if let Some((_, old)) = kept.chunks.insert(held.id, (held.duration, body)) {
-            kept.bytes -= old.len();
+        if let Some(old) = kept.chunks.insert(held.id, Segment { duration: held.duration, body, print: Arc::default() }) {
+            kept.bytes -= old.body.len();
         }
         let Some(&newest) = kept.chunks.keys().next_back() else { return };
         while let Some((&oldest, _)) = kept.chunks.first_key_value() {
             if oldest >= newest.saturating_sub(WINDOW_MS) && kept.bytes <= BYTES_MAX {
                 break;
             }
-            if let Some((_, (_, gone))) = kept.chunks.pop_first() {
-                kept.bytes -= gone.len();
+            if let Some((_, gone)) = kept.chunks.pop_first() {
+                kept.bytes -= gone.body.len();
             }
         }
+        drop(kept);
+        self.arrived.notify_waiters();
+    }
+
+    /// Segment `id`, once kept: fetched by the relay, or sent by the group.
+    pub async fn wait(&self, id: i64) -> Bytes {
+        loop {
+            let arrived = self.arrived.notified();
+            tokio::pin!(arrived);
+            arrived.as_mut().enable();
+            if let Some(body) = self.chunk(id) {
+                return body;
+            }
+            arrived.await;
+        }
+    }
+
+    /// Where its player is now, on the broadcaster's clock.
+    pub fn playhead(&self, at: i64) {
+        *lock(&self.playhead) = Some((at, Instant::now()));
+    }
+
+    /// Where its player last said it was, and when.
+    pub(super) fn played(&self) -> Option<(i64, Instant)> {
+        *lock(&self.playhead)
     }
 
     /// Oldest first.
     pub fn chunks(&self) -> Vec<Held> {
-        lock(&self.0).chunks.iter().map(|(&id, &(duration, _))| Held { id, duration }).collect()
+        lock(&self.kept).chunks.iter().map(|(&id, segment)| Held { id, duration: segment.duration }).collect()
     }
 
     pub fn chunk(&self, id: i64) -> Option<Bytes> {
-        lock(&self.0).chunks.get(&id).map(|(_, body)| body.clone())
+        lock(&self.kept).chunks.get(&id).map(|segment| segment.body.clone())
+    }
+
+    /// Segment `id`'s fingerprint: the same for the same rendition of a channel, whoever fetched it.
+    pub fn print(&self, id: i64) -> Option<u64> {
+        let (body, print) = lock(&self.kept).chunks.get(&id).map(|segment| (segment.body.clone(), segment.print.clone()))?;
+        Some(*print.get_or_init(|| fingerprint(&body)))
     }
 
     pub fn bytes(&self) -> usize {
-        lock(&self.0).bytes
+        lock(&self.kept).bytes
     }
 
     /// Lets go of everything kept: the view is no longer played.
     pub fn clear(&self) {
-        *lock(&self.0) = Kept::default();
+        *lock(&self.kept) = Kept::default();
     }
+}
+
+/// FNV-1a, 64 bits: the same on every machine and in every version.
+fn fingerprint(body: &[u8]) -> u64 {
+    body.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
 }
 
 impl Held {
@@ -320,5 +371,32 @@ mod tests {
         assert_eq!(pooling.pool.bytes(), 0);
         pooling.list(&listing, PLAYLIST, &dates, 8, |_| 0);
         assert!(pooling.held(0).is_none());
+    }
+
+    #[test]
+    fn a_fingerprint_is_the_same_for_the_same_segment_only() {
+        let pool = Pool::default();
+        pool.keep(held(0), Bytes::from_static(b"segment"));
+        pool.keep(held(2_000), Bytes::from_static(b"segment"));
+        pool.keep(held(4_000), Bytes::from_static(b"segmenT"));
+        assert_eq!(pool.print(0), pool.print(2_000));
+        assert_ne!(pool.print(0), pool.print(4_000));
+        assert_eq!(pool.print(6_000), None);
+        assert_eq!(fingerprint(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fingerprint(b"a"), 0xaf63_dc4c_8601_ec8c);
+    }
+
+    #[tokio::test]
+    async fn a_wait_ends_once_the_segment_is_kept() {
+        let pool = Arc::new(Pool::default());
+        let waiting = tokio::spawn({
+            let pool = pool.clone();
+            async move { pool.wait(2_000).await }
+        });
+        tokio::task::yield_now().await;
+        pool.keep(held(0), Bytes::from_static(b"other"));
+        pool.keep(held(2_000), Bytes::from_static(b"wanted"));
+        assert_eq!(waiting.await.unwrap(), Bytes::from_static(b"wanted"));
+        assert_eq!(pool.wait(0).await, Bytes::from_static(b"other"), "kept already");
     }
 }

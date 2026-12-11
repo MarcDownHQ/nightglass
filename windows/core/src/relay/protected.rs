@@ -23,7 +23,7 @@ use uuid::Uuid;
 use super::dash::{Addressing, Manifest, Rep, Source};
 use super::decoded;
 use super::hls::{self, Named};
-use super::{Body, RelayServer, Session, Urls, lock, status};
+use super::{Body, Fetch, RelayServer, Session, Urls, lock, status};
 use crate::{BoxFuture, Config, Decryptor, Http, IptvError, LicenseKind, LicenseRequest, Media, Playback, Provider, Result, Track, widevine};
 
 /// How long a licence server may take to answer, through the plugin.
@@ -622,7 +622,7 @@ pub(super) async fn answer(http: &Http, session: &Session, protected: &Protected
     let Some(resource) = number.and_then(|n| lock(&protected.resources).get(n)) else { return status(StatusCode::NOT_FOUND) };
     let answered = match resource {
         Resource::Manifest(url) => manifest(http, session, protected, &url, port, token).await,
-        Resource::Plain(url) => session.relay_one(http, url, range, port, token, None).await,
+        Resource::Plain(url) => session.relay_one(http, &Fetch { upstream: url, port, token, date: None }, range).await,
         Resource::Base { url, track } => {
             let rest = rest.unwrap_or_default();
             let relative = match query {

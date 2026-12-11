@@ -183,6 +183,7 @@ class Sync {
   private update(received: SyncStatus) {
     const status = { ...received, host: asShown(received.host), uploads: asUploads(received.uploads), restreamed: asViews(received.restreamed) };
     this.status = status;
+    store.together = status.state !== 'ended';
     if (status.role === 'follower' && (status.state === 'following' || status.state === 'outOfReach')) {
       this.driven = true;
       player.leaveLive();
@@ -336,6 +337,7 @@ class Sync {
     this.release();
     void invoke('sync_stop');
     this.status = null;
+    store.together = false;
     this.reset();
   }
 

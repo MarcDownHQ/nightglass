@@ -11,6 +11,13 @@ What changed for people using Nightglass. A release's section becomes its notes 
   live channels then play through Nightglass, which keeps their last minute to pass on, and the sync card shows what
   it sends each viewer. Protected channels are never passed on, and the setting warns that sharing an IPTV
   subscription with people who do not have one may break the provider's terms.
+- Watching together, a segment of a live channel that fails or would come too late is asked of the others watching
+  the same channel, while Nightglass keeps asking its server: the first to answer fills the gap, and the picture goes
+  on. Every viewer's live channels play through Nightglass while watching together, keeping their last minute for the
+  others. Only viewers who get the very same stream help each other (a channel can be encoded differently from one
+  subscription to another), and a protected channel, or one a plugin keeps to itself, is never sent.
+- Watching together trusts the people you gave the code to: a segment one of them sends to fill a gap is played as it
+  comes, without a check that it is the one their server sent.
 - Plugins: contract 0.6.1 adds an optional `sharing` interface, for a plugin to keep a channel from being passed on.
 
 ### Changed

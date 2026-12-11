@@ -94,6 +94,11 @@ impl Opened {
     pub fn get(&self, view: &str) -> Option<String> {
         nightglass_core::lock(&self.0).get(view).cloned()
     }
+
+    /// The view whose player last opened an address that `matches`.
+    pub fn view_where(&self, matches: impl Fn(&str) -> bool) -> Option<String> {
+        nightglass_core::lock(&self.0).iter().find(|(_, url)| matches(url)).map(|(view, _)| view.clone())
+    }
 }
 
 #[cfg(desktop)]

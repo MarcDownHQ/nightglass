@@ -1,14 +1,15 @@
 //! Stream sync for the page: the session runs here, fed by the players' `mpv` and `tile` events; the
 //! page says what they play and when the user takes them back, and hears `sync` events. A host passes on
-//! what the relay keeps of its shared views; a follower plays what it gets through the relay too.
+//! what the relay keeps of its shared views; a follower plays what it gets through the relay too. Every member's relay
+//! asks the others for a segment of a shared view it could not fetch in time.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use bytes::Bytes;
-use nightglass_core::{Held, RelayServer, Restream, lock};
-use nightglass_sync::{Chunk, Grid, LocalView, MAIN, Player, Pool, Session, Sink, Status};
+use nightglass_core::{Held, RelayServer, Repair, Restream, lock};
+use nightglass_sync::{Chunk, Coop, Grid, LocalView, MAIN, Player, Pool, Session, Sink, Status};
 
 use crate::Opened;
 use serde_json::Value;
@@ -21,8 +22,8 @@ pub struct Syncing {
     generation: Arc<AtomicU64>,
     /// Wakes a join still waiting for its host when another session starts or the page stops.
     cancel: Notify,
-    /// A host: the pools of the shared views its players opened.
-    pools: Arc<HostPools>,
+    /// The pools of the shared views its players opened.
+    pools: Arc<Pools>,
     /// A follower: the views the host passes on, as the relay serves them.
     restreams: Arc<Restreams>,
 }
@@ -33,7 +34,7 @@ impl Syncing {
             session: Mutex::default(),
             generation: Arc::default(),
             cancel: Notify::new(),
-            pools: Arc::new(HostPools { relay: relay.clone(), opened }),
+            pools: Arc::new(Pools { relay: relay.clone(), opened }),
             restreams: Arc::new(Restreams { relay, feeds: Mutex::default() }),
         }
     }
@@ -44,13 +45,20 @@ impl Syncing {
 
     fn replace(&self, session: Option<Session>) {
         self.pools.relay.keep_pools(session.is_some());
-        let old = std::mem::replace(&mut *lock(&self.session), session.map(Arc::new));
+        let session = session.map(Arc::new);
+        let repair = session.as_ref().map(|s| Arc::new(Repairs { session: Arc::downgrade(s), pools: self.pools.clone() }) as Arc<dyn Repair>);
+        self.pools.relay.repair(repair);
+        let old = std::mem::replace(&mut *lock(&self.session), session);
         if let Some(old) = old {
             old.stop();
         }
     }
 
     fn pools(&self) -> Arc<dyn Pool> {
+        self.pools.clone()
+    }
+
+    fn coop(&self) -> Arc<dyn Coop> {
         self.pools.clone()
     }
 
@@ -107,19 +115,24 @@ impl Shows {
     }
 }
 
-/// A host's pools: those of the shared views its players opened through the relay.
-struct HostPools {
+/// The pools of the shared views this app's players opened through the relay.
+struct Pools {
     relay: RelayServer,
     opened: Opened,
 }
 
-impl HostPools {
+impl Pools {
     fn pool(&self, view: &str) -> Option<Arc<nightglass_core::Pool>> {
         self.relay.pool(&self.opened.get(view)?)
     }
+
+    /// The view whose player opened the stream the relay serves under `token`.
+    fn view_of(&self, token: &str) -> Option<String> {
+        self.opened.view_where(|url| self.relay.token_of(url) == Some(token))
+    }
 }
 
-impl Pool for HostPools {
+impl Pool for Pools {
     fn chunks(&self, view: &str) -> Option<Vec<Chunk>> {
         let chunks: Vec<Chunk> = self.pool(view)?.chunks().into_iter().map(|h| Chunk { id: h.id, duration: h.duration }).collect();
         (!chunks.is_empty()).then_some(chunks)
@@ -127,6 +140,38 @@ impl Pool for HostPools {
 
     fn chunk(&self, view: &str, id: i64) -> Option<Bytes> {
         self.pool(view)?.chunk(id)
+    }
+}
+
+impl Coop for Pools {
+    fn repaired(&self, view: &str, chunk: Chunk, body: Bytes) {
+        if let Some(pool) = self.pool(view) {
+            pool.keep(Held { id: chunk.id, duration: chunk.duration }, body);
+        }
+    }
+
+    fn playhead(&self, view: &str, at: i64) {
+        if let Some(pool) = self.pool(view) {
+            pool.playhead(at);
+        }
+    }
+
+    fn print(&self, view: &str, id: i64) -> Option<u64> {
+        self.pool(view)?.print(id)
+    }
+}
+
+/// The relay's wants, to the session running: for the view whose pool wants.
+struct Repairs {
+    session: Weak<Session>,
+    pools: Arc<Pools>,
+}
+
+impl Repair for Repairs {
+    fn want(&self, token: &str, held: Held) {
+        if let (Some(session), Some(view)) = (self.session.upgrade(), self.pools.view_of(token)) {
+            session.want(&view, Chunk { id: held.id, duration: held.duration });
+        }
     }
 }
 
@@ -222,7 +267,7 @@ impl Player for AppPlayer {
 /// passed on to the followers that cannot open them.
 #[tauri::command]
 pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, shows: Shows, share: Option<bool>) -> Result<Status, String> {
-    let session = Session::host(nightglass_sync::settings(), share.unwrap_or(false).then(|| sync.pools()), sync.emitter(to_page(&app)));
+    let session = Session::host(nightglass_sync::settings(), share.unwrap_or(false).then(|| sync.pools()), Some(sync.coop()), sync.emitter(to_page(&app)));
     shows.report(&session);
     let status = session.status();
     sync.replace(Some(session));
@@ -240,7 +285,7 @@ pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, s
     let generation = sync.generation.load(Ordering::SeqCst);
     let cancelled = sync.cancel.notified();
     let session = tokio::select! {
-        joined = Session::join(nightglass_sync::settings(), &code, AppPlayer(app.clone()), sync.sink(), emit) => joined.map_err(|e| e.to_string())?,
+        joined = Session::join(nightglass_sync::settings(), &code, AppPlayer(app.clone()), sync.sink(), Some(sync.coop()), emit) => joined.map_err(|e| e.to_string())?,
         () = cancelled => return Err(CANCELLED.into()),
     };
     if sync.generation.load(Ordering::SeqCst) != generation {
@@ -323,5 +368,22 @@ mod tests {
         next(&status);
         emit(&status);
         assert_eq!(said.lock().unwrap().len(), 1, "a newer session mutes an older one");
+    }
+
+    #[test]
+    fn a_repair_finds_the_view_whose_player_opened_its_token() {
+        let relay = RelayServer::new(nightglass_core::Http::new());
+        let (main, tile) = (relay.restream(), relay.restream());
+        let opened = Opened::default();
+        for (view, restream) in [(nightglass_sync::MAIN, &main), ("tile1", &tile)] {
+            opened.set(view, tauri::async_runtime::block_on(restream.url()).unwrap().as_str());
+        }
+        let pools = Arc::new(Pools { relay: relay.clone(), opened: opened.clone() });
+        let token = |view: &str| relay.token_of(&opened.get(view).unwrap()).unwrap().to_owned();
+        assert_eq!(pools.view_of(&token("tile1")).as_deref(), Some("tile1"));
+        assert_eq!(pools.view_of(&token(nightglass_sync::MAIN)).as_deref(), Some(nightglass_sync::MAIN));
+        assert_eq!(pools.view_of("elsewhere"), None);
+        let ended = Repairs { session: Weak::new(), pools };
+        ended.want(&token("tile1"), Held { id: 0, duration: 2_000 });
     }
 }

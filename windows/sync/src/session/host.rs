@@ -1,4 +1,5 @@
-//! The host's side of a session: it lets followers in, sends each its state, and passes on what it keeps.
+//! The host's side of a session: it lets followers in, sends each its state, passes on what it keeps, and routes the
+//! chunks its members repair with one another.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -6,13 +7,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::{MissedTickBehavior, interval};
 use wyrmyon_link::{Channel, Error, Host, Settings};
 
 use super::restream::{MISSING_MAX, Pool};
-use super::{LocalSide, Reason, Shared, Upload, WORDS, guessed, send_all};
-use crate::chunk::write_chunk;
+use super::coop::Order;
+use super::streams::{incoming, upload};
+use super::{LocalSide, Reason, Shared, Side, Upload, WORDS, guessed, lock, send_all};
+use crate::chunk::{Flow, Framed, Header};
 use crate::protocol::{Chunk, HAVE_MAX, HostState, Message, View};
 
 const STATE_EVERY: Duration = Duration::from_secs(1);
@@ -21,6 +25,11 @@ const ACCEPT_AGAIN: Duration = Duration::from_secs(2);
 const UPLOADS_MAX: usize = 8;
 /// Wants a host keeps waiting for one follower, at most: past them, the oldest are dropped.
 const QUEUED_MAX: usize = 256;
+/// Chunks one follower sends that are read, or read and not yet routed, at the same time, at most: past them, its
+/// streams wait.
+const READS_EACH: usize = 2;
+/// What the host's hub tells one follower's loop and it has not done yet, at most: past them, an order is dropped.
+const ORDERS_MAX: usize = 64;
 
 pub(super) async fn accept(shared: Arc<Shared>, settings: Settings, mut host: Host) {
     let mut joined = 0u32;
@@ -173,21 +182,6 @@ impl Uploader {
     }
 }
 
-/// One chunk to a follower, on a stream of its own.
-async fn upload(channel: Arc<Channel>, view: String, id: i64, body: Bytes, uploaded: Arc<AtomicU64>) {
-    let written = async {
-        let mut stream = channel.open_stream().await.map_err(std::io::Error::other)?;
-        write_chunk(&mut stream, &view, id, &body).await
-    }
-    .await;
-    match written {
-        Ok(()) => {
-            uploaded.fetch_add(u64::try_from(body.len()).unwrap_or(u64::MAX), Ordering::Relaxed);
-        }
-        Err(e) => log::info!("sync: chunk {id} of {view} not sent: {e}"),
-    }
-}
-
 fn report_upload(shared: &Shared, follower: u32, views: &[String], rate: u64) {
     shared.update(|s| {
         s.uploads.retain(|u| u.follower != follower);
@@ -204,6 +198,10 @@ enum Woke {
     /// What the host shows changed: this many changes so far.
     Changed(u64),
     Heard(Message),
+    /// What the hub tells this follower's loop.
+    Order(Order),
+    /// A chunk the follower sent.
+    Arrived(Framed),
     /// An upload done, or a message this version does not know.
     Idle,
     /// The follower left or the session ended (`true`: say goodbye), or the channel failed.
@@ -212,6 +210,7 @@ enum Woke {
 
 /// `follower` counts the followers in the order they joined.
 async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
+    let Side::Host { hub, .. } = &shared.side else { return };
     shared.update(|s| s.followers += 1);
     let channel = Arc::new(channel);
     let mut local = shared.local.subscribe();
@@ -221,6 +220,15 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
     let mut passing = Passing::default();
     let mut uploads = JoinSet::new();
     let mut uploader = Uploader::new(Instant::now());
+    let repairs = Arc::new(AtomicU64::new(0));
+    let (order, mut orders) = mpsc::channel(ORDERS_MAX);
+    lock(hub).joined(follower, order);
+    let (arrive, mut arrived) = mpsc::channel(READS_EACH);
+    let asked = {
+        let shared = shared.clone();
+        move |header: &Header| header.flow == Flow::Repair && matches!(&shared.side, Side::Host { hub, .. } if lock(hub).asked(follower, &header.view, header.id))
+    };
+    let reading = tokio::spawn(incoming(channel.clone(), READS_EACH, asked, arrive));
     let closing = loop {
         let woke = tokio::select! {
             _ = tick.tick() => Woke::Tick,
@@ -233,6 +241,8 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 Ok(None) => Woke::Over(true),
                 Err(_) => Woke::Over(false),
             },
+            Some(order) = orders.recv() => Woke::Order(order),
+            Some(framed) = arrived.recv() => Woke::Arrived(framed),
             Some(_) = uploads.join_next(), if !uploads.is_empty() => Woke::Idle,
             () = shared.stopped() => Woke::Over(true),
         };
@@ -245,6 +255,7 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 sent = Some(changes);
                 out.extend(passing.look(shared.pool().as_deref()));
                 uploader.forget(&passing.had);
+                lock(hub).forget(follower);
                 report_upload(&shared, follower, &passing.offered, uploader.rate(Instant::now()));
             }
             Woke::Changed(changes) if sent != Some(changes) => {
@@ -260,16 +271,33 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 uploader.forget(&passing.had);
             }
             Woke::Heard(Message::Want { view, chunk }) if passing.offered.contains(&view) => uploader.want(view, chunk),
+            Woke::Heard(Message::Lacks { view, chunk }) if uploads.len() < UPLOADS_MAX => {
+                let body = lock(hub).want(follower, &view, chunk, Instant::now());
+                if let Some(body) = body {
+                    uploads.spawn(upload(channel.clone(), Flow::Repair, view, chunk, body, repairs.clone()));
+                }
+            }
+            Woke::Order(Order::Ask { view, chunk }) => out.push(Message::Lend { view, chunk }),
+            Woke::Order(Order::Send { view, chunk, body }) => {
+                uploads.spawn(upload(channel.clone(), Flow::Repair, view, chunk, body, repairs.clone()));
+            }
+            Woke::Arrived(framed) if framed.flow == Flow::Repair => lock(hub).arrived(follower, &framed.view, framed.id, &framed.body),
+            Woke::Arrived(_) => {}
+            Woke::Heard(Message::Print { view, chunk, hash }) => lock(hub).print(follower, &view, chunk, hash),
+            Woke::Heard(Message::Keeps { view, chunks }) => lock(hub).have(follower, view, &chunks),
             Woke::Heard(_) => {}
         }
         if !send_all(&channel, out).await {
             break false;
         }
         for (view, id, body) in uploader.next(UPLOADS_MAX.saturating_sub(uploads.len()), &passing.offered, shared.pool().as_deref()) {
-            uploads.spawn(upload(channel.clone(), view, id, body, uploader.uploaded.clone()));
+            uploads.spawn(upload(channel.clone(), Flow::Restream, view, id, body, uploader.uploaded.clone()));
         }
     };
     uploads.shutdown().await;
+    reading.abort();
+    let _ = reading.await;
+    lock(hub).left(follower);
     report_upload(&shared, follower, &[], 0);
     shared.update(|s| s.followers -= 1);
     if let Ok(channel) = Arc::try_unwrap(channel) {
