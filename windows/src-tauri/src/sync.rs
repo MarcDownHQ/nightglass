@@ -369,4 +369,21 @@ mod tests {
         emit(&status);
         assert_eq!(said.lock().unwrap().len(), 1, "a newer session mutes an older one");
     }
+
+    #[test]
+    fn a_repair_finds_the_view_whose_player_opened_its_token() {
+        let relay = RelayServer::new(nightglass_core::Http::new());
+        let (main, tile) = (relay.restream(), relay.restream());
+        let opened = Opened::default();
+        for (view, restream) in [(nightglass_sync::MAIN, &main), ("tile1", &tile)] {
+            opened.set(view, tauri::async_runtime::block_on(restream.url()).unwrap().as_str());
+        }
+        let pools = Arc::new(Pools { relay: relay.clone(), opened: opened.clone() });
+        let token = |view: &str| relay.token_of(&opened.get(view).unwrap()).unwrap().to_owned();
+        assert_eq!(pools.view_of(&token("tile1")).as_deref(), Some("tile1"));
+        assert_eq!(pools.view_of(&token(nightglass_sync::MAIN)).as_deref(), Some(nightglass_sync::MAIN));
+        assert_eq!(pools.view_of("elsewhere"), None);
+        let ended = Repairs { session: Weak::new(), pools };
+        ended.want(&token("tile1"), Held { id: 0, duration: 2_000 });
+    }
 }

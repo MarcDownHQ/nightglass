@@ -499,6 +499,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_follower_s_wants_past_what_waits_to_be_sent_are_dropped() {
+        let (wants, mut wanted) = mpsc::channel(WANTED_MAX);
+        let session = Session { shared: Shared::new(Side::Follower { missing: watch::Sender::new(Vec::new()), wants }, None, Box::new(|_| {})) };
+        for id in 0..=WANTED_MAX {
+            session.want(MAIN, Chunk { id: i64::try_from(id).unwrap(), duration: 2_000 });
+        }
+        let mut sent = Vec::new();
+        while let Ok((view, chunk)) = wanted.try_recv() {
+            sent.push((view, chunk.id));
+        }
+        assert_eq!(sent.len(), WANTED_MAX);
+        assert_eq!(sent.last(), Some(&(MAIN.to_owned(), i64::try_from(WANTED_MAX).unwrap() - 1)), "the newest dropped");
+    }
+
+    #[test]
     fn a_code_is_typed_with_spaces_or_hyphens_in_any_case() {
         assert_eq!(parse_code("1234567-guitar-revenge").unwrap().to_string(), "1234567-guitar-revenge");
         assert_eq!(parse_code("  1234567 Guitar  REVENGE ").unwrap().to_string(), "1234567-guitar-revenge");

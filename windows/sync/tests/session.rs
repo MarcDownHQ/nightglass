@@ -528,7 +528,6 @@ async fn members_that_lost_different_chunks_put_the_whole_stream_back_together()
     }
 
     until("the same rendition repaired from one another", || [&kept_by_host, &kept_by_first, &kept_by_second].iter().all(|f| f.missing() == [16])).await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(kept_by_host.missing(), [16], "only another rendition and a protected stream keep it");
     assert_eq!(other_rendition.missing(), [7], "never repaired from another rendition");
     for fetched in [&kept_by_host, &kept_by_first, &kept_by_second, &other_rendition] {

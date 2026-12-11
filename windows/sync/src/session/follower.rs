@@ -308,8 +308,8 @@ mod tests {
 
     use super::*;
     use crate::chunk::Framed;
-    use crate::protocol::{Chunk, MAIN};
-    use crate::session::Side;
+    use crate::protocol::{Chunk, MAIN, StreamRef};
+    use crate::session::{Coop, Pool, Side};
 
     struct Still;
 
@@ -345,5 +345,101 @@ mod tests {
         assert_eq!(following.heard(Message::Want { view: MAIN.into(), chunk: 0 }, &shared), (Vec::new(), false), "a host's message");
         assert_eq!(following.heard(Message::Restream { views: Vec::new() }, &shared), (Vec::new(), true));
         assert_eq!(*heard.0.lock().unwrap(), ["main 0", "main ended"]);
+    }
+
+    /// What the app's relay keeps of its `tile1`, which plays the host's main view itself: chunks 0 and 2 000, each
+    /// printed as its id.
+    #[derive(Default)]
+    struct Kept {
+        repaired: Mutex<Vec<(String, i64)>>,
+    }
+
+    impl Pool for Kept {
+        fn chunks(&self, view: &str) -> Option<Vec<Chunk>> {
+            (view == "tile1").then(|| vec![Chunk { id: 0, duration: 2_000 }, Chunk { id: 2_000, duration: 2_000 }])
+        }
+
+        fn chunk(&self, view: &str, id: i64) -> Option<Bytes> {
+            (view == "tile1" && [0, 2_000].contains(&id)).then(|| Bytes::copy_from_slice(&id.to_be_bytes()))
+        }
+    }
+
+    impl Coop for Kept {
+        fn repaired(&self, view: &str, chunk: Chunk, _: Bytes) {
+            self.repaired.lock().unwrap().push((view.to_owned(), chunk.id));
+        }
+
+        fn playhead(&self, _: &str, _: i64) {}
+
+        fn print(&self, view: &str, id: i64) -> Option<u64> {
+            self.chunk(view, id).map(|_| id.unsigned_abs())
+        }
+    }
+
+    /// A follower whose `tile1` plays the host's main view itself and `tile2` through the host, its relay keeping `kept`.
+    fn playing(kept: &Arc<Kept>, heard: &Arc<Heard>) -> (Arc<Shared>, Following<Still>) {
+        let shared = Shared::new(Side::Follower { missing: watch::Sender::new(Vec::new()), wants: mpsc::channel(1).0 }, Some(kept.clone()), Box::new(|_| {}));
+        let channel = Some(StreamRef { provider: "m3u".into(), channel: "tf1".into(), name: "TF1".into(), epg: None });
+        shared.local.send_modify(|side| {
+            side.views = vec![
+                LocalView { id: "tile1".into(), stream: channel.clone(), follows: Some(MAIN.into()), restream: false },
+                LocalView { id: "tile2".into(), stream: None, follows: Some(MAIN.into()), restream: true },
+            ];
+        });
+        let host = HostState { views: vec![View { id: MAIN.into(), stream: channel, position: None, paused: false }], main: Some(MAIN.into()), grid: None, at: 0 };
+        let following = Following {
+            player: Still,
+            controllers: HashMap::new(),
+            clock: ClockSync::default(),
+            host: Some(host),
+            restream: Restreamed::default(),
+            sink: heard.clone(),
+            member: Member::default(),
+            lending: Vec::new(),
+        };
+        (shared, following)
+    }
+
+    #[test]
+    fn a_chunk_its_relay_lacks_is_asked_by_the_host_s_view_for_a_view_it_plays_itself_only() {
+        let kept = Arc::new(Kept::default());
+        let (shared, mut following) = playing(&kept, &Arc::default());
+        assert_eq!(following.played(&shared, "tile1").as_deref(), Some(MAIN));
+        assert_eq!(following.want(&shared, "tile1".into(), Chunk { id: 4_000, duration: 2_000 }), Some(Message::Lacks { view: MAIN.into(), chunk: 4_000 }));
+        assert_eq!(following.played(&shared, "tile2"), None, "played through the host");
+        assert_eq!(following.want(&shared, "tile2".into(), Chunk { id: 4_000, duration: 2_000 }), None);
+        assert_eq!(following.want(&shared, "tile9".into(), Chunk { id: 4_000, duration: 2_000 }), None, "not shown");
+    }
+
+    #[test]
+    fn what_its_relay_keeps_is_told_once_and_lent_when_the_host_asks() {
+        let kept = Arc::new(Kept::default());
+        let (shared, mut following) = playing(&kept, &Arc::default());
+        let chunks = vec![Chunk { id: 0, duration: 2_000 }, Chunk { id: 2_000, duration: 2_000 }];
+        assert_eq!(following.announce(&shared), [Message::Keeps { view: MAIN.into(), chunks }, Message::Print { view: MAIN.into(), chunk: 2_000, hash: 2_000 }]);
+        assert_eq!(following.announce(&shared), [], "nothing changed");
+        assert_eq!(following.heard(Message::Lend { view: MAIN.into(), chunk: 2_000 }, &shared), (Vec::new(), false));
+        assert_eq!(following.heard(Message::Lend { view: MAIN.into(), chunk: 6_000 }, &shared), (Vec::new(), false), "not kept");
+        assert_eq!(following.heard(Message::Lend { view: "tile5".into(), chunk: 0 }, &shared), (Vec::new(), false), "not announced");
+        assert_eq!(following.lending, [(MAIN.to_owned(), 2_000, Bytes::copy_from_slice(&2_000i64.to_be_bytes()))]);
+    }
+
+    #[test]
+    fn a_chunk_from_the_host_goes_where_its_stream_says_even_for_a_view_also_passed_on() {
+        let kept = Arc::new(Kept::default());
+        let heard = Arc::new(Heard::default());
+        let (shared, mut following) = playing(&kept, &heard);
+        following.heard(Message::Restream { views: vec![MAIN.into()] }, &shared);
+        following.heard(Message::Have { view: MAIN.into(), chunks: vec![Chunk { id: 4_000, duration: 2_000 }] }, &shared);
+        following.want(&shared, "tile1".into(), Chunk { id: 4_000, duration: 2_000 });
+        let framed = |flow| Framed { flow, view: MAIN.into(), id: 4_000, body: Bytes::from_static(&[1]) };
+        following.arrived(&shared, framed(Flow::Repair));
+        assert_eq!(*kept.repaired.lock().unwrap(), [("tile1".to_owned(), 4_000)]);
+        assert!(heard.0.lock().unwrap().is_empty(), "not passed on");
+        following.arrived(&shared, framed(Flow::Restream));
+        assert_eq!(*heard.0.lock().unwrap(), ["main 4000"]);
+        assert_eq!(kept.repaired.lock().unwrap().len(), 1, "not repaired");
+        following.arrived(&shared, framed(Flow::Repair));
+        assert_eq!(kept.repaired.lock().unwrap().len(), 1, "not wanted any more");
     }
 }
