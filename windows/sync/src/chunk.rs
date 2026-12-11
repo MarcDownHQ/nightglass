@@ -46,8 +46,11 @@ pub async fn read_chunk(input: &mut (impl AsyncRead + Unpin)) -> io::Result<Fram
     if length > CHUNK_MAX {
         return Err(invalid("chunk too large"));
     }
-    let mut body = vec![0; length];
-    input.read_exact(&mut body).await?;
+    let mut body = Vec::new();
+    input.take(length as u64).read_to_end(&mut body).await?;
+    if body.len() != length {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+    }
     Ok(Framed { view, id, body: body.into() })
 }
 
