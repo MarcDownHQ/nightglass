@@ -957,13 +957,16 @@ mod tests {
         let (_, _, playlist) = get(local.as_str(), None).await;
         bytes(&addresses(&playlist)[1]).await;
         let pool = relay.pool(local.as_str()).unwrap();
-        let open_another = || relay.relay(provider(), Config::new(), Playback { relay: Some(Relay::default()), ..Url::parse(&format!("{}/live/index.m3u8", server.uri())).unwrap().into() }, Sharing::Allowed);
-        open_another().await.unwrap();
+        tokio::time::sleep(SWEEP_EVERY * 3).await;
         assert_eq!(pool.chunks().len(), 1, "still played");
         let Some(Served::Relayed(session)) = relay.served(relay.token_of(local.as_str()).unwrap()) else { panic!("not served") };
         *lock(&session.used) = Instant::now() - POOL_IDLE;
-        open_another().await.unwrap();
-        assert!(pool.chunks().is_empty());
+        let swept = async {
+            while !pool.chunks().is_empty() {
+                tokio::time::sleep(SWEEP_EVERY).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), swept).await.expect("swept without another session opening");
         assert!(relay.pool(local.as_str()).is_some(), "the view itself is still served");
     }
 }
