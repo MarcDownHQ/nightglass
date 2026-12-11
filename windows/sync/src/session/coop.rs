@@ -436,6 +436,55 @@ mod tests {
     }
 
     #[test]
+    fn a_follower_is_sent_each_chunk_once_while_a_member_keeps_it() {
+        let own = Arc::new(Own { ids: vec![0, 2_000], ..Own::default() });
+        let (mut hub, mut orders) = hub(Some(&own), &[(1, &[0, 4_000], 0), (2, &[0], 0)]);
+        let now = Instant::now();
+        assert!(hub.want(2, MAIN, 2_000, now).is_some());
+        assert_eq!(hub.want(2, MAIN, 2_000, now), None, "sent already");
+        assert_eq!(hub.want(2, MAIN, 4_000, now), None);
+        orders.get_mut(&1).unwrap().try_recv().unwrap();
+        hub.arrived(1, MAIN, 4_000, &Bytes::new());
+        orders.get_mut(&2).unwrap().try_recv().unwrap();
+        assert_eq!(hub.want(2, MAIN, 4_000, now), None, "sent already");
+        assert!(orders.get_mut(&1).unwrap().try_recv().is_err(), "not asked again");
+        hub.forget(2);
+        assert_eq!(hub.served[&2].len(), 2, "still kept");
+        hub.have(1, MAIN.into(), &chunks([0]));
+        hub.forget(2);
+        assert_eq!(hub.served[&2].len(), 1, "4_000 no longer kept");
+        hub.left(2);
+        assert!(hub.served.is_empty());
+    }
+
+    #[test]
+    fn a_chunk_is_taken_back_only_from_the_follower_asked() {
+        let (mut hub, mut orders) = hub(None, &[(1, &[0, 2_000], 0), (2, &[0], 0), (3, &[0], 0)]);
+        hub.want(2, MAIN, 2_000, Instant::now());
+        orders.get_mut(&1).unwrap().try_recv().unwrap();
+        hub.arrived(3, MAIN, 2_000, &Bytes::from_static(b"forged"));
+        assert!(orders.get_mut(&2).unwrap().try_recv().is_err(), "not asked of 3");
+        hub.arrived(3, MAIN, 6_000, &Bytes::new());
+        assert!(orders.get_mut(&2).unwrap().try_recv().is_err(), "asked of nobody");
+        hub.left(1);
+        assert!(hub.pending.is_empty(), "the follower asked left");
+    }
+
+    #[test]
+    fn a_member_lends_each_chunk_once_while_it_keeps_it() {
+        let mut member = Member::default();
+        let kept = |ids: &[i64]| HashMap::from([(MAIN.to_owned(), ("tile1".to_owned(), chunks(ids.iter().copied())))]);
+        member.announce(kept(&[0, 2_000]));
+        assert!(member.lend(MAIN, 2_000));
+        assert!(!member.lend(MAIN, 2_000), "lent already");
+        member.announce(kept(&[0, 2_000, 4_000]));
+        assert!(!member.lend(MAIN, 2_000), "still kept");
+        member.announce(kept(&[4_000]));
+        member.announce(kept(&[2_000, 4_000]));
+        assert!(member.lend(MAIN, 2_000), "let go, then kept again");
+    }
+
+    #[test]
     fn a_follower_keeps_at_most_its_views_and_takes_one_back_with_none() {
         let mut hub = Hub::new(None);
         for i in 0..VIEWS_MAX + 1 {
