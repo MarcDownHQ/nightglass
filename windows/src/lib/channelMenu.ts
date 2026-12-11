@@ -96,7 +96,7 @@ export function openVariantMenu(e: MouseEvent, row: LiveItem) {
 
 async function copyUrl(item: LiveItem) {
   try {
-    const { url, link } = await store.playback(item.source, item.channel);
+    const { url, link } = await store.itemPlayback(item);
     await navigator.clipboard.writeText(link ?? url);
     player.notify(t('Stream URL copied'));
   } catch (e) {

@@ -103,7 +103,36 @@ export function viaHost(view: string, ref: StreamRef, url: string, label: string
     id: `${VIA_HOST}:${view}:${ref.provider}:${ref.channel}`,
     source: { id: VIA_HOST, name: label, provider: VIA_HOST, config: {} },
     channel: { id: view, name: ref.name, number: null, group: label, logo: null, epgId: ref.epg, stream: url, headers: {} },
+    playback: { url, headers: {} },
   };
+}
+
+/** How this app opens one of the host's views: its own channel, through the host, or not at all. */
+export type Via = 'own' | 'host' | 'none';
+
+/** One of the host's views as this app opens it. */
+export interface Placed {
+  view: string;
+  stream: StreamRef | null;
+  item: LiveItem | null;
+  via: Via;
+}
+
+/** The host's `view` playing `stream`: this app's own channel `own` first, else `passed`, the host's feed of it. */
+export function place(view: string, stream: StreamRef | null, own: LiveItem | null | undefined, passed: LiveItem | null): Placed {
+  if (own) return { view, stream, item: own, via: 'own' };
+  if (passed) return { view, stream, item: passed, via: 'host' };
+  return { view, stream, item: null, via: 'none' };
+}
+
+/** The host's views this app cannot open itself: the host may pass them on. */
+export function missingViews(placed: Placed[]): string[] {
+  return placed.flatMap((p) => (p.stream && p.via !== 'own' ? [p.view] : []));
+}
+
+/** The channels of `placed` that play `via`, for people. */
+export function namesVia(placed: Placed[], via: Via, name: (stream: StreamRef) => string): string[] {
+  return placed.flatMap((p) => (p.stream && p.via === via ? [name(p.stream)] : []));
 }
 
 export function isViaHost(item: LiveItem | null | undefined): boolean {
