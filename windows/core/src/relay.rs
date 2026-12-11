@@ -555,7 +555,8 @@ fn forget_idle(sessions: &mut HashMap<String, Arc<Session>>) {
     sessions.retain(|_, s| lock(&s.used).elapsed() < if s.protected.is_some() { PROTECTED_IDLE } else { IDLE });
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+/// `m`, still usable after a thread panicked holding it.
+pub fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 

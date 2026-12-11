@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -199,6 +199,11 @@ fn wall_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
+/// `m`, still usable after a thread panicked holding it.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Sends each of `messages` in turn: false once the channel failed.
 async fn send_all(channel: &Channel, messages: impl IntoIterator<Item = Message>) -> bool {
     for message in messages {
@@ -272,7 +277,7 @@ impl Shared {
 
     fn pool(&self) -> Option<Arc<dyn Pool>> {
         match &self.side {
-            Side::Host { pool } => pool.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            Side::Host { pool } => lock(pool).clone(),
             Side::Follower { .. } => None,
         }
     }
@@ -282,7 +287,7 @@ impl Shared {
     }
 
     fn update(&self, change: impl FnOnce(&mut Status)) {
-        let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut status = lock(&self.status);
         let before = status.clone();
         change(&mut status);
         if *status != before {
@@ -291,7 +296,7 @@ impl Shared {
     }
 
     fn status(&self) -> Status {
-        self.status.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        lock(&self.status).clone()
     }
 
     async fn stopped(&self) {
@@ -405,7 +410,7 @@ impl Session {
     /// A host passes on what `pool` keeps to the followers that cannot open a view; None passes nothing on.
     pub fn share(&self, pool: Option<Arc<dyn Pool>>) {
         if let Side::Host { pool: shared } = &self.shared.side {
-            *shared.lock().unwrap_or_else(PoisonError::into_inner) = pool;
+            *lock(shared) = pool;
         }
     }
 
