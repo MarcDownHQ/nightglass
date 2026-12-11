@@ -939,4 +939,22 @@ mod tests {
         assert_eq!(kept_of(vec![data(b"abc"), cut()], Some(3)).await.len(), 1, "whole at its announced length, before its end");
     }
 
+    #[tokio::test]
+    async fn a_shared_view_no_longer_played_lets_its_pool_go() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(&server).await;
+        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(transport_stream(90_000), "video/mp2t")).mount(&server).await;
+        let (relay, local) = open_shared(&server, "/live/index.m3u8").await;
+        let (_, _, playlist) = get(local.as_str(), None).await;
+        bytes(&addresses(&playlist)[1]).await;
+        let pool = relay.pool(local.as_str()).unwrap();
+        let open_another = || relay.relay(provider(), Config::new(), Playback { relay: Some(Relay::default()), ..Url::parse(&format!("{}/live/index.m3u8", server.uri())).unwrap().into() }, Sharing::Allowed);
+        open_another().await.unwrap();
+        assert_eq!(pool.chunks().len(), 1, "still played");
+        let Some(Served::Relayed(session)) = relay.served(relay.token_of(local.as_str()).unwrap()) else { panic!("not served") };
+        *lock(&session.used) = Instant::now() - POOL_IDLE;
+        open_another().await.unwrap();
+        assert!(pool.chunks().is_empty());
+        assert!(relay.pool(local.as_str()).is_some(), "the view itself is still served");
+    }
 }
