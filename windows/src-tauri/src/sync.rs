@@ -223,6 +223,7 @@ impl Player for AppPlayer {
 #[tauri::command]
 pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, shows: Shows, share: Option<bool>) -> Result<Status, String> {
     let session = Session::host(nightglass_sync::settings(), share.unwrap_or(false).then(|| sync.pools()), sync.emitter(to_page(&app)));
+    session.coop(Some(sync.pools()));
     shows.report(&session);
     let status = session.status();
     sync.replace(Some(session));
@@ -247,6 +248,7 @@ pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, s
         session.stop();
         return Err(CANCELLED.into());
     }
+    session.coop(Some(sync.pools()));
     shows.report(&session);
     let status = session.status();
     sync.replace(Some(session));

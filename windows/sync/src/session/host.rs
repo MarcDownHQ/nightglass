@@ -245,6 +245,11 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 uploader.forget(&passing.had);
             }
             Woke::Heard(Message::Want { view, chunk }) if passing.offered.contains(&view) => uploader.want(view, chunk),
+            Woke::Heard(Message::Have { view, chunks }) => {
+                if let Some(mut hub) = shared.hub() {
+                    hub.have(follower, view, &chunks);
+                }
+            }
             Woke::Heard(_) => {}
         }
         if !send_all(&channel, out).await {
@@ -255,6 +260,9 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
         }
     };
     uploads.shutdown().await;
+    if let Some(mut hub) = shared.hub() {
+        hub.left(follower);
+    }
     report_upload(&shared, follower, &[], 0);
     shared.update(|s| s.followers -= 1);
     if let Ok(channel) = Arc::try_unwrap(channel) {

@@ -10,6 +10,7 @@ use wyrmyon_link::{Channel, Code, Error, Host, Settings};
 use crate::local::{Local, jumped};
 use crate::protocol::{Grid, HostState, MAIN, Message, StreamRef};
 
+mod coop;
 mod follower;
 mod host;
 mod restream;
@@ -247,13 +248,15 @@ struct Shared {
     renew: Notify,
     status: Mutex<Status>,
     on_status: OnStatus,
+    /// What this member's relay keeps of the views it plays itself, for coop repair; None while nothing is kept.
+    coop: Mutex<Option<Arc<dyn Pool>>>,
     side: Side,
 }
 
 /// What the page tells one role of session only.
 enum Side {
-    /// What the host passes on, None while it passes nothing on.
-    Host { pool: Mutex<Option<Arc<dyn Pool>>> },
+    /// What the host passes on, None while it passes nothing on, and what its followers keep.
+    Host { pool: Mutex<Option<Arc<dyn Pool>>>, hub: Mutex<coop::Hub> },
     /// The host's views the follower cannot open.
     Follower { missing: watch::Sender<Vec<String>> },
 }
@@ -272,15 +275,28 @@ impl Shared {
             renew: Notify::new(),
             status: Mutex::new(status),
             on_status,
+            coop: Mutex::new(None),
             side,
         })
     }
 
     fn pool(&self) -> Option<Arc<dyn Pool>> {
         match &self.side {
-            Side::Host { pool } => lock(pool).clone(),
+            Side::Host { pool, .. } => lock(pool).clone(),
             Side::Follower { .. } => None,
         }
+    }
+
+    /// A host's: what its followers keep.
+    fn hub(&self) -> Option<MutexGuard<'_, coop::Hub>> {
+        match &self.side {
+            Side::Host { hub, .. } => Some(lock(hub)),
+            Side::Follower { .. } => None,
+        }
+    }
+
+    fn coop(&self) -> Option<Arc<dyn Pool>> {
+        lock(&self.coop).clone()
     }
 
     fn now(&self) -> i64 {
@@ -314,7 +330,7 @@ impl Session {
     /// Shares a new code and lets followers in until stopped, passing on what `pool` keeps (see `share`). Needs a
     /// Tokio runtime.
     pub fn host(settings: Settings, pool: Option<Arc<dyn Pool>>, on_status: impl Fn(&Status) + Send + std::marker::Sync + 'static) -> Self {
-        let shared = Shared::new(Side::Host { pool: Mutex::new(pool) }, Box::new(on_status));
+        let shared = Shared::new(Side::Host { pool: Mutex::new(pool), hub: Mutex::default() }, Box::new(on_status));
         let host = Host::new(settings.clone(), WORDS);
         shared.update(|s| s.code = Some(host.code().to_string()));
         tokio::spawn(accept(shared.clone(), settings, host));
@@ -410,9 +426,15 @@ impl Session {
 
     /// A host passes on what `pool` keeps to the followers that cannot open a view; None passes nothing on.
     pub fn share(&self, pool: Option<Arc<dyn Pool>>) {
-        if let Side::Host { pool: shared } = &self.shared.side {
+        if let Side::Host { pool: shared, .. } = &self.shared.side {
             *lock(shared) = pool;
         }
+    }
+
+    /// What this member's relay keeps of the views it plays itself, which the others may repair theirs from; None
+    /// keeps nothing.
+    pub fn coop(&self, pool: Option<Arc<dyn Pool>>) {
+        *lock(&self.shared.coop) = pool;
     }
 
     /// A follower: the host's views it cannot open itself, which the host may pass on.
