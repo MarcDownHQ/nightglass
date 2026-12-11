@@ -4,7 +4,7 @@
 //! they play the same rendition of the view: the fingerprints of their chunks at the same time on the broadcaster's
 //! clock agree.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -57,9 +57,10 @@ enum Peer {
     Follower(u32),
 }
 
-/// A chunk asked of a follower: the followers that wait for it, the host's own relay when it does (with the chunk's
-/// length, which only the host's relay knows), and since when.
+/// A chunk asked of a follower: the follower asked, the followers that wait for it, the host's own relay when it does
+/// (with the chunk's length, which only the host's relay knows), and since when.
 struct Pending {
+    keeper: u32,
     followers: Vec<u32>,
     host: Option<Chunk>,
     since: Instant,
@@ -76,11 +77,13 @@ pub(super) struct Hub {
     /// Each follower's loop.
     orders: HashMap<u32, mpsc::Sender<Order>>,
     pending: HashMap<(String, i64), Pending>,
+    /// The chunks sent each follower, while a member keeps them: each is sent once.
+    served: HashMap<u32, HashSet<(String, i64)>>,
 }
 
 impl Hub {
     pub(super) fn new(own: Option<Arc<dyn Coop>>) -> Self {
-        Self { own, kept: HashMap::new(), prints: HashMap::new(), orders: HashMap::new(), pending: HashMap::new() }
+        Self { own, kept: HashMap::new(), prints: HashMap::new(), orders: HashMap::new(), pending: HashMap::new(), served: HashMap::new() }
     }
 
     pub(super) fn joined(&mut self, follower: u32, orders: mpsc::Sender<Order>) {
@@ -91,10 +94,11 @@ impl Hub {
         self.kept.remove(&follower);
         self.prints.remove(&follower);
         self.orders.remove(&follower);
+        self.served.remove(&follower);
         for pending in self.pending.values_mut() {
             pending.followers.retain(|f| *f != follower);
         }
-        self.pending.retain(|_, p| !p.followers.is_empty() || p.host.is_some());
+        self.pending.retain(|_, p| p.keeper != follower && (!p.followers.is_empty() || p.host.is_some()));
     }
 
     /// What `follower` keeps of `view` now: none takes the view back.
@@ -152,11 +156,15 @@ impl Hub {
     }
 
     /// `follower` wants chunk `id` of `view`: the body when the host's own relay keeps it of the same rendition, else it
-    /// waits for the chunk asked of a follower that keeps it, if any.
+    /// waits for the chunk asked of a follower that keeps it, if any. A chunk sent it already is not sent again.
     pub(super) fn want(&mut self, follower: u32, view: &str, id: i64, now: Instant) -> Option<Bytes> {
+        if self.served.get(&follower).is_some_and(|served| served.contains(&(view.to_owned(), id))) {
+            return None;
+        }
         if self.agree(Peer::Follower(follower), Peer::Host, view)
             && let Some(body) = self.own.as_ref().and_then(|own| own.chunk(view, id))
         {
+            self.served.entry(follower).or_default().insert((view.to_owned(), id));
             return Some(body);
         }
         if let Some(pending) = self.wait(Peer::Follower(follower), view, id, now)
@@ -186,22 +194,39 @@ impl Hub {
             let asked = self.keepers(view, id, peer).into_iter().filter(|keeper| self.agree(peer, Peer::Follower(*keeper), view)).find(|keeper| {
                 self.orders.get(keeper).is_some_and(|orders| orders.try_send(Order::Ask { view: view.to_owned(), chunk: id }).is_ok())
             });
-            asked?;
-            self.pending.insert(key.clone(), Pending { followers: Vec::new(), host: None, since: now });
+            self.pending.insert(key.clone(), Pending { keeper: asked?, followers: Vec::new(), host: None, since: now });
         }
         self.pending.get_mut(&key)
     }
 
-    /// A chunk a follower sent: to the followers that wait for it, and the host's own relay when it does.
-    pub(super) fn arrived(&mut self, view: &str, id: i64, body: &Bytes) {
-        let Some(pending) = self.pending.remove(&(view.to_owned(), id)) else { return };
+    /// A chunk `keeper` sent: to the followers that wait for it, and the host's own relay when it does. Dropped unless
+    /// it was asked of `keeper`.
+    pub(super) fn arrived(&mut self, keeper: u32, view: &str, id: i64, body: &Bytes) {
+        let key = (view.to_owned(), id);
+        if self.pending.get(&key).is_none_or(|pending| pending.keeper != keeper) {
+            return;
+        }
+        let Some(pending) = self.pending.remove(&key) else { return };
         for follower in pending.followers {
-            if let Some(orders) = self.orders.get(&follower) {
-                let _ = orders.try_send(Order::Send { view: view.to_owned(), chunk: id, body: body.clone() });
+            if self.orders.get(&follower).is_some_and(|orders| orders.try_send(Order::Send { view: view.to_owned(), chunk: id, body: body.clone() }).is_ok()) {
+                self.served.entry(follower).or_default().insert(key.clone());
             }
         }
         if let (Some(chunk), Some(own)) = (pending.host, &self.own) {
             own.repaired(view, chunk, body.clone());
+        }
+    }
+
+    /// The chunks sent `follower` that no member keeps any more are forgotten.
+    pub(super) fn forget(&mut self, follower: u32) {
+        let Some(served) = self.served.get_mut(&follower) else { return };
+        let mut own: HashMap<String, Vec<i64>> = HashMap::new();
+        served.retain(|(view, id)| {
+            let ids = own.entry(view.clone()).or_insert_with(|| self.own.as_ref().and_then(|own| own.chunks(view)).unwrap_or_default().iter().map(|c| c.id).collect());
+            ids.contains(id) || self.kept.values().any(|views| views.get(view).is_some_and(|ids| ids.contains(id)))
+        });
+        if served.is_empty() {
+            self.served.remove(&follower);
         }
     }
 }
@@ -350,10 +375,10 @@ mod tests {
         hub.want_own(MAIN, chunk(2_000), now);
         assert!(orders.get_mut(&3).unwrap().try_recv().is_err(), "asked once");
         let body = Bytes::from_static(b"ts");
-        hub.arrived(MAIN, 2_000, &body);
+        hub.arrived(1, MAIN, 2_000, &body);
         assert_eq!(orders.get_mut(&2).unwrap().try_recv().unwrap(), Order::Send { view: MAIN.into(), chunk: 2_000, body });
         assert_eq!(*own.repaired.lock().unwrap(), [chunk(2_000)], "with its length, as the host's relay wanted it");
-        hub.arrived(MAIN, 2_000, &Bytes::from_static(b"late"));
+        hub.arrived(1, MAIN, 2_000, &Bytes::from_static(b"late"));
         assert!(orders.get_mut(&2).unwrap().try_recv().is_err(), "the first answer only");
     }
 
@@ -363,7 +388,7 @@ mod tests {
         let (mut hub, mut orders) = hub(Some(&own), &[(1, &[0, 2_000], 0), (2, &[0], 0), (3, &[0], 7)]);
         assert_eq!(hub.want(2, MAIN, 2_000, Instant::now()), None, "the host plays another rendition");
         assert_eq!(orders.get_mut(&1).unwrap().try_recv().unwrap(), Order::Ask { view: MAIN.into(), chunk: 2_000 });
-        hub.arrived(MAIN, 2_000, &Bytes::new());
+        hub.arrived(1, MAIN, 2_000, &Bytes::new());
         assert_eq!(hub.want(3, MAIN, 2_000, Instant::now()), Some(Bytes::copy_from_slice(&2_000i64.to_be_bytes())), "the host's rendition");
         let (mut hub, mut orders) = self::hub(None, &[(1, &[0, 2_000], 0), (2, &[0], 5)]);
         assert_eq!(hub.want(2, MAIN, 2_000, Instant::now()), None);

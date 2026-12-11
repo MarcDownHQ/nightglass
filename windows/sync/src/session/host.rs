@@ -14,7 +14,7 @@ use wyrmyon_link::{Channel, Error, Host, Settings};
 
 use super::restream::{MISSING_MAX, Pool};
 use super::coop::Order;
-use super::streams::{incoming, upload};
+use super::streams::{ARRIVED_MAX, incoming, upload};
 use super::{LocalSide, Reason, Shared, Side, Upload, WORDS, guessed, lock, send_all};
 use crate::chunk::{Flow, Framed};
 use crate::protocol::{Chunk, HAVE_MAX, HostState, Message, View};
@@ -27,8 +27,6 @@ const UPLOADS_MAX: usize = 8;
 const QUEUED_MAX: usize = 256;
 /// What the host's hub tells one follower's loop and it has not done yet, at most: past them, an order is dropped.
 const ORDERS_MAX: usize = 64;
-/// Chunks read from one follower and not yet passed on, at most: past them, the readers wait.
-const ARRIVED_MAX: usize = 16;
 
 pub(super) async fn accept(shared: Arc<Shared>, settings: Settings, mut host: Host) {
     let mut joined = 0u32;
@@ -250,6 +248,7 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 sent = Some(changes);
                 out.extend(passing.look(shared.pool().as_deref()));
                 uploader.forget(&passing.had);
+                lock(hub).forget(follower);
                 report_upload(&shared, follower, &passing.offered, uploader.rate(Instant::now()));
             }
             Woke::Changed(changes) if sent != Some(changes) => {
@@ -265,7 +264,7 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 uploader.forget(&passing.had);
             }
             Woke::Heard(Message::Want { view, chunk }) if passing.offered.contains(&view) => uploader.want(view, chunk),
-            Woke::Heard(Message::Lacks { view, chunk }) => {
+            Woke::Heard(Message::Lacks { view, chunk }) if uploads.len() < UPLOADS_MAX => {
                 let body = lock(hub).want(follower, &view, chunk, Instant::now());
                 if let Some(body) = body {
                     uploads.spawn(upload(channel.clone(), Flow::Repair, view, chunk, body, repairs.clone()));
@@ -275,7 +274,7 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
             Woke::Order(Order::Send { view, chunk, body }) => {
                 uploads.spawn(upload(channel.clone(), Flow::Repair, view, chunk, body, repairs.clone()));
             }
-            Woke::Arrived(framed) if framed.flow == Flow::Repair => lock(hub).arrived(&framed.view, framed.id, &framed.body),
+            Woke::Arrived(framed) if framed.flow == Flow::Repair => lock(hub).arrived(follower, &framed.view, framed.id, &framed.body),
             Woke::Arrived(_) => {}
             Woke::Heard(Message::Print { view, chunk, hash }) => lock(hub).print(follower, &view, chunk, hash),
             Woke::Heard(Message::Keeps { view, chunks }) => lock(hub).have(follower, view, &chunks),
