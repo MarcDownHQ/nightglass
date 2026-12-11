@@ -232,7 +232,6 @@ pub(super) async fn follow(
         let moved = tokio::select! {
             _ = ping.tick() => {
                 id = id.wrapping_add(1);
-                shared.playheads();
                 let ping = Message::Ping { id, sent: shared.now() };
                 if !send_all(&channel, std::iter::once(ping).chain(following.announce(&shared))).await {
                     break Some(Reason::ConnectionLost);

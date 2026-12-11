@@ -27,6 +27,8 @@ pub const APP: &str = "nightglass-sync-v2";
 const WORDS: usize = 2;
 /// A follower's wants not yet sent to the host, at most: past them, a want is dropped and its relay keeps fetching.
 const WANTED_MAX: usize = 64;
+/// How often the relay hears where this app's players are.
+const PLAYHEADS_EVERY: Duration = Duration::from_secs(1);
 /// How long a follower waits for a host on the code it typed: an expired code has none.
 pub const JOIN_WAIT: Duration = Duration::from_secs(30);
 
@@ -329,6 +331,20 @@ impl Shared {
     }
 }
 
+/// Tells the relay where each of this app's players is, whoever follows, until the session stops.
+async fn playheads(shared: Arc<Shared>) {
+    if shared.coop.is_none() {
+        return;
+    }
+    let mut every = tokio::time::interval(PLAYHEADS_EVERY);
+    loop {
+        tokio::select! {
+            _ = every.tick() => shared.playheads(),
+            () = shared.stopped() => return,
+        }
+    }
+}
+
 /// One sync session, hosting or following. Dropping it does not stop it: `stop` does.
 pub struct Session {
     shared: Arc<Shared>,
@@ -343,6 +359,7 @@ impl Session {
         let host = Host::new(settings.clone(), WORDS);
         shared.update(|s| s.code = Some(host.code().to_string()));
         tokio::spawn(accept(shared.clone(), settings, host));
+        tokio::spawn(playheads(shared.clone()));
         Self { shared }
     }
 
@@ -381,6 +398,7 @@ impl Session {
         let (wants, wanted) = mpsc::channel(WANTED_MAX);
         let shared = Shared::new(Side::Follower { missing, wants }, coop, Box::new(on_status));
         tokio::spawn(follow(shared.clone(), channel, player, sink, told, wanted));
+        tokio::spawn(playheads(shared.clone()));
         Ok(Self { shared })
     }
 

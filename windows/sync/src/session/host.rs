@@ -251,7 +251,6 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 out.extend(passing.look(shared.pool().as_deref()));
                 uploader.forget(&passing.had);
                 report_upload(&shared, follower, &passing.offered, uploader.rate(Instant::now()));
-                shared.playheads();
             }
             Woke::Changed(changes) if sent != Some(changes) => {
                 out.push(Message::State(host_state(&shared, &local.borrow())));
