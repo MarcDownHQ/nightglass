@@ -159,7 +159,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -170,7 +170,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1778,7 +1778,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2029,7 +2029,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4751,7 +4751,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4858,7 +4858,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 1.3.1",
+ "proc-macro-crate 2.0.2",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -5870,7 +5870,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6060,7 +6060,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6250,7 +6250,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6353,7 +6353,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -7646,10 +7646,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -8916,7 +8916,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9253,7 +9253,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9485,8 +9485,8 @@ dependencies = [
 
 [[package]]
 name = "wyrmyon-link"
-version = "0.9.0"
-source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=ae226240d8852534a773d093764e61e02e082572#ae226240d8852534a773d093764e61e02e082572"
+version = "0.9.1"
+source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=14719cec57d0c63ecc1018adcac0828c277bbac7#14719cec57d0c63ecc1018adcac0828c277bbac7"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
@@ -9496,8 +9496,8 @@ dependencies = [
 
 [[package]]
 name = "wyrmyon-testkit"
-version = "0.9.0"
-source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=ae226240d8852534a773d093764e61e02e082572#ae226240d8852534a773d093764e61e02e082572"
+version = "0.9.1"
+source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=14719cec57d0c63ecc1018adcac0828c277bbac7#14719cec57d0c63ecc1018adcac0828c277bbac7"
 dependencies = [
  "futures-util",
  "iroh-relay",
@@ -9508,8 +9508,8 @@ dependencies = [
 
 [[package]]
 name = "wyrmyon-transport-iroh"
-version = "0.9.0"
-source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=ae226240d8852534a773d093764e61e02e082572#ae226240d8852534a773d093764e61e02e082572"
+version = "0.9.1"
+source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=14719cec57d0c63ecc1018adcac0828c277bbac7#14719cec57d0c63ecc1018adcac0828c277bbac7"
 dependencies = [
  "futures-util",
  "iroh",
@@ -9526,8 +9526,8 @@ dependencies = [
 
 [[package]]
 name = "wyrmyon-wormhole"
-version = "0.9.0"
-source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=ae226240d8852534a773d093764e61e02e082572#ae226240d8852534a773d093764e61e02e082572"
+version = "0.9.1"
+source = "git+https://github.com/MarcDownHQ/wyrmyon?rev=14719cec57d0c63ecc1018adcac0828c277bbac7#14719cec57d0c63ecc1018adcac0828c277bbac7"
 dependencies = [
  "crypto_secretbox",
  "futures-util",
