@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -59,6 +60,8 @@ struct Inner {
     port: OnceCell<u16>,
     /// What each token serves.
     served: Mutex<HashMap<String, Served>>,
+    /// Shared views keep their segments only while a sync session needs them.
+    keeping: AtomicBool,
 }
 
 /// What the relay serves under one token.
@@ -120,7 +123,7 @@ impl<K> Default for Urls<K> {
 
 impl RelayServer {
     pub fn new(http: Http) -> Self {
-        RelayServer(Arc::new(Inner { http, port: OnceCell::new(), served: Mutex::default() }))
+        RelayServer(Arc::new(Inner { http, port: OnceCell::new(), served: Mutex::default(), keeping: AtomicBool::new(false) }))
     }
 
     /// `playback` with its stream and each of its tracks on 127.0.0.1. `Sharing::Allowed` on a `poolable` playback:
@@ -156,6 +159,20 @@ impl RelayServer {
         let local = session.local(port, &token, &playback.url);
         self.serve(token, Served::Relayed(session));
         Ok(local)
+    }
+
+    /// Whether shared views keep their segments: while off, their pools stay empty.
+    pub fn keep_pools(&self, keeping: bool) {
+        self.0.keeping.store(keeping, Ordering::SeqCst);
+        if !keeping {
+            for served in lock(&self.0.served).values() {
+                if let Served::Relayed(session) = served
+                    && let Some(pooling) = &session.pooling
+                {
+                    pooling.pool.clear();
+                }
+            }
+        }
     }
 
     fn serve(&self, token: String, served: Served) {
@@ -254,7 +271,7 @@ impl RelayServer {
         let Some((number, upstream)) = number.and_then(|n| Some((n, lock(&session.urls).get(n)?))) else { return status(StatusCode::NOT_FOUND) };
         *lock(&session.used) = Instant::now();
         let date = lock(&session.dates).get(&number).copied().filter(|_| from_start(range.as_deref()) && lock(&session.clock).0.get().is_none());
-        let kept = session.pooling.as_ref().filter(|_| range.is_none()).and_then(|p| Some((p.pool.clone(), p.held(number)?)));
+        let kept = session.pooling.as_ref().filter(|_| range.is_none() && self.0.keeping.load(Ordering::SeqCst)).and_then(|p| Some((p.pool.clone(), p.held(number)?)));
         match session.relay_one(&self.0.http, upstream, range, port, token, date).await {
             Ok(response) => match kept {
                 Some((pool, held)) if response.status() == StatusCode::OK => keep(response, pool, held),
@@ -861,6 +878,7 @@ mod tests {
 
     async fn open_shared(server: &MockServer, path: &str) -> (RelayServer, Url) {
         let relay_server = RelayServer::new(Http::new());
+        relay_server.keep_pools(true);
         let playback = Playback { relay: Some(Relay::default()), ..Url::parse(&format!("{}{path}", server.uri())).unwrap().into() };
         let shared = relay_server.relay(provider(), Config::new(), playback, Sharing::Allowed).await.unwrap();
         (relay_server, shared.url)

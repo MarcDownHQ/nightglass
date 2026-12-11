@@ -43,6 +43,7 @@ impl Syncing {
     }
 
     fn replace(&self, session: Option<Session>) {
+        self.pools.relay.keep_pools(session.is_some());
         let old = std::mem::replace(&mut *lock(&self.session), session.map(Arc::new));
         if let Some(old) = old {
             old.stop();
