@@ -487,6 +487,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_server_that_brings_nothing_is_opened_again_less_and_less_often() {
+        let whole = stream(PTS, 9);
+        let chunks = chunks_of(&whole);
+        let sent = found_in(&whole, &chunks[1].1) + 5_000 + 57;
+        let live = live_server(whole[..sent].to_vec());
+        let relay = RelayServer::new(Http::new());
+        let local = shared(&relay, live.url.clone()).await;
+        group(&relay, &local, Vec::new());
+        let mut response = reqwest::get(local.as_str()).await.unwrap();
+        read(&mut response, sent).await;
+        lock(&live.sends).clear();
+        tokio::time::sleep(Duration::from_millis(4_000)).await;
+        let opened = live.connections.load(Ordering::SeqCst);
+        drop(response);
+        assert!((2..=4).contains(&opened), "opened again after 0.5, 1.5 and 3.5 s, not every 0.5 s: {opened}");
+    }
+
+    #[tokio::test]
     async fn a_stream_of_a_known_length_or_watched_alone_ends_where_it_does() {
         let server = MockServer::start().await;
         let ts = stream(PTS, 5);
