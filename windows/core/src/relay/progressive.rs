@@ -406,6 +406,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_stream_started_before_its_sync_session_keeps_its_chunks_once_it_starts() {
+        let whole = stream(PTS, 9);
+        let chunks = chunks_of(&whole);
+        let sent = found_in(&whole, &chunks[2].1) + 5_000 + 57;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (go, went) = std::sync::mpsc::channel::<()>();
+        let (head, tail) = (whole[..sent].to_vec(), whole[sent..].to_vec());
+        std::thread::spawn(move || {
+            let Ok((mut connection, _)) = listener.accept() else { return };
+            let _ = connection.read(&mut [0; 1024]);
+            let _ = connection.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n");
+            let _ = connection.write_all(&head);
+            let _ = went.recv();
+            let _ = connection.write_all(&tail);
+        });
+        let relay = RelayServer::new(Http::new());
+        let local = shared(&relay, Url::parse(&format!("http://{address}/live.ts")).unwrap()).await;
+        relay.keep_pools(false);
+        let clock = relay.new_load(local.as_str()).expect("a clock");
+        let mut response = reqwest::get(local.as_str()).await.unwrap();
+        let mut got = read(&mut response, sent).await;
+        let Some(super::super::Served::Relayed(session)) = relay.served(relay.token_of(local.as_str()).unwrap()) else { panic!("not served") };
+        let pool = session.pooling.as_ref().unwrap().pool.clone();
+        assert!(pool.chunks().is_empty(), "nothing kept outside a session");
+        assert_eq!(clock.wall_ms(first_pts_seconds(&chunks[0].1)), None, "no clock outside a session");
+        relay.keep_pools(true);
+        go.send(()).unwrap();
+        got.extend_from_slice(&tokio::time::timeout(Duration::from_secs(5), response.bytes()).await.expect("ended").unwrap());
+        assert_eq!(got, whole, "the stream as it came");
+        let kept = pool.chunks();
+        assert!(!kept.is_empty(), "kept once the session started");
+        assert!(kept.iter().all(|held| held.id > chunks[1].0.id), "none cut before it started: {kept:?}");
+        assert!(kept.iter().all(|held| chunks.iter().any(|(has, body)| has == held && pool.chunk(held.id).as_ref() == Some(body))), "the same chunks as any member's");
+        assert!(clock.wall_ms(first_pts_seconds(&chunks[0].1)).is_some(), "the clock set once the session started");
+    }
+
+    #[tokio::test]
     async fn a_stream_carried_on_from_the_pool_is_in_use() {
         let whole = stream(PTS, 9);
         let chunks = chunks_of(&whole);
