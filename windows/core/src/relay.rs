@@ -201,7 +201,8 @@ impl RelayServer {
     }
 
     /// The token of `player`, an address this relay gave.
-    fn token_of<'a>(&self, player: &'a str) -> Option<&'a str> {
+    /// The token the relay serves `player`, an address `open` gave, under.
+    pub fn token_of<'a>(&self, player: &'a str) -> Option<&'a str> {
         let prefix = format!("http://{}/", SocketAddr::from((Ipv4Addr::LOCALHOST, *self.0.port.get()?)));
         player.split_once(&prefix)?.1.split('/').next()
     }

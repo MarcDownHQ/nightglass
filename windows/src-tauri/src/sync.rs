@@ -126,9 +126,9 @@ impl Pools {
         self.relay.pool(&self.opened.get(view)?)
     }
 
-    /// The view whose player opened the stream `pool` keeps.
-    fn view_of(&self, pool: &Arc<nightglass_core::Pool>) -> Option<String> {
-        self.opened.views().into_iter().find(|view| self.pool(view).is_some_and(|p| Arc::ptr_eq(&p, pool)))
+    /// The view whose player opened the stream the relay serves under `token`.
+    fn view_of(&self, token: &str) -> Option<String> {
+        self.opened.view_where(|url| self.relay.token_of(url) == Some(token))
     }
 }
 
@@ -168,8 +168,8 @@ struct Repairs {
 }
 
 impl Repair for Repairs {
-    fn want(&self, pool: &Arc<nightglass_core::Pool>, held: Held) {
-        if let (Some(session), Some(view)) = (self.session.upgrade(), self.pools.view_of(pool)) {
+    fn want(&self, token: &str, held: Held) {
+        if let (Some(session), Some(view)) = (self.session.upgrade(), self.pools.view_of(token)) {
             session.want(&view, Chunk { id: held.id, duration: held.duration });
         }
     }

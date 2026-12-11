@@ -26,8 +26,9 @@ const PATIENCE_MAX_MS: i64 = 30_000;
 
 /// The people watching together, as a relay asks them for a segment of a shared view it could not fetch in time.
 pub trait Repair: Send + Sync + 'static {
-    /// Asks for `held` of the stream `pool` keeps: whoever sends it back keeps it in `pool`.
-    fn want(&self, pool: &Arc<Pool>, held: Held);
+    /// Asks for `held` of the stream the relay serves under `token`: whoever sends it back keeps it in that stream's
+    /// pool.
+    fn want(&self, token: &str, held: Held);
 }
 
 /// A shared view's segment while people watch together, fetched whole: fetched again after a failure, and asked of the
@@ -51,7 +52,7 @@ pub(super) async fn repaired(http: &Http, session: &Session, fetch: &Fetch<'_>, 
             () = tokio::time::sleep(patience(pool.played(), held)) => {}
             () = failed.notified() => {}
         }
-        repair.want(&pool, held);
+        repair.want(fetch.token, held);
         pool.wait(held.id).await
     };
     let (content_type, body) = tokio::select! {
@@ -99,6 +100,7 @@ async fn whole(http: &Http, session: &Session, fetch: &Fetch<'_>) -> Result<(Opt
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::sync::Mutex;
 
     use wiremock::matchers::path;
@@ -108,17 +110,19 @@ mod tests {
     use super::*;
     use crate::{Relay, RelayServer, lock};
 
-    /// The people watching together: each want counted, answered with `answer` into the pool when there is one.
+    /// The people watching together: each want counted, answered with `answer` into the pool of its token when there is
+    /// one.
     #[derive(Default)]
     struct Group {
         answer: Option<Vec<u8>>,
+        pools: Mutex<HashMap<String, Arc<Pool>>>,
         wants: Mutex<Vec<Held>>,
     }
 
     impl Repair for Group {
-        fn want(&self, pool: &Arc<Pool>, held: Held) {
+        fn want(&self, token: &str, held: Held) {
             lock(&self.wants).push(held);
-            if let Some(answer) = &self.answer {
+            if let (Some(answer), Some(pool)) = (&self.answer, lock(&self.pools).get(token)) {
                 pool.keep(held, Bytes::from(answer.clone()));
             }
         }
@@ -128,9 +132,10 @@ mod tests {
     async fn open_repaired(server: &MockServer, group: Arc<Group>) -> (RelayServer, Arc<Pool>, String) {
         Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(server).await;
         let (relay, local) = open_shared(server, "/live/index.m3u8").await;
-        relay.repair(Some(group));
+        relay.repair(Some(group.clone()));
         let (_, _, playlist) = get(local.as_str(), None).await;
         let pool = relay.pool(local.as_str()).unwrap();
+        lock(&group.pools).insert(relay.token_of(local.as_str()).unwrap().to_owned(), pool.clone());
         (relay, pool, addresses(&playlist)[1].clone())
     }
 
