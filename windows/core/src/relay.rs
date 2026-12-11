@@ -27,9 +27,9 @@ mod dash;
 pub mod decoded;
 mod hls;
 mod matroska;
-#[cfg_attr(not(test), expect(dead_code))]
 mod mpegts;
 mod pool;
+mod progressive;
 mod repair;
 mod pull;
 mod pull_hls;
@@ -118,6 +118,9 @@ impl StreamClock {
         Some(ms.saturating_sub(self.0.get()?.div_euclid(1000)) as f64 / 1000.0)
     }
 }
+
+/// The number of the address a session was opened with.
+const MAIN: usize = 0;
 
 /// A live stream names new segments on every refresh: past this many addresses, those unused for `FORGOTTEN` go.
 const KEPT: usize = 8192;
@@ -298,15 +301,21 @@ impl RelayServer {
         let Some((number, upstream)) = number.and_then(|n| Some((n, lock(&session.urls).get(n)?))) else { return status(StatusCode::NOT_FOUND) };
         *lock(&session.used) = Instant::now();
         let date = lock(&session.dates).get(&number).copied().filter(|_| from_start(range.as_deref()) && lock(&session.clock).0.get().is_none());
-        let kept = session.pooling.as_ref().filter(|_| range.is_none() && self.0.keeping.load(Ordering::SeqCst)).and_then(|p| Some((p.pool.clone(), p.held(number)?)));
+        let keeping = self.0.keeping.load(Ordering::SeqCst);
+        let kept = session.pooling.as_ref().filter(|_| range.is_none() && keeping).and_then(|p| Some((p.pool.clone(), p.held(number)?)));
+        let progressive = session.pooling.as_ref().filter(|_| keeping && number == MAIN && from_start(range.as_deref())).map(|p| p.pool.clone());
         let fetch = Fetch { upstream, port, token, date };
         let repair = lock(&self.0.repair).clone();
-        if let (Some(kept), Some(repair)) = (&kept, repair) {
-            return repair::repaired(&self.0.http, &session, &fetch, kept.clone(), repair).await;
+        if let (Some(kept), Some(repair)) = (&kept, &repair) {
+            return repair::repaired(&self.0.http, &session, &fetch, kept.clone(), repair.clone()).await;
         }
         match session.relay_one(&self.0.http, &fetch, range).await {
-            Ok(response) => match kept {
-                Some((pool, held)) if response.status() == StatusCode::OK => keep(response, pool, held),
+            Ok(response) => match (kept, progressive) {
+                (Some((pool, held)), _) if response.status() == StatusCode::OK => keep(response, pool, held),
+                (None, Some(pool)) if matches!(response.status(), StatusCode::OK | StatusCode::PARTIAL_CONTENT) && !is_playlist(&fetch.upstream, response.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok())) => {
+                    let stream = progressive::Progressive { http: self.0.http.clone(), session: session.clone(), upstream: fetch.upstream.clone(), port, token: token.to_owned(), pool, repair };
+                    stream.serve(response)
+                }
                 _ => response,
             },
             Err(e) => {
