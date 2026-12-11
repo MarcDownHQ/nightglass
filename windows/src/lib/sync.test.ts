@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Channel, LiveItem, Source } from './models';
-import { asShown, asStreamRef, findChannel, heardView, placedTiles, sameRef, streamRef, tidyCode, tileIndex } from './sync';
+import { asShown, asStreamRef, asUploads, asViews, findChannel, heardView, isViaHost, placedTiles, rateText, sameRef, streamRef, tidyCode, tileIndex, viaHost } from './sync';
 
 function item(provider: string, id: string, name: string, epgId: string | null = null): LiveItem {
   const source: Source = { id: `src-${provider}`, name: provider, provider, config: {} };
@@ -90,5 +90,31 @@ describe('what the host shows', () => {
     ]);
     expect(tileIndex('tile9')).toBeNull();
     expect(tileIndex(null)).toBeNull();
+  });
+});
+
+describe('passed on by the host', () => {
+  const ref = { provider: 'xtream', channel: '101', name: 'TF1', epg: 'TF1.fr' };
+
+  it('plays the host\'s view at the relay\'s address, under a source of its own', () => {
+    const passed = viaHost('tile2', ref, 'http://127.0.0.1:4000/abc/index.m3u8', 'via host');
+    expect(passed.channel.stream).toBe('http://127.0.0.1:4000/abc/index.m3u8');
+    expect(passed.channel.group).toBe('via host');
+    expect(passed.id).not.toBe(viaHost('tile2', { ...ref, channel: '102' }, 'x', 'via host').id);
+    expect(isViaHost(passed)).toBe(true);
+    expect(isViaHost(item('xtream', '101', 'TF1'))).toBe(false);
+    expect(isViaHost(null)).toBe(false);
+  });
+
+  it('reads the uploads and views as sent, dropping the rest', () => {
+    expect(asUploads([{ follower: 1, views: ['main', 3], rate: 250_000 }, { follower: 'x' }, null])).toEqual([{ follower: 1, views: ['main'], rate: 250_000 }]);
+    expect(asUploads(undefined)).toEqual([]);
+    expect(asViews(['tile0', 1, null])).toEqual(['tile0']);
+    expect(asViews('main')).toEqual([]);
+  });
+
+  it('says an upload in megabits per second', () => {
+    expect(rateText(625_000)).toBe('5.0 Mb/s');
+    expect(rateText(0)).toBe('0.0 Mb/s');
   });
 });
