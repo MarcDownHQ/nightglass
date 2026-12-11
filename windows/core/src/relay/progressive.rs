@@ -151,7 +151,7 @@ mod tests {
     use wiremock::matchers::path;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::super::mpegts::tests::stream;
+    use super::super::test_support::stream;
     use super::super::tests::{bytes, open, open_shared, provider};
     use super::*;
     use crate::{Config, Playback, Relay, RelayServer, Sharing};

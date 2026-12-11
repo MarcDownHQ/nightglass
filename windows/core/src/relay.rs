@@ -35,6 +35,8 @@ mod pull;
 mod pull_hls;
 mod protected;
 mod restream;
+#[cfg(test)]
+mod test_support;
 
 use mpegts::first_pts;
 pub use pool::{Held, Pool, Sharing, poolable};
