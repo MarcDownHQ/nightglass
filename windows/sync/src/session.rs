@@ -259,7 +259,7 @@ struct Shared {
 /// What the page tells one role of session only.
 enum Side {
     /// What the host passes on, None while it passes nothing on, and what its followers keep.
-    Host { pool: Mutex<Option<Arc<dyn Pool>>>, hub: Mutex<coop::Hub> },
+    Host { pool: Mutex<Option<Arc<dyn Pool>>>, hub: Box<Mutex<coop::Hub>> },
     /// The host's views the follower cannot open, and the chunks its relay wants of the others, by its own view.
     Follower { missing: watch::Sender<Vec<String>>, wants: mpsc::Sender<(String, Chunk)> },
 }
@@ -345,7 +345,7 @@ impl Session {
     /// Shares a new code and lets followers in until stopped, passing on what `pool` keeps (see `share`). Needs a
     /// Tokio runtime.
     pub fn host(settings: Settings, pool: Option<Arc<dyn Pool>>, on_status: impl Fn(&Status) + Send + std::marker::Sync + 'static) -> Self {
-        let shared = Shared::new(Side::Host { pool: Mutex::new(pool), hub: Mutex::default() }, Box::new(on_status));
+        let shared = Shared::new(Side::Host { pool: Mutex::new(pool), hub: Box::default() }, Box::new(on_status));
         let host = Host::new(settings.clone(), WORDS);
         shared.update(|s| s.code = Some(host.code().to_string()));
         tokio::spawn(accept(shared.clone(), settings, host));

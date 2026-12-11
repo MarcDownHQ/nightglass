@@ -64,7 +64,8 @@ pub struct Pool {
 
 #[derive(Default)]
 struct Kept {
-    chunks: BTreeMap<i64, (u32, Bytes)>,
+    /// The duration, body and fingerprint of each, by id.
+    chunks: BTreeMap<i64, (u32, Bytes, u64)>,
     bytes: usize,
 }
 
@@ -74,9 +75,10 @@ impl Pool {
         if body.is_empty() || body.len() > BYTES_MAX {
             return;
         }
+        let print = fingerprint(&body);
         let mut kept = lock(&self.kept);
         kept.bytes += body.len();
-        if let Some((_, old)) = kept.chunks.insert(held.id, (held.duration, body)) {
+        if let Some((_, old, _)) = kept.chunks.insert(held.id, (held.duration, body, print)) {
             kept.bytes -= old.len();
         }
         let Some(&newest) = kept.chunks.keys().next_back() else { return };
@@ -84,7 +86,7 @@ impl Pool {
             if oldest >= newest.saturating_sub(WINDOW_MS) && kept.bytes <= BYTES_MAX {
                 break;
             }
-            if let Some((_, (_, gone))) = kept.chunks.pop_first() {
+            if let Some((_, (_, gone, _))) = kept.chunks.pop_first() {
                 kept.bytes -= gone.len();
             }
         }
@@ -125,11 +127,16 @@ impl Pool {
 
     /// Oldest first.
     pub fn chunks(&self) -> Vec<Held> {
-        lock(&self.kept).chunks.iter().map(|(&id, &(duration, _))| Held { id, duration }).collect()
+        lock(&self.kept).chunks.iter().map(|(&id, &(duration, ..))| Held { id, duration }).collect()
     }
 
     pub fn chunk(&self, id: i64) -> Option<Bytes> {
-        lock(&self.kept).chunks.get(&id).map(|(_, body)| body.clone())
+        lock(&self.kept).chunks.get(&id).map(|(_, body, _)| body.clone())
+    }
+
+    /// Segment `id`'s fingerprint: the same for the same rendition of a channel, whoever fetched it.
+    pub fn print(&self, id: i64) -> Option<u64> {
+        lock(&self.kept).chunks.get(&id).map(|&(.., print)| print)
     }
 
     pub fn bytes(&self) -> usize {
@@ -140,6 +147,11 @@ impl Pool {
     pub fn clear(&self) {
         *lock(&self.kept) = Kept::default();
     }
+}
+
+/// FNV-1a, 64 bits: the same on every machine and in every version.
+fn fingerprint(body: &[u8]) -> u64 {
+    body.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
 }
 
 impl Held {

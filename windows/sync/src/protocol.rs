@@ -126,6 +126,9 @@ pub enum Message {
     /// Follower to host: one chunk of a view it passes on, or one its relay could not fetch in time of a view it plays
     /// itself. Host to follower: one chunk the follower keeps, for another member. Sent back on a stream of its own.
     Want { view: String, chunk: i64 },
+    /// Follower to host: the fingerprint of a chunk its relay keeps of a host's view it plays itself, the newest. Members
+    /// whose fingerprints of the same chunk differ play different renditions and never repair each other.
+    Print { view: String, chunk: i64, hash: u64 },
 }
 
 impl Message {

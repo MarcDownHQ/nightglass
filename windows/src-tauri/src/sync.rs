@@ -155,6 +155,10 @@ impl Coop for Pools {
             pool.playhead(at);
         }
     }
+
+    fn print(&self, view: &str, id: i64) -> Option<u64> {
+        self.pool(view)?.print(id)
+    }
 }
 
 /// The relay's wants, to the session running: for the view whose pool wants.

@@ -284,6 +284,11 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                     hub.arrived(&framed.view, framed.id, &framed.body, coop.as_deref());
                 }
             }
+            Woke::Heard(Message::Print { view, chunk, hash }) => {
+                if let Some(mut hub) = shared.hub() {
+                    hub.print(follower, &view, chunk, hash);
+                }
+            }
             Woke::Heard(Message::Have { view, chunks }) => {
                 if let Some(mut hub) = shared.hub() {
                     hub.have(follower, view, &chunks);

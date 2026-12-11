@@ -144,7 +144,11 @@ impl<P: Player> Following<P> {
                 }
             }
         }
-        self.member.announce(kept)
+        let mut out = self.member.announce(kept);
+        if let Some(coop) = shared.coop() {
+            out.extend(self.member.prints(&*coop));
+        }
+        out
     }
 
     /// One look at both sides: moves the players, says where they are.
