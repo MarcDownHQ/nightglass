@@ -904,6 +904,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_shared_view_keeps_nothing_outside_a_sync_session() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(&server).await;
+        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(transport_stream(90_000), "video/mp2t")).mount(&server).await;
+        let (relay, local) = open_shared(&server, "/live/index.m3u8").await;
+        let pool = relay.pool(local.as_str()).unwrap();
+        let (_, _, playlist) = get(local.as_str(), None).await;
+        bytes(&addresses(&playlist)[1]).await;
+        assert_eq!(pool.chunks().len(), 1);
+        relay.keep_pools(false);
+        assert!(pool.chunks().is_empty(), "the session ended");
+        bytes(&addresses(&playlist)[1]).await;
+        assert!(pool.chunks().is_empty(), "no session");
+        relay.keep_pools(true);
+        bytes(&addresses(&playlist)[1]).await;
+        assert_eq!(pool.chunks().len(), 1, "a new session");
+    }
+
+    #[tokio::test]
     async fn only_a_shared_clear_dated_live_stream_has_chunks_to_pass_on() {
         let server = MockServer::start().await;
         Mock::given(path("/plain/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(&server).await;
