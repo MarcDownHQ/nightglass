@@ -210,3 +210,55 @@ impl Drop for Restream {
 
 pub(super) type Feeds = HashMap<String, Arc<Feed>>;
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn held(id: i64) -> Held {
+        Held { id, duration: 2_000 }
+    }
+
+    #[test]
+    fn dates_are_written_as_hls_wants_them() {
+        assert_eq!(date_time(60_250), "1970-01-01T00:01:00.250Z");
+        assert_eq!(date_time(1_765_000_000_000), "2025-12-06T05:46:40.000Z");
+    }
+
+    #[test]
+    fn segments_are_listed_in_order_and_a_late_one_fills_its_gap() {
+        let now = Instant::now();
+        let mut listed = Listed::default();
+        listed.push(held(10_000), Bytes::from_static(b"a"), now);
+        listed.push(held(14_000), Bytes::from_static(b"c"), now);
+        assert_eq!(listed.segments.len(), 1, "the one after a gap waits");
+        listed.push(held(12_000), Bytes::from_static(b"b"), now);
+        assert_eq!(listed.segments.iter().map(|s| s.held.id).collect::<Vec<_>>(), [10_000, 12_000, 14_000]);
+        assert!(listed.segments.iter().all(|s| !s.gap));
+        listed.push(held(11_000), Bytes::from_static(b"x"), now);
+        assert_eq!(listed.segments.len(), 3, "one older than the last listed is dropped");
+    }
+
+    #[test]
+    fn a_gap_that_lasts_becomes_a_discontinuity() {
+        let now = Instant::now();
+        let mut listed = Listed::default();
+        listed.push(held(10_000), Bytes::from_static(b"a"), now);
+        listed.push(held(20_000), Bytes::from_static(b"b"), now);
+        listed.promote(now + GAP_WAIT);
+        let playlist = listed.playlist();
+        assert!(playlist.contains("#EXT-X-DISCONTINUITY\n#EXT-X-PROGRAM-DATE-TIME:1970-01-01T00:00:20.000Z\n#EXTINF:2.000,\n20000.ts\n"), "{playlist}");
+    }
+
+    #[test]
+    fn the_playlist_keeps_a_minute_and_counts_what_left() {
+        let now = Instant::now();
+        let mut listed = Listed::default();
+        for i in 0..40 {
+            listed.push(held(i * 2_000), Bytes::from_static(b"s"), now);
+        }
+        assert_eq!(listed.segments.front().map(|s| s.held.id), Some(18_000));
+        assert_eq!(listed.first, 9);
+        assert!(listed.playlist().starts_with("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:9\n#EXT-X-DISCONTINUITY-SEQUENCE:0\n"));
+    }
+}

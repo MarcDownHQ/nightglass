@@ -855,4 +855,81 @@ mod tests {
         assert_eq!(urls.number(&url(7)), 7);
         assert_eq!(urls.number(&url(0)), KEPT + 1, "a forgotten address gets a new number");
     }
+
+    async fn bytes(url: &str) -> (u16, Vec<u8>) {
+        let r = reqwest::get(url).await.unwrap();
+        (r.status().as_u16(), r.bytes().await.unwrap().to_vec())
+    }
+
+    async fn open_shared(server: &MockServer, path: &str) -> (RelayServer, Url) {
+        let relay_server = RelayServer::new(Http::new());
+        let playback = Playback { relay: Some(Relay::default()), ..Url::parse(&format!("{}{path}", server.uri())).unwrap().into() };
+        let shared = relay_server.relay_shared(provider(), Config::new(), playback).await.unwrap();
+        (relay_server, shared.url)
+    }
+
+    const DATED: &str = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-PROGRAM-DATE-TIME:2026-12-08T20:00:00.000Z\n#EXTINF:5.005,\na.ts\n#EXTINF:5.005,\nb.ts\n";
+
+    #[tokio::test]
+    async fn a_shared_view_keeps_the_segments_the_player_fetched_by_their_date() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(&server).await;
+        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(transport_stream(90_000), "video/mp2t")).mount(&server).await;
+        let (relay, local) = open_shared(&server, "/live/index.m3u8").await;
+        let pool = relay.pool(local.as_str()).expect("a shared view has a pool");
+        let (_, _, playlist) = get(local.as_str(), None).await;
+        assert!(pool.chunks().is_empty(), "nothing fetched yet");
+        let (status, body) = bytes(&addresses(&playlist)[1]).await;
+        assert_eq!(status, 200);
+        assert_eq!(pool.chunks(), [Held { id: 1_796_760_005_005, duration: 5_005 }]);
+        assert_eq!(pool.chunk(1_796_760_005_005).as_deref(), Some(&body[..]));
+        get(&addresses(&playlist)[1], Some("bytes=10-")).await;
+        assert_eq!(pool.chunks().len(), 1, "a part of a segment is not kept");
+    }
+
+    #[tokio::test]
+    async fn only_a_shared_clear_dated_live_stream_has_chunks_to_pass_on() {
+        let server = MockServer::start().await;
+        Mock::given(path("/plain/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(&server).await;
+        let keyed = DATED.replace("#EXT-X-PROGRAM-DATE-TIME", "#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\"\n#EXT-X-PROGRAM-DATE-TIME");
+        Mock::given(path("/keyed/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(keyed, "application/vnd.apple.mpegurl")).mount(&server).await;
+        let ended = format!("{DATED}#EXT-X-ENDLIST\n");
+        Mock::given(path("/vod/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(ended, "application/vnd.apple.mpegurl")).mount(&server).await;
+        for dir in ["plain", "keyed", "vod"] {
+            Mock::given(path(format!("/{dir}/a.ts"))).respond_with(ResponseTemplate::new(200).set_body_raw(transport_stream(90_000), "video/mp2t")).mount(&server).await;
+        }
+
+        let (relay, local) = open(&server, "/plain/index.m3u8", Relay::default()).await;
+        assert!(relay.pool(local.as_str()).is_none(), "not shared");
+        assert!(relay.pool("nightglass-decoded://anything").is_none());
+        for dir in ["keyed", "vod"] {
+            let (relay, local) = open_shared(&server, &format!("/{dir}/index.m3u8")).await;
+            let (_, _, playlist) = get(local.as_str(), None).await;
+            bytes(&addresses(&playlist)[0]).await;
+            assert!(relay.pool(local.as_str()).unwrap().chunks().is_empty(), "{dir}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_view_passed_on_plays_from_its_own_playlist_on_the_broadcaster_s_clock() {
+        let relay = RelayServer::new(Http::new());
+        let restream = relay.restream();
+        let url = restream.url().await.unwrap();
+        let waiting = tokio::spawn(get_owned(url.to_string()));
+        restream.push(Held { id: 1_796_760_000_000, duration: 5_005 }, transport_stream(90_000));
+        let (status, ct, playlist) = waiting.await.unwrap();
+        assert_eq!((status, ct.as_deref()), (200, Some("application/vnd.apple.mpegurl")));
+        assert!(playlist.contains("#EXT-X-PROGRAM-DATE-TIME:2026-12-08T20:00:00.000Z\n#EXTINF:5.005,\n1796760000000.ts\n"), "{playlist}");
+        let clock = relay.new_load(url.as_str()).expect("a clock");
+        let segment = url.join("1796760000000.ts").unwrap();
+        assert_eq!(bytes(segment.as_str()).await, (200, transport_stream(90_000)));
+        assert_eq!(clock.wall_ms(1.0), Some(1_796_760_000_000));
+        assert_eq!(bytes(url.join("1.ts").unwrap().as_str()).await.0, 404);
+        drop(restream);
+        assert_eq!(get(url.as_str(), None).await.0, 404, "gone with its handle");
+    }
+
+    async fn get_owned(url: String) -> (u16, Option<String>, String) {
+        get(&url, None).await
+    }
 }

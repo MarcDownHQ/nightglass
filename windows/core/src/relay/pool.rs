@@ -66,3 +66,44 @@ impl Pool {
         lock(&self.0).bytes
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn held(id: i64) -> Held {
+        Held { id, duration: 2_000 }
+    }
+
+    #[test]
+    fn a_pool_keeps_the_last_minute_oldest_first() {
+        let pool = Pool::default();
+        for i in (0..40).rev() {
+            pool.keep(held(i * 2_000), Bytes::from(vec![0x47; 10]));
+        }
+        let ids: Vec<i64> = pool.chunks().iter().map(|h| h.id).collect();
+        assert_eq!(ids, (9..40).map(|i| i * 2_000).collect::<Vec<_>>(), "what came late and out of the window went at once");
+        pool.keep(held(80_000), Bytes::from(vec![0x47; 10]));
+        let ids: Vec<i64> = pool.chunks().iter().map(|h| h.id).collect();
+        assert_eq!(ids.first(), Some(&20_000));
+        assert_eq!(ids.last(), Some(&80_000));
+        assert_eq!(pool.bytes(), ids.len() * 10);
+        assert_eq!(pool.chunk(18_000), None);
+        assert_eq!(pool.chunk(20_000).as_deref(), Some(&[0x47; 10][..]));
+    }
+
+    #[test]
+    fn a_pool_keeps_at_most_its_bytes_and_a_segment_kept_twice_counts_once() {
+        let pool = Pool::default();
+        let big = BYTES_MAX / 3 + 1;
+        for i in 0..3 {
+            pool.keep(held(i * 2_000), Bytes::from(vec![0; big]));
+        }
+        assert_eq!(pool.chunks().iter().map(|h| h.id).collect::<Vec<_>>(), [2_000, 4_000]);
+        pool.keep(held(4_000), Bytes::from(vec![0; 10]));
+        assert_eq!(pool.bytes(), big + 10);
+        pool.keep(held(6_000), Bytes::new());
+        pool.keep(held(8_000), Bytes::from(vec![0; BYTES_MAX + 1]));
+        assert_eq!(pool.chunks().len(), 2, "nothing kept of an empty or oversized segment");
+    }
+}
