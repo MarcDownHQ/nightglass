@@ -19,7 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(desktop)]
 use mpv::Mpv;
-use nightglass_core::{Catalog, Channel, Chapter, Episode, Http, Info, IptvError, Movie, Playback, Programme, Prompt, Provider, ProviderInfo, Providers, RelayServer, Series, Source, chapters_in_order, xmltv};
+use nightglass_core::{Catalog, Channel, Chapter, Episode, Http, Info, IptvError, Movie, Playback, Programme, Prompt, Provider, ProviderInfo, Providers, RelayServer, Series, Sharing, Source, chapters_in_order, poolable, xmltv};
 use nightglass_plugin_host::PluginStatus;
 use tauri::async_runtime::RwLock;
 use tauri::{AppHandle, Manager, State};
@@ -321,8 +321,8 @@ type Guide = HashMap<String, Vec<Programme>>;
 async fn stream_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, channel: Channel, shown: Option<u32>, share: Option<bool>) -> Result<PlayerInput, Failure> {
     let provider = registry.get(&source.provider).await?;
     let playback = provider.stream_url(&source.config, &channel).await?;
-    let shared = share.unwrap_or(false).then_some(&channel);
-    playable(&relay, &widevine, provider, source, &channel.headers, playback, shown, shared).await
+    let sharing = if share == Some(true) && poolable(&playback) && provider.shareable(&source.config, &channel).await { Sharing::Allowed } else { Sharing::Off };
+    playable(&relay, &widevine, provider, source, &channel.headers, playback, shown, sharing).await
 }
 
 /// What mpv opens: one address, the playback's tracks joined into it. `link` is the stream's own address, to copy.
@@ -338,7 +338,7 @@ struct PlayerInput {
 /// The item's own headers under those the provider gave; a playback the app fetches itself moves to 127.0.0.1, an
 /// encrypted one through the CDM once protected content is on.
 #[expect(clippy::too_many_arguments, reason = "each command passes its own few")]
-async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Provider>, source: Source, headers: &HashMap<String, String>, mut playback: Playback, shown: Option<u32>, shared: Option<&Channel>) -> Result<PlayerInput, Failure> {
+async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Provider>, source: Source, headers: &HashMap<String, String>, mut playback: Playback, shown: Option<u32>, sharing: Sharing) -> Result<PlayerInput, Failure> {
     for (name, value) in headers {
         if !playback.headers.keys().any(|k| k.eq_ignore_ascii_case(name)) {
             playback.headers.insert(name.clone(), value.clone());
@@ -349,13 +349,8 @@ async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Pr
     if playback.drm.is_some() {
         let cdm = widevine.cdm().ok_or(Failure::ProtectedOff { protected: "off" })?;
         playback = widevine.open(&cdm, provider, source.config, playback, shown).await?;
-    } else if let Some(channel) = shared.filter(|_| playback.tracks.is_empty() && matches!(playback.url.scheme(), "http" | "https"))
-        && provider.shareable(&source.config, channel).await
-    {
-        playback.relay.get_or_insert_default();
-        playback = relay.relay_shared(provider, source.config, playback).await.map_err(|e| e.to_string())?;
-    } else if playback.relay.is_some() {
-        playback = relay.relay(provider, source.config, playback).await.map_err(|e| e.to_string())?;
+    } else if playback.relay.is_some() || sharing == Sharing::Allowed {
+        playback = relay.relay(provider, source.config, playback, sharing).await.map_err(|e| e.to_string())?;
     }
     Ok(PlayerInput { url: playback.player_url(), headers: playback.headers, link, chapters })
 }
@@ -364,14 +359,14 @@ async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Pr
 async fn movie_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, movie: Movie) -> Result<PlayerInput, Failure> {
     let provider = registry.get(&source.provider).await?;
     let playback = provider.movie_url(&source.config, &movie).await?;
-    playable(&relay, &widevine, provider, source, &HashMap::new(), playback, None, None).await
+    playable(&relay, &widevine, provider, source, &HashMap::new(), playback, None, Sharing::Off).await
 }
 
 #[tauri::command]
 async fn episode_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, series: Series, episode: Episode) -> Result<PlayerInput, Failure> {
     let provider = registry.get(&source.provider).await?;
     let playback = provider.episode_url(&source.config, &series, &episode).await?;
-    playable(&relay, &widevine, provider, source, &HashMap::new(), playback, None, None).await
+    playable(&relay, &widevine, provider, source, &HashMap::new(), playback, None, Sharing::Off).await
 }
 
 /// A series' episodes, asked for when its page opens.
@@ -448,7 +443,7 @@ async fn guide_channels(app: AppHandle, id: String) -> Result<Vec<(String, Strin
 async fn catchup_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, channel: Channel, start: i64, end: i64) -> Result<PlayerInput, Failure> {
     let provider = registry.get(&source.provider).await?;
     let playback = provider.catchup_url(&source.config, &channel, start, end).await?;
-    playable(&relay, &widevine, provider, source, &channel.headers, playback, None, None).await
+    playable(&relay, &widevine, provider, source, &channel.headers, playback, None, Sharing::Off).await
 }
 
 /// A link a plugin gave, in the system browser: http(s) only.

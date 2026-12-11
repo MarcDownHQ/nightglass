@@ -1,7 +1,7 @@
 //! A view the host of a watch-together passes on, played here as a live HLS stream on 127.0.0.1: its playlist lists
 //! the segments that came from the host's pool, each dated on the broadcaster's clock.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -176,12 +176,8 @@ impl RelayServer {
     pub fn restream(&self) -> Restream {
         let token = Uuid::new_v4().simple().to_string();
         let feed = Arc::new(Feed::default());
-        lock(&self.0.restreams).insert(token.clone(), feed.clone());
+        self.serve(token.clone(), super::Served::Restreamed(feed.clone()));
         Restream { server: self.clone(), token, feed }
-    }
-
-    pub(super) fn restreamed(&self, token: &str) -> Option<Arc<Feed>> {
-        lock(&self.0.restreams).get(token).cloned()
     }
 }
 
@@ -204,11 +200,10 @@ impl Restream {
 
 impl Drop for Restream {
     fn drop(&mut self) {
-        lock(&self.server.0.restreams).remove(&self.token);
+        lock(&self.server.0.served).remove(&self.token);
     }
 }
 
-pub(super) type Feeds = HashMap<String, Arc<Feed>>;
 
 
 #[cfg(test)]
