@@ -27,13 +27,19 @@ mod dash;
 pub mod decoded;
 mod hls;
 mod matroska;
+mod mpegts;
 mod pool;
+mod progressive;
 mod repair;
 mod pull;
 mod pull_hls;
 mod protected;
 mod restream;
+#[cfg(test)]
+mod test_support;
 
+use mpegts::first_pts;
+use progressive::Progressive;
 pub use pool::{Held, Pool, Sharing, poolable};
 pub use protected::widevine_helper;
 pub use repair::Repair;
@@ -63,7 +69,7 @@ struct Inner {
     /// What each token serves.
     served: Mutex<HashMap<String, Served>>,
     /// Shared views keep their segments only while a sync session needs them.
-    keeping: AtomicBool,
+    keeping: Arc<AtomicBool>,
     /// Where the segments of shared views that come too late are asked for, while people watch together.
     repair: Mutex<Option<Arc<dyn Repair>>>,
 }
@@ -116,6 +122,9 @@ impl StreamClock {
     }
 }
 
+/// The number of the address a session was opened with.
+const MAIN: usize = 0;
+
 /// A live stream names new segments on every refresh: past this many addresses, those unused for `FORGOTTEN` go.
 const KEPT: usize = 8192;
 const FORGOTTEN: Duration = Duration::from_secs(600);
@@ -136,7 +145,7 @@ impl<K> Default for Urls<K> {
 
 impl RelayServer {
     pub fn new(http: Http) -> Self {
-        RelayServer(Arc::new(Inner { http, port: OnceCell::new(), served: Mutex::default(), keeping: AtomicBool::new(false), repair: Mutex::default() }))
+        RelayServer(Arc::new(Inner { http, port: OnceCell::new(), served: Mutex::default(), keeping: Arc::default(), repair: Mutex::default() }))
     }
 
     /// While people watch together: a shared view's segment that fails or comes too late for the player is asked of
@@ -295,15 +304,16 @@ impl RelayServer {
         let Some((number, upstream)) = number.and_then(|n| Some((n, lock(&session.urls).get(n)?))) else { return status(StatusCode::NOT_FOUND) };
         *lock(&session.used) = Instant::now();
         let date = lock(&session.dates).get(&number).copied().filter(|_| from_start(range.as_deref()) && lock(&session.clock).0.get().is_none());
-        let kept = session.pooling.as_ref().filter(|_| range.is_none() && self.0.keeping.load(Ordering::SeqCst)).and_then(|p| Some((p.pool.clone(), p.held(number)?)));
+        let pooled = session.pooled(number, range.as_deref()).filter(|_| self.0.keeping.load(Ordering::SeqCst));
         let fetch = Fetch { upstream, port, token, date };
         let repair = lock(&self.0.repair).clone();
-        if let (Some(kept), Some(repair)) = (&kept, repair) {
-            return repair::repaired(&self.0.http, &session, &fetch, kept.clone(), repair).await;
+        if let (Some(Pooled::Segment(pool, held)), Some(repair)) = (&pooled, &repair) {
+            return repair::repaired(&self.0.http, &session, &fetch, (pool.clone(), *held), repair.clone()).await;
         }
         match session.relay_one(&self.0.http, &fetch, range).await {
-            Ok(response) => match kept {
-                Some((pool, held)) if response.status() == StatusCode::OK => keep(response, pool, held),
+            Ok(response) => match pooled {
+                Some(Pooled::Segment(pool, held)) if response.status() == StatusCode::OK => keep(response, pool, held),
+                Some(Pooled::Progressive(pool)) => Progressive::new(&self.0.http, &session, &fetch, pool, repair, &self.0.keeping).serve(response),
                 _ => response,
             },
             Err(e) => {
@@ -314,7 +324,25 @@ impl RelayServer {
     }
 }
 
+/// What a shared view's pool keeps of an answer.
+enum Pooled {
+    /// A segment its playlists named.
+    Segment(Arc<Pool>, Held),
+    /// Its main address read from the start, should it be a progressive stream.
+    Progressive(Arc<Pool>),
+}
+
 impl Session {
+    fn pooled(&self, number: usize, range: Option<&str>) -> Option<Pooled> {
+        let pooling = self.pooling.as_ref()?;
+        if range.is_none()
+            && let Some(held) = pooling.held(number)
+        {
+            return Some(Pooled::Segment(pooling.pool.clone(), held));
+        }
+        (number == MAIN && from_start(range)).then(|| Pooled::Progressive(pooling.pool.clone()))
+    }
+
     async fn relay_one(&self, http: &Http, fetch: &Fetch<'_>, range: Option<String>) -> Result<Response<Body>> {
         let &Fetch { ref upstream, port, token, date } = fetch;
         let mut answer = self.open_upstream(http, upstream, range.filter(|_| !self.relay.filter)).await?;
@@ -528,25 +556,6 @@ fn from_start(range: Option<&str>) -> bool {
 /// How far into a segment its first time stamp is looked for.
 const STAMP_WITHIN: usize = 16 * 1024;
 
-/// The time stamp of the first PES packet in the first bytes of an MPEG-TS segment, in microseconds.
-fn first_pts(ts: &[u8]) -> Option<i64> {
-    for packet in ts.as_chunks::<188>().0.iter().take_while(|p| p[0] == 0x47) {
-        if packet[1] & 0x40 == 0 {
-            continue;
-        }
-        let at = match (packet[3] >> 4) & 3 {
-            1 => 4,
-            3 => 5 + packet[4] as usize,
-            _ => continue,
-        };
-        let Some(pes) = packet.get(at..).filter(|p| p.len() >= 14 && p[..3] == [0, 0, 1] && p[7] & 0x80 != 0) else { continue };
-        let b = |i: usize| i64::from(pes[i]);
-        let pts = ((b(9) >> 1) & 7) << 30 | b(10) << 22 | (b(11) >> 1) << 15 | b(12) << 7 | b(13) >> 1;
-        return Some(pts * 100 / 9);
-    }
-    None
-}
-
 /// A playlist served under a name or a type that does not say so.
 fn starts_playlist(body: &[u8]) -> bool {
     body.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(body).starts_with(b"#EXTM3U")
@@ -631,7 +640,7 @@ mod tests {
         }
     }
 
-    fn provider() -> Arc<dyn Provider> {
+    pub(super) fn provider() -> Arc<dyn Provider> {
         Arc::new(Shouting(ProviderInfo { id: "s".into(), name: "S".into(), fields: Vec::new(), resolves_streams: true, presets: Vec::new() }))
     }
 

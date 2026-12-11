@@ -106,6 +106,11 @@ impl Pool {
         }
     }
 
+    /// The first segment kept from `id` on.
+    pub(super) fn first_from(&self, id: i64) -> Option<(Held, Bytes)> {
+        lock(&self.kept).chunks.range(id..).next().map(|(&id, segment)| (Held { id, duration: segment.duration }, segment.body.clone()))
+    }
+
     /// Where its player is now, on the broadcaster's clock.
     pub fn playhead(&self, at: i64) {
         *lock(&self.playhead) = Some((at, Instant::now()));
@@ -256,6 +261,17 @@ mod tests {
         assert_eq!(pool.bytes(), ids.len() * 10);
         assert_eq!(pool.chunk(18_000), None);
         assert_eq!(pool.chunk(20_000).as_deref(), Some(&[0x47; 10][..]));
+    }
+
+    #[test]
+    fn the_first_segment_kept_from_an_id_on() {
+        let pool = Pool::default();
+        assert_eq!(pool.first_from(0), None);
+        pool.keep(held(2_000), Bytes::from_static(b"a"));
+        pool.keep(held(6_000), Bytes::from_static(b"b"));
+        assert_eq!(pool.first_from(2_000), Some((held(2_000), Bytes::from_static(b"a"))));
+        assert_eq!(pool.first_from(2_001), Some((held(6_000), Bytes::from_static(b"b"))), "only a later one kept");
+        assert_eq!(pool.first_from(6_001), None);
     }
 
     #[test]
