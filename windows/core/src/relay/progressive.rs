@@ -7,13 +7,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use bytes::Bytes;
 use http_body_util::{BodyExt, StreamBody};
 use hyper::body::Frame;
-use hyper::header::CONTENT_LENGTH;
+use hyper::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use hyper::{Response, StatusCode};
 use tokio::task::AbortHandle;
 use url::Url;
 
 use super::mpegts::{Chunker, GRID_MS};
-use super::{Body, Fetch, Held, Pool, Repair, Session, lock};
+use super::{Body, Fetch, Held, Pool, Repair, Session, is_playlist, lock};
 use crate::Http;
 
 /// The stream is opened again this long after its server stopped sending.
@@ -23,18 +23,19 @@ const REPAIR_FOR: Duration = Duration::from_secs(30);
 
 /// One player's stream of a shared progressive view.
 pub(super) struct Progressive {
-    pub(super) http: Http,
-    pub(super) session: Arc<Session>,
-    pub(super) upstream: Url,
-    pub(super) port: u16,
-    pub(super) token: String,
-    pub(super) pool: Arc<Pool>,
+    http: Http,
+    session: Arc<Session>,
+    upstream: Url,
+    port: u16,
+    token: String,
+    pool: Arc<Pool>,
     /// While people watch together.
-    pub(super) repair: Option<Arc<dyn Repair>>,
+    repair: Option<Arc<dyn Repair>>,
 }
 
 enum State {
-    Upstream { body: Body, chunker: Box<Chunker> },
+    /// `carry_on` when the stream is live and people watch together: once its server stops, the pool takes over.
+    Upstream { body: Body, chunker: Box<Chunker>, carry_on: bool },
     /// From the pool, its chunks fetched again from the server meanwhile.
     Pooled { next: i64, reopened: Reopened },
 }
@@ -51,15 +52,25 @@ impl Drop for Reopened {
 type Step = Option<(Result<Frame<Bytes>, std::io::Error>, Option<State>)>;
 
 impl Progressive {
-    /// `response`, the server's answer, passed on as it comes, cut into chunks kept in the pool. A stream of a length
-    /// announced ends where it does.
-    pub(super) fn serve(mut self, response: Response<Body>) -> Response<Body> {
-        let (parts, body) = response.into_parts();
-        if parts.headers.contains_key(CONTENT_LENGTH) {
-            self.repair = None;
+    pub(super) fn new(http: &Http, session: &Arc<Session>, fetch: &Fetch, pool: Arc<Pool>, repair: Option<Arc<dyn Repair>>) -> Self {
+        Progressive { http: http.clone(), session: session.clone(), upstream: fetch.upstream.clone(), port: fetch.port, token: fetch.token.to_owned(), pool, repair }
+    }
+
+    /// Whether `response` is a progressive stream: a body that is not a playlist.
+    fn accepts(&self, response: &Response<Body>) -> bool {
+        matches!(response.status(), StatusCode::OK | StatusCode::PARTIAL_CONTENT) && !is_playlist(&self.upstream, response.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()))
+    }
+
+    /// `response`, the server's answer, passed on as it comes, cut into chunks kept in the pool; as it is when it is not
+    /// a progressive stream. A stream of a length announced ends where it does.
+    pub(super) fn serve(self, response: Response<Body>) -> Response<Body> {
+        if !self.accepts(&response) {
+            return response;
         }
+        let (parts, body) = response.into_parts();
+        let carry_on = self.repair.is_some() && !parts.headers.contains_key(CONTENT_LENGTH);
         let stream = Arc::new(self);
-        let first = State::Upstream { body, chunker: Box::default() };
+        let first = State::Upstream { body, chunker: Box::default(), carry_on };
         let frames = futures_util::stream::unfold(Some(first), move |state| {
             let stream = stream.clone();
             async move { stream.step(state?).await }
@@ -69,17 +80,17 @@ impl Progressive {
 
     async fn step(self: Arc<Self>, state: State) -> Step {
         match state {
-            State::Upstream { mut body, mut chunker } => {
+            State::Upstream { mut body, mut chunker, carry_on } => {
                 let end = match body.frame().await {
                     Some(Ok(frame)) => {
                         if let Some(data) = frame.data_ref() {
                             self.cut(&mut chunker, data);
                         }
-                        return Some((Ok(frame), Some(State::Upstream { body, chunker })));
+                        return Some((Ok(frame), Some(State::Upstream { body, chunker, carry_on })));
                     }
                     end => end,
                 };
-                let (Some(_), Some(line)) = (&self.repair, chunker.line()) else { return end.map(|e| (e, None)) };
+                let (true, Some(line)) = (carry_on, chunker.line()) else { return end.map(|e| (e, None)) };
                 log::info!("relay: {}: stopped, carried on from the group", self.upstream);
                 let reopened = Reopened(tokio::spawn(self.clone().reopen()).abort_handle());
                 self.pooled(line + GRID_MS, reopened).await
@@ -117,23 +128,20 @@ impl Progressive {
         loop {
             tokio::time::sleep(REOPEN_AFTER).await;
             let fetch = Fetch { upstream: self.upstream.clone(), port: self.port, token: &self.token, date: None };
-            let response = match self.session.relay_one(&self.http, &fetch, None).await {
-                Ok(response) if response.status() == StatusCode::OK => response,
-                Ok(response) => {
-                    log::info!("relay: {}: {}", self.upstream, response.status());
-                    continue;
-                }
-                Err(e) => {
-                    log::info!("relay: {e}");
-                    continue;
-                }
-            };
-            let mut chunker = Chunker::default();
-            let mut body = response.into_body();
-            while let Some(Ok(frame)) = body.frame().await {
-                if let Some(data) = frame.data_ref() {
-                    self.cut(&mut chunker, data);
-                }
+            match self.session.relay_one(&self.http, &fetch, None).await {
+                Ok(response) if self.accepts(&response) => self.pump(response.into_body()).await,
+                Ok(response) => log::info!("relay: {}: {}", self.upstream, response.status()),
+                Err(e) => log::info!("relay: {e}"),
+            }
+        }
+    }
+
+    /// `body` cut into the pool as it comes, from where it starts.
+    async fn pump(&self, mut body: Body) {
+        let mut chunker = Chunker::default();
+        while let Some(Ok(frame)) = body.frame().await {
+            if let Some(data) = frame.data_ref() {
+                self.cut(&mut chunker, data);
             }
         }
     }

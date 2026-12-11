@@ -39,6 +39,7 @@ mod restream;
 mod test_support;
 
 use mpegts::first_pts;
+use progressive::Progressive;
 pub use pool::{Held, Pool, Sharing, poolable};
 pub use protected::widevine_helper;
 pub use repair::Repair;
@@ -303,21 +304,16 @@ impl RelayServer {
         let Some((number, upstream)) = number.and_then(|n| Some((n, lock(&session.urls).get(n)?))) else { return status(StatusCode::NOT_FOUND) };
         *lock(&session.used) = Instant::now();
         let date = lock(&session.dates).get(&number).copied().filter(|_| from_start(range.as_deref()) && lock(&session.clock).0.get().is_none());
-        let keeping = self.0.keeping.load(Ordering::SeqCst);
-        let kept = session.pooling.as_ref().filter(|_| range.is_none() && keeping).and_then(|p| Some((p.pool.clone(), p.held(number)?)));
-        let progressive = session.pooling.as_ref().filter(|_| keeping && number == MAIN && from_start(range.as_deref())).map(|p| p.pool.clone());
+        let pooled = session.pooled(number, range.as_deref()).filter(|_| self.0.keeping.load(Ordering::SeqCst));
         let fetch = Fetch { upstream, port, token, date };
         let repair = lock(&self.0.repair).clone();
-        if let (Some(kept), Some(repair)) = (&kept, &repair) {
-            return repair::repaired(&self.0.http, &session, &fetch, kept.clone(), repair.clone()).await;
+        if let (Some(Pooled::Segment(pool, held)), Some(repair)) = (&pooled, &repair) {
+            return repair::repaired(&self.0.http, &session, &fetch, (pool.clone(), *held), repair.clone()).await;
         }
         match session.relay_one(&self.0.http, &fetch, range).await {
-            Ok(response) => match (kept, progressive) {
-                (Some((pool, held)), _) if response.status() == StatusCode::OK => keep(response, pool, held),
-                (None, Some(pool)) if matches!(response.status(), StatusCode::OK | StatusCode::PARTIAL_CONTENT) && !is_playlist(&fetch.upstream, response.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok())) => {
-                    let stream = progressive::Progressive { http: self.0.http.clone(), session: session.clone(), upstream: fetch.upstream.clone(), port, token: token.to_owned(), pool, repair };
-                    stream.serve(response)
-                }
+            Ok(response) => match pooled {
+                Some(Pooled::Segment(pool, held)) if response.status() == StatusCode::OK => keep(response, pool, held),
+                Some(Pooled::Progressive(pool)) => Progressive::new(&self.0.http, &session, &fetch, pool, repair).serve(response),
                 _ => response,
             },
             Err(e) => {
@@ -328,7 +324,25 @@ impl RelayServer {
     }
 }
 
+/// What a shared view's pool keeps of an answer.
+enum Pooled {
+    /// A segment its playlists named.
+    Segment(Arc<Pool>, Held),
+    /// Its main address read from the start, should it be a progressive stream.
+    Progressive(Arc<Pool>),
+}
+
 impl Session {
+    fn pooled(&self, number: usize, range: Option<&str>) -> Option<Pooled> {
+        let pooling = self.pooling.as_ref()?;
+        if range.is_none()
+            && let Some(held) = pooling.held(number)
+        {
+            return Some(Pooled::Segment(pooling.pool.clone(), held));
+        }
+        (number == MAIN && from_start(range)).then(|| Pooled::Progressive(pooling.pool.clone()))
+    }
+
     async fn relay_one(&self, http: &Http, fetch: &Fetch<'_>, range: Option<String>) -> Result<Response<Body>> {
         let &Fetch { ref upstream, port, token, date } = fetch;
         let mut answer = self.open_upstream(http, upstream, range.filter(|_| !self.relay.filter)).await?;
