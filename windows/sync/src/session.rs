@@ -1,17 +1,20 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{Notify, watch};
+use tokio::task::JoinSet;
 use tokio::time::{MissedTickBehavior, interval};
 use wyrmyon_link::{Channel, Code, Error, Host, Settings};
 
+use crate::chunk::{Framed, read_chunk, write_chunk};
 use crate::clock::ClockSync;
 use crate::follow::{Action, Follower, Sync};
 use crate::local::{Local, jumped};
-use crate::protocol::{Grid, HostState, MAIN, Message, StreamRef, View};
+use crate::protocol::{Chunk, Grid, HAVE_MAX, HostState, MAIN, Message, StreamRef, View};
 
 pub const APPID: &str = "github.com/MarcDownHQ/nightglass/sync";
 pub const APP: &str = "nightglass-sync-v2";
@@ -21,6 +24,16 @@ const PING_EVERY: Duration = Duration::from_secs(2);
 const ACCEPT_AGAIN: Duration = Duration::from_secs(2);
 /// How long a follower waits for a host on the code it typed: an expired code has none.
 pub const JOIN_WAIT: Duration = Duration::from_secs(30);
+/// A follower's missing views the host hears of, at most.
+const MISSING_MAX: usize = 16;
+/// Chunks a host sends one follower at the same time, at most: the wants past them wait their turn.
+const UPLOADS_MAX: usize = 8;
+/// Wants a host keeps waiting for one follower, at most: past them, the oldest are dropped.
+const QUEUED_MAX: usize = 256;
+/// A follower starts a view passed on to it this far behind the newest chunk the host keeps.
+const RESTREAM_FROM: i64 = 20_000;
+/// Chunks a follower asks for at once, at most.
+const WANTS_MAX: usize = 32;
 
 /// The public wormhole mailbox for pairing, then iroh (direct, or n0's relays).
 #[must_use]
@@ -50,6 +63,20 @@ impl<P: Player> Player for Arc<P> {
     }
 }
 
+/// What a host passes on to the followers that cannot open a view themselves: the chunks its relay keeps of it.
+pub trait Pool: Send + std::marker::Sync + 'static {
+    /// The chunks kept of `view`, oldest first; None when it is not passed on (protected, not shareable, not relayed).
+    fn chunks(&self, view: &str) -> Option<Vec<Chunk>>;
+    fn chunk(&self, view: &str, id: i64) -> Option<Vec<u8>>;
+}
+
+/// Where a follower's chunks of the views the host passes on go: what its player opens them from.
+pub trait Sink: Send + std::marker::Sync + 'static {
+    fn chunk(&self, view: &str, chunk: Chunk, body: Vec<u8>);
+    /// `view` is no longer passed on, or plays another channel: what came of it is dropped.
+    fn ended(&self, view: &str);
+}
+
 /// One of the app's players as the page reports it: the main player (`MAIN`) or a multi-view tile (`tile(i)`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct LocalView {
@@ -59,12 +86,15 @@ pub struct LocalView {
     /// A follower: the host's view it keeps to, when not the one with its own id.
     #[serde(default)]
     pub follows: Option<String>,
+    /// A follower: it plays the host's view through the host, which passes it on.
+    #[serde(default)]
+    pub restream: bool,
 }
 
 impl LocalView {
     #[must_use]
     pub fn main(stream: Option<StreamRef>) -> Self {
-        Self { id: MAIN.into(), stream, follows: None }
+        Self { id: MAIN.into(), stream, follows: None, restream: false }
     }
 
     fn follows(&self) -> &str {
@@ -130,6 +160,17 @@ pub enum Reason {
     ConnectionLost,
 }
 
+/// What a host passes on to one follower.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Upload {
+    /// Counts the followers in the order they joined, from 1.
+    pub follower: u32,
+    pub views: Vec<String>,
+    /// Bytes per second over the last second.
+    pub rate: u64,
+}
+
 /// What the page shows of the session.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,9 +180,20 @@ pub struct Status {
     /// The host's code to share, while it lets followers in.
     pub code: Option<String>,
     pub followers: usize,
+    /// A host: the followers it passes views on to.
+    pub uploads: Vec<Upload>,
     /// A follower: what the host shows, to open the same.
     pub host: Option<Shown>,
+    /// A follower: the host's views it passes on to this one.
+    pub restreamed: Vec<String>,
     pub reason: Option<Reason>,
+}
+
+impl Status {
+    #[must_use]
+    pub fn new(role: Role, state: State) -> Self {
+        Self { role, state, code: None, followers: 0, uploads: Vec::new(), host: None, restreamed: Vec::new(), reason: None }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -203,6 +255,14 @@ struct Shared {
     renew: Notify,
     status: Mutex<Status>,
     on_status: OnStatus,
+    /// A host: what it passes on, None while it passes nothing on.
+    pool: Mutex<Option<Arc<dyn Pool>>>,
+    /// A host: the followers that joined so far.
+    joined: AtomicU32,
+    /// A follower: the host's views it cannot open.
+    missing: watch::Sender<Vec<String>>,
+    /// A follower: where the chunks of the views passed on to it go.
+    sink: Mutex<Option<Arc<dyn Sink>>>,
 }
 
 impl Shared {
@@ -213,9 +273,21 @@ impl Shared {
             desynced: watch::Sender::new(false),
             stop: watch::Sender::new(false),
             renew: Notify::new(),
-            status: Mutex::new(Status { role, state, code: None, followers: 0, host: None, reason: None }),
+            status: Mutex::new(Status::new(role, state)),
             on_status,
+            pool: Mutex::new(None),
+            joined: AtomicU32::new(0),
+            missing: watch::Sender::new(Vec::new()),
+            sink: Mutex::new(None),
         })
+    }
+
+    fn pool(&self) -> Option<Arc<dyn Pool>> {
+        self.pool.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn sink(&self) -> Option<Arc<dyn Sink>> {
+        self.sink.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     fn now(&self) -> i64 {
@@ -337,6 +409,26 @@ impl Session {
         self.shared.desynced.send_replace(desynced);
     }
 
+    /// A host passes on what `pool` keeps to the followers that cannot open a view; None passes nothing on.
+    pub fn share(&self, pool: Option<Arc<dyn Pool>>) {
+        *self.shared.pool.lock().unwrap_or_else(PoisonError::into_inner) = pool;
+    }
+
+    /// A follower: the host's views it cannot open itself, which the host may pass on.
+    pub fn missing(&self, mut views: Vec<String>) {
+        views.truncate(MISSING_MAX);
+        self.shared.missing.send_if_modified(|missing| {
+            let changed = *missing != views;
+            *missing = views;
+            changed
+        });
+    }
+
+    /// A follower: where the chunks of the views the host passes on go.
+    pub fn restream_into(&self, sink: Arc<dyn Sink>) {
+        *self.shared.sink.lock().unwrap_or_else(PoisonError::into_inner) = Some(sink);
+    }
+
     /// A host whose code was guessed at: a new code, the followers kept.
     pub fn renew_code(&self) {
         self.shared.renew.notify_one();
@@ -406,32 +498,114 @@ fn host_state(shared: &Shared, side: &LocalSide) -> HostState {
     HostState { views, main: side.main.clone(), grid: side.grid.clone(), at: now }
 }
 
+/// What a host passes on to one follower.
+#[derive(Default)]
+struct Passing {
+    missing: Vec<String>,
+    offered: Vec<String>,
+    /// The chunks last announced, by view.
+    had: HashMap<String, Vec<Chunk>>,
+}
+
+impl Passing {
+    /// What changed since the last look: the views passed on, then the chunks kept of each.
+    fn look(&mut self, pool: Option<&dyn Pool>) -> Vec<Message> {
+        let kept: Vec<(String, Vec<Chunk>)> = self.missing.iter().filter_map(|view| Some((view.clone(), pool?.chunks(view)?))).collect();
+        let offered: Vec<String> = kept.iter().map(|(view, _)| view.clone()).collect();
+        let mut out = Vec::new();
+        if offered != self.offered {
+            self.offered.clone_from(&offered);
+            out.push(Message::Restream { views: offered });
+        }
+        self.had.retain(|view, _| self.offered.contains(view));
+        for (view, mut chunks) in kept {
+            chunks.drain(..chunks.len().saturating_sub(HAVE_MAX));
+            if self.had.get(&view) != Some(&chunks) {
+                self.had.insert(view.clone(), chunks.clone());
+                out.push(Message::Have { view, chunks });
+            }
+        }
+        out
+    }
+}
+
+/// One chunk to a follower, on a stream of its own.
+async fn upload(channel: Arc<Channel>, view: String, id: i64, body: Vec<u8>, uploaded: Arc<AtomicU64>) {
+    let written = async {
+        let mut stream = channel.open_stream().await.map_err(std::io::Error::other)?;
+        write_chunk(&mut stream, &view, id, &body).await
+    }
+    .await;
+    match written {
+        Ok(()) => {
+            uploaded.fetch_add(u64::try_from(body.len()).unwrap_or(u64::MAX), Ordering::Relaxed);
+        }
+        Err(e) => log::info!("sync: chunk {id} of {view} not sent: {e}"),
+    }
+}
+
+fn report_upload(shared: &Shared, follower: u32, views: &[String], rate: u64) {
+    shared.update(|s| {
+        s.uploads.retain(|u| u.follower != follower);
+        if !views.is_empty() || rate > 0 {
+            s.uploads.push(Upload { follower, views: views.to_vec(), rate });
+            s.uploads.sort_by_key(|u| u.follower);
+        }
+    });
+}
+
 async fn serve(shared: Arc<Shared>, channel: Channel) {
+    let follower = shared.joined.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
     shared.update(|s| s.followers += 1);
+    let channel = Arc::new(channel);
     let mut local = shared.local.subscribe();
     let mut tick = interval(STATE_EVERY);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut sent = None;
-    let closing = loop {
+    let mut passing = Passing::default();
+    let mut uploads = JoinSet::new();
+    let mut queued: VecDeque<(String, i64)> = VecDeque::new();
+    let uploaded = Arc::new(AtomicU64::new(0));
+    let mut counted = (0u64, Instant::now());
+    let closing = 'serving: loop {
+        let (mut look, mut ticked) = (false, false);
         let state = tokio::select! {
-            _ = tick.tick() => Some(local.borrow_and_update().changes),
+            _ = tick.tick() => {
+                (look, ticked) = (true, true);
+                Some(local.borrow_and_update().changes)
+            }
             Ok(()) = local.changed() => {
                 let changes = local.borrow_and_update().changes;
                 (sent != Some(changes)).then_some(changes)
             }
             received = channel.receive() => match received {
                 Ok(Some(bytes)) => {
-                    if let Some(Message::Ping { id, sent }) = Message::decode(&bytes) {
-                        let pong = Message::Pong { id, sent, host: shared.now() };
-                        if channel.send(&pong.encode()).await.is_err() {
-                            break false;
+                    match Message::decode(&bytes) {
+                        Some(Message::Ping { id, sent }) => {
+                            let pong = Message::Pong { id, sent, host: shared.now() };
+                            if channel.send(&pong.encode()).await.is_err() {
+                                break false;
+                            }
                         }
+                        Some(Message::Missing { mut views }) => {
+                            views.truncate(MISSING_MAX);
+                            passing.missing = views;
+                            look = true;
+                        }
+                        Some(Message::Want { view, chunk }) if passing.offered.contains(&view) => {
+                            if queued.len() == QUEUED_MAX {
+                                queued.pop_front();
+                            }
+                            queued.push_back((view, chunk));
+                        }
+                        _ => {}
                     }
                     None
                 }
                 Ok(None) => break true,
                 Err(_) => break false,
             },
+            Some(_) = uploads.join_next(), if !uploads.is_empty() => None,
             () = shared.stopped() => break true,
         };
         if let Some(changes) = state {
@@ -441,12 +615,119 @@ async fn serve(shared: Arc<Shared>, channel: Channel) {
             }
             sent = Some(changes);
         }
+        while uploads.len() < UPLOADS_MAX
+            && let Some((view, chunk)) = queued.pop_front()
+        {
+            if let Some(body) = passing.offered.contains(&view).then(|| shared.pool()).flatten().and_then(|p| p.chunk(&view, chunk)) {
+                uploads.spawn(upload(channel.clone(), view, chunk, body, uploaded.clone()));
+            }
+        }
+        if look {
+            for message in passing.look(shared.pool().as_deref()) {
+                if channel.send(&message.encode()).await.is_err() {
+                    break 'serving false;
+                }
+            }
+        }
+        if ticked {
+            let total = uploaded.load(Ordering::Relaxed);
+            let elapsed = u64::try_from(counted.1.elapsed().as_millis()).unwrap_or(u64::MAX).max(1);
+            let rate = total.saturating_sub(counted.0).saturating_mul(1000) / elapsed;
+            counted = (total, Instant::now());
+            report_upload(&shared, follower, &passing.offered, rate);
+        }
     };
+    uploads.shutdown().await;
+    report_upload(&shared, follower, &[], 0);
     shared.update(|s| s.followers -= 1);
-    if closing {
-        channel.close().await;
-    } else {
-        channel.abort().await;
+    if let Ok(channel) = Arc::try_unwrap(channel) {
+        if closing {
+            channel.close().await;
+        } else {
+            channel.abort().await;
+        }
+    }
+}
+
+/// The host's views passed on to a follower.
+#[derive(Default)]
+struct Restreamed {
+    views: Vec<String>,
+    /// The host's stream of each: another stream starts the view over.
+    streams: HashMap<String, Option<StreamRef>>,
+    /// The chunks the host keeps of each, by id.
+    held: HashMap<String, BTreeMap<i64, Chunk>>,
+    /// The chunks asked for, by view.
+    asked: HashMap<String, BTreeSet<i64>>,
+}
+
+fn stream_of(host: Option<&HostState>, view: &str) -> Option<StreamRef> {
+    host?.view(view)?.stream.clone()
+}
+
+impl Restreamed {
+    /// The views passed on now: the others end.
+    fn offered(&mut self, views: Vec<String>, host: Option<&HostState>, sink: Option<&dyn Sink>) {
+        for gone in self.views.iter().filter(|v| !views.contains(v)) {
+            if let Some(sink) = sink {
+                sink.ended(gone);
+            }
+        }
+        self.views = views;
+        let views = &self.views;
+        self.streams.retain(|v, _| views.contains(v));
+        self.held.retain(|v, _| views.contains(v));
+        self.asked.retain(|v, _| views.contains(v));
+        if host.is_some() {
+            for view in views {
+                self.streams.entry(view.clone()).or_insert_with(|| stream_of(host, view));
+            }
+        }
+    }
+
+    /// The host's state: a view passed on that plays another stream than before starts over.
+    fn host(&mut self, host: &HostState, sink: Option<&dyn Sink>) {
+        for view in &self.views {
+            let now = stream_of(Some(host), view);
+            if self.streams.insert(view.clone(), now.clone()).is_some_and(|before| before != now) {
+                self.held.remove(view);
+                self.asked.remove(view);
+                if let Some(sink) = sink {
+                    sink.ended(view);
+                }
+            }
+        }
+    }
+
+    /// What the host keeps of `view`: the chunks to ask for, oldest first.
+    fn have(&mut self, view: &str, chunks: &[Chunk]) -> Vec<i64> {
+        if !self.views.iter().any(|v| v == view) {
+            return Vec::new();
+        }
+        let (Some(oldest), Some(newest)) = (chunks.iter().map(|c| c.id).min(), chunks.iter().map(|c| c.id).max()) else { return Vec::new() };
+        let asked = self.asked.entry(view.to_owned()).or_default();
+        asked.retain(|&id| id >= oldest);
+        let from = asked.first().copied().unwrap_or(newest.saturating_sub(RESTREAM_FROM));
+        let mut ids: Vec<i64> = chunks.iter().map(|c| c.id).filter(|id| *id >= from && !asked.contains(id)).collect();
+        ids.sort_unstable();
+        ids.truncate(WANTS_MAX);
+        asked.extend(&ids);
+        let held = self.held.entry(view.to_owned()).or_default();
+        held.extend(chunks.iter().map(|c| (c.id, *c)));
+        held.retain(|&id, _| id >= oldest);
+        ids
+    }
+
+    /// A chunk's body: to the sink, when its view is still passed on.
+    fn arrived(&self, framed: Framed, sink: Option<&dyn Sink>) {
+        let Some(chunk) = self.held.get(&framed.view).and_then(|held| held.get(&framed.id)) else { return };
+        if let Some(sink) = sink {
+            sink.chunk(&framed.view, *chunk, framed.body);
+        }
+    }
+
+    fn end(&mut self, sink: Option<&dyn Sink>) {
+        self.offered(Vec::new(), None, sink);
     }
 }
 
@@ -456,6 +737,7 @@ struct Following<P> {
     controllers: HashMap<String, Follower>,
     clock: ClockSync,
     host: Option<HostState>,
+    restream: Restreamed,
 }
 
 impl<P: Player> Following<P> {
@@ -484,6 +766,15 @@ impl<P: Player> Following<P> {
         }
     }
 
+    /// Whether `local` shows the host's view `theirs`: the same stream, or the host passes it on.
+    fn shows(&self, local: &LocalView, theirs: &View) -> bool {
+        if local.restream {
+            self.restream.views.contains(&theirs.id)
+        } else {
+            local.stream.is_some() && theirs.stream == local.stream
+        }
+    }
+
     /// One look at both sides: moves the players, says where they are.
     fn step(&mut self, shared: &Shared) {
         let now = shared.now();
@@ -492,8 +783,8 @@ impl<P: Player> Following<P> {
         let host_now = self.clock.host_now(now);
         let mut targets = Vec::new();
         if let (false, Some(host), Some(host_now)) = (desynced, self.host.as_ref(), host_now) {
-            for view in side.views.iter().filter(|v| v.stream.is_some()) {
-                if let Some(theirs) = host.view(view.follows()).filter(|h| h.stream == view.stream) {
+            for view in &side.views {
+                if let Some(theirs) = host.view(view.follows()).filter(|h| self.shows(view, h)) {
                     targets.push((view.id.clone(), host.position_at(theirs, host_now), theirs.paused, side.playing(&view.id)));
                 }
             }
@@ -516,53 +807,100 @@ impl<P: Player> Following<P> {
             State::Following
         };
         let shown = self.host.as_ref().map(Shown::of);
+        let restreamed = self.restream.views.clone();
         shared.update(|s| {
             s.state = state;
             s.host = shown;
+            s.restreamed = restreamed;
         });
     }
 }
 
 async fn follow(shared: Arc<Shared>, channel: Channel, player: impl Player) {
-    let mut following = Following { player, controllers: HashMap::new(), clock: ClockSync::default(), host: None };
+    let mut following = Following { player, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default() };
     let mut local = shared.local.subscribe();
     let mut desynced = shared.desynced.subscribe();
+    let mut missing = shared.missing.subscribe();
+    missing.mark_changed();
     let mut ping = interval(PING_EVERY);
     ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut id = 0u32;
-    let reason = loop {
-        tokio::select! {
-            _ = ping.tick() => {
-                id = id.wrapping_add(1);
-                if channel.send(&Message::Ping { id, sent: shared.now() }.encode()).await.is_err() {
-                    break Some(Reason::ConnectionLost);
+    let mut readers: JoinSet<std::io::Result<Framed>> = JoinSet::new();
+    let reason = {
+        let accepting = channel.accept_stream();
+        tokio::pin!(accepting);
+        let mut streams_open = true;
+        'following: loop {
+            tokio::select! {
+                _ = ping.tick() => {
+                    id = id.wrapping_add(1);
+                    if channel.send(&Message::Ping { id, sent: shared.now() }.encode()).await.is_err() {
+                        break Some(Reason::ConnectionLost);
+                    }
                 }
-            }
-            received = channel.receive() => match received {
-                Ok(Some(bytes)) => match Message::decode(&bytes) {
-                    Some(Message::State(state)) => {
-                        if !state.plausible(following.clock.host_now(shared.now()), wall_ms()) {
-                            log::info!("sync: an implausible state from the host is dropped");
+                Ok(()) = missing.changed() => {
+                    let views = missing.borrow_and_update().clone();
+                    if channel.send(&Message::Missing { views }.encode()).await.is_err() {
+                        break Some(Reason::ConnectionLost);
+                    }
+                }
+                received = channel.receive() => match received {
+                    Ok(Some(bytes)) => match Message::decode(&bytes) {
+                        Some(Message::State(state)) => {
+                            if !state.plausible(following.clock.host_now(shared.now()), wall_ms()) {
+                                log::info!("sync: an implausible state from the host is dropped");
+                                continue;
+                            }
+                            following.restream.host(&state, shared.sink().as_deref());
+                            following.host = Some(state);
+                        }
+                        Some(Message::Pong { sent, host, .. }) => following.clock.record(sent, host, shared.now()),
+                        Some(Message::Restream { views }) => following.restream.offered(views, following.host.as_ref(), shared.sink().as_deref()),
+                        Some(Message::Have { view, chunks }) => {
+                            for chunk in following.restream.have(&view, &chunks) {
+                                if channel.send(&Message::Want { view: view.clone(), chunk }.encode()).await.is_err() {
+                                    break 'following Some(Reason::ConnectionLost);
+                                }
+                            }
                             continue;
                         }
-                        following.host = Some(state);
-                    }
-                    Some(Message::Pong { sent, host, .. }) => following.clock.record(sent, host, shared.now()),
-                    _ => continue,
+                        _ => continue,
+                    },
+                    Ok(None) => break Some(Reason::HostLeft),
+                    Err(_) => break Some(Reason::ConnectionLost),
                 },
-                Ok(None) => break Some(Reason::HostLeft),
-                Err(_) => break Some(Reason::ConnectionLost),
-            },
-            Ok(()) = local.changed() => {}
-            Ok(()) = desynced.changed() => {}
-            () = shared.stopped() => break None,
+                accepted = &mut accepting, if streams_open => {
+                    match accepted {
+                        Ok(Some(mut stream)) => {
+                            readers.spawn(async move { read_chunk(&mut stream).await });
+                            accepting.set(channel.accept_stream());
+                        }
+                        Ok(None) | Err(_) => streams_open = false,
+                    }
+                    continue;
+                }
+                Some(read) = readers.join_next(), if !readers.is_empty() => {
+                    match read {
+                        Ok(Ok(framed)) => following.restream.arrived(framed, shared.sink().as_deref()),
+                        Ok(Err(e)) => log::info!("sync: a chunk from the host was dropped: {e}"),
+                        Err(_) => {}
+                    }
+                    continue;
+                }
+                Ok(()) = local.changed() => {}
+                Ok(()) = desynced.changed() => {}
+                () = shared.stopped() => break None,
+            }
+            following.step(&shared);
         }
-        following.step(&shared);
     };
+    readers.shutdown().await;
     following.release(&[]);
+    following.restream.end(shared.sink().as_deref());
     shared.update(|s| {
         s.state = State::Ended;
         s.reason = reason;
+        s.restreamed = Vec::new();
     });
     if reason.is_none() {
         channel.close().await;

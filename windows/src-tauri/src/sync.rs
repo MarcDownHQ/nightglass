@@ -219,7 +219,7 @@ mod tests {
         let said = Arc::new(Mutex::new(Vec::new()));
         let heard = said.clone();
         let emit = sync.emitter(move |s: &Status| heard.lock().unwrap().push(s.state));
-        let status = Status { role: Role::Host, state: SyncState::Hosting, code: None, followers: 0, host: None, reason: None };
+        let status = Status::new(Role::Host, SyncState::Hosting);
         emit(&status);
         sync.stop();
         emit(&Status { state: SyncState::Ended, ..status.clone() });

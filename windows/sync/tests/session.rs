@@ -253,7 +253,7 @@ async fn a_multi_view_follower_keeps_each_tile_to_the_host_s() {
     let server = MailboxServer::start().await;
     let host = Arc::new(Session::host(local(&server), |_| {}));
     let grid = Some(Grid { count: 2, arrangement: "equal".into() });
-    let view = |i, stream| LocalView { id: tile(i), stream, follows: None };
+    let view = |i, stream| LocalView { id: tile(i), stream, follows: None, restream: false };
     let (tf1, fr2) = (channel(), stream("fr2", "France 2"));
     host.views(vec![view(1, fr2.clone()), view(0, tf1.clone())], Some(tile(0)), grid.clone());
     let host_tiles = [Fake::at(0), Fake::at(20_000)];
@@ -291,12 +291,12 @@ async fn a_multi_view_follower_keeps_each_tile_to_the_host_s() {
 async fn a_single_player_follows_the_host_s_tile_with_the_sound() {
     let server = MailboxServer::start().await;
     let host = Arc::new(Session::host(local(&server), |_| {}));
-    let view = |i, stream| LocalView { id: tile(i), stream, follows: None };
+    let view = |i, stream| LocalView { id: tile(i), stream, follows: None, restream: false };
     host.views(vec![view(0, stream("fr2", "France 2")), view(1, channel())], Some(tile(1)), Some(Grid { count: 2, arrangement: "equal".into() }));
     let host_tiles = [Fake::at(-30_000), Fake::at(0)];
     let fake = Fake::at(-6_000);
     let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), |_| {}).await.unwrap());
-    follower.views(vec![LocalView { id: MAIN.into(), stream: channel(), follows: Some(tile(1)) }], Some(MAIN.into()), None);
+    follower.views(vec![LocalView { id: MAIN.into(), stream: channel(), follows: Some(tile(1)), restream: false }], Some(MAIN.into()), None);
     report_views(vec![
         (host.clone(), tile(0), host_tiles[0].clone()),
         (host.clone(), tile(1), host_tiles[1].clone()),
