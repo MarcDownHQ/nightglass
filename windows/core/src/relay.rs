@@ -11,13 +11,13 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http_body_util::combinators::UnsyncBoxBody;
-use http_body_util::{BodyExt, Full, Limited, StreamBody};
+use http_body_util::{BodyExt, Full, StreamBody};
 use hyper::body::Frame;
 use hyper::header::{HeaderValue, CONTENT_LENGTH, CONTENT_TYPE, RANGE};
 use hyper::{Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
-use tokio::sync::{Notify, OnceCell};
+use tokio::sync::OnceCell;
 use url::Url;
 use uuid::Uuid;
 
@@ -28,6 +28,7 @@ pub mod decoded;
 mod hls;
 mod matroska;
 mod pool;
+mod repair;
 mod pull;
 mod pull_hls;
 mod protected;
@@ -35,6 +36,7 @@ mod restream;
 
 pub use pool::{Held, Pool, Sharing, poolable};
 pub use protected::widevine_helper;
+pub use repair::Repair;
 pub use restream::Restream;
 
 /// A session nobody asked anything of for this long is forgotten.
@@ -45,11 +47,6 @@ const PROTECTED_IDLE: Duration = Duration::from_secs(120);
 /// A shared view nobody fetched from for this long is no longer played: the next sweep empties its pool.
 const POOL_IDLE: Duration = Duration::from_secs(60);
 const SWEEP_EVERY: Duration = if cfg!(test) { Duration::from_millis(50) } else { POOL_IDLE };
-
-/// A shared view's segment that failed is fetched again after this long, while the group is asked for it.
-const REFETCH_AFTER: Duration = Duration::from_millis(500);
-/// A shared view's segment that neither its server nor the group sent within this long is a failure for the player.
-const REPAIR_FOR: Duration = Duration::from_secs(30);
 
 /// Passed on from the upstream answer when the body is passed on as is.
 const PASSED_ON: [&str; 5] = ["content-type", "content-length", "content-range", "accept-ranges", "cache-control"];
@@ -71,10 +68,13 @@ struct Inner {
     repair: Mutex<Option<Arc<dyn Repair>>>,
 }
 
-/// The people watching together, as a relay asks them for a segment of a shared view it could not fetch in time.
-pub trait Repair: Send + Sync + 'static {
-    /// Asks for `held` of the stream `pool` keeps: whoever sends it back keeps it in `pool`.
-    fn want(&self, pool: &Arc<Pool>, held: Held);
+/// One segment or playlist a player asked a relayed session for, and where it comes from.
+pub(super) struct Fetch<'a> {
+    pub(super) upstream: Url,
+    pub(super) port: u16,
+    pub(super) token: &'a str,
+    /// The segment's program date-time, to set the clock with.
+    pub(super) date: Option<i64>,
 }
 
 /// What the relay serves under one token.
@@ -291,11 +291,12 @@ impl RelayServer {
         *lock(&session.used) = Instant::now();
         let date = lock(&session.dates).get(&number).copied().filter(|_| from_start(range.as_deref()) && lock(&session.clock).0.get().is_none());
         let kept = session.pooling.as_ref().filter(|_| range.is_none() && self.0.keeping.load(Ordering::SeqCst)).and_then(|p| Some((p.pool.clone(), p.held(number)?)));
+        let fetch = Fetch { upstream, port, token, date };
         let repair = lock(&self.0.repair).clone();
         if let (Some(kept), Some(repair)) = (&kept, repair) {
-            return self.repaired(&session, upstream, port, token, date, kept.clone(), repair).await;
+            return repair::repaired(&self.0.http, &session, &fetch, kept.clone(), repair).await;
         }
-        match session.relay_one(&self.0.http, upstream, range, port, token, date).await {
+        match session.relay_one(&self.0.http, &fetch, range).await {
             Ok(response) => match kept {
                 Some((pool, held)) if response.status() == StatusCode::OK => keep(response, pool, held),
                 _ => response,
@@ -308,66 +309,10 @@ impl RelayServer {
     }
 }
 
-impl RelayServer {
-    /// A shared view's segment while people watch together, fetched whole: fetched again after a failure, and asked
-    /// of the group once a fetch failed or would come too late for the player. The first whole body is served.
-    #[expect(clippy::too_many_arguments, reason = "what answer read of the request, passed on")]
-    async fn repaired(&self, session: &Session, upstream: Url, port: u16, token: &str, date: Option<i64>, (pool, held): (Arc<Pool>, Held), repair: Arc<dyn Repair>) -> Response<Body> {
-        let failed = Notify::new();
-        let fetched = async {
-            loop {
-                match session.whole(&self.0.http, &upstream, port, token, date).await {
-                    Ok(fetched) => break fetched,
-                    Err(e) => {
-                        log::info!("relay: {e}: asked of the group, and again");
-                        failed.notify_one();
-                        tokio::time::sleep(REFETCH_AFTER).await;
-                    }
-                }
-            }
-        };
-        let group = async {
-            tokio::select! {
-                () = tokio::time::sleep(pool.patience(held)) => {}
-                () = failed.notified() => {}
-            }
-            repair.want(&pool, held);
-            pool.wait(held.id).await
-        };
-        let (content_type, body) = tokio::select! {
-            (content_type, body) = fetched => {
-                pool.keep(held, body.clone());
-                (content_type, body)
-            }
-            body = group => {
-                session.set_clock(date, &body);
-                (None, body)
-            }
-            () = tokio::time::sleep(REPAIR_FOR) => return status(StatusCode::BAD_GATEWAY),
-        };
-        let mut response = Response::new(Full::new(body).map_err(|e| match e {}).boxed_unsync());
-        if let Some(content_type) = content_type {
-            response.headers_mut().insert(CONTENT_TYPE, content_type);
-        }
-        response
-    }
-}
-
 impl Session {
-    /// A segment whole, with its type: a refusal, or a body past `pool::SEGMENT_MAX`, is an error.
-    async fn whole(&self, http: &Http, upstream: &Url, port: u16, token: &str, date: Option<i64>) -> Result<(Option<HeaderValue>, Bytes)> {
-        let response = self.relay_one(http, upstream.clone(), None, port, token, date).await?;
-        if response.status() != StatusCode::OK {
-            return Err(IptvError::Network(format!("{upstream}: {}", response.status())));
-        }
-        let content_type = response.headers().get(CONTENT_TYPE).cloned();
-        let body = Limited::new(response.into_body(), pool::SEGMENT_MAX).collect().await.map_err(|e| IptvError::Network(format!("{upstream}: {e}")))?;
-        Ok((content_type, body.to_bytes()))
-    }
-
-    /// `date`: the segment's program date-time, to set the clock with.
-    async fn relay_one(&self, http: &Http, upstream: Url, range: Option<String>, port: u16, token: &str, date: Option<i64>) -> Result<Response<Body>> {
-        let mut answer = self.open_upstream(http, &upstream, range.filter(|_| !self.relay.filter)).await?;
+    async fn relay_one(&self, http: &Http, fetch: &Fetch<'_>, range: Option<String>) -> Result<Response<Body>> {
+        let &Fetch { ref upstream, port, token, date } = fetch;
+        let mut answer = self.open_upstream(http, upstream, range.filter(|_| !self.relay.filter)).await?;
         let content_type = answer.header("content-type").map(str::to_string);
         if !(200..300).contains(&answer.status) {
             return Ok(passed_on(answer, None));
@@ -686,14 +631,14 @@ mod tests {
     }
 
     /// The relay stops with the last of its handles: keep the first one.
-    async fn open(server: &MockServer, path: &str, relay: Relay) -> (RelayServer, Url) {
+    pub(super) async fn open(server: &MockServer, path: &str, relay: Relay) -> (RelayServer, Url) {
         let relay_server = RelayServer::new(Http::new());
         let playback = Playback { url: Url::parse(&format!("{}{path}", server.uri())).unwrap(), headers: [("X-Key".into(), "k".into())].into(), relay: Some(relay), tracks: Vec::new(), chapters: Vec::new(), drm: None };
         let local = relay_server.open(provider(), Config::new(), playback, None).await.unwrap();
         (relay_server, local)
     }
 
-    async fn get(url: &str, range: Option<&str>) -> (u16, Option<String>, String) {
+    pub(super) async fn get(url: &str, range: Option<&str>) -> (u16, Option<String>, String) {
         let mut request = reqwest::Client::new().get(url);
         if let Some(range) = range {
             request = request.header("Range", range);
@@ -703,7 +648,7 @@ mod tests {
         (r.status().as_u16(), ct, r.text().await.unwrap())
     }
 
-    fn addresses(playlist: &str) -> Vec<String> {
+    pub(super) fn addresses(playlist: &str) -> Vec<String> {
         playlist.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).map(str::to_string).collect()
     }
 
@@ -829,7 +774,7 @@ mod tests {
     }
 
     /// The start of an MPEG-TS segment: a PAT, then a video PES stamped `pts` (90 kHz) behind an adaptation field.
-    fn transport_stream(pts: u64) -> Vec<u8> {
+    pub(super) fn transport_stream(pts: u64) -> Vec<u8> {
         let mut pat = vec![0x47, 0x40, 0x00, 0x10, 0x00, 0x00, 0xb0, 0x0d];
         pat.resize(188, 0xff);
         let stamp = [0x21 | ((pts >> 29) & 0x0e) as u8, (pts >> 22) as u8, 0x01 | ((pts >> 14) & 0xfe) as u8, (pts >> 7) as u8, 0x01 | ((pts << 1) & 0xfe) as u8];
@@ -950,12 +895,12 @@ mod tests {
         assert_eq!(urls.number(&url(0)), KEPT + 1, "a forgotten address gets a new number");
     }
 
-    async fn bytes(url: &str) -> (u16, Vec<u8>) {
+    pub(super) async fn bytes(url: &str) -> (u16, Vec<u8>) {
         let r = reqwest::get(url).await.unwrap();
         (r.status().as_u16(), r.bytes().await.unwrap().to_vec())
     }
 
-    async fn open_shared(server: &MockServer, path: &str) -> (RelayServer, Url) {
+    pub(super) async fn open_shared(server: &MockServer, path: &str) -> (RelayServer, Url) {
         let relay_server = RelayServer::new(Http::new());
         relay_server.keep_pools(true);
         let playback = Playback { relay: Some(Relay::default()), ..Url::parse(&format!("{}{path}", server.uri())).unwrap().into() };
@@ -963,7 +908,7 @@ mod tests {
         (relay_server, shared.url)
     }
 
-    const DATED: &str = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-PROGRAM-DATE-TIME:2026-12-08T20:00:00.000Z\n#EXTINF:5.005,\na.ts\n#EXTINF:5.005,\nb.ts\n";
+    pub(super) const DATED: &str = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-PROGRAM-DATE-TIME:2026-12-08T20:00:00.000Z\n#EXTINF:5.005,\na.ts\n#EXTINF:5.005,\nb.ts\n";
 
     #[tokio::test]
     async fn a_shared_view_keeps_the_segments_the_player_fetched_by_their_date() {
@@ -1087,83 +1032,5 @@ mod tests {
         };
         tokio::time::timeout(Duration::from_secs(5), swept).await.expect("swept without another session opening");
         assert!(relay.pool(local.as_str()).is_some(), "the view itself is still served");
-    }
-
-    /// The people watching together: each want counted, answered with `answer` into the pool when there is one.
-    #[derive(Default)]
-    struct Group {
-        answer: Option<Vec<u8>>,
-        wants: Mutex<Vec<Held>>,
-    }
-
-    impl Repair for Group {
-        fn want(&self, pool: &Arc<Pool>, held: Held) {
-            lock(&self.wants).push(held);
-            if let Some(answer) = &self.answer {
-                pool.keep(held, Bytes::from(answer.clone()));
-            }
-        }
-    }
-
-    /// A shared view of `DATED` whose second segment `b.ts` the mock answers, the group `group`.
-    async fn open_repaired(server: &MockServer, group: Arc<Group>) -> (RelayServer, Arc<Pool>, String) {
-        Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(server).await;
-        let (relay, local) = open_shared(server, "/live/index.m3u8").await;
-        relay.repair(Some(group));
-        let (_, _, playlist) = get(local.as_str(), None).await;
-        let pool = relay.pool(local.as_str()).unwrap();
-        (relay, pool, addresses(&playlist)[1].clone())
-    }
-
-    const B: Held = Held { id: 1_796_760_005_005, duration: 5_005 };
-
-    #[tokio::test]
-    async fn a_segment_its_server_fails_comes_back_from_the_group() {
-        let server = MockServer::start().await;
-        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(500)).mount(&server).await;
-        let group = Arc::new(Group { answer: Some(transport_stream(90_000)), ..Group::default() });
-        let (_relay, pool, segment) = open_repaired(&server, group.clone()).await;
-        assert_eq!(bytes(&segment).await, (200, transport_stream(90_000)));
-        assert_eq!(*lock(&group.wants), [B], "asked at once, the server having failed");
-        assert_eq!(pool.chunk(B.id).as_deref(), Some(&transport_stream(90_000)[..]));
-    }
-
-    #[tokio::test]
-    async fn a_segment_late_for_the_player_is_asked_of_the_group_and_the_first_answer_wins() {
-        let server = MockServer::start().await;
-        let slow = ResponseTemplate::new(200).set_body_raw(transport_stream(1), "video/mp2t").set_delay(Duration::from_secs(5));
-        Mock::given(path("/live/b.ts")).respond_with(slow).mount(&server).await;
-        let group = Arc::new(Group { answer: Some(transport_stream(90_000)), ..Group::default() });
-        let (_relay, pool, segment) = open_repaired(&server, group.clone()).await;
-        pool.playhead(B.id);
-        let started = Instant::now();
-        assert_eq!(bytes(&segment).await, (200, transport_stream(90_000)), "the group's");
-        assert!(started.elapsed() < Duration::from_secs(4), "not waiting for the server");
-        assert_eq!(lock(&group.wants).len(), 1);
-    }
-
-    #[tokio::test]
-    async fn a_segment_nobody_in_the_group_has_is_fetched_again_from_its_server() {
-        let server = MockServer::start().await;
-        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(503)).up_to_n_times(2).mount(&server).await;
-        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(transport_stream(90_000), "video/mp2t")).mount(&server).await;
-        let group = Arc::new(Group::default());
-        let (_relay, pool, segment) = open_repaired(&server, group.clone()).await;
-        assert_eq!(bytes(&segment).await, (200, transport_stream(90_000)));
-        assert_eq!(*lock(&group.wants), [B]);
-        assert_eq!(pool.chunks(), [B], "kept for the others");
-    }
-
-    #[tokio::test]
-    async fn a_stream_not_shared_is_never_asked_of_the_group() {
-        let server = MockServer::start().await;
-        Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(&server).await;
-        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(500)).mount(&server).await;
-        let (relay, local) = open(&server, "/live/index.m3u8", Relay::default()).await;
-        let group = Arc::new(Group { answer: Some(transport_stream(90_000)), ..Group::default() });
-        relay.repair(Some(group.clone()));
-        let (_, _, playlist) = get(local.as_str(), None).await;
-        assert_eq!(bytes(&addresses(&playlist)[1]).await.0, 500, "the server's answer, as it came");
-        assert!(lock(&group.wants).is_empty());
     }
 }
