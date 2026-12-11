@@ -81,11 +81,13 @@ pub(super) struct Hub {
     pending: HashMap<(String, i64), Pending>,
     /// The chunks sent each follower, while a member keeps them: each is sent once.
     served: HashMap<u32, HashSet<(String, i64)>>,
+    /// The chunks each follower lent, while it keeps them: it lends each once.
+    lent: HashMap<u32, HashSet<(String, i64)>>,
 }
 
 impl Hub {
     pub(super) fn new(own: Option<Arc<dyn Coop>>) -> Self {
-        Self { own, kept: HashMap::new(), prints: HashMap::new(), orders: HashMap::new(), pending: HashMap::new(), served: HashMap::new() }
+        Self { own, kept: HashMap::new(), prints: HashMap::new(), orders: HashMap::new(), pending: HashMap::new(), served: HashMap::new(), lent: HashMap::new() }
     }
 
     pub(super) fn joined(&mut self, follower: u32, orders: mpsc::Sender<Order>) {
@@ -97,6 +99,7 @@ impl Hub {
         self.prints.remove(&follower);
         self.orders.remove(&follower);
         self.served.remove(&follower);
+        self.lent.remove(&follower);
         for pending in self.pending.values_mut() {
             pending.followers.retain(|f| *f != follower);
         }
@@ -113,7 +116,10 @@ impl Hub {
             }
         } else if views.len() < VIEWS_MAX || views.contains_key(&view) {
             let newest = chunks.len().saturating_sub(HAVE_MAX);
-            views.insert(view, chunks[newest..].iter().map(|c| c.id).collect());
+            views.insert(view.clone(), chunks[newest..].iter().map(|c| c.id).collect());
+        }
+        if let Some(lent) = self.lent.get_mut(&follower) {
+            lent.retain(|(v, id)| v != &view || views.get(&view).is_some_and(|ids| ids.contains(id)));
         }
         if views.is_empty() {
             self.kept.remove(&follower);
@@ -198,9 +204,11 @@ impl Hub {
             if self.pending.len() >= PENDING_MAX {
                 return None;
             }
-            let asked = self.keepers(view, id, peer).into_iter().filter(|keeper| self.agree(peer, Peer::Follower(*keeper), view)).find(|keeper| {
-                self.orders.get(keeper).is_some_and(|orders| orders.try_send(Order::Ask { view: view.to_owned(), chunk: id }).is_ok())
-            });
+            let asked = self
+                .keepers(view, id, peer)
+                .into_iter()
+                .filter(|keeper| !self.lent.get(keeper).is_some_and(|lent| lent.contains(&key)) && self.agree(peer, Peer::Follower(*keeper), view))
+                .find(|keeper| self.orders.get(keeper).is_some_and(|orders| orders.try_send(Order::Ask { view: view.to_owned(), chunk: id }).is_ok()));
             self.pending.insert(key.clone(), Pending { keeper: asked?, followers: Vec::new(), host: None, since: now });
         }
         let keeper = self.pending.get(&key)?.keeper;
@@ -218,6 +226,7 @@ impl Hub {
             return;
         }
         let Some(pending) = self.pending.remove(&key) else { return };
+        self.lent.entry(keeper).or_default().insert(key.clone());
         for follower in pending.followers {
             if self.orders.get(&follower).is_some_and(|orders| orders.try_send(Order::Send { view: view.to_owned(), chunk: id, body: body.clone() }).is_ok()) {
                 self.served.entry(follower).or_default().insert(key.clone());
