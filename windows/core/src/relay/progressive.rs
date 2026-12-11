@@ -180,6 +180,7 @@ fn now_ms() -> i64 {
 mod tests {
     use std::io::{Read as _, Write as _};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use wiremock::matchers::path;
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -271,12 +272,21 @@ mod tests {
         group
     }
 
-    /// A live server that sends `ts` with no length announced, then stops, on every connection.
-    fn live_server(ts: Vec<u8>) -> Url {
+    /// A live server that sends what `sends` holds with no length announced, then stops, on every connection.
+    struct Live {
+        url: Url,
+        sends: Arc<Mutex<Vec<u8>>>,
+        connections: Arc<AtomicUsize>,
+    }
+
+    fn live_server(ts: Vec<u8>) -> Live {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
+        let (sends, connections) = (Arc::new(Mutex::new(ts)), Arc::new(AtomicUsize::new(0)));
+        let (sent, counted) = (sends.clone(), connections.clone());
         std::thread::spawn(move || {
             for mut connection in listener.incoming().flatten() {
+                counted.fetch_add(1, Ordering::SeqCst);
                 let mut request = Vec::new();
                 let mut buf = [0; 1024];
                 while !request.ends_with(b"\r\n\r\n") {
@@ -286,10 +296,11 @@ mod tests {
                     }
                 }
                 let _ = connection.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n");
+                let ts = lock(&sent).clone();
                 let _ = connection.write_all(&ts);
             }
         });
-        Url::parse(&format!("http://{address}/live.ts")).unwrap()
+        Live { url: Url::parse(&format!("http://{address}/live.ts")).unwrap(), sends, connections }
     }
 
     async fn shared(relay: &RelayServer, url: Url) -> Url {
@@ -310,7 +321,7 @@ mod tests {
         let (line, cut) = (chunks[1].0.id, found_in(&whole, &chunks[1].1));
         let sent = cut + 5_000 + 57;
         let relay = RelayServer::new(Http::new());
-        let local = shared(&relay, live_server(whole[..sent].to_vec())).await;
+        let local = shared(&relay, live_server(whole[..sent].to_vec()).url).await;
         let group = group(&relay, &local, chunks.clone());
         let mut response = reqwest::get(local.as_str()).await.unwrap();
         let rest = &chunks[1].1[2 * PACKET + sent - cut..];
@@ -326,6 +337,61 @@ mod tests {
         assert_eq!(wants[..2], [line, line + GRID_MS], "each chunk from the one the server stopped in");
     }
 
+    /// The bytes `response` sends, until there are at least `length`.
+    async fn read(response: &mut reqwest::Response, length: usize) -> Vec<u8> {
+        let mut got = Vec::new();
+        while got.len() < length {
+            got.extend_from_slice(&response.chunk().await.unwrap().expect("carried on"));
+        }
+        got
+    }
+
+    #[tokio::test]
+    async fn a_chunk_missing_is_asked_for_rather_than_skipped_for_one_kept_past_it() {
+        let whole = stream(PTS, 9);
+        let chunks = chunks_of(&whole);
+        let sent = found_in(&whole, &chunks[1].1) + 5_000 + 57;
+        let relay = RelayServer::new(Http::new());
+        let local = shared(&relay, live_server(whole[..sent].to_vec()).url).await;
+        let group = group(&relay, &local, chunks.clone());
+        let (later, body) = &chunks[3];
+        relay.pool(local.as_str()).unwrap().keep(*later, body.clone());
+        let mut response = reqwest::get(local.as_str()).await.unwrap();
+        let rest = chunks[1].1.len() - (2 * PACKET + sent - found_in(&whole, &chunks[1].1));
+        let got = read(&mut response, sent + rest + chunks[2].1.len() + chunks[3].1.len()).await;
+        drop(response);
+        let next = &got[sent + rest..];
+        assert_eq!(next[..chunks[2].1.len()], chunks[2].1[..], "the chunk missing, from the group");
+        assert_eq!(next[chunks[2].1.len()..], chunks[3].1[..], "then the one kept");
+        assert!(lock(&group.wants).iter().any(|held| held.id == chunks[2].0.id));
+    }
+
+    #[tokio::test]
+    async fn a_server_back_refills_the_pool_and_is_let_go_with_the_player() {
+        let whole = stream(PTS, 16);
+        let chunks = chunks_of(&whole);
+        let sent = found_in(&whole, &chunks[1].1) + 5_000 + 57;
+        let back = found_in(&whole, &chunks[2].1) + 100;
+        let relay = RelayServer::new(Http::new());
+        let live = live_server(whole[..sent].to_vec());
+        let local = shared(&relay, live.url.clone()).await;
+        group(&relay, &local, Vec::new());
+        let mut response = reqwest::get(local.as_str()).await.unwrap();
+        *lock(&live.sends) = whole[back..].to_vec();
+        let pad = PACKET - sent % PACKET;
+        let (_, first_back) = &chunks[3];
+        let got = read(&mut response, sent + pad + first_back.len()).await;
+        drop(response);
+        assert!(got[sent..sent + pad].iter().all(|&b| b == 0xff), "the torn packet made whole");
+        assert_eq!(got[sent + pad..sent + pad + first_back.len()], first_back[..], "then the first chunk the server sent back");
+        let pool = relay.pool(local.as_str()).unwrap();
+        assert!(chunks[3..].iter().all(|(held, body)| pool.chunk(held.id).as_ref() == Some(body)), "the pool refilled");
+        tokio::time::sleep(REOPEN_AFTER).await;
+        let opened = live.connections.load(Ordering::SeqCst);
+        tokio::time::sleep(REOPEN_AFTER * 3).await;
+        assert_eq!(live.connections.load(Ordering::SeqCst), opened, "not opened again once the player let go");
+    }
+
     #[tokio::test]
     async fn a_stream_of_a_known_length_or_watched_alone_ends_where_it_does() {
         let server = MockServer::start().await;
@@ -337,7 +403,7 @@ mod tests {
         assert!(lock(&group.wants).is_empty());
 
         let relay = RelayServer::new(Http::new());
-        let local = shared(&relay, live_server(ts.clone())).await;
+        let local = shared(&relay, live_server(ts.clone()).url).await;
         assert_eq!(bytes(local.as_str()).await, (200, ts), "nobody to carry on from");
     }
 }

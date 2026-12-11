@@ -233,7 +233,7 @@ impl Chunker {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{NOW_MS, VIDEO_PID, pat, pmt, stream};
+    use super::super::test_support::{AUDIO_PID, MAP, NOW_MS, SECOND_MAP, Shape, VIDEO_PID, pat, pmt, shaped, stream};
     use super::*;
 
     fn cut(ts: &[u8], piece: usize) -> Vec<(Held, Bytes)> {
@@ -302,5 +302,98 @@ mod tests {
     fn what_is_not_a_transport_stream_gives_nothing() {
         assert!(cut(&[0u8; 10_000], 333).is_empty());
         assert!(cut(b"#EXTM3U\n#EXTINF:5,\na.ts\n", 4).is_empty());
+    }
+
+    /// The chunks of `ts`, the same for a member that joined a third of the way in, between two packets.
+    fn agreed(ts: &[u8]) -> Vec<(Held, Bytes)> {
+        let early = cut(ts, 1_316);
+        let late = cut(&ts[ts.len() / 3 + 57..], 4_000);
+        assert!(!late.is_empty(), "the late member has chunks too");
+        assert!(late.iter().all(|chunk| early.contains(chunk)), "the same names and the same bytes");
+        early
+    }
+
+    fn ids(chunks: &[(Held, Bytes)]) -> Vec<i64> {
+        chunks.iter().map(|(held, _)| held.id).collect()
+    }
+
+    /// Packet `n` of `body`.
+    fn nth(body: &[u8], n: usize) -> &Packet {
+        body[n * PACKET..(n + 1) * PACKET].try_into().unwrap()
+    }
+
+    fn on_lines(ids: &[i64]) -> bool {
+        ids.windows(2).all(|w| w[1] - w[0] == GRID_MS)
+    }
+
+    type Check = Box<dyn Fn(&[(Held, Bytes)])>;
+
+    #[test]
+    fn members_cut_the_same_chunks_whatever_the_shape_of_the_stream() {
+        let plain = cut(&stream(1_000_000, 10), 188);
+        let filled = (pes_pts(nth(&plain[1].1, 2)).unwrap() - 1_000_000) / 3_600;
+        let (before, too_large, after) = (plain[0].0.id, plain[1].0.id, plain[2].0.id);
+        let cases: Vec<(&str, Shape, Check)> = vec![
+            (
+                "pictures reordered",
+                Shape { reordered: true, ..Shape::default() },
+                Box::new(|chunks| {
+                    let ids = ids(chunks);
+                    assert!(on_lines(&ids), "one chunk a line: {ids:?}");
+                    for (held, body) in chunks {
+                        let (_, dts) = pes_times(nth(body, 2)).unwrap();
+                        let decoded = on_clock(dts, NOW_MS).div_euclid(90);
+                        assert!(decoded >= held.id && decoded < held.id + 40, "{decoded} for {}", held.id);
+                    }
+                }),
+            ),
+            (
+                "no video",
+                Shape { video_type: 0x06, ..Shape::default() },
+                Box::new(|chunks| {
+                    assert!(on_lines(&ids(chunks)));
+                    assert!(chunks.iter().all(|(_, body)| pid(nth(body, 2)) == AUDIO_PID), "cut on the first stream");
+                }),
+            ),
+            (
+                "the video moved to another PID",
+                Shape { video_moves: Some((120, 0x103)), ..Shape::default() },
+                Box::new(|chunks| {
+                    assert!(on_lines(&ids(chunks)));
+                    assert_eq!(pid(nth(&chunks.last().unwrap().1, 2)), 0x103, "cut on the video where it went");
+                }),
+            ),
+            (
+                "a second program, its map late",
+                Shape { second_program: Some((100, 150)), ..Shape::default() },
+                Box::new(|chunks| {
+                    let ids = ids(chunks);
+                    assert_eq!(ids.windows(2).filter(|w| w[1] - w[0] == 2 * GRID_MS).count(), 1, "the line with no whole tables skipped: {ids:?}");
+                    let body = &chunks.last().unwrap().1;
+                    assert_eq!([0, 1, 2].map(|n| pid(nth(body, n))), [0, MAP, SECOND_MAP], "led by the new PAT and both maps");
+                }),
+            ),
+            (
+                "a chunk too large",
+                Shape { filler: Some((filled..filled + 50, 3_600)), ..Shape::default() },
+                Box::new(move |chunks| {
+                    let ids = ids(chunks);
+                    assert!(ids.contains(&before) && ids.contains(&after) && !ids.contains(&too_large), "{ids:?}");
+                }),
+            ),
+            (
+                "the clock stepping back",
+                Shape { steps_back: Some((100, 90_000 * 20)), ..Shape::default() },
+                Box::new(|chunks| {
+                    let ids = ids(chunks);
+                    let back = ids.windows(2).position(|w| w[1] < w[0]).expect("a step back");
+                    assert!(on_lines(&ids[..=back]) && on_lines(&ids[back + 1..]), "started over from there: {ids:?}");
+                }),
+            ),
+        ];
+        for (name, shape, check) in cases {
+            println!("{name}");
+            check(&agreed(&shaped(1_000_000, 10, &shape)));
+        }
     }
 }

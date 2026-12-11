@@ -264,6 +264,17 @@ mod tests {
     }
 
     #[test]
+    fn the_first_segment_kept_from_an_id_on() {
+        let pool = Pool::default();
+        assert_eq!(pool.first_from(0), None);
+        pool.keep(held(2_000), Bytes::from_static(b"a"));
+        pool.keep(held(6_000), Bytes::from_static(b"b"));
+        assert_eq!(pool.first_from(2_000), Some((held(2_000), Bytes::from_static(b"a"))));
+        assert_eq!(pool.first_from(2_001), Some((held(6_000), Bytes::from_static(b"b"))), "only a later one kept");
+        assert_eq!(pool.first_from(6_001), None);
+    }
+
+    #[test]
     fn a_pool_keeps_at_most_its_bytes_and_a_segment_kept_twice_counts_once() {
         let pool = Pool::default();
         let big = BYTES_MAX / 3 + 1;
