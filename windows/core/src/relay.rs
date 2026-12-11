@@ -27,6 +27,7 @@ mod dash;
 pub mod decoded;
 mod hls;
 mod matroska;
+mod mpegts;
 mod pool;
 mod repair;
 mod pull;
@@ -34,6 +35,7 @@ mod pull_hls;
 mod protected;
 mod restream;
 
+use mpegts::first_pts;
 pub use pool::{Held, Pool, Sharing, poolable};
 pub use protected::widevine_helper;
 pub use repair::Repair;
@@ -527,25 +529,6 @@ fn from_start(range: Option<&str>) -> bool {
 
 /// How far into a segment its first time stamp is looked for.
 const STAMP_WITHIN: usize = 16 * 1024;
-
-/// The time stamp of the first PES packet in the first bytes of an MPEG-TS segment, in microseconds.
-fn first_pts(ts: &[u8]) -> Option<i64> {
-    for packet in ts.as_chunks::<188>().0.iter().take_while(|p| p[0] == 0x47) {
-        if packet[1] & 0x40 == 0 {
-            continue;
-        }
-        let at = match (packet[3] >> 4) & 3 {
-            1 => 4,
-            3 => 5 + packet[4] as usize,
-            _ => continue,
-        };
-        let Some(pes) = packet.get(at..).filter(|p| p.len() >= 14 && p[..3] == [0, 0, 1] && p[7] & 0x80 != 0) else { continue };
-        let b = |i: usize| i64::from(pes[i]);
-        let pts = ((b(9) >> 1) & 7) << 30 | b(10) << 22 | (b(11) >> 1) << 15 | b(12) << 7 | b(13) >> 1;
-        return Some(pts * 100 / 9);
-    }
-    None
-}
 
 /// A playlist served under a name or a type that does not say so.
 fn starts_playlist(body: &[u8]) -> bool {
