@@ -17,8 +17,10 @@ use super::mpegts::{Chunker, GRID_MS, PACKET};
 use super::{Body, Fetch, Held, Pool, Repair, Session, is_playlist, lock};
 use crate::Http;
 
-/// The stream is opened again this long after its server stopped sending.
+/// The stream is opened again this long after its server stopped sending, twice as long after each try that brought
+/// nothing, up to `REOPEN_MAX`.
 const REOPEN_AFTER: Duration = Duration::from_millis(500);
+const REOPEN_MAX: Duration = Duration::from_secs(8);
 /// A chunk missing is waited for this long before the stream skips to one kept past it.
 const WANT_FOR: Duration = Duration::from_millis(GRID_MS as u64);
 /// A chunk neither the server nor the group sent within this long ends the stream for the player.
@@ -173,25 +175,36 @@ impl Progressive {
     }
 
     async fn reopen(self: Arc<Self>) {
+        let mut after = REOPEN_AFTER;
         loop {
-            tokio::time::sleep(REOPEN_AFTER).await;
+            tokio::time::sleep(after).await;
             let fetch = Fetch { upstream: self.upstream.clone(), port: self.port, token: &self.token, date: None };
-            match self.session.relay_one(&self.http, &fetch, None).await {
+            let brought = match self.session.relay_one(&self.http, &fetch, None).await {
                 Ok(response) if self.accepts(&response) => self.pump(response.into_body()).await,
-                Ok(response) => log::info!("relay: {}: {}", self.upstream, response.status()),
-                Err(e) => log::info!("relay: {e}"),
-            }
+                Ok(response) => {
+                    log::info!("relay: {}: {}", self.upstream, response.status());
+                    false
+                }
+                Err(e) => {
+                    log::info!("relay: {e}");
+                    false
+                }
+            };
+            after = if brought { REOPEN_AFTER } else { (after * 2).min(REOPEN_MAX) };
         }
     }
 
-    /// `body` cut into the pool as it comes, from where it starts.
-    async fn pump(&self, mut body: Body) {
+    /// `body` cut into the pool as it comes, from where it starts: whether it brought anything.
+    async fn pump(&self, mut body: Body) -> bool {
         let mut chunker = Chunker::default();
+        let mut brought = false;
         while let Some(Ok(frame)) = body.frame().await {
             if let Some(data) = frame.data_ref() {
+                brought |= !data.is_empty();
                 self.cut(&mut chunker, data);
             }
         }
+        brought
     }
 }
 
