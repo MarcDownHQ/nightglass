@@ -117,18 +117,23 @@ mod tests {
     use crate::{Relay, RelayServer, lock};
 
     /// The people watching together: each want counted, answered with `answer` into the pool of its token when there is
-    /// one.
+    /// one, past the first `late` wants.
     #[derive(Default)]
     struct Group {
         answer: Option<Vec<u8>>,
+        late: usize,
         pools: Mutex<HashMap<String, Arc<Pool>>>,
         wants: Mutex<Vec<Held>>,
     }
 
     impl Repair for Group {
         fn want(&self, token: &str, held: Held) {
-            lock(&self.wants).push(held);
-            if let (Some(answer), Some(pool)) = (&self.answer, lock(&self.pools).get(token)) {
+            let asked = {
+                let mut wants = lock(&self.wants);
+                wants.push(held);
+                wants.len()
+            };
+            if let (true, Some(answer), Some(pool)) = (asked > self.late, &self.answer, lock(&self.pools).get(token)) {
                 pool.keep(held, Bytes::from(answer.clone()));
             }
         }
@@ -170,6 +175,16 @@ mod tests {
         assert_eq!(bytes(&segment).await, (200, transport_stream(90_000)), "the group's");
         assert!(started.elapsed() < Duration::from_secs(4), "not waiting for the server");
         assert_eq!(lock(&group.wants).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_segment_nobody_in_the_group_kept_at_first_is_asked_of_it_again() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(500)).mount(&server).await;
+        let group = Arc::new(Group { answer: Some(transport_stream(90_000)), late: 1, ..Group::default() });
+        let (_relay, _pool, segment) = open_repaired(&server, group.clone()).await;
+        assert_eq!(bytes(&segment).await, (200, transport_stream(90_000)));
+        assert_eq!(*lock(&group.wants), [B, B]);
     }
 
     #[tokio::test]
