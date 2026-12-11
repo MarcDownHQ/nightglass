@@ -27,6 +27,15 @@ pub struct Framed {
     pub body: Bytes,
 }
 
+/// What a chunk stream says before the body: what it is for, and how long the body is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Header {
+    pub flow: Flow,
+    pub view: String,
+    pub id: i64,
+    pub length: usize,
+}
+
 fn invalid(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what.to_owned())
 }
@@ -48,6 +57,12 @@ pub async fn write_chunk(out: &mut (impl AsyncWrite + Unpin), flow: Flow, view: 
 
 /// Reads the one chunk a stream carries.
 pub async fn read_chunk(input: &mut (impl AsyncRead + Unpin)) -> io::Result<Framed> {
+    let header = read_header(input).await?;
+    read_body(input, header).await
+}
+
+/// Reads a chunk stream's header, the body left unread.
+pub async fn read_header(input: &mut (impl AsyncRead + Unpin)) -> io::Result<Header> {
     let flow = match input.read_u8().await? {
         0 => Flow::Restream,
         1 => Flow::Repair,
@@ -62,6 +77,12 @@ pub async fn read_chunk(input: &mut (impl AsyncRead + Unpin)) -> io::Result<Fram
     if length > CHUNK_MAX {
         return Err(invalid("chunk too large"));
     }
+    Ok(Header { flow, view, id, length })
+}
+
+/// Reads the body `header` announced.
+pub async fn read_body(input: &mut (impl AsyncRead + Unpin), header: Header) -> io::Result<Framed> {
+    let Header { flow, view, id, length } = header;
     let mut body = Vec::new();
     input.take(length as u64).read_to_end(&mut body).await?;
     if body.len() != length {

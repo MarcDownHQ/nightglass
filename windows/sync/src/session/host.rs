@@ -221,7 +221,7 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
     let (order, mut orders) = mpsc::channel(ORDERS_MAX);
     lock(hub).joined(follower, order);
     let (arrive, mut arrived) = mpsc::channel(ARRIVED_MAX);
-    let reading = tokio::spawn(incoming(channel.clone(), arrive));
+    let reading = tokio::spawn(incoming(channel.clone(), ARRIVED_MAX, |_| true, arrive));
     let closing = loop {
         let woke = tokio::select! {
             _ = tick.tick() => Woke::Tick,

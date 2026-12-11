@@ -227,7 +227,7 @@ pub(super) async fn follow(
     ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut id = 0u32;
     let (arrive, mut arrived) = mpsc::channel(ARRIVED_MAX);
-    let reading = tokio::spawn(incoming(channel.clone(), arrive));
+    let reading = tokio::spawn(incoming(channel.clone(), ARRIVED_MAX, |_| true, arrive));
     let mut uploads = JoinSet::new();
     let lent = Arc::new(AtomicU64::new(0));
     let reason = loop {
