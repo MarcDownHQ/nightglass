@@ -411,6 +411,21 @@ mod tests {
     }
 
     #[test]
+    fn a_chunk_asked_already_is_not_sent_to_a_member_on_another_rendition() {
+        let own = Arc::new(Own { ids: vec![0], rendition: 5, ..Own::default() });
+        let (mut hub, mut orders) = hub(Some(&own), &[(1, &[0, 2_000], 0), (2, &[0], 0), (3, &[0], 5)]);
+        let now = Instant::now();
+        assert_eq!(hub.want(2, MAIN, 2_000, now), None);
+        orders.get_mut(&1).unwrap().try_recv().unwrap();
+        assert_eq!(hub.want(3, MAIN, 2_000, now), None);
+        hub.want_own(MAIN, chunk(2_000), now);
+        hub.arrived(1, MAIN, 2_000, &Bytes::from_static(b"ts"));
+        assert!(orders.get_mut(&2).unwrap().try_recv().is_ok());
+        assert!(orders.get_mut(&3).unwrap().try_recv().is_err(), "another rendition");
+        assert!(own.repaired.lock().unwrap().is_empty(), "nor the host's");
+    }
+
+    #[test]
     fn members_without_a_fingerprint_in_common_are_not_known_to_agree() {
         let mut hub = Hub::new(Some(Arc::new(Own { ids: vec![0, 2_000], ..Own::default() })));
         hub.have(1, MAIN.into(), &chunks([0]));
