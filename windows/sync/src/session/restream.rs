@@ -142,6 +142,7 @@ impl Restreamed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chunk::Flow;
     use crate::protocol::{MAIN, View};
 
     fn chunks(ids: impl IntoIterator<Item = i64>) -> Vec<Chunk> {
@@ -171,8 +172,8 @@ mod tests {
         let mut restream = Restreamed::default();
         assert_eq!(restream.offered(vec![MAIN.into()], Some(&host(Some(tf1.clone())))), []);
         restream.have(MAIN, &chunks([0]));
-        assert_eq!(restream.arrived(Framed { view: MAIN.into(), id: 0, body: Bytes::from_static(&[1, 2, 3]) }), Some(chunk(MAIN, 0, &[1, 2, 3])));
-        assert_eq!(restream.arrived(Framed { view: MAIN.into(), id: 7, body: Bytes::from_static(&[1]) }), None, "not held");
+        assert_eq!(restream.arrived(Framed { flow: Flow::Restream, view: MAIN.into(), id: 0, body: Bytes::from_static(&[1, 2, 3]) }), Some(chunk(MAIN, 0, &[1, 2, 3])));
+        assert_eq!(restream.arrived(Framed { flow: Flow::Restream, view: MAIN.into(), id: 7, body: Bytes::from_static(&[1]) }), None, "not held");
         assert_eq!(restream.host(&host(Some(tf1))), []);
         assert_eq!(restream.host(&host(None)), [Event::Ended(MAIN.into())]);
         assert!(restream.asked.is_empty());
@@ -188,7 +189,7 @@ mod tests {
         assert_eq!(restream.offered(vec![MAIN.into()], None), []);
         assert_eq!(restream.have(MAIN, &chunks([0])), [0]);
         assert_eq!(restream.host(&host), [], "the first state says what plays, nothing ends");
-        assert_eq!(restream.arrived(Framed { view: MAIN.into(), id: 0, body: Bytes::from_static(&[1]) }), Some(chunk(MAIN, 0, &[1])));
+        assert_eq!(restream.arrived(Framed { flow: Flow::Restream, view: MAIN.into(), id: 0, body: Bytes::from_static(&[1]) }), Some(chunk(MAIN, 0, &[1])));
     }
 
     #[test]
@@ -203,6 +204,6 @@ mod tests {
         assert!(restream.held[MAIN].len() <= HAVE_MAX);
         assert!(restream.asked[MAIN].len() <= HAVE_MAX);
         let newest = *restream.held[MAIN].keys().next_back().unwrap();
-        assert_eq!(restream.arrived(Framed { view: MAIN.into(), id: newest, body: Bytes::from_static(&[1]) }), None, "held, never asked");
+        assert_eq!(restream.arrived(Framed { flow: Flow::Restream, view: MAIN.into(), id: newest, body: Bytes::from_static(&[1]) }), None, "held, never asked");
     }
 }

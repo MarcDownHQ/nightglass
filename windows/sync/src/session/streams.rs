@@ -8,16 +8,16 @@ use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
 use wyrmyon_link::Channel;
 
-use crate::chunk::{Framed, read_chunk, write_chunk};
+use crate::chunk::{Flow, Framed, read_chunk, write_chunk};
 
 /// Chunks read from the other side and not yet handed on, and chunks being read, at most: past them, the readers wait.
 pub(super) const ARRIVED_MAX: usize = 16;
 
 /// One chunk to the other side, on a stream of its own: its bytes counted in `uploaded` once sent whole.
-pub(super) async fn upload(channel: Arc<Channel>, view: String, id: i64, body: Bytes, uploaded: Arc<AtomicU64>) {
+pub(super) async fn upload(channel: Arc<Channel>, flow: Flow, view: String, id: i64, body: Bytes, uploaded: Arc<AtomicU64>) {
     let written = async {
         let mut stream = channel.open_stream().await.map_err(std::io::Error::other)?;
-        write_chunk(&mut stream, &view, id, &body).await
+        write_chunk(&mut stream, flow, &view, id, &body).await
     }
     .await;
     match written {

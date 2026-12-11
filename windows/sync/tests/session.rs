@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use nightglass_sync::{
-    Chunk, Coop, Framed, Grid, JoinError, LocalView, MAIN, Player, Pool, Reason, Relays, Session, Settings, Sink, State, StreamRef, read_chunk, settings, tile, tile_index, write_chunk,
+    Chunk, Coop, Flow, Framed, Grid, JoinError, LocalView, MAIN, Player, Pool, Reason, Relays, Session, Settings, Sink, State, StreamRef, read_chunk, settings, tile, tile_index, write_chunk,
 };
 use serde_json::{Value, json};
 use wyrmyon_testkit::MailboxServer;
@@ -335,11 +335,11 @@ async fn chunks_travel_on_streams_of_their_own_beside_the_messages() {
     let (sender, receiver) = (accepted.unwrap(), joined.unwrap());
     let body = vec![0x47; 300_000];
     let mut stream = sender.open_stream().await.unwrap();
-    write_chunk(&mut stream, MAIN, 42, &body).await.unwrap();
+    write_chunk(&mut stream, Flow::Restream, MAIN, 42, &body).await.unwrap();
     sender.send(b"after the chunk").await.unwrap();
     assert_eq!(receiver.receive().await.unwrap().as_deref(), Some(&b"after the chunk"[..]));
     let mut incoming = receiver.accept_stream().await.unwrap().expect("a stream");
-    assert_eq!(read_chunk(&mut incoming).await.unwrap(), Framed { view: MAIN.into(), id: 42, body: body.into() });
+    assert_eq!(read_chunk(&mut incoming).await.unwrap(), Framed { flow: Flow::Restream, view: MAIN.into(), id: 42, body: body.into() });
     sender.close().await;
     receiver.close().await;
 }

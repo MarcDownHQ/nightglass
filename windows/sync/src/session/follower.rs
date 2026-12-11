@@ -16,7 +16,7 @@ use super::coop::Member;
 use super::restream::{Event, Restreamed, Sink};
 use super::streams::{ARRIVED_MAX, incoming, upload};
 use super::{LocalView, Player, Reason, Shared, Shown, State, send_all, wall_ms};
-use crate::chunk::Framed;
+use crate::chunk::{Flow, Framed};
 use crate::clock::ClockSync;
 use crate::follow::{Action, Follower, Sync};
 use crate::protocol::{Chunk, HAVE_MAX, HostState, Message, View};
@@ -32,6 +32,8 @@ struct Following<P> {
     restream: Restreamed,
     sink: Arc<dyn Sink>,
     member: Member,
+    /// The chunks the host asked this follower to lend, to send back on streams of their own.
+    lending: Vec<(String, i64, Bytes)>,
 }
 
 impl<P: Player> Following<P> {
@@ -66,6 +68,12 @@ impl<P: Player> Following<P> {
             Message::Have { view, chunks } => {
                 let wants = self.restream.have(&view, &chunks).into_iter().map(|chunk| Message::Want { view: view.clone(), chunk }).collect();
                 (wants, false)
+            }
+            Message::Lend { view, chunk } => {
+                if let Some(body) = self.lend(shared, &view, chunk) {
+                    self.lending.push((view, chunk, body));
+                }
+                (Vec::new(), false)
             }
             _ => (Vec::new(), false),
         }
@@ -112,7 +120,7 @@ impl<P: Player> Following<P> {
         Some(self.host.as_ref()?.view(view.follows()).filter(|h| self.shows(view, h))?.id.clone())
     }
 
-    /// The app's `local` view wants `chunk`: the `Want` to send the host.
+    /// The app's `local` view wants `chunk`: the `Lacks` to send the host.
     fn want(&mut self, shared: &Shared, local: String, chunk: Chunk) -> Option<Message> {
         let view = self.played(shared, &local)?;
         self.member.ask(view, local, chunk, Instant::now())
@@ -123,10 +131,16 @@ impl<P: Player> Following<P> {
         shared.coop()?.chunk(self.member.keeper(view)?, chunk)
     }
 
-    /// A chunk come back for a want, into the relay of the app's view it is for.
-    fn repaired(&mut self, shared: &Shared, framed: Framed) {
-        if let (Some((local, chunk)), Some(coop)) = (self.member.answered(&framed), shared.coop()) {
-            coop.repaired(&local, chunk, framed.body);
+    /// A chunk the host sent: to the sink when it passes the view on, else into the relay of the app's view that
+    /// wanted it.
+    fn arrived(&mut self, shared: &Shared, framed: Framed) {
+        match framed.flow {
+            Flow::Restream => self.deliver(self.restream.arrived(framed)),
+            Flow::Repair => {
+                if let (Some((local, chunk)), Some(coop)) = (self.member.answered(&framed), shared.coop()) {
+                    coop.repaired(&local, chunk, framed.body);
+                }
+            }
         }
     }
 
@@ -203,7 +217,7 @@ pub(super) async fn follow(
     mut wanted: mpsc::Receiver<(String, Chunk)>,
 ) {
     let channel = Arc::new(channel);
-    let mut following = Following { player, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default(), sink, member: Member::default() };
+    let mut following = Following { player, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default(), sink, member: Member::default(), lending: Vec::new() };
     let mut local = shared.local.subscribe();
     let mut desynced = shared.desynced.subscribe();
     missing.mark_changed();
@@ -235,13 +249,10 @@ pub(super) async fn follow(
             received = channel.receive() => match received {
                 Ok(Some(bytes)) => {
                     let Some(message) = Message::decode(&bytes) else { continue };
-                    if let Message::Want { view, chunk } = message {
-                        if let Some(body) = following.lend(&shared, &view, chunk) {
-                            uploads.spawn(upload(channel.clone(), view, chunk, body, lent.clone()));
-                        }
-                        continue;
-                    }
                     let (answers, moved) = following.heard(message, &shared);
+                    for (view, chunk, body) in following.lending.drain(..) {
+                        uploads.spawn(upload(channel.clone(), Flow::Repair, view, chunk, body, lent.clone()));
+                    }
                     if !send_all(&channel, answers).await {
                         break Some(Reason::ConnectionLost);
                     }
@@ -251,11 +262,7 @@ pub(super) async fn follow(
                 Err(_) => break Some(Reason::ConnectionLost),
             },
             Some(framed) = arrived.recv() => {
-                if following.restream.views.contains(&framed.view) {
-                    following.deliver(following.restream.arrived(framed));
-                } else {
-                    following.repaired(&shared, framed);
-                }
+                following.arrived(&shared, framed);
                 false
             }
             Some((local, chunk)) = wanted.recv() => {
@@ -330,11 +337,11 @@ mod tests {
     fn the_host_s_views_and_clock_move_the_players_and_what_it_keeps_is_asked_for() {
         let shared = Shared::new(Side::Follower { missing: watch::Sender::new(Vec::new()), wants: mpsc::channel(1).0 }, None, Box::new(|_| {}));
         let heard = Arc::new(Heard::default());
-        let mut following = Following { player: Still, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default(), sink: heard.clone(), member: Member::default() };
+        let mut following = Following { player: Still, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default(), sink: heard.clone(), member: Member::default(), lending: Vec::new() };
         assert_eq!(following.heard(Message::Restream { views: vec![MAIN.into()] }, &shared), (Vec::new(), true));
         let have = Message::Have { view: MAIN.into(), chunks: vec![Chunk { id: 0, duration: 2_000 }] };
         assert_eq!(following.heard(have, &shared), (vec![Message::Want { view: MAIN.into(), chunk: 0 }], false));
-        following.deliver(following.restream.arrived(Framed { view: MAIN.into(), id: 0, body: Bytes::from_static(&[1]) }));
+        following.arrived(&shared, Framed { flow: Flow::Restream, view: MAIN.into(), id: 0, body: Bytes::from_static(&[1]) });
         assert_eq!(following.heard(Message::Pong { id: 1, sent: 0, host: 0 }, &shared), (Vec::new(), true));
         assert_eq!(following.heard(Message::Want { view: MAIN.into(), chunk: 0 }, &shared), (Vec::new(), false), "a host's message");
         assert_eq!(following.heard(Message::Restream { views: Vec::new() }, &shared), (Vec::new(), true));

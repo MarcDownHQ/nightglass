@@ -218,13 +218,13 @@ pub(super) struct Member {
 }
 
 impl Member {
-    /// What the app keeps now, by the host's view: a `Have` for each change since the last, an empty one for a view no
+    /// What the app keeps now, by the host's view: a `Keeps` for each change since the last, an empty one for a view no
     /// longer kept.
     pub(super) fn announce(&mut self, kept: HashMap<String, (String, Vec<Chunk>)>) -> Vec<Message> {
-        let mut out: Vec<Message> = self.announced.keys().filter(|v| !kept.contains_key(*v)).map(|view| Message::Have { view: view.clone(), chunks: Vec::new() }).collect();
+        let mut out: Vec<Message> = self.announced.keys().filter(|v| !kept.contains_key(*v)).map(|view| Message::Keeps { view: view.clone(), chunks: Vec::new() }).collect();
         for (view, (_, chunks)) in &kept {
             if self.announced.get(view).map(|(_, c)| c) != Some(chunks) {
-                out.push(Message::Have { view: view.clone(), chunks: chunks.clone() });
+                out.push(Message::Keeps { view: view.clone(), chunks: chunks.clone() });
             }
         }
         self.announced = kept;
@@ -251,7 +251,7 @@ impl Member {
         self.announced.get(view).map(|(local, _)| local.as_str())
     }
 
-    /// The app's `local` view, which plays the host's `view`, wants `chunk`: the `Want` to send, unless it was asked.
+    /// The app's `local` view, which plays the host's `view`, wants `chunk`: the `Lacks` to send, unless it was asked.
     pub(super) fn ask(&mut self, view: String, local: String, chunk: Chunk, now: Instant) -> Option<Message> {
         self.asked.retain(|_, (.., since)| now.saturating_duration_since(*since) < ASKED_FOR);
         let key = (view.clone(), chunk.id);
@@ -260,7 +260,7 @@ impl Member {
             return None;
         }
         self.asked.insert(key, (local, chunk, now));
-        Some(Message::Want { view, chunk: chunk.id })
+        Some(Message::Lacks { view, chunk: chunk.id })
     }
 
     /// A chunk come back for a want: the app's view it is for.
@@ -422,20 +422,20 @@ mod tests {
         let own = Own { ids: vec![0, 2_000], ..Own::default() };
         let mut member = Member::default();
         let kept = |ids: &[i64]| HashMap::from([(MAIN.to_owned(), ("tile1".to_owned(), chunks(ids.iter().copied())))]);
-        assert_eq!(member.announce(kept(&[0, 2_000])), [Message::Have { view: MAIN.into(), chunks: chunks([0, 2_000]) }]);
+        assert_eq!(member.announce(kept(&[0, 2_000])), [Message::Keeps { view: MAIN.into(), chunks: chunks([0, 2_000]) }]);
         assert_eq!(member.prints(&own), [Message::Print { view: MAIN.into(), chunk: 2_000, hash: 2_000 }]);
         assert_eq!(member.announce(kept(&[0, 2_000])), []);
         assert_eq!(member.prints(&own), []);
         assert_eq!(member.keeper(MAIN), Some("tile1"));
-        assert_eq!(member.announce(HashMap::new()), [Message::Have { view: MAIN.into(), chunks: Vec::new() }]);
+        assert_eq!(member.announce(HashMap::new()), [Message::Keeps { view: MAIN.into(), chunks: Vec::new() }]);
         assert_eq!(member.prints(&own), []);
         assert_eq!(member.keeper(MAIN), None);
 
         let now = Instant::now();
-        assert_eq!(member.ask(MAIN.into(), "tile1".into(), chunk(4_000), now), Some(Message::Want { view: MAIN.into(), chunk: 4_000 }));
+        assert_eq!(member.ask(MAIN.into(), "tile1".into(), chunk(4_000), now), Some(Message::Lacks { view: MAIN.into(), chunk: 4_000 }));
         assert_eq!(member.ask(MAIN.into(), "tile1".into(), chunk(4_000), now), None, "asked already");
         assert!(member.ask(MAIN.into(), "tile1".into(), chunk(4_000), now + ASK_AGAIN).is_some(), "still wanted, asked again");
-        let framed = |id| Framed { view: MAIN.into(), id, body: Bytes::new() };
+        let framed = |id| Framed { flow: crate::chunk::Flow::Repair, view: MAIN.into(), id, body: Bytes::new() };
         assert_eq!(member.answered(&framed(6_000)), None, "not asked");
         assert_eq!(member.answered(&framed(4_000)), Some(("tile1".to_owned(), chunk(4_000))));
         assert_eq!(member.answered(&framed(4_000)), None, "the first answer only");

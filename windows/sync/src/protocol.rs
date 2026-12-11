@@ -104,7 +104,7 @@ pub struct Chunk {
     pub duration: u32,
 }
 
-/// At most this many chunks in one `Have`.
+/// At most this many chunks in one `Have` or `Keeps`.
 pub const HAVE_MAX: usize = 512;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,12 +120,18 @@ pub enum Message {
     Missing { views: Vec<String> },
     /// Host to follower: those of its missing views the host passes on, all of them; an empty list ends them.
     Restream { views: Vec<String> },
-    /// Host to follower: the chunks it keeps of a view it passes on, oldest first. Follower to host: those its relay
-    /// keeps of a host's view it plays itself; an empty list takes the view back.
+    /// Host to follower: the chunks it keeps of a view it passes on, oldest first.
     Have { view: String, chunks: Vec<Chunk> },
-    /// Follower to host: one chunk of a view it passes on, or one its relay could not fetch in time of a view it plays
-    /// itself. Host to follower: one chunk the follower keeps, for another member. Sent back on a stream of its own.
+    /// Follower to host: one chunk of a view it passes on, sent back on a stream of its own.
     Want { view: String, chunk: i64 },
+    /// Follower to host: the chunks its relay keeps of a host's view it plays itself, oldest first; an empty list takes
+    /// the view back.
+    Keeps { view: String, chunks: Vec<Chunk> },
+    /// Follower to host: one chunk its relay could not fetch in time of a host's view it plays itself, sent back on a
+    /// stream of its own once another member had it.
+    Lacks { view: String, chunk: i64 },
+    /// Host to follower: one chunk the follower keeps, for another member, sent back on a stream of its own.
+    Lend { view: String, chunk: i64 },
     /// Follower to host: the fingerprint of a chunk its relay keeps of a host's view it plays itself, the newest. Members
     /// whose fingerprints of the same chunk differ play different renditions and never repair each other.
     Print { view: String, chunk: i64, hash: u64 },
@@ -202,7 +208,13 @@ mod tests {
         assert_eq!(serde_json::to_value(&want).unwrap(), json!({"type": "want", "view": "main", "chunk": 1_765_000_000_000_i64}));
         let print = Message::Print { view: MAIN.into(), chunk: 1_765_000_000_000, hash: u64::MAX };
         assert_eq!(serde_json::to_value(&print).unwrap(), json!({"type": "print", "view": "main", "chunk": 1_765_000_000_000_i64, "hash": u64::MAX}));
-        for message in [missing, restream, have, want, print] {
+        let keeps = Message::Keeps { view: MAIN.into(), chunks: Vec::new() };
+        assert_eq!(serde_json::to_value(&keeps).unwrap(), json!({"type": "keeps", "view": "main", "chunks": []}));
+        let lacks = Message::Lacks { view: MAIN.into(), chunk: 1 };
+        assert_eq!(serde_json::to_value(&lacks).unwrap(), json!({"type": "lacks", "view": "main", "chunk": 1}));
+        let lend = Message::Lend { view: MAIN.into(), chunk: 1 };
+        assert_eq!(serde_json::to_value(&lend).unwrap(), json!({"type": "lend", "view": "main", "chunk": 1}));
+        for message in [missing, restream, have, want, print, keeps, lacks, lend] {
             assert_eq!(Message::decode(&message.encode()), Some(message));
         }
     }

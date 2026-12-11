@@ -16,7 +16,7 @@ use super::restream::{MISSING_MAX, Pool};
 use super::coop::Order;
 use super::streams::{incoming, upload};
 use super::{LocalSide, Reason, Shared, Side, Upload, WORDS, guessed, lock, send_all};
-use crate::chunk::Framed;
+use crate::chunk::{Flow, Framed};
 use crate::protocol::{Chunk, HAVE_MAX, HostState, Message, View};
 
 const STATE_EVERY: Duration = Duration::from_secs(1);
@@ -266,26 +266,27 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 uploader.forget(&passing.had);
             }
             Woke::Heard(Message::Want { view, chunk }) if passing.offered.contains(&view) => uploader.want(view, chunk),
-            Woke::Heard(Message::Want { view, chunk }) => {
+            Woke::Heard(Message::Lacks { view, chunk }) => {
                 let body = lock(hub).want(follower, &view, chunk, Instant::now());
                 if let Some(body) = body {
-                    uploads.spawn(upload(channel.clone(), view, chunk, body, repairs.clone()));
+                    uploads.spawn(upload(channel.clone(), Flow::Repair, view, chunk, body, repairs.clone()));
                 }
             }
-            Woke::Order(Order::Ask { view, chunk }) => out.push(Message::Want { view, chunk }),
+            Woke::Order(Order::Ask { view, chunk }) => out.push(Message::Lend { view, chunk }),
             Woke::Order(Order::Send { view, chunk, body }) => {
-                uploads.spawn(upload(channel.clone(), view, chunk, body, repairs.clone()));
+                uploads.spawn(upload(channel.clone(), Flow::Repair, view, chunk, body, repairs.clone()));
             }
-            Woke::Arrived(framed) => lock(hub).arrived(&framed.view, framed.id, &framed.body),
+            Woke::Arrived(framed) if framed.flow == Flow::Repair => lock(hub).arrived(&framed.view, framed.id, &framed.body),
+            Woke::Arrived(_) => {}
             Woke::Heard(Message::Print { view, chunk, hash }) => lock(hub).print(follower, &view, chunk, hash),
-            Woke::Heard(Message::Have { view, chunks }) => lock(hub).have(follower, view, &chunks),
+            Woke::Heard(Message::Keeps { view, chunks }) => lock(hub).have(follower, view, &chunks),
             Woke::Heard(_) => {}
         }
         if !send_all(&channel, out).await {
             break false;
         }
         for (view, id, body) in uploader.next(UPLOADS_MAX.saturating_sub(uploads.len()), &passing.offered, shared.pool().as_deref()) {
-            uploads.spawn(upload(channel.clone(), view, id, body, uploader.uploaded.clone()));
+            uploads.spawn(upload(channel.clone(), Flow::Restream, view, id, body, uploader.uploaded.clone()));
         }
     };
     uploads.shutdown().await;
