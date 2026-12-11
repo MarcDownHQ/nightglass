@@ -27,6 +27,7 @@ mod dash;
 pub mod decoded;
 mod hls;
 mod matroska;
+#[cfg_attr(not(test), expect(dead_code))]
 mod mpegts;
 mod pool;
 mod repair;
