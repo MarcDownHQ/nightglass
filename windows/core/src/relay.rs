@@ -41,8 +41,9 @@ const IDLE: Duration = Duration::from_secs(6 * 3600);
 /// A protected session holds a CDM helper: once nobody asks anything of it for this long, the next session opened
 /// lets it go.
 const PROTECTED_IDLE: Duration = Duration::from_secs(120);
-/// A shared view nobody fetched from for this long is no longer played: the next session opened empties its pool.
+/// A shared view nobody fetched from for this long is no longer played: the next sweep empties its pool.
 const POOL_IDLE: Duration = Duration::from_secs(60);
+const SWEEP_EVERY: Duration = if cfg!(test) { Duration::from_millis(50) } else { POOL_IDLE };
 
 /// Passed on from the upstream answer when the body is passed on as is.
 const PASSED_ON: [&str; 5] = ["content-type", "content-length", "content-range", "accept-ranges", "cache-control"];
@@ -202,6 +203,14 @@ impl RelayServer {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.map_err(|e| IptvError::Network(format!("relay: {e}")))?;
         let port = listener.local_addr().map_err(|e| IptvError::Network(format!("relay: {e}")))?.port();
         let inner = Arc::downgrade(&self.0);
+        let swept = inner.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(SWEEP_EVERY).await;
+                let Some(inner) = swept.upgrade() else { return };
+                forget_idle(&mut lock(&inner.served));
+            }
+        });
         tokio::spawn(async move {
             loop {
                 let accepted = listener.accept().await;
