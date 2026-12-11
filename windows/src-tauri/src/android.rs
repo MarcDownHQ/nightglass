@@ -53,8 +53,8 @@ pub fn plugin() -> TauriPlugin<Wry> {
 }
 
 #[tauri::command(async)]
-pub fn mpv_play(player: State<'_, Player>, sync: State<'_, crate::sync::Syncing>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
-    sync.loaded(nightglass_sync::MAIN, &url);
+pub fn mpv_play(player: State<'_, Player>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
+    opened.set(nightglass_sync::MAIN, &url);
     player.call("play", json!({ "url": url, "headers": headers, "options": options.unwrap_or_default() }))
 }
 

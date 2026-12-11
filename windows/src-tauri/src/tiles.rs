@@ -78,7 +78,7 @@ pub fn tile_play(
     mpv::move_host(tile.host, rect);
     tile.mpv.headers(&headers)?;
     tile.mpv.set_clock(app.state::<nightglass_core::RelayServer>().new_load(&url));
-    app.state::<crate::sync::Syncing>().loaded(&nightglass_sync::tile(index), &url);
+    app.state::<crate::Opened>().set(&nightglass_sync::tile(index), &url);
     tile.mpv.set("mute", if muted { "yes" } else { "no" })?;
     let options = mpv::with_decoded_options(&url, &options, true);
     if options.is_empty() {

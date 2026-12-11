@@ -82,11 +82,25 @@ pub struct MainWindow(pub isize);
 const PAST: i64 = 3 * 86_400;
 
 // mpv commands run off the main thread (`async`): on macOS and Linux, mpv's video output waits on the main thread, which would deadlock.
+/// The address each of this app's players opened last, by view id (`nightglass_sync::MAIN`, `tile(i)`).
+#[derive(Clone, Default)]
+pub struct Opened(Arc<std::sync::Mutex<HashMap<String, String>>>);
+
+impl Opened {
+    pub fn set(&self, view: &str, url: &str) {
+        nightglass_core::lock(&self.0).insert(view.to_owned(), url.to_owned());
+    }
+
+    pub fn get(&self, view: &str) -> Option<String> {
+        nightglass_core::lock(&self.0).get(view).cloned()
+    }
+}
+
 #[cfg(desktop)]
 #[tauri::command(async)]
 /// `options` are per-file mpv options, such as `start=93,sid=no`: they don't stick to the next file.
-fn mpv_play(mpv: State<'_, Mpv>, relay: State<'_, RelayServer>, sync: State<'_, sync::Syncing>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
-    sync.loaded(nightglass_sync::MAIN, &url);
+fn mpv_play(mpv: State<'_, Mpv>, relay: State<'_, RelayServer>, opened: State<'_, Opened>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
+    opened.set(nightglass_sync::MAIN, &url);
     mpv.headers(&headers)?;
     mpv.set_clock(relay.new_load(&url));
     let options = mpv::with_decoded_options(&url, options.as_deref().unwrap_or(""), false);
@@ -593,10 +607,12 @@ pub fn run() {
             let app_data = app.path().app_data_dir()?;
             app.manage(load_plugins(app_data.join("plugins"), app_data.join("plugin-data"), &http));
             let relay = RelayServer::new(http.clone());
+            let opened = Opened::default();
             app.manage(relay.clone());
-            app.manage(Widevine::new(app_data.join("widevine"), Arc::new(relay)));
+            app.manage(opened.clone());
+            app.manage(Widevine::new(app_data.join("widevine"), Arc::new(relay.clone())));
             app.manage(http);
-            sync::setup(app.handle());
+            sync::setup(app.handle(), relay, opened);
             Ok(())
         })
         .on_window_event(window_event)

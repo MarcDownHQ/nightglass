@@ -9,24 +9,35 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use nightglass_core::{Held, RelayServer, Restream, lock};
 use nightglass_sync::{Chunk, Grid, LocalView, MAIN, Player, Pool, Session, Sink, Status};
+
+use crate::Opened;
 use serde_json::Value;
 use tokio::sync::Notify;
 use tauri::{AppHandle, Emitter, Listener, Manager, State};
 
-#[derive(Default)]
 pub struct Syncing {
     session: Mutex<Option<Arc<Session>>>,
     /// Bumped by each new session and each stop: the status of an older session is not sent.
     generation: Arc<AtomicU64>,
     /// Wakes a join still waiting for its host when another session starts or the page stops.
     cancel: Notify,
-    /// The address each of this app's players opened last, by view id.
-    loaded: Arc<Mutex<HashMap<String, String>>>,
+    /// A host: the pools of the shared views its players opened.
+    pools: Arc<HostPools>,
     /// A follower: the views the host passes on, as the relay serves them.
-    restreams: Arc<Mutex<HashMap<String, Restream>>>,
+    restreams: Arc<Restreams>,
 }
 
 impl Syncing {
+    fn new(relay: RelayServer, opened: Opened) -> Self {
+        Self {
+            session: Mutex::default(),
+            generation: Arc::default(),
+            cancel: Notify::new(),
+            pools: Arc::new(HostPools { relay: relay.clone(), opened }),
+            restreams: Arc::new(Restreams { relay, feeds: Mutex::default() }),
+        }
+    }
+
     fn current(&self) -> Option<Arc<Session>> {
         lock(&self.session).clone()
     }
@@ -38,17 +49,12 @@ impl Syncing {
         }
     }
 
-    /// Player `view` opened `url`.
-    pub fn loaded(&self, view: &str, url: &str) {
-        lock(&self.loaded).insert(view.to_owned(), url.to_owned());
+    fn pools(&self) -> Arc<dyn Pool> {
+        self.pools.clone()
     }
 
-    fn pools(&self, relay: &RelayServer) -> Arc<dyn Pool> {
-        Arc::new(HostPools { relay: relay.clone(), loaded: self.loaded.clone() })
-    }
-
-    fn sink(&self, relay: &RelayServer) -> Arc<dyn Sink> {
-        Arc::new(Restreams { relay: relay.clone(), feeds: self.restreams.clone() })
+    fn sink(&self) -> Arc<dyn Sink> {
+        self.restreams.clone()
     }
 
     fn bump(&self) -> u64 {
@@ -71,7 +77,7 @@ impl Syncing {
     fn stop(&self) {
         self.bump();
         self.replace(None);
-        lock(&self.restreams).clear();
+        lock(&self.restreams.feeds).clear();
     }
 }
 
@@ -103,13 +109,12 @@ impl Shows {
 /// A host's pools: those of the shared views its players opened through the relay.
 struct HostPools {
     relay: RelayServer,
-    loaded: Arc<Mutex<HashMap<String, String>>>,
+    opened: Opened,
 }
 
 impl HostPools {
     fn pool(&self, view: &str) -> Option<Arc<nightglass_core::Pool>> {
-        let url = lock(&self.loaded).get(view).cloned()?;
-        self.relay.pool(&url)
+        self.relay.pool(&self.opened.get(view)?)
     }
 }
 
@@ -127,14 +132,19 @@ impl Pool for HostPools {
 /// A follower's views passed on, each a live stream the relay serves.
 struct Restreams {
     relay: RelayServer,
-    feeds: Arc<Mutex<HashMap<String, Restream>>>,
+    feeds: Mutex<HashMap<String, Restream>>,
+}
+
+impl Restreams {
+    /// `with` the relay's stream of the host's `view`: made by its first chunk, or the first ask for its address.
+    fn feed<R>(&self, view: &str, with: impl FnOnce(&Restream) -> R) -> R {
+        with(lock(&self.feeds).entry(view.to_owned()).or_insert_with(|| self.relay.restream()))
+    }
 }
 
 impl Sink for Restreams {
     fn chunk(&self, view: &str, chunk: Chunk, body: Bytes) {
-        let mut feeds = lock(&self.feeds);
-        let feed = feeds.entry(view.to_owned()).or_insert_with(|| self.relay.restream());
-        feed.push(Held { id: chunk.id, duration: chunk.duration }, body);
+        self.feed(view, |feed| feed.push(Held { id: chunk.id, duration: chunk.duration }, body));
     }
 
     fn ended(&self, view: &str) {
@@ -143,8 +153,8 @@ impl Sink for Restreams {
 }
 
 /// Manages the state and feeds the players' events to the session: the main player's, and each tile's.
-pub fn setup(app: &AppHandle) {
-    app.manage(Syncing::default());
+pub fn setup(app: &AppHandle, relay: RelayServer, opened: Opened) {
+    app.manage(Syncing::new(relay, opened));
     for name in ["mpv", "tile"] {
         let handle = app.clone();
         app.listen(name, move |event| {
@@ -210,8 +220,8 @@ impl Player for AppPlayer {
 /// Starts hosting what `shows`: a new code, and the followers that join it. `share`: the views the relay keeps are
 /// passed on to the followers that cannot open them.
 #[tauri::command]
-pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, relay: State<'_, RelayServer>, shows: Shows, share: Option<bool>) -> Result<Status, String> {
-    let session = Session::host(nightglass_sync::settings(), share.unwrap_or(false).then(|| sync.pools(&relay)), sync.emitter(to_page(&app)));
+pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, shows: Shows, share: Option<bool>) -> Result<Status, String> {
+    let session = Session::host(nightglass_sync::settings(), share.unwrap_or(false).then(|| sync.pools()), sync.emitter(to_page(&app)));
     shows.report(&session);
     let status = session.status();
     sync.replace(Some(session));
@@ -229,7 +239,7 @@ pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, s
     let generation = sync.generation.load(Ordering::SeqCst);
     let cancelled = sync.cancel.notified();
     let session = tokio::select! {
-        joined = Session::join(nightglass_sync::settings(), &code, AppPlayer(app.clone()), sync.sink(&app.state::<RelayServer>()), emit) => joined.map_err(|e| e.to_string())?,
+        joined = Session::join(nightglass_sync::settings(), &code, AppPlayer(app.clone()), sync.sink(), emit) => joined.map_err(|e| e.to_string())?,
         () = cancelled => return Err(CANCELLED.into()),
     };
     if sync.generation.load(Ordering::SeqCst) != generation {
@@ -279,21 +289,17 @@ pub fn sync_renew(sync: State<'_, Syncing>) {
 
 /// A host lets the views it shares be passed on, or stops passing them on.
 #[tauri::command]
-pub fn sync_share(sync: State<'_, Syncing>, relay: State<'_, RelayServer>, share: bool) {
+pub fn sync_share(sync: State<'_, Syncing>, share: bool) {
     if let Some(session) = sync.current() {
-        session.share(share.then(|| sync.pools(&relay)));
+        session.share(share.then(|| sync.pools()));
     }
 }
 
 /// A follower: where its player opens the host's `view`, which the host passes on.
 #[tauri::command]
-pub async fn sync_restream_url(sync: State<'_, Syncing>, relay: State<'_, RelayServer>, view: String) -> Result<String, String> {
-    let feed = {
-        let mut feeds = lock(&sync.restreams);
-        let feed = feeds.entry(view).or_insert_with(|| relay.restream());
-        feed.url()
-    };
-    feed.await.map(String::from).map_err(|e| e.to_string())
+pub async fn sync_restream_url(sync: State<'_, Syncing>, view: String) -> Result<String, String> {
+    let url = sync.restreams.feed(&view, |feed| feed.url());
+    url.await.map(String::from).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -303,7 +309,7 @@ mod tests {
 
     #[test]
     fn a_stopped_session_says_nothing_more() {
-        let sync = Syncing::default();
+        let sync = Syncing::new(RelayServer::new(nightglass_core::Http::new()), Opened::default());
         let said = Arc::new(Mutex::new(Vec::new()));
         let heard = said.clone();
         let emit = sync.emitter(move |s: &Status| heard.lock().unwrap().push(s.state));

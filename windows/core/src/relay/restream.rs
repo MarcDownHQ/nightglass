@@ -183,7 +183,7 @@ impl RelayServer {
 
 impl Restream {
     /// Where the player opens it.
-    pub fn url(&self) -> impl Future<Output = Result<Url>> + Send + 'static {
+    pub fn url(&self) -> impl Future<Output = Result<Url>> + Send + use<> {
         let (server, token) = (self.server.clone(), self.token.clone());
         async move {
             let port = server.port().await?;
