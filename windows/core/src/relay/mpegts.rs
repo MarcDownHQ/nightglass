@@ -7,7 +7,7 @@ use bytes::Bytes;
 
 use super::pool::{Held, SEGMENT_MAX};
 
-const PACKET: usize = 188;
+pub(super) const PACKET: usize = 188;
 const SYNC: u8 = 0x47;
 /// The 90 kHz time stamps wrap past 33 bits.
 const WRAP: i64 = 1 << 33;
@@ -102,6 +102,15 @@ pub(super) struct Chunker {
     shift: Option<i64>,
 }
 
+/// Where a stream has come to in the chunk of `line`.
+pub(super) struct Within {
+    pub(super) line: i64,
+    /// How far into that chunk's bytes, its tables included, when none of them were lost.
+    pub(super) at: Option<usize>,
+    /// How far into a packet.
+    pub(super) torn: usize,
+}
+
 impl Chunker {
     /// The chunks `data` completes, with the time now in milliseconds since the epoch.
     pub(super) fn push(&mut self, data: &[u8], now_ms: i64) -> Vec<(Held, Bytes)> {
@@ -141,9 +150,10 @@ impl Chunker {
         Some((self.shift? * 100).div_euclid(9))
     }
 
-    /// The line of the chunk being gathered.
-    pub(super) fn line(&self) -> Option<i64> {
-        self.line
+    /// Where the stream has come to in the chunk being gathered, once a line was crossed.
+    pub(super) fn within(&self) -> Option<Within> {
+        let partial = if self.in_step { self.pending.len() } else { 0 };
+        Some(Within { line: self.line?, at: self.body.as_ref().map(|body| body.len() + partial), torn: partial })
     }
 
     fn packet(&mut self, packet: &Packet, now_ms: i64) -> Option<(Held, Bytes)> {
@@ -274,7 +284,7 @@ mod tests {
         let offset = chunker.offset().unwrap();
         let shown = (offset + 1_000_000 * 100 / 9) / 1000;
         assert!((shown - NOW_MS).abs() <= WRAP / 90 / 2, "{shown}");
-        assert_eq!(chunker.line(), Some(on_clock(1_000_000 + 24 * 3_600, NOW_MS).div_euclid(90).div_euclid(GRID_MS) * GRID_MS));
+        assert_eq!(chunker.within().map(|within| within.line), Some(on_clock(1_000_000 + 24 * 3_600, NOW_MS).div_euclid(90).div_euclid(GRID_MS) * GRID_MS));
     }
 
     #[test]

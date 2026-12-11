@@ -12,12 +12,14 @@ use hyper::{Response, StatusCode};
 use tokio::task::AbortHandle;
 use url::Url;
 
-use super::mpegts::{Chunker, GRID_MS};
+use super::mpegts::{Chunker, GRID_MS, PACKET};
 use super::{Body, Fetch, Held, Pool, Repair, Session, is_playlist, lock};
 use crate::Http;
 
 /// The stream is opened again this long after its server stopped sending.
 const REOPEN_AFTER: Duration = Duration::from_millis(500);
+/// A chunk missing is waited for this long before the stream skips to one kept past it.
+const WANT_FOR: Duration = Duration::from_millis(GRID_MS as u64);
 /// A chunk neither the server nor the group sent within this long ends the stream for the player.
 const REPAIR_FOR: Duration = Duration::from_secs(30);
 
@@ -36,8 +38,9 @@ pub(super) struct Progressive {
 enum State {
     /// `carry_on` when the stream is live and people watch together: once its server stops, the pool takes over.
     Upstream { body: Body, chunker: Box<Chunker>, carry_on: bool },
-    /// From the pool, its chunks fetched again from the server meanwhile.
-    Pooled { next: i64, reopened: Reopened },
+    /// From the pool, its chunks fetched again from the server meanwhile: chunk `next` from byte `from`, or whole after
+    /// the `torn` bytes of a packet the player has.
+    Pooled { next: i64, from: usize, torn: usize, reopened: Reopened },
 }
 
 /// The stream opened again in the background, until the player lets go.
@@ -90,28 +93,50 @@ impl Progressive {
                     }
                     end => end,
                 };
-                let (true, Some(line)) = (carry_on, chunker.line()) else { return end.map(|e| (e, None)) };
+                let (true, Some(within)) = (carry_on, chunker.within()) else { return end.map(|e| (e, None)) };
                 log::info!("relay: {}: stopped, carried on from the group", self.upstream);
                 let reopened = Reopened(tokio::spawn(self.clone().reopen()).abort_handle());
-                self.pooled(line + GRID_MS, reopened).await
+                let (next, from) = within.at.map_or((within.line + GRID_MS, 0), |at| (within.line, at));
+                self.pooled(next, from, within.torn, reopened).await
             }
-            State::Pooled { next, reopened } => self.pooled(next, reopened).await,
+            State::Pooled { next, from, torn, reopened } => self.pooled(next, from, torn, reopened).await,
         }
     }
 
-    /// The first chunk from `next` on: kept already, sent by the group, or fetched again from the server.
-    async fn pooled(&self, next: i64, reopened: Reopened) -> Step {
-        let found = match self.pool.first_from(next) {
-            Some(found) => found,
-            None => {
-                if let Some(repair) = &self.repair {
-                    repair.want(&self.token, Held { id: next, duration: GRID_MS as u32 });
-                }
-                tokio::time::timeout(REPAIR_FOR, self.pool.wait_from(next)).await.ok()?
-            }
+    /// Chunk `next` on from byte `from`, or the first chunk past it whole after `torn` bytes that make up a packet.
+    async fn pooled(&self, next: i64, from: usize, torn: usize, reopened: Reopened) -> Step {
+        let (id, body) = self.take(next).await?;
+        let data = if id == next && from > 0 {
+            body.slice(from.min(body.len())..)
+        } else if torn > 0 {
+            [&vec![0xff; PACKET - torn][..], &body].concat().into()
+        } else {
+            body
         };
-        let (held, body) = found;
-        Some((Ok(Frame::data(body)), Some(State::Pooled { next: held.id + GRID_MS, reopened })))
+        Some((Ok(Frame::data(data)), Some(State::Pooled { next: id + GRID_MS, from: 0, torn: 0, reopened })))
+    }
+
+    /// Chunk `next`: kept already, or asked of the group while the server is opened again. Past `WANT_FOR` without it,
+    /// the first chunk kept past it; past `REPAIR_FOR` with nothing, the end.
+    async fn take(&self, next: i64) -> Option<(i64, Bytes)> {
+        if let Some(body) = self.pool.chunk(next) {
+            return Some((next, body));
+        }
+        if let Some(repair) = &self.repair {
+            repair.want(&self.token, Held { id: next, duration: GRID_MS as u32 });
+        }
+        let since = Instant::now();
+        loop {
+            if let Ok(body) = tokio::time::timeout(WANT_FOR, self.pool.wait(next)).await {
+                return Some((next, body));
+            }
+            if let Some((held, body)) = self.pool.first_from(next) {
+                return Some((held.id, body));
+            }
+            if since.elapsed() >= REPAIR_FOR {
+                return None;
+            }
+        }
     }
 
     fn cut(&self, chunker: &mut Chunker, data: &[u8]) {
@@ -223,9 +248,9 @@ mod tests {
         assert!(relay.pool(local.as_str()).unwrap().chunks().is_empty());
     }
 
-    /// The people watching together: each want counted, answered with `answer` into `pool`.
+    /// The people watching together: each want counted, answered into `pool` when `answers` has it.
     struct Group {
-        answer: Vec<u8>,
+        answers: Vec<(Held, Bytes)>,
         pool: Mutex<Option<Arc<Pool>>>,
         wants: Mutex<Vec<Held>>,
     }
@@ -233,14 +258,15 @@ mod tests {
     impl Repair for Group {
         fn want(&self, _token: &str, held: Held) {
             lock(&self.wants).push(held);
-            if let Some(pool) = lock(&self.pool).as_ref() {
-                pool.keep(held, Bytes::from(self.answer.clone()));
+            let answer = self.answers.iter().find(|(has, _)| has.id == held.id);
+            if let (Some(pool), Some((has, body))) = (lock(&self.pool).as_ref(), answer) {
+                pool.keep(*has, body.clone());
             }
         }
     }
 
-    fn group(relay: &RelayServer, local: &Url) -> Arc<Group> {
-        let group = Arc::new(Group { answer: vec![0x47; 188], pool: Mutex::new(relay.pool(local.as_str())), wants: Mutex::default() });
+    fn group(relay: &RelayServer, local: &Url, answers: Vec<(Held, Bytes)>) -> Arc<Group> {
+        let group = Arc::new(Group { answers, pool: Mutex::new(relay.pool(local.as_str())), wants: Mutex::default() });
         relay.repair(Some(group.clone()));
         group
     }
@@ -272,23 +298,32 @@ mod tests {
         relay.relay(provider(), Config::new(), playback, Sharing::Allowed).await.unwrap().url
     }
 
+    /// Where chunk `body`'s first packet past its tables is in `ts`.
+    fn found_in(ts: &[u8], body: &[u8]) -> usize {
+        ts.windows(PACKET).position(|packet| packet == &body[2 * PACKET..3 * PACKET]).expect("in the stream")
+    }
+
     #[tokio::test]
-    async fn a_live_stream_its_server_stops_carries_on_from_the_group() {
-        let ts = stream(PTS, 5);
+    async fn a_live_stream_its_server_stops_carries_on_from_the_group_where_it_stopped() {
+        let whole = stream(PTS, 9);
+        let chunks = chunks_of(&whole);
+        let (line, cut) = (chunks[1].0.id, found_in(&whole, &chunks[1].1));
+        let sent = cut + 5_000 + 57;
         let relay = RelayServer::new(Http::new());
-        let local = shared(&relay, live_server(ts.clone())).await;
-        let group = group(&relay, &local);
+        let local = shared(&relay, live_server(whole[..sent].to_vec())).await;
+        let group = group(&relay, &local, chunks.clone());
         let mut response = reqwest::get(local.as_str()).await.unwrap();
+        let rest = &chunks[1].1[2 * PACKET + sent - cut..];
         let mut got = Vec::new();
-        while got.len() < ts.len() + 2 * 188 {
+        while got.len() < sent + rest.len() + chunks[2].1.len() {
             got.extend_from_slice(&response.chunk().await.unwrap().expect("carried on"));
         }
         drop(response);
-        assert_eq!(got[..ts.len()], ts[..], "the server's, then");
-        assert_eq!(got[ts.len()..], [0x47; 2 * 188], "the group's");
-        let line = chunks_of(&ts).last().unwrap().0.id + GRID_MS;
+        assert_eq!(got[..sent], whole[..sent], "the server's, then");
+        assert_eq!(got[sent..sent + rest.len()], rest[..], "the rest of the chunk it stopped in, from the very byte");
+        assert_eq!(got[sent + rest.len()..], chunks[2].1[..], "then the next");
         let wants: Vec<i64> = lock(&group.wants).iter().map(|held| held.id).collect();
-        assert_eq!(wants[..2], [line + GRID_MS, line + 2 * GRID_MS], "each chunk past the line the server reached");
+        assert_eq!(wants[..2], [line, line + GRID_MS], "each chunk from the one the server stopped in");
     }
 
     #[tokio::test]
@@ -297,7 +332,7 @@ mod tests {
         let ts = stream(PTS, 5);
         Mock::given(path("/live.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(ts.clone(), "video/mp2t")).mount(&server).await;
         let (relay, local) = open_shared(&server, "/live.ts").await;
-        let group = group(&relay, &local);
+        let group = group(&relay, &local, Vec::new());
         assert_eq!(bytes(local.as_str()).await, (200, ts.clone()), "its length announced");
         assert!(lock(&group.wants).is_empty());
 

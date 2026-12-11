@@ -106,19 +106,7 @@ impl Pool {
         }
     }
 
-    /// The first segment kept from `id` on, once there is one.
-    pub(super) async fn wait_from(&self, id: i64) -> (Held, Bytes) {
-        loop {
-            let arrived = self.arrived.notified();
-            tokio::pin!(arrived);
-            arrived.as_mut().enable();
-            if let Some(found) = self.first_from(id) {
-                return found;
-            }
-            arrived.await;
-        }
-    }
-
+    /// The first segment kept from `id` on.
     pub(super) fn first_from(&self, id: i64) -> Option<(Held, Bytes)> {
         lock(&self.kept).chunks.range(id..).next().map(|(&id, segment)| (Held { id, duration: segment.duration }, segment.body.clone()))
     }
