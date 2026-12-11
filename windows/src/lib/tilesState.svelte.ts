@@ -7,7 +7,7 @@ import type { LiveItem } from './models';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
-import { decodedHeight, type Arrangement } from './tileLayout';
+import { DECODED, decodedHeight, type Arrangement } from './tileLayout';
 import type { Track } from './tracks';
 import type { HoleRect } from './video.svelte';
 
@@ -32,8 +32,6 @@ type TileEvent = { tile: number } & (
 );
 
 const empty = (): Tile => ({ item: null, loading: false, error: null, tracks: [], subtitleChosen: false, decoded: null, reconnecting: 0 });
-
-const DECODED = 'nightglass-cdm://';
 
 /**
  * Two or four channels at once, each in its own mpv instance (Rust `tiles`). The main player stops

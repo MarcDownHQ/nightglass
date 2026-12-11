@@ -12,6 +12,8 @@ export interface TileGrid {
   tiles: { column: string; row: string }[];
 }
 
+export const DECODED = 'nightglass-cdm://';
+
 /** The height a protected channel is decoded at for a tile `shown` pixels high, as the core's `height_cap` picks it. */
 export function decodedHeight(shown: number): 540 | 720 {
   return shown <= 540 ? 540 : 720;
