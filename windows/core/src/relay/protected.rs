@@ -120,6 +120,7 @@ impl RelayServer {
             protected: Some(Protected { protection: protection.clone(), resources: Mutex::default() }),
             dates: Mutex::default(),
             clock: Mutex::default(),
+            pooling: None,
         });
         let http = &self.0.http;
         let fetched = session.fetch(http, &url, None).await?;
