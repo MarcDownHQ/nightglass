@@ -380,4 +380,44 @@ mod tests {
         pooling.list(&listing, PLAYLIST, &dates, 8, |_| 0);
         assert!(pooling.held(0).is_none());
     }
+
+    #[test]
+    fn a_fingerprint_is_the_same_for_the_same_segment_only() {
+        let pool = Pool::default();
+        pool.keep(held(0), Bytes::from_static(b"segment"));
+        pool.keep(held(2_000), Bytes::from_static(b"segment"));
+        pool.keep(held(4_000), Bytes::from_static(b"segmenT"));
+        assert_eq!(pool.print(0), pool.print(2_000));
+        assert_ne!(pool.print(0), pool.print(4_000));
+        assert_eq!(pool.print(6_000), None);
+        assert_eq!(fingerprint(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fingerprint(b"a"), 0xaf63_dc4c_8601_ec8c);
+    }
+
+    #[tokio::test]
+    async fn a_wait_ends_once_the_segment_is_kept() {
+        let pool = Arc::new(Pool::default());
+        let waiting = tokio::spawn({
+            let pool = pool.clone();
+            async move { pool.wait(2_000).await }
+        });
+        tokio::task::yield_now().await;
+        pool.keep(held(0), Bytes::from_static(b"other"));
+        pool.keep(held(2_000), Bytes::from_static(b"wanted"));
+        assert_eq!(waiting.await.unwrap(), Bytes::from_static(b"wanted"));
+        assert_eq!(pool.wait(0).await, Bytes::from_static(b"other"), "kept already");
+    }
+
+    #[test]
+    fn the_group_is_asked_once_the_player_would_come_within_its_buffer() {
+        let pool = Pool::default();
+        assert_eq!(pool.patience(held(10_000)), Duration::from_millis(2_000), "the segment's length, the player unknown");
+        pool.playhead(0);
+        let patience = pool.patience(held(10_000));
+        assert!(patience <= Duration::from_millis(8_000) && patience > Duration::from_millis(7_000), "{patience:?}");
+        assert_eq!(pool.patience(held(1_000)), Duration::ZERO, "already within the buffer");
+        assert_eq!(pool.patience(held(3_600_000)), Duration::from_millis(PATIENCE_MAX_MS as u64), "at most");
+        *lock(&pool.playhead) = Some((0, Instant::now() - PLAYHEAD_FRESH));
+        assert_eq!(pool.patience(held(10_000)), Duration::from_millis(2_000), "a stale position");
+    }
 }

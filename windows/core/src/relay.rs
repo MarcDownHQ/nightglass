@@ -1088,4 +1088,82 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), swept).await.expect("swept without another session opening");
         assert!(relay.pool(local.as_str()).is_some(), "the view itself is still served");
     }
+
+    /// The people watching together: each want counted, answered with `answer` into the pool when there is one.
+    #[derive(Default)]
+    struct Group {
+        answer: Option<Vec<u8>>,
+        wants: Mutex<Vec<Held>>,
+    }
+
+    impl Repair for Group {
+        fn want(&self, pool: &Arc<Pool>, held: Held) {
+            lock(&self.wants).push(held);
+            if let Some(answer) = &self.answer {
+                pool.keep(held, Bytes::from(answer.clone()));
+            }
+        }
+    }
+
+    /// A shared view of `DATED` whose second segment `b.ts` the mock answers, the group `group`.
+    async fn open_repaired(server: &MockServer, group: Arc<Group>) -> (RelayServer, Arc<Pool>, String) {
+        Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(server).await;
+        let (relay, local) = open_shared(server, "/live/index.m3u8").await;
+        relay.repair(Some(group));
+        let (_, _, playlist) = get(local.as_str(), None).await;
+        let pool = relay.pool(local.as_str()).unwrap();
+        (relay, pool, addresses(&playlist)[1].clone())
+    }
+
+    const B: Held = Held { id: 1_796_760_005_005, duration: 5_005 };
+
+    #[tokio::test]
+    async fn a_segment_its_server_fails_comes_back_from_the_group() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(500)).mount(&server).await;
+        let group = Arc::new(Group { answer: Some(transport_stream(90_000)), ..Group::default() });
+        let (_relay, pool, segment) = open_repaired(&server, group.clone()).await;
+        assert_eq!(bytes(&segment).await, (200, transport_stream(90_000)));
+        assert_eq!(*lock(&group.wants), [B], "asked at once, the server having failed");
+        assert_eq!(pool.chunk(B.id).as_deref(), Some(&transport_stream(90_000)[..]));
+    }
+
+    #[tokio::test]
+    async fn a_segment_late_for_the_player_is_asked_of_the_group_and_the_first_answer_wins() {
+        let server = MockServer::start().await;
+        let slow = ResponseTemplate::new(200).set_body_raw(transport_stream(1), "video/mp2t").set_delay(Duration::from_secs(5));
+        Mock::given(path("/live/b.ts")).respond_with(slow).mount(&server).await;
+        let group = Arc::new(Group { answer: Some(transport_stream(90_000)), ..Group::default() });
+        let (_relay, pool, segment) = open_repaired(&server, group.clone()).await;
+        pool.playhead(B.id);
+        let started = Instant::now();
+        assert_eq!(bytes(&segment).await, (200, transport_stream(90_000)), "the group's");
+        assert!(started.elapsed() < Duration::from_secs(4), "not waiting for the server");
+        assert_eq!(lock(&group.wants).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_segment_nobody_in_the_group_has_is_fetched_again_from_its_server() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(503)).up_to_n_times(2).mount(&server).await;
+        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(transport_stream(90_000), "video/mp2t")).mount(&server).await;
+        let group = Arc::new(Group::default());
+        let (_relay, pool, segment) = open_repaired(&server, group.clone()).await;
+        assert_eq!(bytes(&segment).await, (200, transport_stream(90_000)));
+        assert_eq!(*lock(&group.wants), [B]);
+        assert_eq!(pool.chunks(), [B], "kept for the others");
+    }
+
+    #[tokio::test]
+    async fn a_stream_not_shared_is_never_asked_of_the_group() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(&server).await;
+        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(500)).mount(&server).await;
+        let (relay, local) = open(&server, "/live/index.m3u8", Relay::default()).await;
+        let group = Arc::new(Group { answer: Some(transport_stream(90_000)), ..Group::default() });
+        relay.repair(Some(group.clone()));
+        let (_, _, playlist) = get(local.as_str(), None).await;
+        assert_eq!(bytes(&addresses(&playlist)[1]).await.0, 500, "the server's answer, as it came");
+        assert!(lock(&group.wants).is_empty());
+    }
 }
