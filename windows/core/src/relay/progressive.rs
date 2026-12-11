@@ -2,6 +2,7 @@
 //! people watch together, carried on from the pool and the group once its server stops sending.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
@@ -33,6 +34,8 @@ pub(super) struct Progressive {
     pool: Arc<Pool>,
     /// While people watch together.
     repair: Option<Arc<dyn Repair>>,
+    /// Whether shared views keep their segments: while off, the stream keeps nothing and does not carry on.
+    keeping: Arc<AtomicBool>,
 }
 
 enum State {
@@ -55,8 +58,21 @@ impl Drop for Reopened {
 type Step = Option<(Result<Frame<Bytes>, std::io::Error>, Option<State>)>;
 
 impl Progressive {
-    pub(super) fn new(http: &Http, session: &Arc<Session>, fetch: &Fetch, pool: Arc<Pool>, repair: Option<Arc<dyn Repair>>) -> Self {
-        Progressive { http: http.clone(), session: session.clone(), upstream: fetch.upstream.clone(), port: fetch.port, token: fetch.token.to_owned(), pool, repair }
+    pub(super) fn new(http: &Http, session: &Arc<Session>, fetch: &Fetch, pool: Arc<Pool>, repair: Option<Arc<dyn Repair>>, keeping: &Arc<AtomicBool>) -> Self {
+        Progressive {
+            http: http.clone(),
+            session: session.clone(),
+            upstream: fetch.upstream.clone(),
+            port: fetch.port,
+            token: fetch.token.to_owned(),
+            pool,
+            repair,
+            keeping: keeping.clone(),
+        }
+    }
+
+    fn keeping(&self) -> bool {
+        self.keeping.load(Ordering::SeqCst)
     }
 
     /// Whether `response` is a progressive stream: a body that is not a playlist.
@@ -93,7 +109,7 @@ impl Progressive {
                     }
                     end => end,
                 };
-                let (true, Some(within)) = (carry_on, chunker.within()) else { return end.map(|e| (e, None)) };
+                let (true, Some(within)) = (carry_on && self.keeping(), chunker.within()) else { return end.map(|e| (e, None)) };
                 log::info!("relay: {}: stopped, carried on from the group", self.upstream);
                 let reopened = Reopened(tokio::spawn(self.clone().reopen()).abort_handle());
                 let (next, from) = within.at.map_or((within.line + GRID_MS, 0), |at| (within.line, at));
@@ -117,8 +133,11 @@ impl Progressive {
     }
 
     /// Chunk `next`: kept already, or asked of the group while the server is opened again. Past `WANT_FOR` without it,
-    /// the first chunk kept past it; past `REPAIR_FOR` with nothing, the end.
+    /// the first chunk kept past it; past `REPAIR_FOR` with nothing, or once the sync session ends, the end.
     async fn take(&self, next: i64) -> Option<(i64, Bytes)> {
+        if !self.keeping() {
+            return None;
+        }
         if let Some(body) = self.pool.chunk(next) {
             return Some((next, body));
         }
@@ -133,7 +152,7 @@ impl Progressive {
             if let Some((held, body)) = self.pool.first_from(next) {
                 return Some((held.id, body));
             }
-            if since.elapsed() >= REPAIR_FOR {
+            if since.elapsed() >= REPAIR_FOR || !self.keeping() {
                 return None;
             }
         }
@@ -141,8 +160,11 @@ impl Progressive {
 
     fn cut(&self, chunker: &mut Chunker, data: &[u8]) {
         *lock(&self.session.used) = Instant::now();
-        for (held, body) in chunker.push(data, now_ms()) {
-            self.pool.keep(held, body);
+        let chunks = chunker.push(data, now_ms());
+        if self.keeping() {
+            for (held, body) in chunks {
+                self.pool.keep(held, body);
+            }
         }
         if let Some(offset) = chunker.offset() {
             let _ = lock(&self.session.clock).0.set(offset);

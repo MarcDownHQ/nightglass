@@ -69,7 +69,7 @@ struct Inner {
     /// What each token serves.
     served: Mutex<HashMap<String, Served>>,
     /// Shared views keep their segments only while a sync session needs them.
-    keeping: AtomicBool,
+    keeping: Arc<AtomicBool>,
     /// Where the segments of shared views that come too late are asked for, while people watch together.
     repair: Mutex<Option<Arc<dyn Repair>>>,
 }
@@ -145,7 +145,7 @@ impl<K> Default for Urls<K> {
 
 impl RelayServer {
     pub fn new(http: Http) -> Self {
-        RelayServer(Arc::new(Inner { http, port: OnceCell::new(), served: Mutex::default(), keeping: AtomicBool::new(false), repair: Mutex::default() }))
+        RelayServer(Arc::new(Inner { http, port: OnceCell::new(), served: Mutex::default(), keeping: Arc::default(), repair: Mutex::default() }))
     }
 
     /// While people watch together: a shared view's segment that fails or comes too late for the player is asked of
@@ -313,7 +313,7 @@ impl RelayServer {
         match session.relay_one(&self.0.http, &fetch, range).await {
             Ok(response) => match pooled {
                 Some(Pooled::Segment(pool, held)) if response.status() == StatusCode::OK => keep(response, pool, held),
-                Some(Pooled::Progressive(pool)) => Progressive::new(&self.0.http, &session, &fetch, pool, repair).serve(response),
+                Some(Pooled::Progressive(pool)) => Progressive::new(&self.0.http, &session, &fetch, pool, repair, &self.0.keeping).serve(response),
                 _ => response,
             },
             Err(e) => {
