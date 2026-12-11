@@ -1,6 +1,6 @@
 //! The host's side of a session: it lets followers in, sends each its state, and passes on what it keeps.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -116,6 +116,8 @@ impl Passing {
 /// The chunks one follower asked for: those waiting their turn, and the bytes sent so far.
 struct Uploader {
     queued: VecDeque<(String, i64)>,
+    /// The chunks sent already, while the pool keeps them: each is sent once.
+    sent: HashSet<(String, i64)>,
     /// Bytes of the chunks sent whole, counted by the uploads themselves.
     uploaded: Arc<AtomicU64>,
     /// What `uploaded` was at the last rate, and when.
@@ -124,11 +126,17 @@ struct Uploader {
 
 impl Uploader {
     fn new(now: Instant) -> Self {
-        Self { queued: VecDeque::new(), uploaded: Arc::default(), counted: (0, now) }
+        Self { queued: VecDeque::new(), sent: HashSet::new(), uploaded: Arc::default(), counted: (0, now) }
     }
 
-    /// A chunk asked for: past `QUEUED_MAX` waiting, the oldest want is dropped.
+    /// A chunk asked for: one sent or waiting already is not asked again; past `QUEUED_MAX` waiting, the oldest want
+    /// is dropped.
     fn want(&mut self, view: String, id: i64) {
+        let want = (view, id);
+        if self.sent.contains(&want) || self.queued.contains(&want) {
+            return;
+        }
+        let (view, id) = want;
         if self.queued.len() == QUEUED_MAX {
             self.queued.pop_front();
         }
@@ -143,10 +151,16 @@ impl Uploader {
             && let Some((view, id)) = self.queued.pop_front()
         {
             if let Some(body) = pool.filter(|_| offered.contains(&view)).and_then(|pool| pool.chunk(&view, id)) {
+                self.sent.insert((view.clone(), id));
                 sends.push((view, id, body));
             }
         }
         sends
+    }
+
+    /// The chunks sent that `had` no longer names are forgotten.
+    fn forget(&mut self, had: &HashMap<String, Vec<Chunk>>) {
+        self.sent.retain(|(view, id)| had.get(view).is_some_and(|chunks| chunks.iter().any(|c| c.id == *id)));
     }
 
     /// Bytes per second since the last rate.
@@ -230,6 +244,7 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 out.push(Message::State(host_state(&shared, &local.borrow())));
                 sent = Some(changes);
                 out.extend(passing.look(shared.pool().as_deref()));
+                uploader.forget(&passing.had);
                 report_upload(&shared, follower, &passing.offered, uploader.rate(Instant::now()));
             }
             Woke::Changed(changes) if sent != Some(changes) => {
@@ -242,6 +257,7 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
                 views.truncate(MISSING_MAX);
                 passing.missing = views;
                 out.extend(passing.look(shared.pool().as_deref()));
+                uploader.forget(&passing.had);
             }
             Woke::Heard(Message::Want { view, chunk }) if passing.offered.contains(&view) => uploader.want(view, chunk),
             Woke::Heard(_) => {}
