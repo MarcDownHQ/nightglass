@@ -190,4 +190,19 @@ mod tests {
         assert_eq!(restream.host(&host), [], "the first state says what plays, nothing ends");
         assert_eq!(restream.arrived(Framed { view: MAIN.into(), id: 0, body: Bytes::from_static(&[1]) }), Some(chunk(MAIN, 0, &[1])));
     }
+
+    #[test]
+    fn a_follower_holds_what_a_host_says_within_bounds_and_takes_only_what_it_asked() {
+        let mut restream = Restreamed::default();
+        restream.offered((0..100).map(|i| format!("v{i}")).collect(), None);
+        assert_eq!(restream.views.len(), MISSING_MAX);
+        restream.offered(vec![MAIN.into()], None);
+        for round in 0..10 {
+            restream.have(MAIN, &chunks((0..HAVE_MAX as i64).map(|i| (round * HAVE_MAX as i64 + i) * 2_000).chain([0])));
+        }
+        assert!(restream.held[MAIN].len() <= HAVE_MAX);
+        assert!(restream.asked[MAIN].len() <= HAVE_MAX);
+        let newest = *restream.held[MAIN].keys().next_back().unwrap();
+        assert_eq!(restream.arrived(Framed { view: MAIN.into(), id: newest, body: Bytes::from_static(&[1]) }), None, "held, never asked");
+    }
 }
