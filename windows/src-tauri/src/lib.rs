@@ -85,7 +85,8 @@ const PAST: i64 = 3 * 86_400;
 #[cfg(desktop)]
 #[tauri::command(async)]
 /// `options` are per-file mpv options, such as `start=93,sid=no`: they don't stick to the next file.
-fn mpv_play(mpv: State<'_, Mpv>, relay: State<'_, RelayServer>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
+fn mpv_play(mpv: State<'_, Mpv>, relay: State<'_, RelayServer>, sync: State<'_, sync::Syncing>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
+    sync.loaded(nightglass_sync::MAIN, &url);
     mpv.headers(&headers)?;
     mpv.set_clock(relay.new_load(&url));
     let options = mpv::with_decoded_options(&url, options.as_deref().unwrap_or(""), false);
@@ -315,10 +316,13 @@ type Guide = HashMap<String, Vec<Programme>>;
 /// For providers whose links are short-lived (Stalker), asked at play time; the others return the stream as is.
 #[tauri::command]
 /// `shown` is the picture's height on screen when smaller than the player: a multi-view tile.
-async fn stream_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, channel: Channel, shown: Option<u32>) -> Result<PlayerInput, Failure> {
+/// `share`: the user lets the views it shares be passed on, so a shareable clear stream plays through the relay, which
+/// keeps its last minute.
+async fn stream_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, channel: Channel, shown: Option<u32>, share: Option<bool>) -> Result<PlayerInput, Failure> {
     let provider = registry.get(&source.provider).await?;
     let playback = provider.stream_url(&source.config, &channel).await?;
-    playable(&relay, &widevine, provider, source, &channel.headers, playback, shown).await
+    let shared = share.unwrap_or(false).then_some(&channel);
+    playable(&relay, &widevine, provider, source, &channel.headers, playback, shown, shared).await
 }
 
 /// What mpv opens: one address, the playback's tracks joined into it. `link` is the stream's own address, to copy.
@@ -333,7 +337,8 @@ struct PlayerInput {
 
 /// The item's own headers under those the provider gave; a playback the app fetches itself moves to 127.0.0.1, an
 /// encrypted one through the CDM once protected content is on.
-async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Provider>, source: Source, headers: &HashMap<String, String>, mut playback: Playback, shown: Option<u32>) -> Result<PlayerInput, Failure> {
+#[expect(clippy::too_many_arguments, reason = "each command passes its own few")]
+async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Provider>, source: Source, headers: &HashMap<String, String>, mut playback: Playback, shown: Option<u32>, shared: Option<&Channel>) -> Result<PlayerInput, Failure> {
     for (name, value) in headers {
         if !playback.headers.keys().any(|k| k.eq_ignore_ascii_case(name)) {
             playback.headers.insert(name.clone(), value.clone());
@@ -344,6 +349,11 @@ async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Pr
     if playback.drm.is_some() {
         let cdm = widevine.cdm().ok_or(Failure::ProtectedOff { protected: "off" })?;
         playback = widevine.open(&cdm, provider, source.config, playback, shown).await?;
+    } else if let Some(channel) = shared.filter(|_| playback.tracks.is_empty() && matches!(playback.url.scheme(), "http" | "https"))
+        && provider.shareable(&source.config, channel).await
+    {
+        playback.relay.get_or_insert_default();
+        playback = relay.relay_shared(provider, source.config, playback).await.map_err(|e| e.to_string())?;
     } else if playback.relay.is_some() {
         playback = relay.relay(provider, source.config, playback).await.map_err(|e| e.to_string())?;
     }
@@ -354,14 +364,14 @@ async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Pr
 async fn movie_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, movie: Movie) -> Result<PlayerInput, Failure> {
     let provider = registry.get(&source.provider).await?;
     let playback = provider.movie_url(&source.config, &movie).await?;
-    playable(&relay, &widevine, provider, source, &HashMap::new(), playback, None).await
+    playable(&relay, &widevine, provider, source, &HashMap::new(), playback, None, None).await
 }
 
 #[tauri::command]
 async fn episode_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, series: Series, episode: Episode) -> Result<PlayerInput, Failure> {
     let provider = registry.get(&source.provider).await?;
     let playback = provider.episode_url(&source.config, &series, &episode).await?;
-    playable(&relay, &widevine, provider, source, &HashMap::new(), playback, None).await
+    playable(&relay, &widevine, provider, source, &HashMap::new(), playback, None, None).await
 }
 
 /// A series' episodes, asked for when its page opens.
@@ -438,7 +448,7 @@ async fn guide_channels(app: AppHandle, id: String) -> Result<Vec<(String, Strin
 async fn catchup_url(registry: State<'_, Registry>, relay: State<'_, RelayServer>, widevine: State<'_, Widevine>, source: Source, channel: Channel, start: i64, end: i64) -> Result<PlayerInput, Failure> {
     let provider = registry.get(&source.provider).await?;
     let playback = provider.catchup_url(&source.config, &channel, start, end).await?;
-    playable(&relay, &widevine, provider, source, &channel.headers, playback, None).await
+    playable(&relay, &widevine, provider, source, &channel.headers, playback, None, None).await
 }
 
 /// A link a plugin gave, in the system browser: http(s) only.
@@ -643,7 +653,9 @@ pub fn run() {
             sync::sync_status,
             sync::sync_views,
             sync::sync_desync,
-            sync::sync_renew
+            sync::sync_renew,
+            sync::sync_share,
+            sync::sync_restream_url
         ])
         .run(tauri::generate_context!())
         .expect("error while running Nightglass");

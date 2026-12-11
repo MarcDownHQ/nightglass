@@ -4,19 +4,24 @@ import { untrack } from 'svelte';
 import { ANDROID, t } from './i18n.svelte';
 import type { LiveItem } from './models';
 import { nav } from './nav.svelte';
+import { options } from './options.svelte';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
 import {
   MAIN,
   asShown,
+  asUploads,
+  asViews,
   findChannel,
   heardView,
+  isViaHost,
   placedTiles,
   sameRef,
   streamRef,
   tidyCode,
   tileId,
   tileIndex,
+  viaHost,
   type Shown,
   type Shows,
   type StreamRef,
@@ -41,8 +46,12 @@ class Sync {
   joinOpen = $state(false);
   joining = $state(false);
   joinError = $state<string | null>(null);
-  /** The host's channels that are not in this app's sources. */
+  /** The host's channels that are not in this app's sources, nor passed on by the host. */
   missing = $state<string[]>([]);
+  /** The host's channels that play here through the host. */
+  passedOn = $state<string[]>([]);
+  /** The host's views this app cannot open: the host may pass them on. */
+  private missingViews: string[] = [];
   /** The host's name for each channel opened for it, by the app's channel id. */
   private opened = $state.raw<Map<string, StreamRef>>(new Map());
   /** What the host showed when last opened here: not opened again unless asked. */
@@ -68,8 +77,14 @@ class Sync {
       $effect(() => {
         void store.catalogs;
         untrack(() => {
-          if (this.missing.length) this.tried = null;
+          if (this.missing.length || this.passedOn.length) this.tried = null;
           this.mirror();
+        });
+      });
+      $effect(() => {
+        const share = options.restream;
+        untrack(() => {
+          if (this.hosting) void invoke('sync_share', { share });
         });
       });
     });
@@ -96,16 +111,22 @@ class Sync {
 
   /** What this app shows: the tiles in the grid's order in multi-view, else the main player. */
   private shows(): Shows {
+    const missing = this.following ? this.missingViews : [];
     if (multiview.open) {
       return {
-        views: multiview.shown.map((i) => ({ id: tileId(i), stream: this.ref(multiview.tiles[i].item), follows: null })),
+        views: multiview.shown.map((i) => {
+          const item = multiview.tiles[i].item;
+          return { id: tileId(i), stream: this.ref(item), follows: null, restream: isViaHost(item) };
+        }),
         main: tileId(multiview.active),
         grid: { count: multiview.layout, arrangement: multiview.arrangement },
+        missing,
       };
     }
     const host = this.following ? this.status?.host : null;
     const follows = host ? (heardView(host)?.id ?? null) : null;
-    return { views: [{ id: MAIN, stream: this.ref(player.current?.live ? player.current.item : undefined), follows }], main: MAIN, grid: null };
+    const item = player.current?.live ? player.current.item : undefined;
+    return { views: [{ id: MAIN, stream: this.ref(item), follows, restream: isViaHost(item) }], main: MAIN, grid: null, missing };
   }
 
   /** The host's feed failed here: true when it should stay on it rather than fall back to another feed. */
@@ -156,7 +177,7 @@ class Sync {
   }
 
   private update(received: SyncStatus) {
-    const status = { ...received, host: asShown(received.host) };
+    const status = { ...received, host: asShown(received.host), uploads: asUploads(received.uploads), restreamed: asViews(received.restreamed) };
     this.status = status;
     if (status.role === 'follower' && (status.state === 'following' || status.state === 'outOfReach')) {
       this.driven = true;
@@ -169,50 +190,70 @@ class Sync {
   private mirror() {
     const s = this.status;
     if (s?.role !== 'follower' || s.state === 'desynced' || s.state === 'ended' || !s.host) return;
-    const key = JSON.stringify(s.host);
+    const key = JSON.stringify([s.host, s.restreamed]);
     if (key === this.tried) return;
     this.tried = key;
-    void this.open(s.host);
+    void this.open(s.host, s.restreamed);
+  }
+
+  /** The host's `view` through the host, when it passes it on. */
+  private async passed(view: string, ref: StreamRef, restreamed: string[]): Promise<LiveItem | null> {
+    if (!restreamed.includes(view)) return null;
+    try {
+      return viaHost(view, ref, await invoke<string>('sync_restream_url', { view }), t('via host'));
+    } catch {
+      return null;
+    }
   }
 
   /** Opening what the host shows: the players change, not by the user. */
   private opening = false;
 
-  private async open(host: Shown) {
+  private async open(host: Shown, restreamed: string[]) {
     const items = store.sources.flatMap((source) => (store.catalogs[source.id]?.channels ?? []).map((channel) => ({ id: source.id + channel.id, source, channel })));
     this.opening = true;
     try {
-      if (host.grid && !ANDROID) await this.openTiles(host, items);
-      else await this.openMain(host, items);
+      if (host.grid && !ANDROID) await this.openTiles(host, items, restreamed);
+      else await this.openMain(host, items, restreamed);
     } finally {
       this.opening = false;
     }
     this.report();
   }
 
-  private async openTiles(host: Shown, items: LiveItem[]) {
-    const placed = placedTiles(host).map(({ index, stream }) => ({ index, stream, item: stream ? (findChannel(stream, items) ?? null) : null }));
+  private async openTiles(host: Shown, items: LiveItem[], restreamed: string[]) {
+    const found = placedTiles(host).map(({ index, stream }) => ({ index, stream, item: stream ? (findChannel(stream, items) ?? null) : null }));
+    this.missingViews = found.flatMap((p) => (p.stream && !p.item ? [tileId(p.index)] : []));
+    const placed = await Promise.all(found.map(async (p) => (p.stream && !p.item ? { ...p, item: await this.passed(tileId(p.index), p.stream, restreamed) } : p)));
     this.missing = placed.flatMap((p) => (p.stream && !p.item ? [displayName(p.stream.name)] : []));
+    this.passedOn = placed.flatMap((p) => (p.stream && isViaHost(p.item) ? [displayName(p.stream.name)] : []));
     this.opened = new Map(placed.flatMap((p) => (p.item && p.stream ? [[p.item.id, p.stream] as const] : [])));
     const grid = host.grid!;
     await multiview.mirror(grid.count, grid.arrangement, placed, tileIndex(host.main));
   }
 
-  private async openMain(host: Shown, items: LiveItem[]) {
+  private async openMain(host: Shown, items: LiveItem[], restreamed: string[]) {
     if (multiview.open) await multiview.close(false);
-    const ref = heardView(host)?.stream;
-    if (!ref) {
+    const heard = heardView(host);
+    const ref = heard?.stream;
+    this.passedOn = [];
+    if (!heard || !ref) {
       this.missing = [];
+      this.missingViews = [];
       return;
     }
     const current = player.current?.live ? player.current.item : undefined;
-    const item = current && sameRef(streamRef(current), ref) ? current : findChannel(ref, items);
+    const own = current && !isViaHost(current) && sameRef(streamRef(current), ref) ? current : findChannel(ref, items);
+    this.missingViews = own ? [] : [heard.id];
+    const item = own ?? (await this.passed(heard.id, ref, restreamed));
     this.missing = item ? [] : [displayName(ref.name)];
     if (!item) return;
+    if (isViaHost(item)) this.passedOn = [displayName(ref.name)];
     this.opened = new Map([[item.id, ref]]);
-    if (item === current) return;
+    if (current && item.id === current.id) return;
     if (!player.expanded) nav.section = 'live';
-    await store.tune(item);
+    if (isViaHost(item)) player.play(await store.playable(item));
+    else await store.tune(item);
   }
 
   private userActed() {
@@ -228,6 +269,7 @@ class Sync {
   resync() {
     this.tried = null;
     this.missing = [];
+    this.passedOn = [];
     void invoke('sync_desync', { desynced: false });
   }
 
@@ -238,7 +280,7 @@ class Sync {
     this.status = null;
     const shows = this.shows();
     this.told = JSON.stringify(shows);
-    const status = await invoke<SyncStatus>('sync_host', { shows });
+    const status = await invoke<SyncStatus>('sync_host', { shows, share: options.restream });
     if (!this.status) this.update(status);
   }
 
@@ -297,6 +339,8 @@ class Sync {
     this.opened = new Map();
     this.tried = null;
     this.missing = [];
+    this.passedOn = [];
+    this.missingViews = [];
   }
 }
 

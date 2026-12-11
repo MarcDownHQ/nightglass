@@ -37,12 +37,16 @@ export interface LocalView {
   stream: StreamRef | null;
   /** A follower: the host's view it keeps to, when not the one with its own id. */
   follows: string | null;
+  /** A follower: it plays the host's view through the host, which passes it on. */
+  restream: boolean;
 }
 
 export interface Shows {
   views: LocalView[];
   main: string | null;
   grid: Grid | null;
+  /** A follower: the host's views it cannot open itself. */
+  missing: string[];
 }
 
 /** What the host shows: its views in the grid's order, the one with the sound, and its grid. */
@@ -52,14 +56,63 @@ export interface Shown {
   grid: Grid | null;
 }
 
+/** What a host passes on to one follower. */
+export interface Upload {
+  /** Counts the followers in the order they joined, from 1. */
+  follower: number;
+  views: string[];
+  /** Bytes per second. */
+  rate: number;
+}
+
 export interface SyncStatus {
   role: 'host' | 'follower';
   state: SyncState;
   code: string | null;
   followers: number;
+  /** A host: the followers it passes views on to. */
+  uploads: Upload[];
   /** A follower: what the host shows. */
   host: Shown | null;
+  /** A follower: the host's views it passes on to this one. */
+  restreamed: string[];
   reason: SyncReason | null;
+}
+
+/** The uploads as sent, checked. */
+export function asUploads(v: unknown): Upload[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((x) => {
+    const u = x as Record<string, unknown> | null;
+    return u && typeof u.follower === 'number' && typeof u.rate === 'number' && Array.isArray(u.views)
+      ? [{ follower: u.follower, rate: u.rate, views: u.views.filter((w): w is string => typeof w === 'string') }]
+      : [];
+  });
+}
+
+export function asViews(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+
+/** The source type of a channel the host passes on: none of this app's sources. */
+export const VIA_HOST = 'via-host';
+
+/** The host's `view`, playing `ref`, as this app plays it through the host at `url`. */
+export function viaHost(view: string, ref: StreamRef, url: string, label: string): LiveItem {
+  return {
+    id: `${VIA_HOST}:${view}:${ref.provider}:${ref.channel}`,
+    source: { id: VIA_HOST, name: label, provider: VIA_HOST, config: {} },
+    channel: { id: view, name: ref.name, number: null, group: label, logo: null, epgId: ref.epg, stream: url, headers: {} },
+  };
+}
+
+export function isViaHost(item: LiveItem | null | undefined): boolean {
+  return item?.source.provider === VIA_HOST;
+}
+
+/** An upload rate, for people: megabits per second. */
+export function rateText(bytesPerSecond: number): string {
+  return `${((bytesPerSecond * 8) / 1_000_000).toFixed(1)} Mb/s`;
 }
 
 /** What a host shows, checked: a grid this app cannot lay out is a single picture. */

@@ -71,6 +71,20 @@
     </section>
 
     <section>
+      <h3 class="mono">{t('Watch together')}</h3>
+      <label class="choice">
+        <input type="checkbox" checked={options.restream} onchange={(e) => options.set('restream', e.currentTarget.checked)} />
+        <span
+          ><b>{t('Pass on what you share to viewers who cannot open it')}</b><small
+            >{t('Live channels then play through Nightglass, which sends them to those viewers from your connection. Never protected channels.')}</small
+          ><small class="warn"
+            >{t('Sharing an IPTV subscription with people who do not have one may break your provider’s terms.')}</small
+          ></span
+        >
+      </label>
+    </section>
+
+    <section>
       <h3 class="mono">{t('Language')}</h3>
       <label class="select">
         <select value={i18n.choice} onchange={(e) => i18n.set(e.currentTarget.value as Language)}>
@@ -173,6 +187,10 @@
   .hint {
     font-size: 13px;
     color: var(--dim);
+  }
+  .choice small.warn {
+    margin-top: 4px;
+    color: var(--fav);
   }
   .select {
     display: flex;

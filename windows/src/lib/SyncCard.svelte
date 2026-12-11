@@ -1,5 +1,6 @@
 <script lang="ts">
   import { plural, t } from './i18n.svelte';
+  import { rateText } from './sync';
   import { sync } from './sync.svelte';
 
   /** The sync session over every screen: the host's code, a follower's state. Folds into a pill once all is well. */
@@ -12,7 +13,7 @@
     if (!s) return 'none';
     if (s.role === 'host') return s.code ? (s.followers ? 'steady' : 'code') : 'renew';
     if (s.state === 'following' && !sync.failing && !sync.missing.length) return 'steady';
-    return `${s.state}:${sync.failing}:${sync.missing.join()}`;
+    return `${s.state}:${sync.failing}:${sync.missing.join()}:${sync.passedOn.join()}`;
   });
 
   $effect(() => {
@@ -62,6 +63,9 @@
         <span class="line">{t('Someone tried a wrong code: this one no longer lets anyone in.')}</span>
         <span class="line">{plural(s.followers, '{n} viewer', '{n} viewers')}</span>
       {/if}
+      {#each s.uploads as upload (upload.follower)}
+        <span class="line muted">{t('Viewer {n} via you: {rate}', { n: upload.follower, rate: rateText(upload.rate) })}</span>
+      {/each}
       {#if s.reason === 'unreachable'}<span class="line muted">{t('Pairing server unreachable, trying again…')}</span>{/if}
       <div class="actions">
         {#if !s.code && s.reason === 'codeGuessed'}<button class="small" onclick={() => sync.renew()}>{t('New code')}</button>{/if}
@@ -70,6 +74,7 @@
     {:else}
       <span class="state" class:on={s.state === 'following'}>{followerText}</span>
       {#if s.state === 'outOfReach'}<span class="line muted">{t('The host is further than what your player keeps.')}</span>{/if}
+      {#if sync.passedOn.length}<span class="line muted">{t('Via the host: {name}', { name: sync.passedOn.join(', ') })}</span>{/if}
       <div class="actions">
         {#if s.state === 'desynced'}<button class="small" onclick={() => sync.resync()}>{t('Resync')} <kbd>J</kbd></button>{/if}
         {#if sync.failing && s.state !== 'desynced'}<button class="small" onclick={() => sync.retry()}>{t('Retry')}</button>{/if}

@@ -16,8 +16,11 @@ class Options {
   cinema = $state<boolean>(prefs.json('cinema', false));
   /** Cinema mode: the channel list down to its logos. */
   slimList = $state<boolean>(prefs.json('slimList', false));
+  /** Watching together: what this app hosts is passed on to the viewers who cannot open it. Live channels then play
+   * through the app, which keeps their last minute. */
+  restream = $state<boolean>(prefs.json('restream', false));
 
-  set<K extends 'startScreen' | 'startFullscreen' | 'zoom' | 'refreshHours' | 'cinema' | 'slimList'>(key: K, value: (typeof this)[K]) {
+  set<K extends 'startScreen' | 'startFullscreen' | 'zoom' | 'refreshHours' | 'cinema' | 'slimList' | 'restream'>(key: K, value: (typeof this)[K]) {
     this[key] = value;
     prefs.setJson(key, value);
     if (key === 'zoom') void this.applyZoom();

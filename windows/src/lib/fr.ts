@@ -530,4 +530,12 @@ export const FR: Record<string, string> = {
   Resync: 'Resynchroniser',
   "The host's feed does not play here": "Le flux de l'hôte ne passe pas chez vous",
   Leave: 'Quitter',
+  'via host': 'via l’hôte',
+  'Via the host: {name}': 'Via l’hôte : {name}',
+  'Viewer {n} via you: {rate}': 'Spectateur {n} via vous : {rate}',
+  'Pass on what you share to viewers who cannot open it': 'Transmettre ce que vous partagez aux spectateurs qui ne peuvent pas l’ouvrir',
+  'Live channels then play through Nightglass, which sends them to those viewers from your connection. Never protected channels.':
+    'Les chaînes en direct passent alors par Nightglass, qui les envoie à ces spectateurs depuis votre connexion. Jamais les chaînes protégées.',
+  'Sharing an IPTV subscription with people who do not have one may break your provider’s terms.':
+    'Partager un abonnement IPTV avec des personnes qui n’en ont pas peut enfreindre les conditions de votre fournisseur.',
 };
