@@ -23,14 +23,25 @@ pub(super) fn first_pts(ts: &[u8]) -> Option<i64> {
     ts.as_chunks::<PACKET>().0.iter().take_while(|p| p[0] == SYNC).find_map(pes_pts).map(|pts| pts * 100 / 9)
 }
 
-/// The 90 kHz time stamp of the PES packet `packet` starts.
+/// The 90 kHz presentation time stamp of the PES packet `packet` starts.
 fn pes_pts(packet: &Packet) -> Option<i64> {
+    pes_times(packet).map(|(pts, _)| pts)
+}
+
+/// The 90 kHz time stamps of the PES packet `packet` starts: when it is shown, and when it is decoded, which rises
+/// packet after packet where the first can step back.
+fn pes_times(packet: &Packet) -> Option<(i64, i64)> {
     if packet[1] & 0x40 == 0 {
         return None;
     }
     let pes = packet.get(payload(packet)?..).filter(|p| p.len() >= 14 && p[..3] == [0, 0, 1] && p[7] & 0x80 != 0)?;
-    let b = |i: usize| i64::from(pes[i]);
-    Some(((b(9) >> 1) & 7) << 30 | b(10) << 22 | (b(11) >> 1) << 15 | b(12) << 7 | b(13) >> 1)
+    let stamp = |at: usize| {
+        let b = |i: usize| i64::from(pes[at + i]);
+        ((b(0) >> 1) & 7) << 30 | b(1) << 22 | (b(2) >> 1) << 15 | b(3) << 7 | b(4) >> 1
+    };
+    let pts = stamp(9);
+    let dts = if pes[7] & 0x40 != 0 && pes.len() >= 19 { stamp(14) } else { pts };
+    Some((pts, dts))
 }
 
 fn payload(packet: &Packet) -> Option<usize> {
@@ -68,10 +79,11 @@ fn on_clock(pts: i64, now_ms: i64) -> i64 {
     pts + (now - pts + WRAP / 2).div_euclid(WRAP) * WRAP
 }
 
-/// A progressive MPEG-TS cut into chunks as it comes: at the first PES packet of its first video stream stamped past
+/// A progressive MPEG-TS cut into chunks as it comes: at the first PES packet of its first video stream decoded past
 /// each line of a `GRID_MS` grid on the broadcaster's clock, each chunk named by its line and led by the newest PAT and
 /// program maps before it. The first chunk starts at the first line crossed, so two connections to the same stream give
-/// the same chunks from where both have it.
+/// the same chunks from where both have it. The lines only go forward: a stream whose clock steps back further than a
+/// line starts over from there, as if joined there.
 #[derive(Default)]
 pub(super) struct Chunker {
     /// Bytes not yet a whole packet, or not yet in step with the packets.
@@ -138,17 +150,24 @@ impl Chunker {
         let pid = pid(packet);
         let mut done = None;
         if Some(pid) == self.cutting
-            && let Some(pts) = pes_pts(packet)
+            && let Some((_, dts)) = pes_times(packet)
         {
-            let ticks = on_clock(pts, now_ms);
-            self.shift.get_or_insert(ticks - pts);
+            let ticks = on_clock(dts, now_ms);
+            self.shift.get_or_insert(ticks - dts);
             let line = ticks.div_euclid(90).div_euclid(GRID_MS) * GRID_MS;
-            if self.line != Some(line) {
-                if let (Some(id), Some(body)) = (self.line, self.body.take()) {
-                    done = Some((Held { id, duration: GRID_MS as u32 }, Bytes::from(body)));
+            match self.line {
+                Some(at) if line <= at && line >= at - GRID_MS => {}
+                Some(at) if line < at => {
+                    self.body = None;
+                    self.line = Some(line);
                 }
-                self.body = self.line.and_then(|_| self.tables());
-                self.line = Some(line);
+                _ => {
+                    if let (Some(id), Some(body)) = (self.line, self.body.take()) {
+                        done = Some((Held { id, duration: GRID_MS as u32 }, Bytes::from(body)));
+                    }
+                    self.body = self.line.and_then(|_| self.tables());
+                    self.line = Some(line);
+                }
             }
         }
         if let Some(body) = &mut self.body {
