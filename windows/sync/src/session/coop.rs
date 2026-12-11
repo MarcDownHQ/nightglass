@@ -517,6 +517,25 @@ mod tests {
     }
 
     #[test]
+    fn a_later_want_is_asked_of_a_keeper_that_has_not_lent_the_chunk() {
+        let (mut hub, mut orders) = hub(None, &[(1, &[0, 2_000], 0), (2, &[0], 0), (3, &[0], 0), (4, &[0, 2_000], 0)]);
+        let now = Instant::now();
+        hub.want(2, MAIN, 2_000, now);
+        orders.get_mut(&1).unwrap().try_recv().unwrap();
+        hub.arrived(1, MAIN, 2_000, &Bytes::from_static(b"ts"));
+        hub.want(3, MAIN, 2_000, now);
+        assert!(orders.get_mut(&1).unwrap().try_recv().is_err(), "lent already");
+        assert_eq!(orders.get_mut(&4).unwrap().try_recv().unwrap(), Order::Ask { view: MAIN.into(), chunk: 2_000 });
+        hub.arrived(4, MAIN, 2_000, &Bytes::from_static(b"ts"));
+        assert!(orders.get_mut(&3).unwrap().try_recv().is_ok());
+        hub.have(1, MAIN.into(), &chunks([0]));
+        hub.have(1, MAIN.into(), &chunks([0, 2_000]));
+        hub.served.clear();
+        hub.want(2, MAIN, 2_000, now);
+        assert!(orders.get_mut(&1).unwrap().try_recv().is_ok(), "let go, then kept again");
+    }
+
+    #[test]
     fn a_chunk_is_taken_back_only_from_the_follower_asked() {
         let (mut hub, mut orders) = hub(None, &[(1, &[0, 2_000], 0), (2, &[0], 0), (3, &[0], 0)]);
         hub.want(2, MAIN, 2_000, Instant::now());
