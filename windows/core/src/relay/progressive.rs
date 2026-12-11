@@ -121,6 +121,7 @@ impl Progressive {
 
     /// Chunk `next` on from byte `from`, or the first chunk past it whole after `torn` bytes that make up a packet.
     async fn pooled(&self, next: i64, from: usize, torn: usize, reopened: Reopened) -> Step {
+        *lock(&self.session.used) = Instant::now();
         let (id, body) = self.take(next).await?;
         let data = if id == next && from > 0 {
             body.slice(from.min(body.len())..)
