@@ -14,7 +14,7 @@ use crate::local::{Local, jumped};
 use crate::protocol::{Grid, HostState, MAIN, Message, StreamRef, View};
 
 pub const APPID: &str = "github.com/MarcDownHQ/nightglass/sync";
-pub const APP: &str = "nightglass-sync-v1";
+pub const APP: &str = "nightglass-sync-v2";
 const WORDS: usize = 2;
 const STATE_EVERY: Duration = Duration::from_secs(1);
 const PING_EVERY: Duration = Duration::from_secs(2);

@@ -1,5 +1,5 @@
-//! The messages on a sync channel, as JSON. Their version is the app offer (`nightglass-sync-v1`):
-//! a change that an older peer would misread needs a new offer.
+//! The messages on a sync channel, as JSON. Their version is the app offer (`nightglass-sync-v2`):
+//! a change that an older peer would misread needs a new offer. Chunk bodies never travel here: see `chunk`.
 
 use serde::{Deserialize, Serialize};
 
@@ -95,6 +95,18 @@ impl HostState {
     }
 }
 
+/// One piece of a view's stream that the host keeps: an HLS segment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Chunk {
+    /// When its first picture was on screen, on the broadcaster's clock (ms since the epoch): it names the chunk.
+    pub id: i64,
+    /// Milliseconds.
+    pub duration: u32,
+}
+
+/// At most this many chunks in one `Have`.
+pub const HAVE_MAX: usize = 512;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Message {
@@ -104,6 +116,14 @@ pub enum Message {
     Ping { id: u32, sent: i64 },
     /// Host to follower: `host` is the host's clock when it answered.
     Pong { id: u32, sent: i64, host: i64 },
+    /// Follower to host: the host's views it cannot open itself, all of them; an empty list takes them back.
+    Missing { views: Vec<String> },
+    /// Host to follower: those of its missing views the host passes on, all of them; an empty list ends them.
+    Restream { views: Vec<String> },
+    /// Host to follower: the chunks it keeps of a view it passes on, oldest first.
+    Have { view: String, chunks: Vec<Chunk> },
+    /// Follower to host: one chunk of a view it passes on, sent back on a stream of its own.
+    Want { view: String, chunk: i64 },
 }
 
 impl Message {
