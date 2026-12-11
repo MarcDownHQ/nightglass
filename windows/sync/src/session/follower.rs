@@ -146,7 +146,7 @@ impl<P: Player> Following<P> {
         }
         let mut out = self.member.announce(kept);
         if let Some(coop) = shared.coop() {
-            out.extend(self.member.prints(&*coop));
+            out.extend(self.member.prints(coop));
         }
         out
     }
@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn the_host_s_views_and_clock_move_the_players_and_what_it_keeps_is_asked_for() {
-        let shared = Shared::new(Side::Follower { missing: watch::Sender::new(Vec::new()), wants: mpsc::channel(1).0 }, Box::new(|_| {}));
+        let shared = Shared::new(Side::Follower { missing: watch::Sender::new(Vec::new()), wants: mpsc::channel(1).0 }, None, Box::new(|_| {}));
         let heard = Arc::new(Heard::default());
         let mut following = Following { player: Still, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default(), sink: heard.clone(), member: Member::default() };
         assert_eq!(following.heard(Message::Restream { views: vec![MAIN.into()] }, &shared), (Vec::new(), true));

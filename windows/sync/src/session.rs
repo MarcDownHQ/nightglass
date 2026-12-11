@@ -251,21 +251,22 @@ struct Shared {
     renew: Notify,
     status: Mutex<Status>,
     on_status: OnStatus,
-    /// What this member's relay keeps of the views it plays itself, for coop repair; None while nothing is kept.
-    coop: Mutex<Option<Arc<dyn Coop>>>,
+    /// What this member's relay keeps of the views it plays itself, for coop repair; None keeps nothing.
+    coop: Option<Arc<dyn Coop>>,
     side: Side,
 }
 
 /// What the page tells one role of session only.
 enum Side {
-    /// What the host passes on, None while it passes nothing on, and what its followers keep.
+    /// What the host passes on, None while it passes nothing on, and what its followers keep (boxed: far larger than
+    /// a follower's side).
     Host { pool: Mutex<Option<Arc<dyn Pool>>>, hub: Box<Mutex<coop::Hub>> },
     /// The host's views the follower cannot open, and the chunks its relay wants of the others, by its own view.
     Follower { missing: watch::Sender<Vec<String>>, wants: mpsc::Sender<(String, Chunk)> },
 }
 
 impl Shared {
-    fn new(side: Side, on_status: OnStatus) -> Arc<Self> {
+    fn new(side: Side, coop: Option<Arc<dyn Coop>>, on_status: OnStatus) -> Arc<Self> {
         let status = match side {
             Side::Host { .. } => Status::new(Role::Host, State::Hosting),
             Side::Follower { .. } => Status::new(Role::Follower, State::Waiting),
@@ -278,7 +279,7 @@ impl Shared {
             renew: Notify::new(),
             status: Mutex::new(status),
             on_status,
-            coop: Mutex::new(None),
+            coop,
             side,
         })
     }
@@ -290,16 +291,8 @@ impl Shared {
         }
     }
 
-    /// A host's: what its followers keep.
-    fn hub(&self) -> Option<MutexGuard<'_, coop::Hub>> {
-        match &self.side {
-            Side::Host { hub, .. } => Some(lock(hub)),
-            Side::Follower { .. } => None,
-        }
-    }
-
-    fn coop(&self) -> Option<Arc<dyn Coop>> {
-        lock(&self.coop).clone()
+    fn coop(&self) -> Option<&dyn Coop> {
+        self.coop.as_deref()
     }
 
     /// Tells the relay where each of this app's players is.
@@ -342,26 +335,28 @@ pub struct Session {
 }
 
 impl Session {
-    /// Shares a new code and lets followers in until stopped, passing on what `pool` keeps (see `share`). Needs a
-    /// Tokio runtime.
-    pub fn host(settings: Settings, pool: Option<Arc<dyn Pool>>, on_status: impl Fn(&Status) + Send + std::marker::Sync + 'static) -> Self {
-        let shared = Shared::new(Side::Host { pool: Mutex::new(pool), hub: Box::default() }, Box::new(on_status));
+    /// Shares a new code and lets followers in until stopped, passing on what `pool` keeps (see `share`), the members
+    /// repairing what their relays lack from what `coop` and theirs keep. Needs a Tokio runtime.
+    pub fn host(settings: Settings, pool: Option<Arc<dyn Pool>>, coop: Option<Arc<dyn Coop>>, on_status: impl Fn(&Status) + Send + std::marker::Sync + 'static) -> Self {
+        let hub = Box::new(Mutex::new(coop::Hub::new(coop.clone())));
+        let shared = Shared::new(Side::Host { pool: Mutex::new(pool), hub }, coop, Box::new(on_status));
         let host = Host::new(settings.clone(), WORDS);
         shared.update(|s| s.code = Some(host.code().to_string()));
         tokio::spawn(accept(shared.clone(), settings, host));
         Self { shared }
     }
 
-    /// Joins the host of `code`; the player then follows it until stopped, and the views the host passes on go to
-    /// `sink`.
+    /// Joins the host of `code`; the player then follows it until stopped, the views the host passes on go to `sink`,
+    /// and what `coop` keeps repairs the others.
     pub async fn join(
         settings: Settings,
         code: &str,
         player: impl Player,
         sink: Arc<dyn Sink>,
+        coop: Option<Arc<dyn Coop>>,
         on_status: impl Fn(&Status) + Send + std::marker::Sync + 'static,
     ) -> Result<Self, JoinError> {
-        Self::join_within(settings, code, JOIN_WAIT, player, sink, on_status).await
+        Self::join_within(settings, code, JOIN_WAIT, player, sink, coop, on_status).await
     }
 
     /// `join`, giving up after `wait` without a host.
@@ -371,6 +366,7 @@ impl Session {
         wait: Duration,
         player: impl Player,
         sink: Arc<dyn Sink>,
+        coop: Option<Arc<dyn Coop>>,
         on_status: impl Fn(&Status) + Send + std::marker::Sync + 'static,
     ) -> Result<Self, JoinError> {
         let code = parse_code(code)?;
@@ -383,7 +379,7 @@ impl Session {
         let missing = watch::Sender::new(Vec::new());
         let told = missing.subscribe();
         let (wants, wanted) = mpsc::channel(WANTED_MAX);
-        let shared = Shared::new(Side::Follower { missing, wants }, Box::new(on_status));
+        let shared = Shared::new(Side::Follower { missing, wants }, coop, Box::new(on_status));
         tokio::spawn(follow(shared.clone(), channel, player, sink, told, wanted));
         Ok(Self { shared })
     }
@@ -447,20 +443,11 @@ impl Session {
         }
     }
 
-    /// What this member's relay keeps of the views it plays itself, which the others may repair theirs from; None
-    /// keeps nothing.
-    pub fn coop(&self, pool: Option<Arc<dyn Coop>>) {
-        *lock(&self.shared.coop) = pool;
-    }
-
     /// The relay could not fetch `chunk` of this app's `view` in time: the group is asked for it, and the first to
     /// answer sends it back through `Coop::repaired`.
     pub fn want(&self, view: &str, chunk: Chunk) {
         match &self.shared.side {
-            Side::Host { hub, .. } => {
-                let coop = self.shared.coop();
-                lock(hub).want(coop::HOST, view, chunk, coop.as_deref(), Instant::now());
-            }
+            Side::Host { hub, .. } => lock(hub).want_own(view, chunk, Instant::now()),
             Side::Follower { wants, .. } => {
                 let _ = wants.try_send((view.to_owned(), chunk));
             }

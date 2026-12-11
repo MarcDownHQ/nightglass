@@ -160,15 +160,15 @@ fn shown_main(follower: &Session) -> Option<StreamRef> {
 #[tokio::test(flavor = "multi_thread")]
 async fn two_followers_keep_to_the_host_until_it_leaves() {
     let server = MailboxServer::start().await;
-    let host = Arc::new(Session::host(local(&server), None, |_| {}));
+    let host = Arc::new(Session::host(local(&server), None, None, |_| {}));
     let code = host.status().code.expect("a code to share");
     host.stream(channel());
     let host_player = Fake::at(0);
 
     let behind = Fake::at(-5_000);
     let ahead = Fake::at(3_000);
-    let first = Arc::new(Session::join(local(&server), &code, behind.clone(), nowhere(), |_| {}).await.unwrap());
-    let second = Arc::new(Session::join(local(&server), &code.replace('-', " "), ahead.clone(), nowhere(), |_| {}).await.unwrap());
+    let first = Arc::new(Session::join(local(&server), &code, behind.clone(), nowhere(), None, |_| {}).await.unwrap());
+    let second = Arc::new(Session::join(local(&server), &code.replace('-', " "), ahead.clone(), nowhere(), None, |_| {}).await.unwrap());
     for follower in [&first, &second] {
         follower.stream(channel());
     }
@@ -207,11 +207,11 @@ async fn two_followers_keep_to_the_host_until_it_leaves() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_follower_on_another_channel_waits() {
     let server = MailboxServer::start().await;
-    let host = Arc::new(Session::host(local(&server), None, |_| {}));
+    let host = Arc::new(Session::host(local(&server), None, None, |_| {}));
     host.stream(channel());
     let host_player = Fake::at(0);
     let fake = Fake::at(-10_000);
-    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), nowhere(), |_| {}).await.unwrap());
+    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), nowhere(), None, |_| {}).await.unwrap());
     follower.stream(stream("fr2", "France 2"));
     report(vec![(host.clone(), host_player), (follower.clone(), fake.clone())]);
     until("the host's channel known", || shown_main(&follower) == channel()).await;
@@ -227,7 +227,7 @@ async fn a_follower_on_another_channel_waits() {
 async fn a_code_nobody_waits_on_gives_up() {
     let server = MailboxServer::start().await;
     let started = Instant::now();
-    let joined = Session::join_within(local(&server), "1234567-guitar-revenge", Duration::from_millis(500), Fake::at(0), nowhere(), |_| {}).await;
+    let joined = Session::join_within(local(&server), "1234567-guitar-revenge", Duration::from_millis(500), Fake::at(0), nowhere(), None, |_| {}).await;
     assert!(matches!(joined, Err(JoinError::NoHost)));
     assert!(started.elapsed() < Duration::from_secs(5));
 }
@@ -235,10 +235,10 @@ async fn a_code_nobody_waits_on_gives_up() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wrong_guess_retires_the_code_and_a_new_one_lets_followers_in() {
     let server = MailboxServer::start().await;
-    let host = Session::host(local(&server), None, |_| {});
+    let host = Session::host(local(&server), None, None, |_| {});
     let code = host.status().code.unwrap();
     let nameplate = code.split('-').next().unwrap();
-    let guess = Session::join(local(&server), &format!("{nameplate}-wrong-guess"), Fake::at(0), nowhere(), |_| {}).await;
+    let guess = Session::join(local(&server), &format!("{nameplate}-wrong-guess"), Fake::at(0), nowhere(), None, |_| {}).await;
     assert!(matches!(guess, Err(JoinError::WrongCode)));
     until("the code retired", || host.status().code.is_none()).await;
     assert_eq!(host.status().reason, Some(Reason::CodeGuessed));
@@ -247,7 +247,7 @@ async fn a_wrong_guess_retires_the_code_and_a_new_one_lets_followers_in() {
     until("a new code", || host.status().code.is_some()).await;
     let renewed = host.status().code.unwrap();
     assert_ne!(renewed, code);
-    let follower = Session::join(local(&server), &renewed, Fake::at(0), nowhere(), |_| {}).await.unwrap();
+    let follower = Session::join(local(&server), &renewed, Fake::at(0), nowhere(), None, |_| {}).await.unwrap();
     until("the follower counted", || host.status().followers == 1).await;
     follower.stop();
     host.stop();
@@ -256,7 +256,7 @@ async fn a_wrong_guess_retires_the_code_and_a_new_one_lets_followers_in() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_multi_view_follower_keeps_each_tile_to_the_host_s() {
     let server = MailboxServer::start().await;
-    let host = Arc::new(Session::host(local(&server), None, |_| {}));
+    let host = Arc::new(Session::host(local(&server), None, None, |_| {}));
     let grid = Some(Grid { count: 2, arrangement: "equal".into() });
     let view = |i, stream| LocalView { id: tile(i), stream, follows: None, restream: false };
     let (tf1, fr2) = (channel(), stream("fr2", "France 2"));
@@ -265,7 +265,7 @@ async fn a_multi_view_follower_keeps_each_tile_to_the_host_s() {
 
     let mine = Tiles(vec![Fake::at(-4_000), Fake::at(25_000)]);
     let (left, right) = (mine.0[0].clone(), mine.0[1].clone());
-    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), mine, nowhere(), |_| {}).await.unwrap());
+    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), mine, nowhere(), None, |_| {}).await.unwrap());
     report_views(vec![
         (host.clone(), tile(0), host_tiles[0].clone()),
         (host.clone(), tile(1), host_tiles[1].clone()),
@@ -295,12 +295,12 @@ async fn a_multi_view_follower_keeps_each_tile_to_the_host_s() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_single_player_follows_the_host_s_tile_with_the_sound() {
     let server = MailboxServer::start().await;
-    let host = Arc::new(Session::host(local(&server), None, |_| {}));
+    let host = Arc::new(Session::host(local(&server), None, None, |_| {}));
     let view = |i, stream| LocalView { id: tile(i), stream, follows: None, restream: false };
     host.views(vec![view(0, stream("fr2", "France 2")), view(1, channel())], Some(tile(1)), Some(Grid { count: 2, arrangement: "equal".into() }));
     let host_tiles = [Fake::at(-30_000), Fake::at(0)];
     let fake = Fake::at(-6_000);
-    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), nowhere(), |_| {}).await.unwrap());
+    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), nowhere(), None, |_| {}).await.unwrap());
     follower.views(vec![LocalView { id: MAIN.into(), stream: channel(), follows: Some(tile(1)), restream: false }], Some(MAIN.into()), None);
     report_views(vec![
         (host.clone(), tile(0), host_tiles[0].clone()),
@@ -319,8 +319,8 @@ async fn a_single_player_follows_the_host_s_tile_with_the_sound() {
 async fn a_v1_peer_is_another_app() {
     let server = MailboxServer::start().await;
     let old = Settings { relay_url: server.url(), iroh_relays: Relays::Disabled, ..Settings::new(nightglass_sync::session::APPID, "nightglass-sync-v1") };
-    let host = Session::host(old, None, |_| {});
-    let joined = Session::join(local(&server), &host.status().code.unwrap(), Fake::at(0), nowhere(), |_| {}).await;
+    let host = Session::host(old, None, None, |_| {});
+    let joined = Session::join(local(&server), &host.status().code.unwrap(), Fake::at(0), nowhere(), None, |_| {}).await;
     assert!(matches!(joined, Err(JoinError::OtherApp)));
     host.stop();
 }
@@ -381,7 +381,7 @@ impl Sink for Got {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_follower_without_the_channel_watches_it_through_the_host_in_sync() {
     let server = MailboxServer::start().await;
-    let host = Arc::new(Session::host(local(&server), None, |_| {}));
+    let host = Arc::new(Session::host(local(&server), None, None, |_| {}));
     let views = vec![LocalView { id: tile(0), stream: channel(), follows: None, restream: false }, LocalView { id: tile(1), stream: stream("fr2", "France 2"), follows: None, restream: false }];
     host.views(views, Some(tile(0)), Some(Grid { count: 2, arrangement: "equal".into() }));
     host.share(Some(Arc::new(Kept { views: vec![tile(0)], count: 30 })));
@@ -389,7 +389,7 @@ async fn a_follower_without_the_channel_watches_it_through_the_host_in_sync() {
 
     let fake = Fake::at(-8_000);
     let got = Arc::new(Got::default());
-    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), got.clone(), |_| {}).await.unwrap());
+    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), got.clone(), None, |_| {}).await.unwrap());
     follower.missing(vec![tile(0), tile(1)]);
     follower.views(vec![LocalView { id: tile(0), stream: None, follows: None, restream: true }], Some(tile(0)), None);
     report_views(vec![(host.clone(), tile(0), host_player.clone()), (follower.clone(), tile(0), fake.clone())]);
@@ -504,24 +504,21 @@ impl Coop for Fetched {
 #[tokio::test(flavor = "multi_thread")]
 async fn members_that_lost_different_chunks_put_the_whole_stream_back_together() {
     let server = MailboxServer::start().await;
-    let host = Arc::new(Session::host(local(&server), None, |_| {}));
-    host.stream(channel());
-    let code = host.status().code.unwrap();
-    let mut followers = Vec::new();
-    for _ in 0..4 {
-        let follower = Arc::new(Session::join(local(&server), &code, Fake::at(0), nowhere(), |_| {}).await.unwrap());
-        follower.stream(channel());
-        followers.push(follower);
-    }
-    let (first, second, other, protected) = (&followers[0], &followers[1], &followers[2], &followers[3]);
     let kept_by_host = Fetched::losing(0, &[3, 4, 16]);
     let kept_by_first = Fetched::losing(0, &[5, 10, 16]);
     let kept_by_second = Fetched::losing(0, &[3, 12, 16]);
     let other_rendition = Fetched::losing(1, &[7]);
     let kept_protected = Fetched::protected(0);
-    for (session, fetched) in [(&host, &kept_by_host), (first, &kept_by_first), (second, &kept_by_second), (other, &other_rendition), (protected, &kept_protected)] {
-        session.coop(Some(fetched.clone()));
-        fetched.wants(session.clone());
+    let host = Arc::new(Session::host(local(&server), None, Some(kept_by_host.clone()), |_| {}));
+    host.stream(channel());
+    kept_by_host.wants(host.clone());
+    let code = host.status().code.unwrap();
+    let mut followers = Vec::new();
+    for fetched in [&kept_by_first, &kept_by_second, &other_rendition, &kept_protected] {
+        let follower = Arc::new(Session::join(local(&server), &code, Fake::at(0), nowhere(), Some(fetched.clone()), |_| {}).await.unwrap());
+        follower.stream(channel());
+        fetched.wants(follower.clone());
+        followers.push(follower);
     }
 
     until("the same rendition repaired from one another", || [&kept_by_host, &kept_by_first, &kept_by_second].iter().all(|f| f.missing() == [16])).await;

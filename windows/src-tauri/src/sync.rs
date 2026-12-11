@@ -267,8 +267,7 @@ impl Player for AppPlayer {
 /// passed on to the followers that cannot open them.
 #[tauri::command]
 pub async fn sync_host(app: AppHandle, sync: State<'_, Syncing>, shows: Shows, share: Option<bool>) -> Result<Status, String> {
-    let session = Session::host(nightglass_sync::settings(), share.unwrap_or(false).then(|| sync.pools()), sync.emitter(to_page(&app)));
-    session.coop(Some(sync.coop()));
+    let session = Session::host(nightglass_sync::settings(), share.unwrap_or(false).then(|| sync.pools()), Some(sync.coop()), sync.emitter(to_page(&app)));
     shows.report(&session);
     let status = session.status();
     sync.replace(Some(session));
@@ -286,14 +285,13 @@ pub async fn sync_join(app: AppHandle, sync: State<'_, Syncing>, code: String, s
     let generation = sync.generation.load(Ordering::SeqCst);
     let cancelled = sync.cancel.notified();
     let session = tokio::select! {
-        joined = Session::join(nightglass_sync::settings(), &code, AppPlayer(app.clone()), sync.sink(), emit) => joined.map_err(|e| e.to_string())?,
+        joined = Session::join(nightglass_sync::settings(), &code, AppPlayer(app.clone()), sync.sink(), Some(sync.coop()), emit) => joined.map_err(|e| e.to_string())?,
         () = cancelled => return Err(CANCELLED.into()),
     };
     if sync.generation.load(Ordering::SeqCst) != generation {
         session.stop();
         return Err(CANCELLED.into());
     }
-    session.coop(Some(sync.coop()));
     shows.report(&session);
     let status = session.status();
     sync.replace(Some(session));

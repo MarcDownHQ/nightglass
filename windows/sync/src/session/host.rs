@@ -15,7 +15,7 @@ use wyrmyon_link::{Channel, Error, Host, Settings};
 use super::restream::{MISSING_MAX, Pool};
 use super::coop::Order;
 use super::streams::{incoming, upload};
-use super::{LocalSide, Reason, Shared, Upload, WORDS, guessed, send_all};
+use super::{LocalSide, Reason, Shared, Side, Upload, WORDS, guessed, lock, send_all};
 use crate::chunk::Framed;
 use crate::protocol::{Chunk, HAVE_MAX, HostState, Message, View};
 
@@ -209,6 +209,7 @@ enum Woke {
 
 /// `follower` counts the followers in the order they joined.
 async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
+    let Side::Host { hub, .. } = &shared.side else { return };
     shared.update(|s| s.followers += 1);
     let channel = Arc::new(channel);
     let mut local = shared.local.subscribe();
@@ -220,9 +221,7 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
     let mut uploader = Uploader::new(Instant::now());
     let repairs = Arc::new(AtomicU64::new(0));
     let (order, mut orders) = mpsc::channel(ORDERS_MAX);
-    if let Some(mut hub) = shared.hub() {
-        hub.joined(follower, order);
-    }
+    lock(hub).joined(follower, order);
     let (arrive, mut arrived) = mpsc::channel(ARRIVED_MAX);
     let reading = tokio::spawn(incoming(channel.clone(), arrive));
     let closing = loop {
@@ -268,8 +267,7 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
             }
             Woke::Heard(Message::Want { view, chunk }) if passing.offered.contains(&view) => uploader.want(view, chunk),
             Woke::Heard(Message::Want { view, chunk }) => {
-                let coop = shared.coop();
-                let body = shared.hub().and_then(|mut hub| hub.want(follower, &view, Chunk { id: chunk, duration: 0 }, coop.as_deref(), Instant::now()));
+                let body = lock(hub).want(follower, &view, chunk, Instant::now());
                 if let Some(body) = body {
                     uploads.spawn(upload(channel.clone(), view, chunk, body, repairs.clone()));
                 }
@@ -278,22 +276,9 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
             Woke::Order(Order::Send { view, chunk, body }) => {
                 uploads.spawn(upload(channel.clone(), view, chunk, body, repairs.clone()));
             }
-            Woke::Arrived(framed) => {
-                let coop = shared.coop();
-                if let Some(mut hub) = shared.hub() {
-                    hub.arrived(&framed.view, framed.id, &framed.body, coop.as_deref());
-                }
-            }
-            Woke::Heard(Message::Print { view, chunk, hash }) => {
-                if let Some(mut hub) = shared.hub() {
-                    hub.print(follower, &view, chunk, hash);
-                }
-            }
-            Woke::Heard(Message::Have { view, chunks }) => {
-                if let Some(mut hub) = shared.hub() {
-                    hub.have(follower, view, &chunks);
-                }
-            }
+            Woke::Arrived(framed) => lock(hub).arrived(&framed.view, framed.id, &framed.body),
+            Woke::Heard(Message::Print { view, chunk, hash }) => lock(hub).print(follower, &view, chunk, hash),
+            Woke::Heard(Message::Have { view, chunks }) => lock(hub).have(follower, view, &chunks),
             Woke::Heard(_) => {}
         }
         if !send_all(&channel, out).await {
@@ -306,9 +291,7 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
     uploads.shutdown().await;
     reading.abort();
     let _ = reading.await;
-    if let Some(mut hub) = shared.hub() {
-        hub.left(follower);
-    }
+    lock(hub).left(follower);
     report_upload(&shared, follower, &[], 0);
     shared.update(|s| s.followers -= 1);
     if let Ok(channel) = Arc::try_unwrap(channel) {
