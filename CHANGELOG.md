@@ -8,8 +8,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 - Watch together without the channel: a viewer whose sources lack one of the host's channels can watch it through the
   host, marked "via host" and kept in sync like the others. The host turns this on in Settings (off by default); its
-  live channels then play through Nightglass, which keeps their last minute to pass on, and the sync card shows what
-  it sends each viewer. Protected channels are never passed on, and the setting warns that sharing an IPTV
+  live channels then play through Nightglass, which keeps their last minute to pass on while a session runs, and the
+  sync card shows what it sends each viewer. Protected channels are never passed on, and the setting warns that sharing an IPTV
   subscription with people who do not have one may break the provider's terms.
 - Watching together, a segment of a live channel that fails or would come too late is asked of the others watching
   the same channel, while Nightglass keeps asking its server: the first to answer fills the gap, and the picture goes
@@ -25,8 +25,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Changed
 
-- Watch together speaks a new version of its protocol: viewers and hosts need this version of Nightglass on both
-  sides; an older one is told the code is not for stream sync.
+- **Update everyone who watches together:** Watch together speaks a new version of its protocol, so viewers and hosts
+  need this version of Nightglass on both sides; an older one is told the code is not for stream sync.
 
 ## [0.12.0] - 2026-12-10
 
