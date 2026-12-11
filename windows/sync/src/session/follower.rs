@@ -4,18 +4,21 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::{MissedTickBehavior, interval};
 use wyrmyon_link::Channel;
 
-use super::restream::Restreamed;
-use super::{LocalView, Player, Reason, Shared, Shown, State, wall_ms};
+use super::restream::{Event, Restreamed, Sink};
+use super::{LocalView, Player, Reason, Shared, Shown, State, send_all, wall_ms};
 use crate::chunk::{Framed, read_chunk};
 use crate::clock::ClockSync;
 use crate::follow::{Action, Follower, Sync};
 use crate::protocol::{HostState, Message, View};
 
 const PING_EVERY: Duration = Duration::from_secs(2);
+/// Chunks read from the host and not yet handed to the sink, at most: past them, the readers wait.
+const ARRIVED_MAX: usize = 16;
 
 /// A follower's players kept on the host's views, one controller per player that follows one.
 struct Following<P> {
@@ -24,9 +27,46 @@ struct Following<P> {
     clock: ClockSync,
     host: Option<HostState>,
     restream: Restreamed,
+    sink: Arc<dyn Sink>,
 }
 
 impl<P: Player> Following<P> {
+    fn deliver(&self, events: impl IntoIterator<Item = Event>) {
+        for event in events {
+            event.to(&*self.sink);
+        }
+    }
+
+    /// One message from the host: what to answer, and whether the players move.
+    fn heard(&mut self, message: Message, shared: &Shared) -> (Vec<Message>, bool) {
+        match message {
+            Message::State(state) => {
+                if !state.plausible(self.clock.host_now(shared.now()), wall_ms()) {
+                    log::info!("sync: an implausible state from the host is dropped");
+                    return (Vec::new(), false);
+                }
+                let ended = self.restream.host(&state);
+                self.deliver(ended);
+                self.host = Some(state);
+                (Vec::new(), true)
+            }
+            Message::Pong { sent, host, .. } => {
+                self.clock.record(sent, host, shared.now());
+                (Vec::new(), true)
+            }
+            Message::Restream { views } => {
+                let ended = self.restream.offered(views, self.host.as_ref());
+                self.deliver(ended);
+                (Vec::new(), true)
+            }
+            Message::Have { view, chunks } => {
+                let wants = self.restream.have(&view, &chunks).into_iter().map(|chunk| Message::Want { view: view.clone(), chunk }).collect();
+                (wants, false)
+            }
+            _ => (Vec::new(), false),
+        }
+    }
+
     fn apply(&self, view: &str, actions: impl IntoIterator<Item = Action>) {
         for action in actions {
             match action {
@@ -102,92 +142,87 @@ impl<P: Player> Following<P> {
     }
 }
 
-pub(super) async fn follow(shared: Arc<Shared>, channel: Channel, player: impl Player) {
-    let mut following = Following { player, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default() };
+/// The chunks the host sends on streams of their own, each into `out` once read whole.
+async fn incoming(channel: Arc<Channel>, out: mpsc::Sender<Framed>) {
+    let mut readers = JoinSet::new();
+    while let Ok(Some(mut stream)) = channel.accept_stream().await {
+        let out = out.clone();
+        readers.spawn(async move {
+            match read_chunk(&mut stream).await {
+                Ok(framed) => {
+                    let _ = out.send(framed).await;
+                }
+                Err(e) => log::info!("sync: a chunk from the host was dropped: {e}"),
+            }
+        });
+        while readers.try_join_next().is_some() {}
+    }
+    while readers.join_next().await.is_some() {}
+}
+
+/// `missing`: the host's views this follower cannot open, as the page tells them.
+pub(super) async fn follow(shared: Arc<Shared>, channel: Channel, player: impl Player, sink: Arc<dyn Sink>, mut missing: watch::Receiver<Vec<String>>) {
+    let channel = Arc::new(channel);
+    let mut following = Following { player, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default(), sink };
     let mut local = shared.local.subscribe();
     let mut desynced = shared.desynced.subscribe();
-    let mut missing = shared.missing.subscribe();
     missing.mark_changed();
     let mut ping = interval(PING_EVERY);
     ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut id = 0u32;
-    let mut readers: JoinSet<std::io::Result<Framed>> = JoinSet::new();
-    let reason = {
-        let accepting = channel.accept_stream();
-        tokio::pin!(accepting);
-        let mut streams_open = true;
-        'following: loop {
-            tokio::select! {
-                _ = ping.tick() => {
-                    id = id.wrapping_add(1);
-                    if channel.send(&Message::Ping { id, sent: shared.now() }.encode()).await.is_err() {
-                        break Some(Reason::ConnectionLost);
-                    }
+    let (arrive, mut arrived) = mpsc::channel(ARRIVED_MAX);
+    let reading = tokio::spawn(incoming(channel.clone(), arrive));
+    let reason = loop {
+        let moved = tokio::select! {
+            _ = ping.tick() => {
+                id = id.wrapping_add(1);
+                if channel.send(&Message::Ping { id, sent: shared.now() }.encode()).await.is_err() {
+                    break Some(Reason::ConnectionLost);
                 }
-                Ok(()) = missing.changed() => {
-                    let views = missing.borrow_and_update().clone();
-                    if channel.send(&Message::Missing { views }.encode()).await.is_err() {
-                        break Some(Reason::ConnectionLost);
-                    }
-                }
-                received = channel.receive() => match received {
-                    Ok(Some(bytes)) => match Message::decode(&bytes) {
-                        Some(Message::State(state)) => {
-                            if !state.plausible(following.clock.host_now(shared.now()), wall_ms()) {
-                                log::info!("sync: an implausible state from the host is dropped");
-                                continue;
-                            }
-                            following.restream.host(&state, shared.sink().as_deref());
-                            following.host = Some(state);
-                        }
-                        Some(Message::Pong { sent, host, .. }) => following.clock.record(sent, host, shared.now()),
-                        Some(Message::Restream { views }) => following.restream.offered(views, following.host.as_ref(), shared.sink().as_deref()),
-                        Some(Message::Have { view, chunks }) => {
-                            for chunk in following.restream.have(&view, &chunks) {
-                                if channel.send(&Message::Want { view: view.clone(), chunk }.encode()).await.is_err() {
-                                    break 'following Some(Reason::ConnectionLost);
-                                }
-                            }
-                            continue;
-                        }
-                        _ => continue,
-                    },
-                    Ok(None) => break Some(Reason::HostLeft),
-                    Err(_) => break Some(Reason::ConnectionLost),
-                },
-                accepted = &mut accepting, if streams_open => {
-                    match accepted {
-                        Ok(Some(mut stream)) => {
-                            readers.spawn(async move { read_chunk(&mut stream).await });
-                            accepting.set(channel.accept_stream());
-                        }
-                        Ok(None) | Err(_) => streams_open = false,
-                    }
-                    continue;
-                }
-                Some(read) = readers.join_next(), if !readers.is_empty() => {
-                    match read {
-                        Ok(Ok(framed)) => following.restream.arrived(framed, shared.sink().as_deref()),
-                        Ok(Err(e)) => log::info!("sync: a chunk from the host was dropped: {e}"),
-                        Err(_) => {}
-                    }
-                    continue;
-                }
-                Ok(()) = local.changed() => {}
-                Ok(()) = desynced.changed() => {}
-                () = shared.stopped() => break None,
+                false
             }
+            Ok(()) = missing.changed() => {
+                let views = missing.borrow_and_update().clone();
+                if channel.send(&Message::Missing { views }.encode()).await.is_err() {
+                    break Some(Reason::ConnectionLost);
+                }
+                false
+            }
+            received = channel.receive() => match received {
+                Ok(Some(bytes)) => {
+                    let Some(message) = Message::decode(&bytes) else { continue };
+                    let (answers, moved) = following.heard(message, &shared);
+                    if !send_all(&channel, answers).await {
+                        break Some(Reason::ConnectionLost);
+                    }
+                    moved
+                }
+                Ok(None) => break Some(Reason::HostLeft),
+                Err(_) => break Some(Reason::ConnectionLost),
+            },
+            Some(framed) = arrived.recv() => {
+                following.deliver(following.restream.arrived(framed));
+                false
+            }
+            Ok(()) = local.changed() => true,
+            Ok(()) = desynced.changed() => true,
+            () = shared.stopped() => break None,
+        };
+        if moved {
             following.step(&shared);
         }
     };
-    readers.shutdown().await;
+    reading.abort();
+    let _ = reading.await;
     following.release(&[]);
-    following.restream.end(shared.sink().as_deref());
+    let ended = following.restream.end();
+    following.deliver(ended);
     shared.update(|s| {
         s.state = State::Ended;
         s.reason = reason;
         s.restreamed = Vec::new();
     });
+    let Ok(channel) = Arc::try_unwrap(channel) else { return };
     if reason.is_none() {
         channel.close().await;
     } else {

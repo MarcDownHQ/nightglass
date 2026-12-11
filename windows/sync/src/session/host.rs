@@ -11,7 +11,7 @@ use tokio::time::{MissedTickBehavior, interval};
 use wyrmyon_link::{Channel, Error, Host, Settings};
 
 use super::restream::{MISSING_MAX, Pool};
-use super::{LocalSide, Reason, Shared, Upload, WORDS, guessed};
+use super::{LocalSide, Reason, Shared, Upload, WORDS, guessed, send_all};
 use crate::chunk::write_chunk;
 use crate::protocol::{Chunk, HAVE_MAX, HostState, Message, View};
 
@@ -23,6 +23,7 @@ const UPLOADS_MAX: usize = 8;
 const QUEUED_MAX: usize = 256;
 
 pub(super) async fn accept(shared: Arc<Shared>, settings: Settings, mut host: Host) {
+    let mut joined = 0u32;
     loop {
         loop {
             let accepted = tokio::select! {
@@ -32,7 +33,8 @@ pub(super) async fn accept(shared: Arc<Shared>, settings: Settings, mut host: Ho
             match accepted {
                 Ok(channel) => {
                     shared.update(|s| s.reason = None);
-                    tokio::spawn(serve(shared.clone(), channel));
+                    joined = joined.wrapping_add(1);
+                    tokio::spawn(serve(shared.clone(), channel, joined));
                 }
                 Err(e) if guessed(&e) => {
                     log::warn!("sync: a wrong code was tried, this one is dropped: {e}");
@@ -111,6 +113,52 @@ impl Passing {
     }
 }
 
+/// The chunks one follower asked for: those waiting their turn, and the bytes sent so far.
+struct Uploader {
+    queued: VecDeque<(String, i64)>,
+    /// Bytes of the chunks sent whole, counted by the uploads themselves.
+    uploaded: Arc<AtomicU64>,
+    /// What `uploaded` was at the last rate, and when.
+    counted: (u64, Instant),
+}
+
+impl Uploader {
+    fn new(now: Instant) -> Self {
+        Self { queued: VecDeque::new(), uploaded: Arc::default(), counted: (0, now) }
+    }
+
+    /// A chunk asked for: past `QUEUED_MAX` waiting, the oldest want is dropped.
+    fn want(&mut self, view: String, id: i64) {
+        if self.queued.len() == QUEUED_MAX {
+            self.queued.pop_front();
+        }
+        self.queued.push_back((view, id));
+    }
+
+    /// The next chunks to send, at most `room`: a want of a view no longer passed on, or of a chunk `pool` no longer
+    /// keeps, is dropped.
+    fn next(&mut self, room: usize, offered: &[String], pool: Option<&dyn Pool>) -> Vec<(String, i64, Bytes)> {
+        let mut sends = Vec::new();
+        while sends.len() < room
+            && let Some((view, id)) = self.queued.pop_front()
+        {
+            if let Some(body) = pool.filter(|_| offered.contains(&view)).and_then(|pool| pool.chunk(&view, id)) {
+                sends.push((view, id, body));
+            }
+        }
+        sends
+    }
+
+    /// Bytes per second since the last rate.
+    fn rate(&mut self, now: Instant) -> u64 {
+        let total = self.uploaded.load(Ordering::Relaxed);
+        let elapsed = u64::try_from(now.saturating_duration_since(self.counted.1).as_millis()).unwrap_or(u64::MAX).max(1);
+        let rate = total.saturating_sub(self.counted.0).saturating_mul(1000) / elapsed;
+        self.counted = (total, now);
+        rate
+    }
+}
+
 /// One chunk to a follower, on a stream of its own.
 async fn upload(channel: Arc<Channel>, view: String, id: i64, body: Bytes, uploaded: Arc<AtomicU64>) {
     let written = async {
@@ -136,8 +184,20 @@ fn report_upload(shared: &Shared, follower: u32, views: &[String], rate: u64) {
     });
 }
 
-async fn serve(shared: Arc<Shared>, channel: Channel) {
-    let follower = shared.joined.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+/// What woke a host's loop for one follower.
+enum Woke {
+    Tick,
+    /// What the host shows changed: this many changes so far.
+    Changed(u64),
+    Heard(Message),
+    /// An upload done, or a message this version does not know.
+    Idle,
+    /// The follower left or the session ended (`true`: say goodbye), or the channel failed.
+    Over(bool),
+}
+
+/// `follower` counts the followers in the order they joined.
+async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
     shared.update(|s| s.followers += 1);
     let channel = Arc::new(channel);
     let mut local = shared.local.subscribe();
@@ -146,77 +206,51 @@ async fn serve(shared: Arc<Shared>, channel: Channel) {
     let mut sent = None;
     let mut passing = Passing::default();
     let mut uploads = JoinSet::new();
-    let mut queued: VecDeque<(String, i64)> = VecDeque::new();
-    let uploaded = Arc::new(AtomicU64::new(0));
-    let mut counted = (0u64, Instant::now());
-    let closing = 'serving: loop {
-        let (mut look, mut ticked) = (false, false);
-        let state = tokio::select! {
-            _ = tick.tick() => {
-                (look, ticked) = (true, true);
-                Some(local.borrow_and_update().changes)
-            }
-            Ok(()) = local.changed() => {
-                let changes = local.borrow_and_update().changes;
-                (sent != Some(changes)).then_some(changes)
-            }
+    let mut uploader = Uploader::new(Instant::now());
+    let closing = loop {
+        let woke = tokio::select! {
+            _ = tick.tick() => Woke::Tick,
+            Ok(()) = local.changed() => Woke::Changed(local.borrow_and_update().changes),
             received = channel.receive() => match received {
-                Ok(Some(bytes)) => {
-                    match Message::decode(&bytes) {
-                        Some(Message::Ping { id, sent }) => {
-                            let pong = Message::Pong { id, sent, host: shared.now() };
-                            if channel.send(&pong.encode()).await.is_err() {
-                                break false;
-                            }
-                        }
-                        Some(Message::Missing { mut views }) => {
-                            views.truncate(MISSING_MAX);
-                            passing.missing = views;
-                            look = true;
-                        }
-                        Some(Message::Want { view, chunk }) if passing.offered.contains(&view) => {
-                            if queued.len() == QUEUED_MAX {
-                                queued.pop_front();
-                            }
-                            queued.push_back((view, chunk));
-                        }
-                        _ => {}
-                    }
-                    None
-                }
-                Ok(None) => break true,
-                Err(_) => break false,
+                Ok(Some(bytes)) => match Message::decode(&bytes) {
+                    Some(message) => Woke::Heard(message),
+                    None => Woke::Idle,
+                },
+                Ok(None) => Woke::Over(true),
+                Err(_) => Woke::Over(false),
             },
-            Some(_) = uploads.join_next(), if !uploads.is_empty() => None,
-            () = shared.stopped() => break true,
+            Some(_) = uploads.join_next(), if !uploads.is_empty() => Woke::Idle,
+            () = shared.stopped() => Woke::Over(true),
         };
-        if let Some(changes) = state {
-            let message = Message::State(host_state(&shared, &local.borrow()));
-            if channel.send(&message.encode()).await.is_err() {
-                break false;
+        let mut out = Vec::new();
+        match woke {
+            Woke::Over(closing) => break closing,
+            Woke::Tick => {
+                let changes = local.borrow_and_update().changes;
+                out.push(Message::State(host_state(&shared, &local.borrow())));
+                sent = Some(changes);
+                out.extend(passing.look(shared.pool().as_deref()));
+                report_upload(&shared, follower, &passing.offered, uploader.rate(Instant::now()));
             }
-            sent = Some(changes);
-        }
-        while uploads.len() < UPLOADS_MAX
-            && let Some((view, chunk)) = queued.pop_front()
-        {
-            if let Some(body) = passing.offered.contains(&view).then(|| shared.pool()).flatten().and_then(|p| p.chunk(&view, chunk)) {
-                uploads.spawn(upload(channel.clone(), view, chunk, body, uploaded.clone()));
+            Woke::Changed(changes) if sent != Some(changes) => {
+                out.push(Message::State(host_state(&shared, &local.borrow())));
+                sent = Some(changes);
             }
-        }
-        if look {
-            for message in passing.look(shared.pool().as_deref()) {
-                if channel.send(&message.encode()).await.is_err() {
-                    break 'serving false;
-                }
+            Woke::Changed(_) | Woke::Idle => {}
+            Woke::Heard(Message::Ping { id, sent }) => out.push(Message::Pong { id, sent, host: shared.now() }),
+            Woke::Heard(Message::Missing { mut views }) => {
+                views.truncate(MISSING_MAX);
+                passing.missing = views;
+                out.extend(passing.look(shared.pool().as_deref()));
             }
+            Woke::Heard(Message::Want { view, chunk }) if passing.offered.contains(&view) => uploader.want(view, chunk),
+            Woke::Heard(_) => {}
         }
-        if ticked {
-            let total = uploaded.load(Ordering::Relaxed);
-            let elapsed = u64::try_from(counted.1.elapsed().as_millis()).unwrap_or(u64::MAX).max(1);
-            let rate = total.saturating_sub(counted.0).saturating_mul(1000) / elapsed;
-            counted = (total, Instant::now());
-            report_upload(&shared, follower, &passing.offered, rate);
+        if !send_all(&channel, out).await {
+            break false;
+        }
+        for (view, id, body) in uploader.next(UPLOADS_MAX.saturating_sub(uploads.len()), &passing.offered, shared.pool().as_deref()) {
+            uploads.spawn(upload(channel.clone(), view, id, body, uploader.uploaded.clone()));
         }
     };
     uploads.shutdown().await;

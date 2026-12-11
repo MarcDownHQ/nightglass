@@ -1,15 +1,14 @@
 use std::collections::HashMap;
-use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{Notify, watch};
-use wyrmyon_link::{Code, Error, Host, Settings};
+use wyrmyon_link::{Channel, Code, Error, Host, Settings};
 
 use crate::local::{Local, jumped};
-use crate::protocol::{Grid, HostState, MAIN, StreamRef};
+use crate::protocol::{Grid, HostState, MAIN, Message, StreamRef};
 
 mod follower;
 mod host;
@@ -200,6 +199,16 @@ fn wall_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
+/// Sends each of `messages` in turn: false once the channel failed.
+async fn send_all(channel: &Channel, messages: impl IntoIterator<Item = Message>) -> bool {
+    for message in messages {
+        if channel.send(&message.encode()).await.is_err() {
+            return false;
+        }
+    }
+    true
+}
+
 fn guessed(e: &Error) -> bool {
     use wyrmyon_wormhole::Error as W;
     matches!(e, Error::Wormhole(W::WrongCode | W::Tampered | W::Protocol(_)))
@@ -232,39 +241,40 @@ struct Shared {
     renew: Notify,
     status: Mutex<Status>,
     on_status: OnStatus,
-    /// A host: what it passes on, None while it passes nothing on.
-    pool: Mutex<Option<Arc<dyn Pool>>>,
-    /// A host: the followers that joined so far.
-    joined: AtomicU32,
-    /// A follower: the host's views it cannot open.
-    missing: watch::Sender<Vec<String>>,
-    /// A follower: where the chunks of the views passed on to it go.
-    sink: Mutex<Option<Arc<dyn Sink>>>,
+    side: Side,
+}
+
+/// What the page tells one role of session only.
+enum Side {
+    /// What the host passes on, None while it passes nothing on.
+    Host { pool: Mutex<Option<Arc<dyn Pool>>> },
+    /// The host's views the follower cannot open.
+    Follower { missing: watch::Sender<Vec<String>> },
 }
 
 impl Shared {
-    fn new(role: Role, state: State, on_status: OnStatus) -> Arc<Self> {
+    fn new(side: Side, on_status: OnStatus) -> Arc<Self> {
+        let status = match side {
+            Side::Host { .. } => Status::new(Role::Host, State::Hosting),
+            Side::Follower { .. } => Status::new(Role::Follower, State::Waiting),
+        };
         Arc::new(Self {
             epoch: Instant::now(),
             local: watch::Sender::new(LocalSide::default()),
             desynced: watch::Sender::new(false),
             stop: watch::Sender::new(false),
             renew: Notify::new(),
-            status: Mutex::new(Status::new(role, state)),
+            status: Mutex::new(status),
             on_status,
-            pool: Mutex::new(None),
-            joined: AtomicU32::new(0),
-            missing: watch::Sender::new(Vec::new()),
-            sink: Mutex::new(None),
+            side,
         })
     }
 
     fn pool(&self) -> Option<Arc<dyn Pool>> {
-        self.pool.lock().unwrap_or_else(PoisonError::into_inner).clone()
-    }
-
-    fn sink(&self) -> Option<Arc<dyn Sink>> {
-        self.sink.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        match &self.side {
+            Side::Host { pool } => pool.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            Side::Follower { .. } => None,
+        }
     }
 
     fn now(&self) -> i64 {
@@ -295,23 +305,26 @@ pub struct Session {
 }
 
 impl Session {
-    /// Shares a new code and lets followers in until stopped. Needs a Tokio runtime.
-    pub fn host(settings: Settings, on_status: impl Fn(&Status) + Send + std::marker::Sync + 'static) -> Self {
-        let shared = Shared::new(Role::Host, State::Hosting, Box::new(on_status));
+    /// Shares a new code and lets followers in until stopped, passing on what `pool` keeps (see `share`). Needs a
+    /// Tokio runtime.
+    pub fn host(settings: Settings, pool: Option<Arc<dyn Pool>>, on_status: impl Fn(&Status) + Send + std::marker::Sync + 'static) -> Self {
+        let shared = Shared::new(Side::Host { pool: Mutex::new(pool) }, Box::new(on_status));
         let host = Host::new(settings.clone(), WORDS);
         shared.update(|s| s.code = Some(host.code().to_string()));
         tokio::spawn(accept(shared.clone(), settings, host));
         Self { shared }
     }
 
-    /// Joins the host of `code`; the player then follows it until stopped.
+    /// Joins the host of `code`; the player then follows it until stopped, and the views the host passes on go to
+    /// `sink`.
     pub async fn join(
         settings: Settings,
         code: &str,
         player: impl Player,
+        sink: Arc<dyn Sink>,
         on_status: impl Fn(&Status) + Send + std::marker::Sync + 'static,
     ) -> Result<Self, JoinError> {
-        Self::join_within(settings, code, JOIN_WAIT, player, on_status).await
+        Self::join_within(settings, code, JOIN_WAIT, player, sink, on_status).await
     }
 
     /// `join`, giving up after `wait` without a host.
@@ -320,6 +333,7 @@ impl Session {
         code: &str,
         wait: Duration,
         player: impl Player,
+        sink: Arc<dyn Sink>,
         on_status: impl Fn(&Status) + Send + std::marker::Sync + 'static,
     ) -> Result<Self, JoinError> {
         let code = parse_code(code)?;
@@ -329,8 +343,10 @@ impl Session {
             Error::OtherApp(_) | Error::Refused(_) => JoinError::OtherApp,
             e => JoinError::Network(e.to_string()),
         })?;
-        let shared = Shared::new(Role::Follower, State::Waiting, Box::new(on_status));
-        tokio::spawn(follow(shared.clone(), channel, player));
+        let missing = watch::Sender::new(Vec::new());
+        let told = missing.subscribe();
+        let shared = Shared::new(Side::Follower { missing }, Box::new(on_status));
+        tokio::spawn(follow(shared.clone(), channel, player, sink, told));
         Ok(Self { shared })
     }
 
@@ -388,22 +404,20 @@ impl Session {
 
     /// A host passes on what `pool` keeps to the followers that cannot open a view; None passes nothing on.
     pub fn share(&self, pool: Option<Arc<dyn Pool>>) {
-        *self.shared.pool.lock().unwrap_or_else(PoisonError::into_inner) = pool;
+        if let Side::Host { pool: shared } = &self.shared.side {
+            *shared.lock().unwrap_or_else(PoisonError::into_inner) = pool;
+        }
     }
 
     /// A follower: the host's views it cannot open itself, which the host may pass on.
     pub fn missing(&self, mut views: Vec<String>) {
+        let Side::Follower { missing } = &self.shared.side else { return };
         views.truncate(MISSING_MAX);
-        self.shared.missing.send_if_modified(|missing| {
+        missing.send_if_modified(|missing| {
             let changed = *missing != views;
             *missing = views;
             changed
         });
-    }
-
-    /// A follower: where the chunks of the views the host passes on go.
-    pub fn restream_into(&self, sink: Arc<dyn Sink>) {
-        *self.shared.sink.lock().unwrap_or_else(PoisonError::into_inner) = Some(sink);
     }
 
     /// A host whose code was guessed at: a new code, the followers kept.
