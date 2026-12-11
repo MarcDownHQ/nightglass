@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use bytes::Bytes;
+
 use crate::chunk::Framed;
 use crate::protocol::{Chunk, HostState, StreamRef};
 
@@ -16,12 +18,12 @@ const WANTS_MAX: usize = 32;
 pub trait Pool: Send + std::marker::Sync + 'static {
     /// The chunks kept of `view`, oldest first; None when it is not passed on (protected, not shareable, not relayed).
     fn chunks(&self, view: &str) -> Option<Vec<Chunk>>;
-    fn chunk(&self, view: &str, id: i64) -> Option<Vec<u8>>;
+    fn chunk(&self, view: &str, id: i64) -> Option<Bytes>;
 }
 
 /// Where a follower's chunks of the views the host passes on go: what its player opens them from.
 pub trait Sink: Send + std::marker::Sync + 'static {
-    fn chunk(&self, view: &str, chunk: Chunk, body: Vec<u8>);
+    fn chunk(&self, view: &str, chunk: Chunk, body: Bytes);
     /// `view` is no longer passed on, or plays another channel: what came of it is dropped.
     fn ended(&self, view: &str);
 }
@@ -134,7 +136,7 @@ mod tests {
     struct Heard(Mutex<Vec<String>>);
 
     impl Sink for Heard {
-        fn chunk(&self, view: &str, chunk: Chunk, body: Vec<u8>) {
+        fn chunk(&self, view: &str, chunk: Chunk, body: Bytes) {
             self.0.lock().unwrap().push(format!("{view} {} {}", chunk.id, body.len()));
         }
 
@@ -152,8 +154,8 @@ mod tests {
         let mut restream = Restreamed::default();
         restream.offered(vec![MAIN.into()], Some(&host(Some(tf1.clone()))), Some(&heard));
         restream.have(MAIN, &chunks([0]));
-        restream.arrived(Framed { view: MAIN.into(), id: 0, body: vec![1, 2, 3] }, Some(&heard));
-        restream.arrived(Framed { view: MAIN.into(), id: 7, body: vec![1] }, Some(&heard));
+        restream.arrived(Framed { view: MAIN.into(), id: 0, body: Bytes::from_static(&[1, 2, 3]) }, Some(&heard));
+        restream.arrived(Framed { view: MAIN.into(), id: 7, body: Bytes::from_static(&[1]) }, Some(&heard));
         restream.host(&host(Some(tf1)), Some(&heard));
         restream.host(&host(None), Some(&heard));
         assert!(restream.asked.is_empty());
@@ -170,7 +172,7 @@ mod tests {
         restream.offered(vec![MAIN.into()], None, Some(&heard));
         assert_eq!(restream.have(MAIN, &chunks([0])), [0]);
         restream.host(&host, Some(&heard));
-        restream.arrived(Framed { view: MAIN.into(), id: 0, body: vec![1] }, Some(&heard));
+        restream.arrived(Framed { view: MAIN.into(), id: 0, body: Bytes::from_static(&[1]) }, Some(&heard));
         assert_eq!(*heard.0.lock().unwrap(), ["main 0 1"]);
     }
 }

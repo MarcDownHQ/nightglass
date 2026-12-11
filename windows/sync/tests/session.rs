@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
 use nightglass_sync::{
     Chunk, Framed, Grid, JoinError, LocalView, MAIN, Player, Pool, Reason, Relays, Session, Settings, Sink, State, StreamRef, read_chunk, settings, tile, tile_index, write_chunk,
 };
@@ -336,7 +337,7 @@ async fn chunks_travel_on_streams_of_their_own_beside_the_messages() {
     sender.send(b"after the chunk").await.unwrap();
     assert_eq!(receiver.receive().await.unwrap().as_deref(), Some(&b"after the chunk"[..]));
     let mut incoming = receiver.accept_stream().await.unwrap().expect("a stream");
-    assert_eq!(read_chunk(&mut incoming).await.unwrap(), Framed { view: MAIN.into(), id: 42, body });
+    assert_eq!(read_chunk(&mut incoming).await.unwrap(), Framed { view: MAIN.into(), id: 42, body: body.into() });
     sender.close().await;
     receiver.close().await;
 }
@@ -352,16 +353,16 @@ impl Pool for Kept {
         self.views.iter().any(|v| v == view).then(|| (0..self.count).map(|i| Chunk { id: ORIGIN + i as i64 * 2_000, duration: 2_000 }).collect())
     }
 
-    fn chunk(&self, view: &str, id: i64) -> Option<Vec<u8>> {
-        self.chunks(view)?.iter().any(|c| c.id == id).then(|| id.to_be_bytes().repeat(1_000))
+    fn chunk(&self, view: &str, id: i64) -> Option<Bytes> {
+        self.chunks(view)?.iter().any(|c| c.id == id).then(|| id.to_be_bytes().repeat(1_000).into())
     }
 }
 
 #[derive(Default)]
-struct Got(Mutex<Vec<(String, Chunk, Vec<u8>)>>);
+struct Got(Mutex<Vec<(String, Chunk, Bytes)>>);
 
 impl Sink for Got {
-    fn chunk(&self, view: &str, chunk: Chunk, body: Vec<u8>) {
+    fn chunk(&self, view: &str, chunk: Chunk, body: Bytes) {
         self.0.lock().unwrap().push((view.to_owned(), chunk, body));
     }
 

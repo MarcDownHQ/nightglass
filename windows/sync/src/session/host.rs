@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
 use tokio::task::JoinSet;
 use tokio::time::{MissedTickBehavior, interval};
 use wyrmyon_link::{Channel, Error, Host, Settings};
@@ -111,7 +112,7 @@ impl Passing {
 }
 
 /// One chunk to a follower, on a stream of its own.
-async fn upload(channel: Arc<Channel>, view: String, id: i64, body: Vec<u8>, uploaded: Arc<AtomicU64>) {
+async fn upload(channel: Arc<Channel>, view: String, id: i64, body: Bytes, uploaded: Arc<AtomicU64>) {
     let written = async {
         let mut stream = channel.open_stream().await.map_err(std::io::Error::other)?;
         write_chunk(&mut stream, &view, id, &body).await
@@ -242,7 +243,7 @@ mod tests {
             self.0.get(view).cloned()
         }
 
-        fn chunk(&self, _: &str, _: i64) -> Option<Vec<u8>> {
+        fn chunk(&self, _: &str, _: i64) -> Option<Bytes> {
             None
         }
     }

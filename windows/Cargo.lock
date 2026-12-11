@@ -4521,6 +4521,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 name = "nightglass"
 version = "0.12.0"
 dependencies = [
+ "bytes",
  "dispatch2",
  "gtk",
  "keyring",
@@ -4623,6 +4624,7 @@ dependencies = [
 name = "nightglass-sync"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "log",
  "serde",
  "serde_json",

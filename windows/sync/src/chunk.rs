@@ -3,6 +3,7 @@
 
 use std::io;
 
+use bytes::Bytes;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Larger chunks are refused: no HLS segment of a live channel comes near.
@@ -13,7 +14,7 @@ pub const CHUNK_MAX: usize = 32 << 20;
 pub struct Framed {
     pub view: String,
     pub id: i64,
-    pub body: Vec<u8>,
+    pub body: Bytes,
 }
 
 fn invalid(what: &str) -> io::Error {
@@ -47,7 +48,7 @@ pub async fn read_chunk(input: &mut (impl AsyncRead + Unpin)) -> io::Result<Fram
     }
     let mut body = vec![0; length];
     input.read_exact(&mut body).await?;
-    Ok(Framed { view, id, body })
+    Ok(Framed { view, id, body: body.into() })
 }
 
 #[cfg(test)]
@@ -62,7 +63,7 @@ mod tests {
         let writer = tokio::spawn(async move { write_chunk(&mut a, "tile2", 1_765_000_000_000, &sent).await });
         let framed = read_chunk(&mut b).await.unwrap();
         writer.await.unwrap().unwrap();
-        assert_eq!(framed, Framed { view: "tile2".into(), id: 1_765_000_000_000, body });
+        assert_eq!(framed, Framed { view: "tile2".into(), id: 1_765_000_000_000, body: body.into() });
     }
 
     #[tokio::test]

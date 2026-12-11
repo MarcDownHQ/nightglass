@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use bytes::Bytes;
 use nightglass_core::{Held, RelayServer, Restream};
 use nightglass_sync::{Chunk, Grid, LocalView, MAIN, Player, Pool, Session, Sink, Status};
 use serde_json::Value;
@@ -122,8 +123,8 @@ impl Pool for HostPools {
         (!chunks.is_empty()).then_some(chunks)
     }
 
-    fn chunk(&self, view: &str, id: i64) -> Option<Vec<u8>> {
-        Some(self.pool(view)?.chunk(id)?.to_vec())
+    fn chunk(&self, view: &str, id: i64) -> Option<Bytes> {
+        self.pool(view)?.chunk(id)
     }
 }
 
@@ -134,7 +135,7 @@ struct Restreams {
 }
 
 impl Sink for Restreams {
-    fn chunk(&self, view: &str, chunk: Chunk, body: Vec<u8>) {
+    fn chunk(&self, view: &str, chunk: Chunk, body: Bytes) {
         let mut feeds = lock(&self.feeds);
         let feed = feeds.entry(view.to_owned()).or_insert_with(|| self.relay.restream());
         feed.push(Held { id: chunk.id, duration: chunk.duration }, body);
