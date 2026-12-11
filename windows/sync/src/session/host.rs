@@ -368,6 +368,23 @@ mod tests {
     }
 
     #[test]
+    fn an_uploader_sends_each_chunk_once_while_the_pool_keeps_it() {
+        let pool = Kept(HashMap::from([(MAIN.to_owned(), chunks([0, 2_000]))]));
+        let offered = [MAIN.to_owned()];
+        let mut uploader = Uploader::new(Instant::now());
+        for _ in 0..5 {
+            uploader.want(MAIN.into(), 0);
+        }
+        assert_eq!(uploader.queued.len(), 1, "a want waiting already");
+        assert_eq!(ids(&uploader.next(UPLOADS_MAX, &offered, Some(&pool))), [0]);
+        uploader.want(MAIN.into(), 0);
+        assert!(uploader.next(UPLOADS_MAX, &offered, Some(&pool)).is_empty(), "sent already");
+        uploader.forget(&HashMap::from([(MAIN.to_owned(), chunks([2_000]))]));
+        uploader.want(MAIN.into(), 0);
+        assert_eq!(ids(&uploader.next(UPLOADS_MAX, &offered, Some(&pool))), [0], "the pool let it go, then kept it again");
+    }
+
+    #[test]
     fn an_uploader_s_rate_is_the_bytes_sent_since_the_last_one() {
         let start = Instant::now();
         let mut uploader = Uploader::new(start);
