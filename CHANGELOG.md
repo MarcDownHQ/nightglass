@@ -16,6 +16,9 @@ What changed for people using Nightglass. A release's section becomes its notes 
   on. Every viewer's live channels play through Nightglass while watching together, keeping their last minute for the
   others. Only viewers who get the very same stream help each other (a channel can be encoded differently from one
   subscription to another), and a protected channel, or one a plugin keeps to itself, is never sent.
+- Channels served as one continuous MPEG-TS stream, with no playlist, can be watched through the host and repaired
+  by the others too. Watching together, when such a channel's server stops sending, the picture goes on with what the
+  others have while Nightglass opens it again.
 - Watching together trusts the people you gave the code to: a segment one of them sends to fill a gap is played as it
   comes, without a check that it is the one their server sent.
 - Plugins: contract 0.6.1 adds an optional `sharing` interface, for a plugin to keep a channel from being passed on.
