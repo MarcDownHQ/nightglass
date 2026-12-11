@@ -545,6 +545,8 @@ mod tests {
         let (mut hub, mut orders) = hub(None, &[(1, &[0, 2_000], 0), (2, &[0], 0), (3, &[0], 0)]);
         hub.want(2, MAIN, 2_000, Instant::now());
         orders.get_mut(&1).unwrap().try_recv().unwrap();
+        assert!(hub.asked(1, MAIN, 2_000));
+        assert!(!hub.asked(3, MAIN, 2_000) && !hub.asked(1, MAIN, 4_000), "its stream refused before its body");
         hub.arrived(3, MAIN, 2_000, &Bytes::from_static(b"forged"));
         assert!(orders.get_mut(&2).unwrap().try_recv().is_err(), "not asked of 3");
         hub.arrived(3, MAIN, 6_000, &Bytes::new());

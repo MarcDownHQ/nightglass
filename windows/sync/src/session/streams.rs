@@ -81,3 +81,84 @@ async fn read_wanted(input: &mut (impl AsyncRead + Unpin), wanted: &(impl Fn(&He
     }
     read_body(input, header).await.map(Some)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::pin::Pin;
+    use std::sync::atomic::AtomicUsize;
+    use std::task::{Context, Poll};
+    use std::time::Duration;
+
+    use tokio::io::{AsyncWriteExt, DuplexStream, ReadBuf, duplex};
+    use tokio::sync::Mutex;
+
+    use super::*;
+
+    /// A chunk stream's header, as `write_chunk` writes it, for a body of `length`.
+    fn header(id: i64, length: u32) -> Vec<u8> {
+        [&[Flow::Repair as u8, 4][..], b"main", &id.to_be_bytes(), &length.to_be_bytes()].concat()
+    }
+
+    /// Counts what is read through it.
+    struct Counted<R>(R, usize);
+
+    impl<R: AsyncRead + Unpin> AsyncRead for Counted<R> {
+        fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+            let before = buf.filled().len();
+            let polled = Pin::new(&mut self.0).poll_read(cx, buf);
+            self.1 += buf.filled().len() - before;
+            polled
+        }
+    }
+
+    #[tokio::test]
+    async fn a_chunk_refused_by_its_header_is_dropped_with_its_body_unread() {
+        let mut sent = header(2_000, 1_000);
+        let length = sent.len();
+        sent.extend_from_slice(&[0x47; 1_000]);
+        let mut input = Counted(&sent[..], 0);
+        assert_eq!(read_wanted(&mut input, &|h: &Header| h.id != 2_000).await.unwrap(), None);
+        assert_eq!(input.1, length, "the header only");
+        let mut input = Counted(&sent[..], 0);
+        let framed = read_wanted(&mut input, &|h: &Header| h.id == 2_000).await.unwrap().unwrap();
+        assert_eq!((framed.id, framed.body.len(), input.1), (2_000, 1_000, sent.len()));
+    }
+
+    /// Streams handed over one by one, each accepted counted.
+    struct Handed {
+        streams: Mutex<mpsc::Receiver<DuplexStream>>,
+        accepted: AtomicUsize,
+    }
+
+    impl Streams for Handed {
+        type Stream = DuplexStream;
+
+        async fn accept(&self) -> Option<DuplexStream> {
+            let stream = self.streams.lock().await.recv().await;
+            self.accepted.fetch_add(1, Ordering::SeqCst);
+            stream
+        }
+    }
+
+    #[tokio::test]
+    async fn a_side_s_chunks_are_read_a_few_at_a_time() {
+        let (hand, streams) = mpsc::channel(8);
+        let handed = Arc::new(Handed { streams: Mutex::new(streams), accepted: AtomicUsize::new(0) });
+        let (out, mut arrived) = mpsc::channel(8);
+        let reading = tokio::spawn(incoming(handed.clone(), 2, |_| true, out));
+        let mut writers = Vec::new();
+        for id in 0..5 {
+            let (mut writer, reader) = duplex(1 << 12);
+            writer.write_all(&header(id, 4)).await.unwrap();
+            hand.send(reader).await.unwrap();
+            writers.push(writer);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(handed.accepted.load(Ordering::SeqCst), 2, "the others wait their turn");
+        writers[0].write_all(b"main").await.unwrap();
+        assert_eq!(arrived.recv().await.unwrap().id, 0);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(handed.accepted.load(Ordering::SeqCst), 3, "one read, one more taken");
+        reading.abort();
+    }
+}
