@@ -226,8 +226,12 @@ impl RelayServer {
         }
     }
 
-    /// The pool of the shared view at `player`, an address `relay` gave with `Sharing::Allowed`. None for any other.
+    /// The pool of the shared view at `player`, an address `relay` gave with `Sharing::Allowed`, while shared views keep
+    /// their segments. None for any other.
     pub fn pool(&self, player: &str) -> Option<Arc<Pool>> {
+        if !self.0.keeping.load(Ordering::SeqCst) {
+            return None;
+        }
         let Served::Relayed(session) = self.served(self.token_of(player)?)? else { return None };
         session.pooling.as_ref().map(|p| p.pool.clone())
     }
