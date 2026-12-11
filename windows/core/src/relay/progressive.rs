@@ -360,6 +360,64 @@ mod tests {
         assert_eq!(wants[..2], [line, line + GRID_MS], "each chunk from the one the server stopped in");
     }
 
+    #[tokio::test]
+    async fn a_stream_whose_sync_session_ended_keeps_nothing_and_ends_with_its_server() {
+        let whole = stream(PTS, 9);
+        let chunks = chunks_of(&whole);
+        let sent = found_in(&whole, &chunks[1].1) + 5_000 + 57;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let head = whole[..sent].to_vec();
+        std::thread::spawn(move || {
+            let Ok((mut connection, _)) = listener.accept() else { return };
+            let _ = connection.read(&mut [0; 1024]);
+            let _ = connection.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n");
+            let _ = connection.write_all(&head);
+            let _ = stopped.recv();
+        });
+        let relay = RelayServer::new(Http::new());
+        let local = shared(&relay, Url::parse(&format!("http://{address}/live.ts")).unwrap()).await;
+        let group = group(&relay, &local, chunks.clone());
+        let pool = relay.pool(local.as_str()).unwrap();
+        let mut response = reqwest::get(local.as_str()).await.unwrap();
+        let got = read(&mut response, sent).await;
+        assert_eq!(got[..], whole[..sent]);
+        relay.keep_pools(false);
+        stop.send(()).unwrap();
+        let rest = tokio::time::timeout(Duration::from_secs(5), response.bytes()).await.expect("not carried on").unwrap();
+        assert!(rest.is_empty(), "the server's, then the end");
+        assert!(pool.chunks().is_empty(), "nothing kept once the session ended");
+        assert!(lock(&group.wants).is_empty(), "the group not asked");
+    }
+
+    #[tokio::test]
+    async fn a_stream_carried_on_from_the_pool_is_in_use() {
+        let whole = stream(PTS, 9);
+        let chunks = chunks_of(&whole);
+        let cut = found_in(&whole, &chunks[1].1);
+        let sent = cut + 5_000 + 57;
+        let live = live_server(whole[..sent].to_vec());
+        let relay = RelayServer::new(Http::new());
+        let local = shared(&relay, live.url.clone()).await;
+        group(&relay, &local, chunks[..3].to_vec());
+        let mut response = reqwest::get(local.as_str()).await.unwrap();
+        let rest = chunks[1].1.len() - (2 * PACKET + sent - cut);
+        read(&mut response, sent + rest + chunks[2].1.len()).await;
+        lock(&live.sends).clear();
+        let Some(super::super::Served::Relayed(session)) = relay.served(relay.token_of(local.as_str()).unwrap()) else { panic!("not served") };
+        *lock(&session.used) = Instant::now() - super::super::POOL_IDLE;
+        let (held, body) = &chunks[3];
+        relay.pool(local.as_str()).unwrap().keep(*held, body.clone());
+        read(&mut response, body.len()).await;
+        let used = async {
+            while lock(&session.used).elapsed() >= super::super::POOL_IDLE {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), used).await.expect("not swept while played");
+    }
+
     /// The bytes `response` sends, until there are at least `length`.
     async fn read(response: &mut reqwest::Response, length: usize) -> Vec<u8> {
         let mut got = Vec::new();
