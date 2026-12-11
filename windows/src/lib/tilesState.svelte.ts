@@ -6,6 +6,7 @@ import { prefs } from './prefs';
 import type { LiveItem } from './models';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
+import { tilesToShare } from './sync';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
 import { DECODED, decodedHeight, type Arrangement } from './tileLayout';
 import type { Track } from './tracks';
@@ -20,6 +21,8 @@ export interface Tile {
   subtitleChosen: boolean;
   /** The height its protected channel is decoded at; null for a stream mpv reads as it comes. */
   decoded: number | null;
+  /** Opened letting its view be passed on; null until opened. */
+  shared: boolean | null;
   /** The attempt it is waiting to make again after its stream failed, from 1; 0 when not reconnecting. */
   reconnecting: number;
 }
@@ -31,7 +34,7 @@ type TileEvent = { tile: number } & (
   | { event: string }
 );
 
-const empty = (): Tile => ({ item: null, loading: false, error: null, tracks: [], subtitleChosen: false, decoded: null, reconnecting: 0 });
+const empty = (): Tile => ({ item: null, loading: false, error: null, tracks: [], subtitleChosen: false, decoded: null, shared: null, reconnecting: 0 });
 
 /**
  * Two or four channels at once, each in its own mpv instance (Rust `tiles`). The main player stops
@@ -178,6 +181,7 @@ class MultiView {
       await invoke('tile_set', { index, name: 'volume', value: String(library.volume) });
       if (load !== this.loads[index]) return;
       this.tiles[index].decoded = p.url.startsWith(DECODED) ? decodedHeight(asked[3]) : null;
+      this.tiles[index].shared = p.shared ?? null;
       const now = this.physical(index);
       if (now && now.join() !== rect.join()) this.follow(index, now);
     } catch (e) {
@@ -322,6 +326,11 @@ class MultiView {
       }),
     );
     if (active !== null && this.shown.includes(active) && active !== this.active) await this.focus(active);
+  }
+
+  /** The tiles opened before their views could be passed on, opened again so they can be. */
+  reshare() {
+    for (const i of tilesToShare(this.tiles, this.shown)) void this.load(i, $state.snapshot(this.tiles[i].item) as LiveItem);
   }
 
   /** A tile's element moved or resized: its window follows. */

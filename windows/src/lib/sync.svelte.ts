@@ -17,6 +17,7 @@ import {
   isViaHost,
   missingViews,
   namesVia,
+  opensAgainToShare,
   place,
   placedTiles,
   sameRef,
@@ -32,6 +33,7 @@ import {
   type SyncStatus,
 } from './sync';
 import { displayName } from './theme';
+import { DECODED } from './tileLayout';
 import { multiview } from './tilesState.svelte';
 
 /** `sync_join`'s refusal (`JoinError` in the sync crate), in the user's language. */
@@ -88,7 +90,9 @@ class Sync {
       $effect(() => {
         const share = options.restream;
         untrack(() => {
-          if (this.hosting) void invoke('sync_share', { share });
+          if (!this.hosting) return;
+          void invoke('sync_share', { share });
+          if (share) void this.reshare();
         });
       });
     });
@@ -160,6 +164,9 @@ class Sync {
     else player.retry();
   }
 
+  /** The channel the main player last played. */
+  private playingId: string | undefined;
+
   /**
    * Another channel, or none, in the main player: a follower that did not open it for the host leaves its sync,
    * unless the app tuned it (a fallback to another feed) or multi-view took over.
@@ -167,7 +174,9 @@ class Sync {
   private playing(item: LiveItem | undefined) {
     const automatic = !!item && item.id === store.fallingBack;
     store.fallingBack = null;
-    if (this.following && !multiview.open && !this.opening && !automatic && (!item || !this.opened.has(item.id))) this.desync();
+    const again = !!item && item.id === this.playingId;
+    this.playingId = item?.id;
+    if (this.following && !multiview.open && !this.opening && !automatic && !again && (!item || !this.opened.has(item.id))) this.desync();
     this.report();
   }
 
@@ -183,12 +192,23 @@ class Sync {
   private update(received: SyncStatus) {
     const status = { ...received, host: asShown(received.host), uploads: asUploads(received.uploads), restreamed: asViews(received.restreamed) };
     this.status = status;
+    const started = status.state !== 'ended' && !store.together;
     store.together = status.state !== 'ended';
     if (status.role === 'follower' && (status.state === 'following' || status.state === 'outOfReach')) {
       this.driven = true;
       player.leaveLive();
     } else if (status.state === 'ended') this.release();
     this.mirror();
+    if (started) void this.reshare();
+  }
+
+  /** The live channels opened before their views could be passed on, opened again so they can be. */
+  private async reshare() {
+    if (multiview.open) return multiview.reshare();
+    const current = player.current;
+    if (!current?.live || player.recording || !opensAgainToShare(current.item, current.shared, current.url.startsWith(DECODED))) return;
+    const opened = await store.playable(current.item!).catch(() => null);
+    if (opened) player.replace(opened);
   }
 
   /** A follower opens what the host shows, once for each change of it. */

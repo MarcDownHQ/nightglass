@@ -139,6 +139,17 @@ export function isViaHost(item: LiveItem | null | undefined): boolean {
   return item?.source.provider === VIA_HOST;
 }
 
+/** A live channel opened while its view could not be passed on, that opens again once it can: not one played through
+ * the host, nor a protected one. */
+export function opensAgainToShare(item: LiveItem | null | undefined, shared: boolean | null | undefined, decoded: boolean): boolean {
+  return !!item && shared === false && !decoded && !item.playback && !isViaHost(item) && !item.channel.protected;
+}
+
+/** The tiles of `shown` that open again to be passed on. */
+export function tilesToShare(tiles: { item: LiveItem | null; shared: boolean | null; decoded: number | null }[], shown: number[]): number[] {
+  return shown.filter((i) => opensAgainToShare(tiles[i].item, tiles[i].shared, tiles[i].decoded !== null));
+}
+
 /** An upload rate, for people: megabits per second. */
 export function rateText(bytesPerSecond: number): string {
   return `${((bytesPerSecond * 8) / 1_000_000).toFixed(1)} Mb/s`;

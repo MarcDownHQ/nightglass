@@ -23,6 +23,8 @@ export interface Playback {
   link?: string;
   /** Sorted by start, each with a title. */
   chapters?: Chapter[];
+  /** Opened letting its view be passed on, should it be shareable. */
+  shared?: boolean;
 }
 
 /** What a plugin needs the user to do outside the app: open `url`, enter `code`. Sent instead of an error message. */
