@@ -1,6 +1,6 @@
 //! The Nightglass plugin contract, `wit/provider.wit`, as Rust bindings for a plugin built for `wasm32-wasip2`.
 //!
-//! Implement [`Guest`] for your plugin type, and [`filter::Guest`] or [`license::Guest`] for the optional interfaces it
+//! Implement [`Guest`] for your plugin type, and [`filter::Guest`], [`license::Guest`] or [`sharing::Guest`] for the optional interfaces it
 //! exports (each behind its Cargo feature), then call [`export!`] once with that type and those interfaces. A feature
 //! only brings the bindings: a plugin exports what its `export!` names, whatever other crates in the build turn on.
 //!
@@ -35,9 +35,9 @@ pub use bindings::nightglass::provider::{http, log, storage, types};
 pub mod filter {
     wit_bindgen::generate!({
         path: "wit",
-        inline: "package nightglass:plugin-filter; world filter { export nightglass:provider/filter@0.6.0; }",
+        inline: "package nightglass:plugin-filter; world filter { export nightglass:provider/filter@0.6.1; }",
         world: "nightglass:plugin-filter/filter",
-        with: { "nightglass:provider/types@0.6.0": crate::types },
+        with: { "nightglass:provider/types@0.6.1": crate::types },
         pub_export_macro: true,
         export_macro_name: "__export_filter",
         default_bindings_module: "nightglass_plugin::filter",
@@ -52,9 +52,9 @@ pub mod filter {
 pub mod license {
     wit_bindgen::generate!({
         path: "wit",
-        inline: "package nightglass:plugin-license; world license { export nightglass:provider/license@0.6.0; }",
+        inline: "package nightglass:plugin-license; world license { export nightglass:provider/license@0.6.1; }",
         world: "nightglass:plugin-license/license",
-        with: { "nightglass:provider/types@0.6.0": crate::types },
+        with: { "nightglass:provider/types@0.6.1": crate::types },
         pub_export_macro: true,
         export_macro_name: "__export_license",
         default_bindings_module: "nightglass_plugin::license",
@@ -64,8 +64,25 @@ pub mod license {
     pub use exports::nightglass::provider::license::Guest;
 }
 
+/// For a plugin some of whose channels must not be passed on to other viewers.
+#[cfg(feature = "sharing")]
+pub mod sharing {
+    wit_bindgen::generate!({
+        path: "wit",
+        inline: "package nightglass:plugin-sharing; world sharing { export nightglass:provider/sharing@0.6.1; }",
+        world: "nightglass:plugin-sharing/sharing",
+        with: { "nightglass:provider/types@0.6.1": crate::types },
+        pub_export_macro: true,
+        export_macro_name: "__export_sharing",
+        default_bindings_module: "nightglass_plugin::sharing",
+        runtime_path: "nightglass_plugin::wit_bindgen::rt",
+    });
+
+    pub use exports::nightglass::provider::sharing::Guest;
+}
+
 /// Exports `$plugin` as the component's provider, with the optional interfaces named after it: `export!(MyPlugin)`,
-/// `export!(MyPlugin, license)`, `export!(MyPlugin, filter, license)`. Each one named needs its Cargo feature, and the
+/// `export!(MyPlugin, license)`, `export!(MyPlugin, filter, license, sharing)`. Each one named needs its Cargo feature, and the
 /// plugin type must be a name in scope.
 #[macro_export]
 macro_rules! export {
@@ -83,5 +100,8 @@ macro_rules! __export_optional {
     };
     (license, $plugin:ident) => {
         $crate::license::__export_license!($plugin);
+    };
+    (sharing, $plugin:ident) => {
+        $crate::sharing::__export_sharing!($plugin);
     };
 }

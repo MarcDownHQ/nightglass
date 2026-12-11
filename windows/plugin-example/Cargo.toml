@@ -19,8 +19,8 @@ nightglass-plugin = { path = "../../contract" }
 
 [features]
 default = ["optional"]
-# The filter and license interfaces; without them, the example stands for a plugin that needs neither.
-optional = ["nightglass-plugin/filter", "nightglass-plugin/license"]
+# The filter, license and sharing interfaces; without them, the example stands for a plugin that needs none.
+optional = ["nightglass-plugin/filter", "nightglass-plugin/license", "nightglass-plugin/sharing"]
 
 [profile.release]
 opt-level = "s"

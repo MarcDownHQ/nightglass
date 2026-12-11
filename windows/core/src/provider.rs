@@ -110,6 +110,12 @@ pub trait Provider: Send + Sync {
         Box::pin(async { Ok(Info::default()) })
     }
 
+    /// Whether `channel`'s live stream may be passed on to the people watching it together who cannot open it. Only
+    /// asked of a clear stream: an encrypted one never is.
+    fn shareable<'a>(&'a self, _config: &'a Config, _channel: &'a Channel) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
+
     /// The answer of the license server to a CDM message, for a playback with a `drm`: the bytes the CDM reads.
     fn license<'a>(&'a self, _config: &'a Config, _request: &'a LicenseRequest) -> BoxFuture<'a, Result<Vec<u8>>> {
         Box::pin(async { Err(IptvError::Drm("this source gives no licenses".into())) })

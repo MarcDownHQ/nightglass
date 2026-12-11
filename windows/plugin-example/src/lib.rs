@@ -7,7 +7,8 @@
 //! the app. A list served with an `ETag` is kept, and asked again with `If-None-Match`. With `pending` set to `yes`, the
 //! catalog waits for a sign-in that never comes, to show the app's prompt.
 //! A channel or a movie with `"protected": true` is played as a Widevine stream (DASH when its address ends in `.mpd`,
-//! HLS otherwise), whose license requests are posted as is to its `"license"` address.
+//! HLS otherwise), whose license requests are posted as is to its `"license"` address. One with `"private": true` is
+//! never passed on to people watching together.
 
 #![allow(clippy::too_many_arguments, reason = "the lowered signature wit-bindgen generates for the filter export")]
 
@@ -97,6 +98,9 @@ struct Entry {
     protected: bool,
     #[cfg_attr(not(feature = "optional"), expect(dead_code, reason = "only the license interface reads it"))]
     license: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(not(feature = "optional"), expect(dead_code, reason = "only the sharing interface reads it"))]
+    private: bool,
 }
 
 #[derive(Deserialize)]
@@ -285,6 +289,13 @@ impl nightglass_plugin::license::Guest for JsonList {
 }
 
 #[cfg(feature = "optional")]
-export!(JsonList, filter, license);
+impl nightglass_plugin::sharing::Guest for JsonList {
+    fn shareable(config: Config, channel: Channel) -> bool {
+        list(&config).is_ok_and(|list| list.channels.iter().any(|e| e.url == channel.stream && !e.private))
+    }
+}
+
+#[cfg(feature = "optional")]
+export!(JsonList, filter, license, sharing);
 #[cfg(not(feature = "optional"))]
 export!(JsonList);
