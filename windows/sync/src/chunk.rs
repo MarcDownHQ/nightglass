@@ -80,7 +80,13 @@ mod tests {
     async fn a_cut_or_oversized_chunk_is_an_error() {
         let mut whole = Vec::new();
         write_chunk(&mut whole, "main", 1, &[0x47; 1000]).await.unwrap();
-        assert!(read_chunk(&mut &whole[..whole.len() - 1]).await.is_err());
+        assert_eq!(read_chunk(&mut &whole[..whole.len() - 1]).await.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        let mut short = vec![4u8];
+        short.extend_from_slice(b"main");
+        short.extend_from_slice(&1i64.to_be_bytes());
+        short.extend_from_slice(&u32::try_from(CHUNK_MAX).unwrap().to_be_bytes());
+        short.extend_from_slice(b"ts");
+        assert_eq!(read_chunk(&mut &short[..]).await.unwrap_err().kind(), io::ErrorKind::UnexpectedEof, "a length announced is not taken on trust");
         let mut huge = vec![4u8];
         huge.extend_from_slice(b"main");
         huge.extend_from_slice(&1i64.to_be_bytes());
