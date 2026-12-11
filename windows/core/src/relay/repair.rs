@@ -15,6 +15,8 @@ use crate::{Http, IptvError, Result};
 
 /// A shared view's segment that failed is fetched again after this long, while the group is asked for it.
 const REFETCH_AFTER: Duration = Duration::from_millis(500);
+/// A segment the group has not sent back after this long is asked of it again: nobody may have kept it yet.
+const ASK_AGAIN: Duration = Duration::from_secs(2);
 /// A shared view's segment that neither its server nor the group sent within this long is a failure for the player.
 const REPAIR_FOR: Duration = Duration::from_secs(30);
 /// What a player needs buffered past where it is: a segment that would come later is asked of the group.
@@ -52,8 +54,12 @@ pub(super) async fn repaired(http: &Http, session: &Session, fetch: &Fetch<'_>, 
             () = tokio::time::sleep(patience(pool.played(), held)) => {}
             () = failed.notified() => {}
         }
-        repair.want(fetch.token, held);
-        pool.wait(held.id).await
+        loop {
+            repair.want(fetch.token, held);
+            if let Ok(body) = tokio::time::timeout(ASK_AGAIN, pool.wait(held.id)).await {
+                break body;
+            }
+        }
     };
     let (content_type, body) = tokio::select! {
         (content_type, body) = fetched => {
