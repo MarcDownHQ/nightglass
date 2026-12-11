@@ -22,6 +22,8 @@ use crate::follow::{Action, Follower, Sync};
 use crate::protocol::{Chunk, HAVE_MAX, HostState, Message, View};
 
 const PING_EVERY: Duration = Duration::from_secs(2);
+/// Chunks a follower lends at the same time, at most: past them, what the host asks is dropped.
+const LENDS_MAX: usize = 8;
 
 /// A follower's players kept on the host's views, one controller per player that follows one.
 struct Following<P> {
@@ -250,7 +252,9 @@ pub(super) async fn follow(
                     let Some(message) = Message::decode(&bytes) else { continue };
                     let (answers, moved) = following.heard(message, &shared);
                     for (view, chunk, body) in following.lending.drain(..) {
-                        uploads.spawn(upload(channel.clone(), Flow::Repair, view, chunk, body, lent.clone()));
+                        if uploads.len() < LENDS_MAX && following.member.lend(&view, chunk) {
+                            uploads.spawn(upload(channel.clone(), Flow::Repair, view, chunk, body, lent.clone()));
+                        }
                     }
                     if !send_all(&channel, answers).await {
                         break Some(Reason::ConnectionLost);

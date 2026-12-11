@@ -240,6 +240,8 @@ pub(super) struct Member {
     asked: HashMap<(String, i64), (String, Chunk, Instant)>,
     /// The fingerprint last sent of each of the host's views: its chunk and print.
     printed: HashMap<String, (i64, u64)>,
+    /// The chunks lent the host, while the app keeps them: each is lent once.
+    lent: HashSet<(String, i64)>,
 }
 
 impl Member {
@@ -252,6 +254,7 @@ impl Member {
                 out.push(Message::Keeps { view: view.clone(), chunks: chunks.clone() });
             }
         }
+        self.lent.retain(|(view, id)| kept.get(view).is_some_and(|(_, chunks)| chunks.iter().any(|c| c.id == *id)));
         self.announced = kept;
         out
     }
@@ -274,6 +277,11 @@ impl Member {
     /// The app's view that keeps the host's `view`.
     pub(super) fn keeper(&self, view: &str) -> Option<&str> {
         self.announced.get(view).map(|(local, _)| local.as_str())
+    }
+
+    /// Whether chunk `id` of `view` is lent now: not when lent already.
+    pub(super) fn lend(&mut self, view: &str, id: i64) -> bool {
+        self.lent.insert((view.to_owned(), id))
     }
 
     /// The app's `local` view, which plays the host's `view`, wants `chunk`: the `Lacks` to send, unless it was asked.
