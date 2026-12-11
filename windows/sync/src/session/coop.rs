@@ -24,6 +24,9 @@ const PENDING_FOR: Duration = Duration::from_secs(10);
 const PENDING_MAX: usize = 256;
 /// A follower waits this long for a chunk it asked for: past it, a late answer is dropped.
 const ASKED_FOR: Duration = Duration::from_secs(30);
+/// A chunk a follower asked for and still wants is asked again after this long: the host may not have known who keeps
+/// it, nor who plays the same rendition.
+const ASK_AGAIN: Duration = Duration::from_secs(2);
 /// Fingerprints the host keeps of one follower's view, the newest.
 const PRINTS_KEPT: usize = 8;
 
@@ -228,10 +231,12 @@ impl Member {
     /// The app's `local` view, which plays the host's `view`, wants `chunk`: the `Want` to send, unless it was asked.
     pub(super) fn ask(&mut self, view: String, local: String, chunk: Chunk, now: Instant) -> Option<Message> {
         self.asked.retain(|_, (.., since)| now.saturating_duration_since(*since) < ASKED_FOR);
-        if self.asked.len() >= PENDING_MAX || self.asked.contains_key(&(view.clone(), chunk.id)) {
+        let key = (view.clone(), chunk.id);
+        let again = self.asked.get(&key).map(|(.., since)| now.saturating_duration_since(*since) >= ASK_AGAIN);
+        if again == Some(false) || (again.is_none() && self.asked.len() >= PENDING_MAX) {
             return None;
         }
-        self.asked.insert((view.clone(), chunk.id), (local, chunk, now));
+        self.asked.insert(key, (local, chunk, now));
         Some(Message::Want { view, chunk: chunk.id })
     }
 
