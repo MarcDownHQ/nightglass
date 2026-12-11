@@ -284,4 +284,26 @@ mod tests {
         assert_eq!(listed.first, 9);
         assert!(listed.playlist().starts_with("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:9\n#EXT-X-DISCONTINUITY-SEQUENCE:0\n"));
     }
+
+    #[test]
+    fn a_feed_keeps_at_most_its_bytes_and_segments() {
+        let now = Instant::now();
+        let mut listed = Listed::default();
+        let big = Bytes::from(vec![0x47; SEGMENT_MAX]);
+        for i in 0..8 {
+            listed.push(held(i * 2_000), big.clone(), now);
+        }
+        assert_eq!(listed.bytes, BYTES_MAX);
+        assert_eq!(listed.segments.front().map(|s| s.held.id), Some(8_000));
+        assert_eq!(listed.first, 4);
+        listed.push(held(16_000), Bytes::from(vec![0; SEGMENT_MAX + 1]), now);
+        assert_eq!(listed.segments.len(), 4, "a segment too large is not kept");
+        let mut listed = Listed::default();
+        listed.push(Held { id: 0, duration: 0 }, Bytes::from_static(b"s"), now);
+        for i in 0..2 * SEGMENTS_MAX {
+            listed.push(Held { id: 10_000 + i as i64, duration: 0 }, Bytes::from_static(b"s"), now);
+        }
+        assert_eq!(listed.segments.len() + listed.waiting.len(), SEGMENTS_MAX);
+        assert_eq!(listed.bytes, SEGMENTS_MAX);
+    }
 }
