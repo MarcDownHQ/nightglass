@@ -433,6 +433,30 @@ mod tests {
     }
 
     #[test]
+    fn one_follower_cannot_take_every_want_from_the_others() {
+        let mut hub = Hub::new(None);
+        let ids: Vec<i64> = (0..=i64::try_from(PENDING_EACH + 1).unwrap()).map(|i| i * 2_000).collect();
+        let mut asked = Vec::new();
+        for follower in 1..=3 {
+            let (send, receive) = mpsc::channel(PENDING_MAX);
+            hub.joined(follower, send);
+            asked.push(receive);
+            let kept = if follower == 1 { &ids[..] } else { &ids[..1] };
+            hub.have(follower, MAIN.into(), &chunks(kept.iter().copied()));
+            hub.print(follower, MAIN, 0, 0);
+        }
+        let now = Instant::now();
+        for &id in &ids[1..] {
+            hub.want(2, MAIN, id, now);
+        }
+        assert_eq!(hub.pending.len(), PENDING_EACH, "the last want past its share");
+        hub.want(3, MAIN, ids[PENDING_EACH + 1], now);
+        assert_eq!(hub.pending[&(MAIN.to_owned(), ids[PENDING_EACH + 1])].followers, [3], "another follower still heard");
+        hub.want(2, MAIN, ids[1], now + PENDING_FOR);
+        assert_eq!(hub.pending.len(), 1, "an old want frees its place");
+    }
+
+    #[test]
     fn members_without_a_fingerprint_in_common_are_not_known_to_agree() {
         let mut hub = Hub::new(Some(Arc::new(Own { ids: vec![0, 2_000], ..Own::default() })));
         hub.have(1, MAIN.into(), &chunks([0]));
