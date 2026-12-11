@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use bytes::Bytes;
 
 use crate::chunk::Framed;
-use crate::protocol::{Chunk, HostState, StreamRef};
+use crate::protocol::{Chunk, HAVE_MAX, HostState, StreamRef};
 
 /// A follower's missing views the host hears of, at most.
 pub(super) const MISSING_MAX: usize = 16;
@@ -71,7 +71,8 @@ fn stream_of(host: &HostState, view: &str) -> Option<StreamRef> {
 
 impl Restreamed {
     /// The views passed on now: the others end.
-    pub(super) fn offered(&mut self, views: Vec<String>, host: Option<&HostState>) -> Vec<Event> {
+    pub(super) fn offered(&mut self, mut views: Vec<String>, host: Option<&HostState>) -> Vec<Event> {
+        views.truncate(MISSING_MAX);
         let ended = self.views.iter().filter(|v| !views.contains(v)).map(|v| Event::Ended(v.clone())).collect();
         self.views = views;
         let views = &self.views;
@@ -112,14 +113,23 @@ impl Restreamed {
         ids.sort_unstable();
         ids.truncate(WANTS_MAX);
         asked.extend(&ids);
+        while asked.len() > HAVE_MAX {
+            asked.pop_first();
+        }
         let held = self.held.entry(view.to_owned()).or_default();
         held.extend(chunks.iter().map(|c| (c.id, *c)));
         held.retain(|&id, _| id >= oldest);
+        while held.len() > HAVE_MAX {
+            held.pop_first();
+        }
         ids
     }
 
-    /// A chunk's body, for the sink when its view is still passed on.
+    /// A chunk's body, for the sink when its view is still passed on and it was asked for.
     pub(super) fn arrived(&self, framed: Framed) -> Option<Event> {
+        if !self.asked.get(&framed.view)?.contains(&framed.id) {
+            return None;
+        }
         let chunk = *self.held.get(&framed.view)?.get(&framed.id)?;
         Some(Event::Chunk { view: framed.view, chunk, body: framed.body })
     }
