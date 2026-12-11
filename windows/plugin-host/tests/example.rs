@@ -23,6 +23,11 @@ fn built_for_0_5() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/example-0.5.0.wasm")
 }
 
+/// The example as built against contract 0.6.0, before `sharing`.
+fn built_for_0_6_0() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/example-0.6.0.wasm")
+}
+
 fn build(args: &[&str], target: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin-example");
     let status = Command::new(env!("CARGO"))
@@ -153,6 +158,13 @@ async fn a_protected_channel_gets_its_license_through_the_plugin() {
 #[tokio::test]
 async fn a_plugin_built_for_0_5_0_still_gets_licenses_and_filters() {
     let plugin = built_for_0_5();
+    licenses(&plugin).await;
+    filters(&plugin).await;
+}
+
+#[tokio::test]
+async fn a_plugin_built_for_0_6_0_still_gets_licenses_and_filters() {
+    let plugin = built_for_0_6_0();
     licenses(&plugin).await;
     filters(&plugin).await;
 }
