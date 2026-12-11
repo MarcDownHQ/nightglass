@@ -4,6 +4,11 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Fixed
+
+- Watching together, a live channel already playing when the session starts is now passed on to viewers who lack it,
+  and repaired with the others, without zapping: it used to show as "Not in your sources" until it was tuned again.
+
 ## [0.13.0] - 2026-12-11
 
 ### Added
