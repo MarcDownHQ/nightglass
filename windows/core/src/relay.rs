@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -26,17 +27,24 @@ mod dash;
 pub mod decoded;
 mod hls;
 mod matroska;
+mod pool;
 mod pull;
 mod pull_hls;
 mod protected;
+mod restream;
 
+pub use pool::{Held, Pool, Sharing, poolable};
 pub use protected::widevine_helper;
+pub use restream::Restream;
 
 /// A session nobody asked anything of for this long is forgotten.
 const IDLE: Duration = Duration::from_secs(6 * 3600);
 /// A protected session holds a CDM helper: once nobody asks anything of it for this long, the next session opened
 /// lets it go.
 const PROTECTED_IDLE: Duration = Duration::from_secs(120);
+/// A shared view nobody fetched from for this long is no longer played: the next sweep empties its pool.
+const POOL_IDLE: Duration = Duration::from_secs(60);
+const SWEEP_EVERY: Duration = if cfg!(test) { Duration::from_millis(50) } else { POOL_IDLE };
 
 /// Passed on from the upstream answer when the body is passed on as is.
 const PASSED_ON: [&str; 5] = ["content-type", "content-length", "content-range", "accept-ranges", "cache-control"];
@@ -50,7 +58,17 @@ pub struct RelayServer(Arc<Inner>);
 struct Inner {
     http: Http,
     port: OnceCell<u16>,
-    sessions: Mutex<HashMap<String, Arc<Session>>>,
+    /// What each token serves.
+    served: Mutex<HashMap<String, Served>>,
+    /// Shared views keep their segments only while a sync session needs them.
+    keeping: AtomicBool,
+}
+
+/// What the relay serves under one token.
+#[derive(Clone)]
+enum Served {
+    Relayed(Arc<Session>),
+    Restreamed(Arc<restream::Feed>),
 }
 
 struct Session {
@@ -64,6 +82,8 @@ struct Session {
     /// The program date-time of the segments its playlists named, by number, in microseconds since the epoch.
     dates: Mutex<BTreeMap<usize, i64>>,
     clock: Mutex<StreamClock>,
+    /// A shared view's: the segments it keeps for the people watching together.
+    pooling: Option<pool::Pooling>,
 }
 
 /// The broadcaster's clock of one load of a relayed live stream: how far its `EXT-X-PROGRAM-DATE-TIME` is from the
@@ -103,23 +123,26 @@ impl<K> Default for Urls<K> {
 
 impl RelayServer {
     pub fn new(http: Http) -> Self {
-        RelayServer(Arc::new(Inner { http, port: OnceCell::new(), sessions: Mutex::default() }))
+        RelayServer(Arc::new(Inner { http, port: OnceCell::new(), served: Mutex::default(), keeping: AtomicBool::new(false) }))
     }
 
-    /// `playback` with its stream and each of its tracks on 127.0.0.1.
-    pub async fn relay(&self, provider: Arc<dyn Provider>, config: Config, playback: Playback) -> Result<Playback> {
+    /// `playback` with its stream and each of its tracks on 127.0.0.1. `Sharing::Allowed` on a `poolable` playback:
+    /// its last minute is kept in a pool (`pool`).
+    pub async fn relay(&self, provider: Arc<dyn Provider>, config: Config, playback: Playback, sharing: Sharing) -> Result<Playback> {
+        let pooling = (sharing == Sharing::Allowed && poolable(&playback)).then(pool::Pooling::default);
         let mut tracks = Vec::with_capacity(playback.tracks.len());
         for track in &playback.tracks {
             let alone = Playback { url: track.url.clone(), tracks: Vec::new(), ..playback.clone() };
-            tracks.push(Track { url: self.open(provider.clone(), config.clone(), alone).await?, ..track.clone() });
+            tracks.push(Track { url: self.open(provider.clone(), config.clone(), alone, None).await?, ..track.clone() });
         }
-        let url = self.open(provider, config, Playback { tracks: Vec::new(), ..playback }).await?;
+        let url = self.open(provider, config, Playback { tracks: Vec::new(), ..playback }, pooling).await?;
         Ok(Playback { tracks, ..url.into() })
     }
 
-    /// The address the player opens for `playback`, served by `provider` until it goes unused.
-    pub async fn open(&self, provider: Arc<dyn Provider>, config: Config, playback: Playback) -> Result<Url> {
-        let port = *self.0.port.get_or_try_init(|| self.listen()).await?;
+    /// The address the player opens for `playback`, served by `provider` until it goes unused, its segments kept by
+    /// `pooling` when given.
+    async fn open(&self, provider: Arc<dyn Provider>, config: Config, playback: Playback, pooling: Option<pool::Pooling>) -> Result<Url> {
+        let port = self.port().await?;
         let token = Uuid::new_v4().simple().to_string();
         let session = Arc::new(Session {
             provider,
@@ -131,30 +154,80 @@ impl RelayServer {
             protected: None,
             dates: Mutex::default(),
             clock: Mutex::default(),
+            pooling,
         });
         let local = session.local(port, &token, &playback.url);
-        let mut sessions = lock(&self.0.sessions);
-        forget_idle(&mut sessions);
-        sessions.insert(token, session);
+        self.serve(token, Served::Relayed(session));
         Ok(local)
+    }
+
+    /// Whether shared views keep their segments: while off, their pools stay empty.
+    pub fn keep_pools(&self, keeping: bool) {
+        self.0.keeping.store(keeping, Ordering::SeqCst);
+        if !keeping {
+            for served in lock(&self.0.served).values() {
+                if let Served::Relayed(session) = served
+                    && let Some(pooling) = &session.pooling
+                {
+                    pooling.pool.clear();
+                }
+            }
+        }
+    }
+
+    fn serve(&self, token: String, served: Served) {
+        let mut all = lock(&self.0.served);
+        forget_idle(&mut all);
+        all.insert(token, served);
+    }
+
+    /// The token of `player`, an address this relay gave.
+    fn token_of<'a>(&self, player: &'a str) -> Option<&'a str> {
+        let prefix = format!("http://{}/", SocketAddr::from((Ipv4Addr::LOCALHOST, *self.0.port.get()?)));
+        player.split_once(&prefix)?.1.split('/').next()
+    }
+
+    fn served(&self, token: &str) -> Option<Served> {
+        lock(&self.0.served).get(token).cloned()
     }
 
     /// Starts a new load of the stream at `player`, an address `open` gave, alone or in an EDL: the clock that comes
     /// back is set by the first dated segment the player fetches from now on. None for a stream the relay does not
     /// serve as is.
     pub fn new_load(&self, player: &str) -> Option<StreamClock> {
-        let prefix = format!("http://{}/", SocketAddr::from((Ipv4Addr::LOCALHOST, *self.0.port.get()?)));
-        let token = player.split_once(&prefix)?.1.split('/').next()?;
-        let session = lock(&self.0.sessions).get(token).cloned().filter(|s| s.protected.is_none())?;
-        let clock = StreamClock::default();
-        *lock(&session.clock) = clock.clone();
-        Some(clock)
+        match self.served(self.token_of(player)?)? {
+            Served::Restreamed(feed) => Some(feed.new_load()),
+            Served::Relayed(session) if session.protected.is_none() => {
+                let clock = StreamClock::default();
+                *lock(&session.clock) = clock.clone();
+                Some(clock)
+            }
+            Served::Relayed(_) => None,
+        }
+    }
+
+    /// The pool of the shared view at `player`, an address `relay` gave with `Sharing::Allowed`. None for any other.
+    pub fn pool(&self, player: &str) -> Option<Arc<Pool>> {
+        let Served::Relayed(session) = self.served(self.token_of(player)?)? else { return None };
+        session.pooling.as_ref().map(|p| p.pool.clone())
+    }
+
+    async fn port(&self) -> Result<u16> {
+        Ok(*self.0.port.get_or_try_init(|| self.listen()).await?)
     }
 
     async fn listen(&self) -> Result<u16> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.map_err(|e| IptvError::Network(format!("relay: {e}")))?;
         let port = listener.local_addr().map_err(|e| IptvError::Network(format!("relay: {e}")))?.port();
         let inner = Arc::downgrade(&self.0);
+        let swept = inner.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(SWEEP_EVERY).await;
+                let Some(inner) = swept.upgrade() else { return };
+                forget_idle(&mut lock(&inner.served));
+            }
+        });
         tokio::spawn(async move {
             loop {
                 let accepted = listener.accept().await;
@@ -184,7 +257,11 @@ impl RelayServer {
     async fn answer(&self, request: hyper::Request<hyper::body::Incoming>, port: u16) -> Response<Body> {
         let mut parts = request.uri().path().trim_start_matches('/').splitn(2, '/');
         let (token, name) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
-        let Some(session) = lock(&self.0.sessions).get(token).cloned() else { return status(StatusCode::NOT_FOUND) };
+        let session = match self.served(token) {
+            Some(Served::Relayed(session)) => session,
+            Some(Served::Restreamed(feed)) => return feed.answer(name).await,
+            None => return status(StatusCode::NOT_FOUND),
+        };
         let range = request.headers().get(RANGE).and_then(|v| v.to_str().ok()).map(str::to_string);
         if let Some(protected) = &session.protected {
             *lock(&session.used) = Instant::now();
@@ -194,8 +271,12 @@ impl RelayServer {
         let Some((number, upstream)) = number.and_then(|n| Some((n, lock(&session.urls).get(n)?))) else { return status(StatusCode::NOT_FOUND) };
         *lock(&session.used) = Instant::now();
         let date = lock(&session.dates).get(&number).copied().filter(|_| from_start(range.as_deref()) && lock(&session.clock).0.get().is_none());
+        let kept = session.pooling.as_ref().filter(|_| range.is_none() && self.0.keeping.load(Ordering::SeqCst)).and_then(|p| Some((p.pool.clone(), p.held(number)?)));
         match session.relay_one(&self.0.http, upstream, range, port, token, date).await {
-            Ok(response) => response,
+            Ok(response) => match kept {
+                Some((pool, held)) if response.status() == StatusCode::OK => keep(response, pool, held),
+                _ => response,
+            },
             Err(e) => {
                 log::warn!("relay: {e}");
                 status(StatusCode::BAD_GATEWAY)
@@ -275,6 +356,12 @@ impl Session {
         // Byte ranges of one file share its address: only the first starts the file, where the clock is read.
         for (url, date) in listing.as_ref().map(|l| pull_hls::dates(l)).unwrap_or_default() {
             dates.entry(url).or_insert(date);
+        }
+        if let Some(pooling) = &self.pooling {
+            pooling.master(playlist);
+        }
+        if let (Some(pooling), Some(listing)) = (&self.pooling, &listing) {
+            pooling.list(listing, playlist, &dates, KEPT, |url| lock(&self.urls).number(url));
         }
         let mut out = String::with_capacity(playlist.len() * 2);
         for line in playlist.lines() {
@@ -376,6 +463,35 @@ impl<K: Clone + Eq + std::hash::Hash> Urls<K> {
     }
 }
 
+/// `response` as it comes, its body kept in `pool` once whole: at its end, or once its announced length came, past
+/// which the server does not wait for the end. A body that fails on the way is not kept.
+fn keep(response: Response<Body>, pool: Arc<Pool>, held: Held) -> Response<Body> {
+    let (parts, body) = response.into_parts();
+    let length = parts.headers.get(CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<usize>().ok());
+    let frames = futures_util::stream::unfold(Some((body, pool::Collector::new(length))), move |state| {
+        let pool = pool.clone();
+        async move {
+            let (mut body, mut collector) = state?;
+            match body.frame().await {
+                Some(Ok(frame)) => {
+                    if let Some(whole) = frame.data_ref().and_then(|data| collector.push(data)) {
+                        pool.keep(held, whole);
+                    }
+                    Some((Ok(frame), Some((body, collector))))
+                }
+                Some(Err(e)) => Some((Err(e), None)),
+                None => {
+                    if let Some(whole) = collector.finish() {
+                        pool.keep(held, whole);
+                    }
+                    None
+                }
+            }
+        }
+    });
+    Response::from_parts(parts, BodyExt::boxed_unsync(StreamBody::new(frames)))
+}
+
 fn from_start(range: Option<&str>) -> bool {
     range.is_none_or(|r| r.trim().strip_prefix("bytes=").is_some_and(|r| r.trim_start().starts_with("0-")))
 }
@@ -440,11 +556,21 @@ fn status(code: StatusCode) -> Response<Body> {
     response
 }
 
-fn forget_idle(sessions: &mut HashMap<String, Arc<Session>>) {
-    sessions.retain(|_, s| lock(&s.used).elapsed() < if s.protected.is_some() { PROTECTED_IDLE } else { IDLE });
+fn forget_idle(served: &mut HashMap<String, Served>) {
+    served.retain(|_, served| match served {
+        Served::Relayed(s) => {
+            let idle = lock(&s.used).elapsed();
+            if let Some(pooling) = s.pooling.as_ref().filter(|_| idle >= POOL_IDLE) {
+                pooling.pool.clear();
+            }
+            idle < if s.protected.is_some() { PROTECTED_IDLE } else { IDLE }
+        }
+        Served::Restreamed(_) => true,
+    });
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+/// `m`, still usable after a thread panicked holding it.
+pub fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -484,7 +610,7 @@ mod tests {
     async fn open(server: &MockServer, path: &str, relay: Relay) -> (RelayServer, Url) {
         let relay_server = RelayServer::new(Http::new());
         let playback = Playback { url: Url::parse(&format!("{}{path}", server.uri())).unwrap(), headers: [("X-Key".into(), "k".into())].into(), relay: Some(relay), tracks: Vec::new(), chapters: Vec::new(), drm: None };
-        let local = relay_server.open(provider(), Config::new(), playback).await.unwrap();
+        let local = relay_server.open(provider(), Config::new(), playback, None).await.unwrap();
         (relay_server, local)
     }
 
@@ -605,7 +731,7 @@ mod tests {
         playback.headers = [("X-Key".into(), "k".into())].into();
         playback.relay = Some(Relay::default());
         playback.tracks = vec![Track { url: Url::parse(&format!("{}/fr.m4a", server.uri())).unwrap(), language: Some("fr".into()), title: Some("Français".into()) }];
-        let relayed = relay_server.relay(provider(), Config::new(), playback).await.unwrap();
+        let relayed = relay_server.relay(provider(), Config::new(), playback, Sharing::Off).await.unwrap();
         assert_eq!((relayed.relay, relayed.headers.len()), (None, 0));
         assert_eq!(get(relayed.url.as_str(), None).await.2, "video");
         let track = &relayed.tracks[0];
@@ -698,6 +824,7 @@ mod tests {
             protected: None,
             dates: Mutex::default(),
             clock: Mutex::default(),
+            pooling: None,
         };
         let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-PROGRAM-DATE-TIME:1970-01-01T00:01:00Z\n#EXTINF:6,\n#EXT-X-BYTERANGE:1000@0\nall.ts\n#EXTINF:6,\n#EXT-X-BYTERANGE:1000@1000\nall.ts\n";
         session.rewrite(playlist, &Url::parse("http://x.test/live/index.m3u8").unwrap(), 1, "t");
@@ -716,6 +843,7 @@ mod tests {
             protected: None,
             dates: Mutex::default(),
             clock: Mutex::default(),
+            pooling: None,
         };
         let local = |s: &str| session.local(1, "t", &Url::parse(s).unwrap()).path().to_string();
         assert_eq!(local("http://x.test/a/seg.ts?x=1"), "/t/0.ts");
@@ -741,5 +869,144 @@ mod tests {
         assert_eq!(urls.get(0), None);
         assert_eq!(urls.number(&url(7)), 7);
         assert_eq!(urls.number(&url(0)), KEPT + 1, "a forgotten address gets a new number");
+    }
+
+    async fn bytes(url: &str) -> (u16, Vec<u8>) {
+        let r = reqwest::get(url).await.unwrap();
+        (r.status().as_u16(), r.bytes().await.unwrap().to_vec())
+    }
+
+    async fn open_shared(server: &MockServer, path: &str) -> (RelayServer, Url) {
+        let relay_server = RelayServer::new(Http::new());
+        relay_server.keep_pools(true);
+        let playback = Playback { relay: Some(Relay::default()), ..Url::parse(&format!("{}{path}", server.uri())).unwrap().into() };
+        let shared = relay_server.relay(provider(), Config::new(), playback, Sharing::Allowed).await.unwrap();
+        (relay_server, shared.url)
+    }
+
+    const DATED: &str = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-PROGRAM-DATE-TIME:2026-12-08T20:00:00.000Z\n#EXTINF:5.005,\na.ts\n#EXTINF:5.005,\nb.ts\n";
+
+    #[tokio::test]
+    async fn a_shared_view_keeps_the_segments_the_player_fetched_by_their_date() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(&server).await;
+        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(transport_stream(90_000), "video/mp2t")).mount(&server).await;
+        let (relay, local) = open_shared(&server, "/live/index.m3u8").await;
+        let pool = relay.pool(local.as_str()).expect("a shared view has a pool");
+        let (_, _, playlist) = get(local.as_str(), None).await;
+        assert!(pool.chunks().is_empty(), "nothing fetched yet");
+        let (status, body) = bytes(&addresses(&playlist)[1]).await;
+        assert_eq!(status, 200);
+        assert_eq!(pool.chunks(), [Held { id: 1_796_760_005_005, duration: 5_005 }]);
+        assert_eq!(pool.chunk(1_796_760_005_005).as_deref(), Some(&body[..]));
+        get(&addresses(&playlist)[1], Some("bytes=10-")).await;
+        assert_eq!(pool.chunks().len(), 1, "a part of a segment is not kept");
+    }
+
+    #[tokio::test]
+    async fn a_shared_view_keeps_nothing_outside_a_sync_session() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(&server).await;
+        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(transport_stream(90_000), "video/mp2t")).mount(&server).await;
+        let (relay, local) = open_shared(&server, "/live/index.m3u8").await;
+        let pool = relay.pool(local.as_str()).unwrap();
+        let (_, _, playlist) = get(local.as_str(), None).await;
+        bytes(&addresses(&playlist)[1]).await;
+        assert_eq!(pool.chunks().len(), 1);
+        relay.keep_pools(false);
+        assert!(pool.chunks().is_empty(), "the session ended");
+        bytes(&addresses(&playlist)[1]).await;
+        assert!(pool.chunks().is_empty(), "no session");
+        relay.keep_pools(true);
+        bytes(&addresses(&playlist)[1]).await;
+        assert_eq!(pool.chunks().len(), 1, "a new session");
+    }
+
+    #[tokio::test]
+    async fn only_a_shared_clear_dated_live_stream_has_chunks_to_pass_on() {
+        let server = MockServer::start().await;
+        Mock::given(path("/plain/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(&server).await;
+        let keyed = DATED.replace("#EXT-X-PROGRAM-DATE-TIME", "#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\"\n#EXT-X-PROGRAM-DATE-TIME");
+        Mock::given(path("/keyed/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(keyed, "application/vnd.apple.mpegurl")).mount(&server).await;
+        let ended = format!("{DATED}#EXT-X-ENDLIST\n");
+        Mock::given(path("/vod/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(ended, "application/vnd.apple.mpegurl")).mount(&server).await;
+        for dir in ["plain", "keyed", "vod"] {
+            Mock::given(path(format!("/{dir}/a.ts"))).respond_with(ResponseTemplate::new(200).set_body_raw(transport_stream(90_000), "video/mp2t")).mount(&server).await;
+        }
+
+        let (relay, local) = open(&server, "/plain/index.m3u8", Relay::default()).await;
+        assert!(relay.pool(local.as_str()).is_none(), "not shared");
+        assert!(relay.pool("nightglass-decoded://anything").is_none());
+        for dir in ["keyed", "vod"] {
+            let (relay, local) = open_shared(&server, &format!("/{dir}/index.m3u8")).await;
+            let (_, _, playlist) = get(local.as_str(), None).await;
+            bytes(&addresses(&playlist)[0]).await;
+            assert!(relay.pool(local.as_str()).unwrap().chunks().is_empty(), "{dir}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_view_passed_on_plays_from_its_own_playlist_on_the_broadcaster_s_clock() {
+        let relay = RelayServer::new(Http::new());
+        let restream = relay.restream();
+        let url = restream.url().await.unwrap();
+        let waiting = tokio::spawn(get_owned(url.to_string()));
+        restream.push(Held { id: 1_796_760_000_000, duration: 5_005 }, transport_stream(90_000));
+        let (status, ct, playlist) = waiting.await.unwrap();
+        assert_eq!((status, ct.as_deref()), (200, Some("application/vnd.apple.mpegurl")));
+        assert!(playlist.contains("#EXT-X-PROGRAM-DATE-TIME:2026-12-08T20:00:00.000Z\n#EXTINF:5.005,\n1796760000000.ts\n"), "{playlist}");
+        let clock = relay.new_load(url.as_str()).expect("a clock");
+        let segment = url.join("1796760000000.ts").unwrap();
+        assert_eq!(bytes(segment.as_str()).await, (200, transport_stream(90_000)));
+        assert_eq!(clock.wall_ms(1.0), Some(1_796_760_000_000));
+        assert_eq!(bytes(url.join("1.ts").unwrap().as_str()).await.0, 404);
+        drop(restream);
+        assert_eq!(get(url.as_str(), None).await.0, 404, "gone with its handle");
+    }
+
+    async fn get_owned(url: String) -> (u16, Option<String>, String) {
+        get(&url, None).await
+    }
+
+    /// What `pool` keeps of a response whose body is `frames`, announced `length` long.
+    async fn kept_of(frames: Vec<std::io::Result<Frame<Bytes>>>, length: Option<usize>) -> Vec<Held> {
+        let pool = Arc::new(Pool::default());
+        let mut response = Response::new(BodyExt::boxed_unsync(StreamBody::new(futures_util::stream::iter(frames))));
+        if let Some(length) = length {
+            response.headers_mut().insert(CONTENT_LENGTH, HeaderValue::from(length));
+        }
+        let _ = keep(response, pool.clone(), Held { id: 1, duration: 2_000 }).into_body().collect().await;
+        pool.chunks()
+    }
+
+    #[tokio::test]
+    async fn a_segment_is_kept_whole_and_only_whole() {
+        let data = |b: &'static [u8]| Ok(Frame::data(Bytes::from_static(b)));
+        let cut = || Err(std::io::Error::other("cut"));
+        assert_eq!(kept_of(vec![data(b"ab"), data(b"c")], None).await.len(), 1);
+        assert!(kept_of(vec![data(b"ab"), cut()], None).await.is_empty(), "a body cut on the way");
+        assert_eq!(kept_of(vec![data(b"abc"), cut()], Some(3)).await.len(), 1, "whole at its announced length, before its end");
+    }
+
+    #[tokio::test]
+    async fn a_shared_view_no_longer_played_lets_its_pool_go() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live/index.m3u8")).respond_with(ResponseTemplate::new(200).set_body_raw(DATED, "application/vnd.apple.mpegurl")).mount(&server).await;
+        Mock::given(path("/live/b.ts")).respond_with(ResponseTemplate::new(200).set_body_raw(transport_stream(90_000), "video/mp2t")).mount(&server).await;
+        let (relay, local) = open_shared(&server, "/live/index.m3u8").await;
+        let (_, _, playlist) = get(local.as_str(), None).await;
+        bytes(&addresses(&playlist)[1]).await;
+        let pool = relay.pool(local.as_str()).unwrap();
+        tokio::time::sleep(SWEEP_EVERY * 3).await;
+        assert_eq!(pool.chunks().len(), 1, "still played");
+        let Some(Served::Relayed(session)) = relay.served(relay.token_of(local.as_str()).unwrap()) else { panic!("not served") };
+        *lock(&session.used) = Instant::now() - POOL_IDLE;
+        let swept = async {
+            while !pool.chunks().is_empty() {
+                tokio::time::sleep(SWEEP_EVERY).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), swept).await.expect("swept without another session opening");
+        assert!(relay.pool(local.as_str()).is_some(), "the view itself is still served");
     }
 }

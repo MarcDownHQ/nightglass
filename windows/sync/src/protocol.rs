@@ -1,5 +1,5 @@
-//! The messages on a sync channel, as JSON. Their version is the app offer (`nightglass-sync-v1`):
-//! a change that an older peer would misread needs a new offer.
+//! The messages on a sync channel, as JSON. Their version is the app offer (`nightglass-sync-v2`):
+//! a change that an older peer would misread needs a new offer. Chunk bodies never travel here: see `chunk`.
 
 use serde::{Deserialize, Serialize};
 
@@ -95,6 +95,18 @@ impl HostState {
     }
 }
 
+/// One piece of a view's stream that the host keeps: an HLS segment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Chunk {
+    /// When its first picture was on screen, on the broadcaster's clock (ms since the epoch): it names the chunk.
+    pub id: i64,
+    /// Milliseconds.
+    pub duration: u32,
+}
+
+/// At most this many chunks in one `Have`.
+pub const HAVE_MAX: usize = 512;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Message {
@@ -104,6 +116,14 @@ pub enum Message {
     Ping { id: u32, sent: i64 },
     /// Host to follower: `host` is the host's clock when it answered.
     Pong { id: u32, sent: i64, host: i64 },
+    /// Follower to host: the host's views it cannot open itself, all of them; an empty list takes them back.
+    Missing { views: Vec<String> },
+    /// Host to follower: those of its missing views the host passes on, all of them; an empty list ends them.
+    Restream { views: Vec<String> },
+    /// Host to follower: the chunks it keeps of a view it passes on, oldest first.
+    Have { view: String, chunks: Vec<Chunk> },
+    /// Follower to host: one chunk of a view it passes on, sent back on a stream of its own.
+    Want { view: String, chunk: i64 },
 }
 
 impl Message {
@@ -163,6 +183,28 @@ mod tests {
         assert_eq!(tile_index("tile3"), Some(3));
         assert_eq!(tile_index(MAIN), None);
         assert_eq!(tile_index("tilex"), None);
+    }
+
+    #[test]
+    fn restream_messages_are_tagged_json() {
+        let missing = Message::Missing { views: vec![MAIN.into(), tile(2)] };
+        assert_eq!(serde_json::to_value(&missing).unwrap(), json!({"type": "missing", "views": ["main", "tile2"]}));
+        let restream = Message::Restream { views: vec![tile(2)] };
+        assert_eq!(serde_json::to_value(&restream).unwrap(), json!({"type": "restream", "views": ["tile2"]}));
+        let have = Message::Have { view: MAIN.into(), chunks: vec![Chunk { id: 1_765_000_000_000, duration: 6_000 }] };
+        assert_eq!(serde_json::to_value(&have).unwrap(), json!({"type": "have", "view": "main", "chunks": [{"id": 1_765_000_000_000_i64, "duration": 6000}]}));
+        let want = Message::Want { view: MAIN.into(), chunk: 1_765_000_000_000 };
+        assert_eq!(serde_json::to_value(&want).unwrap(), json!({"type": "want", "view": "main", "chunk": 1_765_000_000_000_i64}));
+        for message in [missing, restream, have, want] {
+            assert_eq!(Message::decode(&message.encode()), Some(message));
+        }
+    }
+
+    #[test]
+    fn a_full_have_stays_under_the_message_limit() {
+        let chunks = vec![Chunk { id: i64::MAX, duration: u32::MAX }; HAVE_MAX];
+        let have = Message::Have { view: tile(3), chunks };
+        assert!(have.encode().len() < wyrmyon_link::MAX_MESSAGE);
     }
 
     #[test]

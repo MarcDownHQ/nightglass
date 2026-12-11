@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Channel, LiveItem, Source } from './models';
-import { asShown, asStreamRef, findChannel, heardView, placedTiles, sameRef, streamRef, tidyCode, tileIndex } from './sync';
+import { asShown, asStreamRef, asUploads, asViews, findChannel, heardView, isViaHost, missingViews, namesVia, place, placedTiles, rateText, sameRef, streamRef, tidyCode, tileIndex, viaHost } from './sync';
 
 function item(provider: string, id: string, name: string, epgId: string | null = null): LiveItem {
   const source: Source = { id: `src-${provider}`, name: provider, provider, config: {} };
@@ -90,5 +90,54 @@ describe('what the host shows', () => {
     ]);
     expect(tileIndex('tile9')).toBeNull();
     expect(tileIndex(null)).toBeNull();
+  });
+});
+
+describe('passed on by the host', () => {
+  const ref = { provider: 'xtream', channel: '101', name: 'TF1', epg: 'TF1.fr' };
+
+  it('plays the host\'s view at the relay\'s address, under a source of its own', () => {
+    const passed = viaHost('tile2', ref, 'http://127.0.0.1:4000/abc/index.m3u8', 'via host');
+    expect(passed.channel.stream).toBe('http://127.0.0.1:4000/abc/index.m3u8');
+    expect(passed.playback).toEqual({ url: 'http://127.0.0.1:4000/abc/index.m3u8', headers: {} });
+    expect(passed.channel.group).toBe('via host');
+    expect(passed.id).not.toBe(viaHost('tile2', { ...ref, channel: '102' }, 'x', 'via host').id);
+    expect(isViaHost(passed)).toBe(true);
+    expect(isViaHost(item('xtream', '101', 'TF1'))).toBe(false);
+    expect(isViaHost(null)).toBe(false);
+  });
+
+  it('reads the uploads and views as sent, dropping the rest', () => {
+    expect(asUploads([{ follower: 1, views: ['main', 3], rate: 250_000 }, { follower: 'x' }, null])).toEqual([{ follower: 1, views: ['main'], rate: 250_000 }]);
+    expect(asUploads(undefined)).toEqual([]);
+    expect(asViews(['tile0', 1, null])).toEqual(['tile0']);
+    expect(asViews('main')).toEqual([]);
+  });
+
+  it('says an upload in megabits per second', () => {
+    expect(rateText(625_000)).toBe('5.0 Mb/s');
+    expect(rateText(0)).toBe('0.0 Mb/s');
+  });
+});
+
+describe('the host\'s views as placed here', () => {
+  const tf1 = { provider: 'xtream', channel: '101', name: 'TF1', epg: null };
+  const fr2 = { provider: 'xtream', channel: '102', name: 'France 2', epg: null };
+  const m6 = { provider: 'xtream', channel: '103', name: 'M6', epg: null };
+  const own = item('xtream', '101', 'TF1');
+  const passed = viaHost('tile1', fr2, 'http://127.0.0.1:4000/abc/index.m3u8', 'via host');
+
+  it('opens its own channel first, then the host\'s feed, else nothing', () => {
+    expect(place('tile0', tf1, own, passed)).toEqual({ view: 'tile0', stream: tf1, item: own, via: 'own' });
+    expect(place('tile1', fr2, undefined, passed)).toEqual({ view: 'tile1', stream: fr2, item: passed, via: 'host' });
+    expect(place('tile2', m6, null, null)).toEqual({ view: 'tile2', stream: m6, item: null, via: 'none' });
+  });
+
+  it('reports the views it cannot open itself, and names the channels by how they play', () => {
+    const placed = [place('tile0', tf1, own, null), place('tile1', fr2, null, passed), place('tile2', m6, null, null), place('tile3', null, null, null)];
+    expect(missingViews(placed)).toEqual(['tile1', 'tile2']);
+    expect(namesVia(placed, 'none', (s) => s.name)).toEqual(['M6']);
+    expect(namesVia(placed, 'host', (s) => s.name)).toEqual(['France 2']);
+    expect(missingViews([])).toEqual([]);
   });
 });

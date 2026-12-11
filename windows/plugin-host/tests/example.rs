@@ -23,6 +23,11 @@ fn built_for_0_5() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/example-0.5.0.wasm")
 }
 
+/// The example as built against contract 0.6.0, before `sharing`.
+fn built_for_0_6_0() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/example-0.6.0.wasm")
+}
+
 fn build(args: &[&str], target: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin-example");
     let status = Command::new(env!("CARGO"))
@@ -157,6 +162,13 @@ async fn a_plugin_built_for_0_5_0_still_gets_licenses_and_filters() {
     filters(&plugin).await;
 }
 
+#[tokio::test]
+async fn a_plugin_built_for_0_6_0_still_gets_licenses_and_filters() {
+    let plugin = built_for_0_6_0();
+    licenses(&plugin).await;
+    filters(&plugin).await;
+}
+
 async fn licenses(plugin: &Path) {
     let server = MockServer::start().await;
     let license = format!("{}/license", server.uri());
@@ -287,4 +299,21 @@ async fn keeps_the_list_across_launches() {
         assert_eq!(catalog.channels[0].name, "One");
     }
     std::fs::remove_dir_all(data).unwrap();
+}
+
+#[tokio::test]
+async fn a_plugin_keeps_its_private_channels_from_being_passed_on() {
+    let server = MockServer::start().await;
+    let body = r#"{"channels": [{"name": "Open", "url": "http://s.test/open.m3u8"}, {"name": "Kept", "url": "http://s.test/kept.m3u8", "private": true}]}"#;
+    Mock::given(path("/list.json")).respond_with(ResponseTemplate::new(200).set_body_string(body)).mount(&server).await;
+    let host = Host::new(&Http::new()).unwrap();
+    let url = format!("{}/list.json", server.uri());
+    let config = config(&[("url", &url)]);
+    let plugin = host.load(example()).await.unwrap();
+    let channels = plugin.catalog(&config).await.unwrap().channels;
+    let channel = |name: &str| channels.iter().find(|c| c.name == name).unwrap();
+    assert!(plugin.shareable(&config, channel("Open")).await);
+    assert!(!plugin.shareable(&config, channel("Kept")).await);
+    let bare = host.load(bare()).await.unwrap();
+    assert!(bare.shareable(&config, channel("Kept")).await, "without the sharing interface, every clear stream may be passed on");
 }

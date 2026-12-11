@@ -37,12 +37,16 @@ export interface LocalView {
   stream: StreamRef | null;
   /** A follower: the host's view it keeps to, when not the one with its own id. */
   follows: string | null;
+  /** A follower: it plays the host's view through the host, which passes it on. */
+  restream: boolean;
 }
 
 export interface Shows {
   views: LocalView[];
   main: string | null;
   grid: Grid | null;
+  /** A follower: the host's views it cannot open itself. */
+  missing: string[];
 }
 
 /** What the host shows: its views in the grid's order, the one with the sound, and its grid. */
@@ -52,14 +56,92 @@ export interface Shown {
   grid: Grid | null;
 }
 
+/** What a host passes on to one follower. */
+export interface Upload {
+  /** Counts the followers in the order they joined, from 1. */
+  follower: number;
+  views: string[];
+  /** Bytes per second. */
+  rate: number;
+}
+
 export interface SyncStatus {
   role: 'host' | 'follower';
   state: SyncState;
   code: string | null;
   followers: number;
+  /** A host: the followers it passes views on to. */
+  uploads: Upload[];
   /** A follower: what the host shows. */
   host: Shown | null;
+  /** A follower: the host's views it passes on to this one. */
+  restreamed: string[];
   reason: SyncReason | null;
+}
+
+/** The uploads as sent, checked. */
+export function asUploads(v: unknown): Upload[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((x) => {
+    const u = x as Record<string, unknown> | null;
+    return u && typeof u.follower === 'number' && typeof u.rate === 'number' && Array.isArray(u.views)
+      ? [{ follower: u.follower, rate: u.rate, views: u.views.filter((w): w is string => typeof w === 'string') }]
+      : [];
+  });
+}
+
+export function asViews(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+
+/** The source type of a channel the host passes on: none of this app's sources. */
+export const VIA_HOST = 'via-host';
+
+/** The host's `view`, playing `ref`, as this app plays it through the host at `url`. */
+export function viaHost(view: string, ref: StreamRef, url: string, label: string): LiveItem {
+  return {
+    id: `${VIA_HOST}:${view}:${ref.provider}:${ref.channel}`,
+    source: { id: VIA_HOST, name: label, provider: VIA_HOST, config: {} },
+    channel: { id: view, name: ref.name, number: null, group: label, logo: null, epgId: ref.epg, stream: url, headers: {} },
+    playback: { url, headers: {} },
+  };
+}
+
+/** How this app opens one of the host's views: its own channel, through the host, or not at all. */
+export type Via = 'own' | 'host' | 'none';
+
+/** One of the host's views as this app opens it. */
+export interface Placed {
+  view: string;
+  stream: StreamRef | null;
+  item: LiveItem | null;
+  via: Via;
+}
+
+/** The host's `view` playing `stream`: this app's own channel `own` first, else `passed`, the host's feed of it. */
+export function place(view: string, stream: StreamRef | null, own: LiveItem | null | undefined, passed: LiveItem | null): Placed {
+  if (own) return { view, stream, item: own, via: 'own' };
+  if (passed) return { view, stream, item: passed, via: 'host' };
+  return { view, stream, item: null, via: 'none' };
+}
+
+/** The host's views this app cannot open itself: the host may pass them on. */
+export function missingViews(placed: Placed[]): string[] {
+  return placed.flatMap((p) => (p.stream && p.via !== 'own' ? [p.view] : []));
+}
+
+/** The channels of `placed` that play `via`, for people. */
+export function namesVia(placed: Placed[], via: Via, name: (stream: StreamRef) => string): string[] {
+  return placed.flatMap((p) => (p.stream && p.via === via ? [name(p.stream)] : []));
+}
+
+export function isViaHost(item: LiveItem | null | undefined): boolean {
+  return item?.source.provider === VIA_HOST;
+}
+
+/** An upload rate, for people: megabits per second. */
+export function rateText(bytesPerSecond: number): string {
+  return `${((bytesPerSecond * 8) / 1_000_000).toFixed(1)} Mb/s`;
 }
 
 /** What a host shows, checked: a grid this app cannot lay out is a single picture. */

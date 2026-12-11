@@ -1,4 +1,4 @@
-package nightglass:provider@0.6.0;
+package nightglass:provider@0.6.1;
 
 interface types {
     /// A source's settings, keyed by `field.key`. Fields left empty are absent.
@@ -321,8 +321,18 @@ interface license {
     license: func(config: config, request: license-request) -> result<list<u8>, error>;
 }
 
-/// What every plugin exports. The optional interfaces (`filter`, `license`) are exported on top, only by the plugins
-/// that need them.
+/// Optional: exported by a plugin some of whose channels must not be passed on to other viewers.
+interface sharing {
+    use types.{config, channel};
+
+    /// Whether the app may pass `channel`'s live stream on to the people watching it together who cannot open it
+    /// themselves. A plugin that does not export this interface lets every clear stream be passed on; an encrypted one
+    /// never is.
+    shareable: func(config: config, channel: channel) -> bool;
+}
+
+/// What every plugin exports. The optional interfaces (`filter`, `license`, `sharing`) are exported on top, only by the
+/// plugins that need them.
 world provider {
     import http;
     import storage;

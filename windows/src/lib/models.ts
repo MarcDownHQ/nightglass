@@ -164,6 +164,8 @@ export interface LiveItem {
   id: string;
   source: Source;
   channel: Channel;
+  /** What the player opens, when known up front rather than asked of the source at play time. */
+  playback?: Playback;
   /** The feeds of the same channel when duplicates are merged, best first (this item among them). */
   variants?: LiveItem[];
 }

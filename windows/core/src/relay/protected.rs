@@ -120,6 +120,7 @@ impl RelayServer {
             protected: Some(Protected { protection: protection.clone(), resources: Mutex::default() }),
             dates: Mutex::default(),
             clock: Mutex::default(),
+            pooling: None,
         });
         let http = &self.0.http;
         let fetched = session.fetch(http, &url, None).await?;
@@ -187,9 +188,7 @@ impl RelayServer {
         };
         let token = Uuid::new_v4().simple().to_string();
         let local = session.local_resource(port, &token, &resource, extension);
-        let mut sessions = lock(&self.0.sessions);
-        super::forget_idle(&mut sessions);
-        sessions.insert(token, session);
+        self.serve(token, super::Served::Relayed(session));
         Ok(Opened::Relayed(local))
     }
 }

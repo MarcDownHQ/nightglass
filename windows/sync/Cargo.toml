@@ -7,14 +7,15 @@ rust-version = "1.97"
 license = "MIT"
 
 [dependencies]
+bytes = "1.12.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 log = "0.4"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
-wyrmyon-link = { git = "https://github.com/MarcDownHQ/wyrmyon", rev = "ae226240d8852534a773d093764e61e02e082572" }
-wyrmyon-wormhole = { git = "https://github.com/MarcDownHQ/wyrmyon", rev = "ae226240d8852534a773d093764e61e02e082572" }
+tokio = { version = "1.54.1", features = ["io-util", "macros", "rt", "sync", "time"] }
+wyrmyon-link = { git = "https://github.com/MarcDownHQ/wyrmyon", rev = "14719cec57d0c63ecc1018adcac0828c277bbac7" }
+wyrmyon-wormhole = { git = "https://github.com/MarcDownHQ/wyrmyon", rev = "14719cec57d0c63ecc1018adcac0828c277bbac7" }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
-wyrmyon-testkit = { git = "https://github.com/MarcDownHQ/wyrmyon", rev = "ae226240d8852534a773d093764e61e02e082572" }
+wyrmyon-testkit = { git = "https://github.com/MarcDownHQ/wyrmyon", rev = "14719cec57d0c63ecc1018adcac0828c277bbac7" }

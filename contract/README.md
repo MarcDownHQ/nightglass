@@ -13,7 +13,7 @@ Le dossier se publie de deux façons, à partir des mêmes fichiers :
 
 ```toml
 [dependencies]
-nightglass-plugin = { git = "https://github.com/MarcDownHQ/nightglass", tag = "contract-v0.6.0", features = ["license"] }
+nightglass-plugin = { git = "https://github.com/MarcDownHQ/nightglass", tag = "contract-v0.6.1", features = ["license"] }
 ```
 
 ```rust
@@ -34,11 +34,15 @@ impl nightglass_plugin::license::Guest for MyPlugin {
 nightglass_plugin::export!(MyPlugin, license);
 ```
 
-Chaque interface facultative a sa fonctionnalité Cargo, `filter` et `license`, qui n'apporte que ses liaisons : le
+Chaque interface facultative a sa fonctionnalité Cargo, `filter`, `license` et `sharing`, qui n'apporte que ses liaisons : le
 plugin exporte les interfaces que nomme son `export!`, quelles que soient les fonctionnalités qu'une autre crate du
 même build allume. Le code généré nomme la crate `nightglass_plugin` : ne pas la renommer dans `Cargo.toml`, et
 passer à `export!` un nom de type, pas un chemin. Le plugin se compile pour `wasm32-wasip2`. [plugin-example](../windows/plugin-example)
-s'en sert avec les deux interfaces.
+s'en sert avec les trois interfaces.
+
+`sharing` (depuis 0.6.1) sert à un plugin dont certaines chaînes ne doivent pas passer aux invités d'une synchronisation
+qui ne les ont pas : `shareable` dit si une chaîne peut l'être. Sans cette interface, toute chaîne en clair peut l'être ;
+une chaîne chiffrée ne l'est jamais.
 
 ## Un plugin dans un autre langage
 
@@ -48,8 +52,8 @@ Le monde du plugin inclut celui du contrat et exporte les interfaces facultative
 package moi:mon-plugin;
 
 world plugin {
-    include nightglass:provider/provider@0.6.0;
-    export nightglass:provider/license@0.6.0;
+    include nightglass:provider/provider@0.6.1;
+    export nightglass:provider/license@0.6.1;
 }
 ```
 

@@ -4,6 +4,20 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- Watch together without the channel: a viewer whose sources lack one of the host's channels can watch it through the
+  host, marked "via host" and kept in sync like the others. The host turns this on in Settings (off by default); its
+  live channels then play through Nightglass, which keeps their last minute to pass on, and the sync card shows what
+  it sends each viewer. Protected channels are never passed on, and the setting warns that sharing an IPTV
+  subscription with people who do not have one may break the provider's terms.
+- Plugins: contract 0.6.1 adds an optional `sharing` interface, for a plugin to keep a channel from being passed on.
+
+### Changed
+
+- Watch together speaks a new version of its protocol: viewers and hosts need this version of Nightglass on both
+  sides; an older one is told the code is not for stream sync.
+
 ## [0.12.0] - 2026-12-10
 
 ### Added

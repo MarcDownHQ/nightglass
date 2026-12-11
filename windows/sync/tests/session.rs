@@ -1,7 +1,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use nightglass_sync::{Grid, JoinError, LocalView, MAIN, Player, Reason, Relays, Session, Settings, State, StreamRef, settings, tile, tile_index};
+use bytes::Bytes;
+use nightglass_sync::{
+    Chunk, Framed, Grid, JoinError, LocalView, MAIN, Player, Pool, Reason, Relays, Session, Settings, Sink, State, StreamRef, read_chunk, settings, tile, tile_index, write_chunk,
+};
 use serde_json::{Value, json};
 use wyrmyon_testkit::MailboxServer;
 
@@ -155,15 +158,15 @@ fn shown_main(follower: &Session) -> Option<StreamRef> {
 #[tokio::test(flavor = "multi_thread")]
 async fn two_followers_keep_to_the_host_until_it_leaves() {
     let server = MailboxServer::start().await;
-    let host = Arc::new(Session::host(local(&server), |_| {}));
+    let host = Arc::new(Session::host(local(&server), None, |_| {}));
     let code = host.status().code.expect("a code to share");
     host.stream(channel());
     let host_player = Fake::at(0);
 
     let behind = Fake::at(-5_000);
     let ahead = Fake::at(3_000);
-    let first = Arc::new(Session::join(local(&server), &code, behind.clone(), |_| {}).await.unwrap());
-    let second = Arc::new(Session::join(local(&server), &code.replace('-', " "), ahead.clone(), |_| {}).await.unwrap());
+    let first = Arc::new(Session::join(local(&server), &code, behind.clone(), nowhere(), |_| {}).await.unwrap());
+    let second = Arc::new(Session::join(local(&server), &code.replace('-', " "), ahead.clone(), nowhere(), |_| {}).await.unwrap());
     for follower in [&first, &second] {
         follower.stream(channel());
     }
@@ -202,11 +205,11 @@ async fn two_followers_keep_to_the_host_until_it_leaves() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_follower_on_another_channel_waits() {
     let server = MailboxServer::start().await;
-    let host = Arc::new(Session::host(local(&server), |_| {}));
+    let host = Arc::new(Session::host(local(&server), None, |_| {}));
     host.stream(channel());
     let host_player = Fake::at(0);
     let fake = Fake::at(-10_000);
-    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), |_| {}).await.unwrap());
+    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), nowhere(), |_| {}).await.unwrap());
     follower.stream(stream("fr2", "France 2"));
     report(vec![(host.clone(), host_player), (follower.clone(), fake.clone())]);
     until("the host's channel known", || shown_main(&follower) == channel()).await;
@@ -222,7 +225,7 @@ async fn a_follower_on_another_channel_waits() {
 async fn a_code_nobody_waits_on_gives_up() {
     let server = MailboxServer::start().await;
     let started = Instant::now();
-    let joined = Session::join_within(local(&server), "1234567-guitar-revenge", Duration::from_millis(500), Fake::at(0), |_| {}).await;
+    let joined = Session::join_within(local(&server), "1234567-guitar-revenge", Duration::from_millis(500), Fake::at(0), nowhere(), |_| {}).await;
     assert!(matches!(joined, Err(JoinError::NoHost)));
     assert!(started.elapsed() < Duration::from_secs(5));
 }
@@ -230,10 +233,10 @@ async fn a_code_nobody_waits_on_gives_up() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wrong_guess_retires_the_code_and_a_new_one_lets_followers_in() {
     let server = MailboxServer::start().await;
-    let host = Session::host(local(&server), |_| {});
+    let host = Session::host(local(&server), None, |_| {});
     let code = host.status().code.unwrap();
     let nameplate = code.split('-').next().unwrap();
-    let guess = Session::join(local(&server), &format!("{nameplate}-wrong-guess"), Fake::at(0), |_| {}).await;
+    let guess = Session::join(local(&server), &format!("{nameplate}-wrong-guess"), Fake::at(0), nowhere(), |_| {}).await;
     assert!(matches!(guess, Err(JoinError::WrongCode)));
     until("the code retired", || host.status().code.is_none()).await;
     assert_eq!(host.status().reason, Some(Reason::CodeGuessed));
@@ -242,7 +245,7 @@ async fn a_wrong_guess_retires_the_code_and_a_new_one_lets_followers_in() {
     until("a new code", || host.status().code.is_some()).await;
     let renewed = host.status().code.unwrap();
     assert_ne!(renewed, code);
-    let follower = Session::join(local(&server), &renewed, Fake::at(0), |_| {}).await.unwrap();
+    let follower = Session::join(local(&server), &renewed, Fake::at(0), nowhere(), |_| {}).await.unwrap();
     until("the follower counted", || host.status().followers == 1).await;
     follower.stop();
     host.stop();
@@ -251,16 +254,16 @@ async fn a_wrong_guess_retires_the_code_and_a_new_one_lets_followers_in() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_multi_view_follower_keeps_each_tile_to_the_host_s() {
     let server = MailboxServer::start().await;
-    let host = Arc::new(Session::host(local(&server), |_| {}));
+    let host = Arc::new(Session::host(local(&server), None, |_| {}));
     let grid = Some(Grid { count: 2, arrangement: "equal".into() });
-    let view = |i, stream| LocalView { id: tile(i), stream, follows: None };
+    let view = |i, stream| LocalView { id: tile(i), stream, follows: None, restream: false };
     let (tf1, fr2) = (channel(), stream("fr2", "France 2"));
     host.views(vec![view(1, fr2.clone()), view(0, tf1.clone())], Some(tile(0)), grid.clone());
     let host_tiles = [Fake::at(0), Fake::at(20_000)];
 
     let mine = Tiles(vec![Fake::at(-4_000), Fake::at(25_000)]);
     let (left, right) = (mine.0[0].clone(), mine.0[1].clone());
-    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), mine, |_| {}).await.unwrap());
+    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), mine, nowhere(), |_| {}).await.unwrap());
     report_views(vec![
         (host.clone(), tile(0), host_tiles[0].clone()),
         (host.clone(), tile(1), host_tiles[1].clone()),
@@ -290,13 +293,13 @@ async fn a_multi_view_follower_keeps_each_tile_to_the_host_s() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_single_player_follows_the_host_s_tile_with_the_sound() {
     let server = MailboxServer::start().await;
-    let host = Arc::new(Session::host(local(&server), |_| {}));
-    let view = |i, stream| LocalView { id: tile(i), stream, follows: None };
+    let host = Arc::new(Session::host(local(&server), None, |_| {}));
+    let view = |i, stream| LocalView { id: tile(i), stream, follows: None, restream: false };
     host.views(vec![view(0, stream("fr2", "France 2")), view(1, channel())], Some(tile(1)), Some(Grid { count: 2, arrangement: "equal".into() }));
     let host_tiles = [Fake::at(-30_000), Fake::at(0)];
     let fake = Fake::at(-6_000);
-    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), |_| {}).await.unwrap());
-    follower.views(vec![LocalView { id: MAIN.into(), stream: channel(), follows: Some(tile(1)) }], Some(MAIN.into()), None);
+    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), nowhere(), |_| {}).await.unwrap());
+    follower.views(vec![LocalView { id: MAIN.into(), stream: channel(), follows: Some(tile(1)), restream: false }], Some(MAIN.into()), None);
     report_views(vec![
         (host.clone(), tile(0), host_tiles[0].clone()),
         (host.clone(), tile(1), host_tiles[1].clone()),
@@ -306,6 +309,107 @@ async fn a_single_player_follows_the_host_s_tile_with_the_sound() {
         follower.status().state == State::Following && (fake.absolute() - host_tiles[1].absolute()).abs() <= 100
     })
     .await;
+    follower.stop();
+    host.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_v1_peer_is_another_app() {
+    let server = MailboxServer::start().await;
+    let old = Settings { relay_url: server.url(), iroh_relays: Relays::Disabled, ..Settings::new(nightglass_sync::session::APPID, "nightglass-sync-v1") };
+    let host = Session::host(old, None, |_| {});
+    let joined = Session::join(local(&server), &host.status().code.unwrap(), Fake::at(0), nowhere(), |_| {}).await;
+    assert!(matches!(joined, Err(JoinError::OtherApp)));
+    host.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chunks_travel_on_streams_of_their_own_beside_the_messages() {
+    let server = MailboxServer::start().await;
+    let host = wyrmyon_link::Host::new(local(&server), 2);
+    let code = host.code().clone();
+    let settings = local(&server);
+    let (accepted, joined) = tokio::join!(host.accept(), wyrmyon_link::join(&settings, code));
+    let (sender, receiver) = (accepted.unwrap(), joined.unwrap());
+    let body = vec![0x47; 300_000];
+    let mut stream = sender.open_stream().await.unwrap();
+    write_chunk(&mut stream, MAIN, 42, &body).await.unwrap();
+    sender.send(b"after the chunk").await.unwrap();
+    assert_eq!(receiver.receive().await.unwrap().as_deref(), Some(&b"after the chunk"[..]));
+    let mut incoming = receiver.accept_stream().await.unwrap().expect("a stream");
+    assert_eq!(read_chunk(&mut incoming).await.unwrap(), Framed { view: MAIN.into(), id: 42, body: body.into() });
+    sender.close().await;
+    receiver.close().await;
+}
+
+/// A host's pool: chunks of 2 s on the broadcaster's clock, named from `ORIGIN`, for the views it keeps.
+struct Kept {
+    views: Vec<String>,
+    count: usize,
+}
+
+impl Pool for Kept {
+    fn chunks(&self, view: &str) -> Option<Vec<Chunk>> {
+        self.views.iter().any(|v| v == view).then(|| (0..self.count).map(|i| Chunk { id: ORIGIN + i as i64 * 2_000, duration: 2_000 }).collect())
+    }
+
+    fn chunk(&self, view: &str, id: i64) -> Option<Bytes> {
+        self.chunks(view)?.iter().any(|c| c.id == id).then(|| id.to_be_bytes().repeat(1_000).into())
+    }
+}
+
+/// A follower's sink that keeps nothing.
+fn nowhere() -> Arc<dyn Sink> {
+    Arc::new(Got::default())
+}
+
+#[derive(Default)]
+struct Got(Mutex<Vec<(String, Chunk, Bytes)>>);
+
+impl Sink for Got {
+    fn chunk(&self, view: &str, chunk: Chunk, body: Bytes) {
+        self.0.lock().unwrap().push((view.to_owned(), chunk, body));
+    }
+
+    fn ended(&self, view: &str) {
+        self.0.lock().unwrap().retain(|(v, ..)| v != view);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follower_without_the_channel_watches_it_through_the_host_in_sync() {
+    let server = MailboxServer::start().await;
+    let host = Arc::new(Session::host(local(&server), None, |_| {}));
+    let views = vec![LocalView { id: tile(0), stream: channel(), follows: None, restream: false }, LocalView { id: tile(1), stream: stream("fr2", "France 2"), follows: None, restream: false }];
+    host.views(views, Some(tile(0)), Some(Grid { count: 2, arrangement: "equal".into() }));
+    host.share(Some(Arc::new(Kept { views: vec![tile(0)], count: 30 })));
+    let host_player = Fake::at(0);
+
+    let fake = Fake::at(-8_000);
+    let got = Arc::new(Got::default());
+    let follower = Arc::new(Session::join(local(&server), &host.status().code.unwrap(), fake.clone(), got.clone(), |_| {}).await.unwrap());
+    follower.missing(vec![tile(0), tile(1)]);
+    follower.views(vec![LocalView { id: tile(0), stream: None, follows: None, restream: true }], Some(tile(0)), None);
+    report_views(vec![(host.clone(), tile(0), host_player.clone()), (follower.clone(), tile(0), fake.clone())]);
+
+    until("tile 0 passed on, tile 1 not", || follower.status().restreamed == [tile(0)]).await;
+    until("the chunks from 20 s behind the newest", || got.0.lock().unwrap().len() == 11).await;
+    {
+        let got = got.0.lock().unwrap();
+        let first = &got.iter().min_by_key(|(_, c, _)| c.id).unwrap();
+        assert_eq!((first.0.as_str(), first.1.id, first.1.duration), ("tile0", ORIGIN + 38_000, 2_000));
+        assert_eq!(first.2, (ORIGIN + 38_000).to_be_bytes().repeat(1_000));
+    }
+    until("the host counts its upload", || host.status().uploads.iter().any(|u| u.follower == 1 && u.views == [tile(0)])).await;
+    until("the follower in sync on the view passed on", || {
+        follower.status().state == State::Following && (fake.absolute() - host_player.absolute()).abs() <= 100
+    })
+    .await;
+
+    host.share(None);
+    until("nothing passed on once the host stops sharing", || follower.status().restreamed.is_empty()).await;
+    assert!(got.0.lock().unwrap().is_empty(), "the view's chunks are dropped");
+    until("the host's upload gone", || host.status().uploads.is_empty()).await;
     follower.stop();
     host.stop();
 }

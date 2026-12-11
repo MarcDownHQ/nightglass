@@ -19,6 +19,6 @@ pub use http::{BodyReader, Browser, Http, OnDisk, Opened, Request, Response};
 pub use m3u::M3uSource;
 pub use models::*;
 pub use provider::{BoxFuture, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, REDUCED};
-pub use relay::{RelayServer, StreamClock, decoded, widevine_helper};
+pub use relay::{Held, Pool, RelayServer, Restream, Sharing, StreamClock, decoded, lock, poolable, widevine_helper};
 pub use stalker::StalkerClient;
 pub use xtream::XtreamClient;

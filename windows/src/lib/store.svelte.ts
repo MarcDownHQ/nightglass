@@ -325,13 +325,19 @@ class Store {
   /** What a player opens: asked at play time for providers whose links are short-lived (Stalker, plugins). `shown` is
    * the picture's height on screen, in pixels, when smaller than the player: a multi-view tile. */
   async playback(source: Source, channel: Channel, shown?: number): Promise<Playback> {
-    if (this.provider(source)?.resolvesStreams) return invoke<Playback>('stream_url', { source, channel, shown: shown ?? null });
+    const share = options.restream;
+    if (share || this.provider(source)?.resolvesStreams) return invoke<Playback>('stream_url', { source, channel, shown: shown ?? null, share });
     return { url: channel.stream, headers: channel.headers };
   }
 
+  /** What a player opens for `item`: its own playback when it came with one. */
+  async itemPlayback(item: LiveItem, shown?: number): Promise<Playback> {
+    return item.playback ?? this.playback(item.source, item.channel, shown);
+  }
+
   async playable(item: LiveItem, shown?: number): Promise<Playable> {
-    const { source, channel } = item;
-    const { url, headers } = await this.playback(source, channel, shown);
+    const { channel } = item;
+    const { url, headers } = await this.itemPlayback(item, shown);
     return {
       id: item.id,
       title: channel.name,
