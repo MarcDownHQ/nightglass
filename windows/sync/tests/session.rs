@@ -434,12 +434,14 @@ struct Fetched {
     rendition: u8,
     protected: bool,
     kept: Mutex<BTreeMap<i64, Bytes>>,
+    /// Where its player said it was, each time.
+    playheads: Mutex<Vec<i64>>,
 }
 
 impl Fetched {
     fn losing(rendition: u8, lost: &[i64]) -> Arc<Self> {
         let kept = (0..CHUNKS).filter(|i| !lost.contains(i)).map(|i| (chunk_id(i), rendition_of(rendition, i))).collect();
-        Arc::new(Self { rendition, protected: false, kept: Mutex::new(kept) })
+        Arc::new(Self { rendition, protected: false, kept: Mutex::new(kept), playheads: Mutex::default() })
     }
 
     fn protected(rendition: u8) -> Arc<Self> {
@@ -491,7 +493,11 @@ impl Coop for Fetched {
         }
     }
 
-    fn playhead(&self, _: &str, _: i64) {}
+    fn playhead(&self, view: &str, at: i64) {
+        if view == MAIN {
+            self.playheads.lock().unwrap().push(at);
+        }
+    }
 
     fn print(&self, view: &str, id: i64) -> Option<u64> {
         let body = self.chunk(view, id)?;
@@ -531,5 +537,20 @@ async fn members_that_lost_different_chunks_put_the_whole_stream_back_together()
     for follower in &followers {
         follower.stop();
     }
+    host.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_s_relay_hears_where_its_player_is_with_nobody_following() {
+    let server = MailboxServer::start().await;
+    let fetched = Fetched::losing(0, &[]);
+    let host = Arc::new(Session::host(local(&server), None, Some(fetched.clone()), |_| {}));
+    host.stream(channel());
+    let player = Fake::at(0);
+    report(vec![(host.clone(), player.clone())]);
+    until("a playhead", || !fetched.playheads.lock().unwrap().is_empty()).await;
+    let heard = *fetched.playheads.lock().unwrap().last().unwrap();
+    assert!((heard - player.absolute()).abs() < 2_000, "{heard} against {}", player.absolute());
+    assert_eq!(host.status().followers, 0);
     host.stop();
 }
