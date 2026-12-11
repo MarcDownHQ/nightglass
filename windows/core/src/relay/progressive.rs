@@ -164,10 +164,11 @@ impl Progressive {
     fn cut(&self, chunker: &mut Chunker, data: &[u8]) {
         *lock(&self.session.used) = Instant::now();
         let chunks = chunker.push(data, now_ms());
-        if self.keeping() {
-            for (held, body) in chunks {
-                self.pool.keep(held, body);
-            }
+        if !self.keeping() {
+            return;
+        }
+        for (held, body) in chunks {
+            self.pool.keep(held, body);
         }
         if let Some(offset) = chunker.offset() {
             let _ = lock(&self.session.clock).0.set(offset);

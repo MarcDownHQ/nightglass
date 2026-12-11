@@ -304,7 +304,8 @@ impl RelayServer {
         let Some((number, upstream)) = number.and_then(|n| Some((n, lock(&session.urls).get(n)?))) else { return status(StatusCode::NOT_FOUND) };
         *lock(&session.used) = Instant::now();
         let date = lock(&session.dates).get(&number).copied().filter(|_| from_start(range.as_deref()) && lock(&session.clock).0.get().is_none());
-        let pooled = session.pooled(number, range.as_deref()).filter(|_| self.0.keeping.load(Ordering::SeqCst));
+        let keeping = self.0.keeping.load(Ordering::SeqCst);
+        let pooled = session.pooled(number, range.as_deref()).filter(|pooled| keeping || matches!(pooled, Pooled::Progressive(_)));
         let fetch = Fetch { upstream, port, token, date };
         let repair = lock(&self.0.repair).clone();
         if let (Some(Pooled::Segment(pool, held)), Some(repair)) = (&pooled, &repair) {
