@@ -218,6 +218,11 @@ impl Hub {
         self.pending.get_mut(&key)
     }
 
+    /// Whether chunk `id` of `view` was asked of `keeper` and has not come back.
+    pub(super) fn asked(&self, keeper: u32, view: &str, id: i64) -> bool {
+        self.pending.get(&(view.to_owned(), id)).is_some_and(|pending| pending.keeper == keeper)
+    }
+
     /// A chunk `keeper` sent: to the followers that wait for it, and the host's own relay when it does. Dropped unless
     /// it was asked of `keeper`.
     pub(super) fn arrived(&mut self, keeper: u32, view: &str, id: i64, body: &Bytes) {

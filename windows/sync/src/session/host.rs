@@ -14,9 +14,9 @@ use wyrmyon_link::{Channel, Error, Host, Settings};
 
 use super::restream::{MISSING_MAX, Pool};
 use super::coop::Order;
-use super::streams::{ARRIVED_MAX, incoming, upload};
+use super::streams::{incoming, upload};
 use super::{LocalSide, Reason, Shared, Side, Upload, WORDS, guessed, lock, send_all};
-use crate::chunk::{Flow, Framed};
+use crate::chunk::{Flow, Framed, Header};
 use crate::protocol::{Chunk, HAVE_MAX, HostState, Message, View};
 
 const STATE_EVERY: Duration = Duration::from_secs(1);
@@ -25,6 +25,9 @@ const ACCEPT_AGAIN: Duration = Duration::from_secs(2);
 const UPLOADS_MAX: usize = 8;
 /// Wants a host keeps waiting for one follower, at most: past them, the oldest are dropped.
 const QUEUED_MAX: usize = 256;
+/// Chunks one follower sends that are read, or read and not yet routed, at the same time, at most: past them, its
+/// streams wait.
+const READS_EACH: usize = 2;
 /// What the host's hub tells one follower's loop and it has not done yet, at most: past them, an order is dropped.
 const ORDERS_MAX: usize = 64;
 
@@ -220,8 +223,12 @@ async fn serve(shared: Arc<Shared>, channel: Channel, follower: u32) {
     let repairs = Arc::new(AtomicU64::new(0));
     let (order, mut orders) = mpsc::channel(ORDERS_MAX);
     lock(hub).joined(follower, order);
-    let (arrive, mut arrived) = mpsc::channel(ARRIVED_MAX);
-    let reading = tokio::spawn(incoming(channel.clone(), ARRIVED_MAX, |_| true, arrive));
+    let (arrive, mut arrived) = mpsc::channel(READS_EACH);
+    let asked = {
+        let shared = shared.clone();
+        move |header: &Header| header.flow == Flow::Repair && matches!(&shared.side, Side::Host { hub, .. } if lock(hub).asked(follower, &header.view, header.id))
+    };
+    let reading = tokio::spawn(incoming(channel.clone(), READS_EACH, asked, arrive));
     let closing = loop {
         let woke = tokio::select! {
             _ = tick.tick() => Woke::Tick,
