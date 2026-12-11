@@ -922,4 +922,97 @@ mod tests {
         assert!(matches!(parse_code("1234567"), Err(JoinError::NotACode)));
         assert!(matches!(parse_code(""), Err(JoinError::NotACode)));
     }
+
+    struct Kept(HashMap<String, Vec<Chunk>>);
+
+    impl Pool for Kept {
+        fn chunks(&self, view: &str) -> Option<Vec<Chunk>> {
+            self.0.get(view).cloned()
+        }
+
+        fn chunk(&self, _: &str, _: i64) -> Option<Vec<u8>> {
+            None
+        }
+    }
+
+    fn chunks(ids: impl IntoIterator<Item = i64>) -> Vec<Chunk> {
+        ids.into_iter().map(|id| Chunk { id, duration: 2_000 }).collect()
+    }
+
+    #[test]
+    fn a_host_offers_only_the_missing_views_it_keeps_and_says_each_change_once() {
+        let pool = Kept(HashMap::from([(MAIN.to_owned(), chunks([0, 2_000]))]));
+        let mut passing = Passing { missing: vec![MAIN.into(), "tile1".into()], ..Passing::default() };
+        assert_eq!(
+            passing.look(Some(&pool)),
+            [Message::Restream { views: vec![MAIN.into()] }, Message::Have { view: MAIN.into(), chunks: chunks([0, 2_000]) }]
+        );
+        assert_eq!(passing.look(Some(&pool)), []);
+        assert_eq!(passing.look(None), [Message::Restream { views: Vec::new() }], "no pool, nothing passed on");
+        assert!(passing.had.is_empty());
+    }
+
+    #[test]
+    fn a_have_is_cut_to_the_newest_chunks() {
+        let pool = Kept(HashMap::from([(MAIN.to_owned(), chunks((0..600).map(|i| i * 2_000)))]));
+        let mut passing = Passing { missing: vec![MAIN.into()], ..Passing::default() };
+        let Some(Message::Have { chunks, .. }) = passing.look(Some(&pool)).pop() else { panic!("no have") };
+        assert_eq!(chunks.len(), HAVE_MAX);
+        assert_eq!(chunks.last().map(|c| c.id), Some(599 * 2_000));
+    }
+
+    #[test]
+    fn a_follower_asks_from_a_little_behind_the_newest_then_for_each_new_chunk() {
+        let mut restream = Restreamed::default();
+        assert_eq!(restream.have(MAIN, &chunks([0, 2_000])), Vec::<i64>::new(), "not passed on");
+        restream.offered(vec![MAIN.into()], None, None);
+        let held = chunks((0..30).map(|i| i * 2_000));
+        assert_eq!(restream.have(MAIN, &held), (19..30).map(|i| i * 2_000).collect::<Vec<_>>());
+        assert_eq!(restream.have(MAIN, &held), Vec::<i64>::new());
+        assert_eq!(restream.have(MAIN, &chunks((1..31).map(|i| i * 2_000))), [60_000]);
+    }
+
+    #[derive(Default)]
+    struct Heard(Mutex<Vec<String>>);
+
+    impl Sink for Heard {
+        fn chunk(&self, view: &str, chunk: Chunk, body: Vec<u8>) {
+            self.0.lock().unwrap().push(format!("{view} {} {}", chunk.id, body.len()));
+        }
+
+        fn ended(&self, view: &str) {
+            self.0.lock().unwrap().push(format!("{view} ended"));
+        }
+    }
+
+    #[test]
+    fn a_view_that_changes_channel_or_stops_being_passed_on_ends() {
+        let heard = Heard::default();
+        let view = |stream: Option<StreamRef>| View { id: MAIN.into(), stream, position: None, paused: false };
+        let tf1 = StreamRef { provider: "m3u".into(), channel: "tf1".into(), name: "TF1".into(), epg: None };
+        let host = |stream| HostState { views: vec![view(stream)], main: Some(MAIN.into()), grid: None, at: 1 };
+        let mut restream = Restreamed::default();
+        restream.offered(vec![MAIN.into()], Some(&host(Some(tf1.clone()))), Some(&heard));
+        restream.have(MAIN, &chunks([0]));
+        restream.arrived(Framed { view: MAIN.into(), id: 0, body: vec![1, 2, 3] }, Some(&heard));
+        restream.arrived(Framed { view: MAIN.into(), id: 7, body: vec![1] }, Some(&heard));
+        restream.host(&host(Some(tf1)), Some(&heard));
+        restream.host(&host(None), Some(&heard));
+        assert!(restream.asked.is_empty());
+        restream.end(Some(&heard));
+        assert_eq!(*heard.0.lock().unwrap(), ["main 0 3", "main ended", "main ended"]);
+    }
+
+    #[test]
+    fn a_view_passed_on_before_the_host_s_first_state_keeps_going() {
+        let heard = Heard::default();
+        let tf1 = StreamRef { provider: "m3u".into(), channel: "tf1".into(), name: "TF1".into(), epg: None };
+        let host = HostState { views: vec![View { id: MAIN.into(), stream: Some(tf1), position: None, paused: false }], main: Some(MAIN.into()), grid: None, at: 1 };
+        let mut restream = Restreamed::default();
+        restream.offered(vec![MAIN.into()], None, Some(&heard));
+        assert_eq!(restream.have(MAIN, &chunks([0])), [0]);
+        restream.host(&host, Some(&heard));
+        restream.arrived(Framed { view: MAIN.into(), id: 0, body: vec![1] }, Some(&heard));
+        assert_eq!(*heard.0.lock().unwrap(), ["main 0 1"]);
+    }
 }

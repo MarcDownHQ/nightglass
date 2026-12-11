@@ -186,6 +186,28 @@ mod tests {
     }
 
     #[test]
+    fn restream_messages_are_tagged_json() {
+        let missing = Message::Missing { views: vec![MAIN.into(), tile(2)] };
+        assert_eq!(serde_json::to_value(&missing).unwrap(), json!({"type": "missing", "views": ["main", "tile2"]}));
+        let restream = Message::Restream { views: vec![tile(2)] };
+        assert_eq!(serde_json::to_value(&restream).unwrap(), json!({"type": "restream", "views": ["tile2"]}));
+        let have = Message::Have { view: MAIN.into(), chunks: vec![Chunk { id: 1_765_000_000_000, duration: 6_000 }] };
+        assert_eq!(serde_json::to_value(&have).unwrap(), json!({"type": "have", "view": "main", "chunks": [{"id": 1_765_000_000_000_i64, "duration": 6000}]}));
+        let want = Message::Want { view: MAIN.into(), chunk: 1_765_000_000_000 };
+        assert_eq!(serde_json::to_value(&want).unwrap(), json!({"type": "want", "view": "main", "chunk": 1_765_000_000_000_i64}));
+        for message in [missing, restream, have, want] {
+            assert_eq!(Message::decode(&message.encode()), Some(message));
+        }
+    }
+
+    #[test]
+    fn a_full_have_stays_under_the_message_limit() {
+        let chunks = vec![Chunk { id: i64::MAX, duration: u32::MAX }; HAVE_MAX];
+        let have = Message::Have { view: tile(3), chunks };
+        assert!(have.encode().len() < wyrmyon_link::MAX_MESSAGE);
+    }
+
+    #[test]
     fn an_unknown_message_is_skipped() {
         assert_eq!(Message::decode(br#"{"type":"chat","text":"hi"}"#), None);
         assert_eq!(Message::decode(b"not json"), None);

@@ -49,3 +49,39 @@ pub async fn read_chunk(input: &mut (impl AsyncRead + Unpin)) -> io::Result<Fram
     input.read_exact(&mut body).await?;
     Ok(Framed { view, id, body })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_chunk_comes_back_as_written() {
+        let (mut a, mut b) = tokio::io::duplex(1 << 16);
+        let body: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        let sent = body.clone();
+        let writer = tokio::spawn(async move { write_chunk(&mut a, "tile2", 1_765_000_000_000, &sent).await });
+        let framed = read_chunk(&mut b).await.unwrap();
+        writer.await.unwrap().unwrap();
+        assert_eq!(framed, Framed { view: "tile2".into(), id: 1_765_000_000_000, body });
+    }
+
+    #[tokio::test]
+    async fn the_header_is_small_and_big_endian() {
+        let mut out = Vec::new();
+        write_chunk(&mut out, "main", 258, b"ts").await.unwrap();
+        assert_eq!(out, [&[4u8][..], b"main", &258i64.to_be_bytes(), &2u32.to_be_bytes(), b"ts"].concat());
+    }
+
+    #[tokio::test]
+    async fn a_cut_or_oversized_chunk_is_an_error() {
+        let mut whole = Vec::new();
+        write_chunk(&mut whole, "main", 1, &[0x47; 1000]).await.unwrap();
+        assert!(read_chunk(&mut &whole[..whole.len() - 1]).await.is_err());
+        let mut huge = vec![4u8];
+        huge.extend_from_slice(b"main");
+        huge.extend_from_slice(&1i64.to_be_bytes());
+        huge.extend_from_slice(&u32::MAX.to_be_bytes());
+        assert_eq!(read_chunk(&mut &huge[..]).await.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert!(write_chunk(&mut Vec::new(), &"v".repeat(256), 1, b"").await.is_err());
+    }
+}
