@@ -41,6 +41,8 @@ const IDLE: Duration = Duration::from_secs(6 * 3600);
 /// A protected session holds a CDM helper: once nobody asks anything of it for this long, the next session opened
 /// lets it go.
 const PROTECTED_IDLE: Duration = Duration::from_secs(120);
+/// A shared view nobody fetched from for this long is no longer played: the next session opened empties its pool.
+const POOL_IDLE: Duration = Duration::from_secs(60);
 
 /// Passed on from the upstream answer when the body is passed on as is.
 const PASSED_ON: [&str; 5] = ["content-type", "content-length", "content-range", "accept-ranges", "cache-control"];
@@ -527,7 +529,13 @@ fn status(code: StatusCode) -> Response<Body> {
 
 fn forget_idle(served: &mut HashMap<String, Served>) {
     served.retain(|_, served| match served {
-        Served::Relayed(s) => lock(&s.used).elapsed() < if s.protected.is_some() { PROTECTED_IDLE } else { IDLE },
+        Served::Relayed(s) => {
+            let idle = lock(&s.used).elapsed();
+            if let Some(pooling) = s.pooling.as_ref().filter(|_| idle >= POOL_IDLE) {
+                pooling.pool.clear();
+            }
+            idle < if s.protected.is_some() { PROTECTED_IDLE } else { IDLE }
+        }
         Served::Restreamed(_) => true,
     });
 }
@@ -930,4 +938,5 @@ mod tests {
         assert!(kept_of(vec![data(b"ab"), cut()], None).await.is_empty(), "a body cut on the way");
         assert_eq!(kept_of(vec![data(b"abc"), cut()], Some(3)).await.len(), 1, "whole at its announced length, before its end");
     }
+
 }

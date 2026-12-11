@@ -87,6 +87,11 @@ impl Pool {
     pub fn bytes(&self) -> usize {
         lock(&self.0).bytes
     }
+
+    /// Lets go of everything kept: the view is no longer played.
+    pub fn clear(&self) {
+        *lock(&self.0) = Kept::default();
+    }
 }
 
 impl Held {
@@ -201,6 +206,8 @@ mod tests {
         pool.keep(held(6_000), Bytes::new());
         pool.keep(held(8_000), Bytes::from(vec![0; BYTES_MAX + 1]));
         assert_eq!(pool.chunks().len(), 2, "nothing kept of an empty or oversized segment");
+        pool.clear();
+        assert_eq!((pool.chunks().len(), pool.bytes()), (0, 0));
     }
 
     #[test]
