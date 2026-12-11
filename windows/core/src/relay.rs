@@ -910,4 +910,24 @@ mod tests {
     async fn get_owned(url: String) -> (u16, Option<String>, String) {
         get(&url, None).await
     }
+
+    /// What `pool` keeps of a response whose body is `frames`, announced `length` long.
+    async fn kept_of(frames: Vec<std::io::Result<Frame<Bytes>>>, length: Option<usize>) -> Vec<Held> {
+        let pool = Arc::new(Pool::default());
+        let mut response = Response::new(BodyExt::boxed_unsync(StreamBody::new(futures_util::stream::iter(frames))));
+        if let Some(length) = length {
+            response.headers_mut().insert(CONTENT_LENGTH, HeaderValue::from(length));
+        }
+        let _ = keep(response, pool.clone(), Held { id: 1, duration: 2_000 }).into_body().collect().await;
+        pool.chunks()
+    }
+
+    #[tokio::test]
+    async fn a_segment_is_kept_whole_and_only_whole() {
+        let data = |b: &'static [u8]| Ok(Frame::data(Bytes::from_static(b)));
+        let cut = || Err(std::io::Error::other("cut"));
+        assert_eq!(kept_of(vec![data(b"ab"), data(b"c")], None).await.len(), 1);
+        assert!(kept_of(vec![data(b"ab"), cut()], None).await.is_empty(), "a body cut on the way");
+        assert_eq!(kept_of(vec![data(b"abc"), cut()], Some(3)).await.len(), 1, "whole at its announced length, before its end");
+    }
 }

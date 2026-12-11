@@ -202,4 +202,85 @@ mod tests {
         pool.keep(held(8_000), Bytes::from(vec![0; BYTES_MAX + 1]));
         assert_eq!(pool.chunks().len(), 2, "nothing kept of an empty or oversized segment");
     }
+
+    #[test]
+    fn only_a_clear_http_stream_without_tracks_is_poolable() {
+        let playback = |url: &str| Playback::from(Url::parse(url).unwrap());
+        assert!(poolable(&playback("https://s.test/live.m3u8")));
+        assert!(poolable(&playback("http://s.test/live.m3u8")));
+        assert!(!poolable(&playback("rtmp://s.test/live")));
+        let track = crate::Track { url: Url::parse("https://s.test/audio.m3u8").unwrap(), language: None, title: None };
+        assert!(!poolable(&Playback { tracks: vec![track], ..playback("https://s.test/live.m3u8") }));
+        let drm = crate::Drm { key_system: crate::KeySystem::Widevine, manifest: crate::Manifest::Dash, certificate: None, pssh: None, context: String::new() };
+        assert!(!poolable(&Playback { drm: Some(drm), ..playback("https://s.test/live.mpd") }));
+    }
+
+    #[test]
+    fn a_collector_hands_the_body_over_once_its_length_came_or_at_its_end() {
+        let mut announced = Collector::new(Some(6));
+        assert_eq!(announced.push(b"abc"), None);
+        assert_eq!(announced.push(b"def").as_deref(), Some(&b"abcdef"[..]), "whole before the body's end");
+        assert_eq!(announced.push(b""), None);
+        assert_eq!(announced.finish(), None, "handed over once");
+
+        let mut unannounced = Collector::new(None);
+        assert_eq!(unannounced.push(b"abc"), None);
+        assert_eq!(unannounced.finish().as_deref(), Some(&b"abc"[..]));
+    }
+
+    #[test]
+    fn a_collector_drops_a_segment_past_its_cap() {
+        let mut collector = Collector::new(None);
+        assert_eq!(collector.push(&vec![0; SEGMENT_MAX]), None);
+        assert_eq!(collector.push(b"x"), None);
+        assert_eq!(collector.finish(), None);
+    }
+
+    const PLAYLIST: &str = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-PROGRAM-DATE-TIME:2026-12-08T20:00:00.000Z\n#EXTINF:5.005,\na.ts\n#EXTINF:5.005,\nb.ts\n";
+
+    /// The segments `pooling` notes of `playlist`, by number, numbered in the order they are met.
+    fn listed(playlist: &str) -> Vec<(usize, Held)> {
+        let base = Url::parse("http://s.test/live/index.m3u8").unwrap();
+        let listing = super::super::pull_hls::listing(playlist, &base);
+        let dates: HashMap<&Url, i64> = super::super::pull_hls::dates(&listing).into_iter().collect();
+        let pooling = Pooling::default();
+        let mut seen = Vec::new();
+        pooling.list(&listing, playlist, &dates, 8, |url| {
+            seen.push(url.clone());
+            seen.len() - 1
+        });
+        (0..seen.len()).filter_map(|n| Some((n, pooling.held(n)?))).collect()
+    }
+
+    #[test]
+    fn a_live_clear_playlist_lists_its_dated_segments_by_their_first_picture() {
+        assert_eq!(listed(PLAYLIST), [(0, Held { id: 1_796_760_000_000, duration: 5_005 }), (1, Held { id: 1_796_760_005_005, duration: 5_005 })]);
+        let clear_key = PLAYLIST.replace("#EXT-X-PROGRAM-DATE-TIME", "#EXT-X-KEY:METHOD=NONE\n#EXT-X-PROGRAM-DATE-TIME");
+        assert_eq!(listed(&clear_key).len(), 2, "METHOD=NONE encrypts nothing");
+    }
+
+    #[test]
+    fn an_encrypted_ended_or_cut_playlist_lists_nothing_a_pool_could_not_pass_on() {
+        let keyed = PLAYLIST.replace("#EXT-X-PROGRAM-DATE-TIME", "#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\"\n#EXT-X-PROGRAM-DATE-TIME");
+        assert!(listed(&keyed).is_empty());
+        assert!(listed(&format!("{PLAYLIST}#EXT-X-ENDLIST\n")).is_empty());
+        let ranged = PLAYLIST.replace("#EXTINF:5.005,\nb.ts", "#EXTINF:5.005,\n#EXT-X-BYTERANGE:1000@0\nb.ts");
+        assert_eq!(listed(&ranged).iter().map(|(_, h)| h.id).collect::<Vec<_>>(), [1_796_760_000_000], "a part of a file is not a segment");
+    }
+
+    #[test]
+    fn a_pooling_remembers_the_newest_segments_it_listed() {
+        let base = Url::parse("http://s.test/live/index.m3u8").unwrap();
+        let listing = super::super::pull_hls::listing(PLAYLIST, &base);
+        let dates: HashMap<&Url, i64> = super::super::pull_hls::dates(&listing).into_iter().collect();
+        let pooling = Pooling::default();
+        let mut next = 0;
+        for _ in 0..3 {
+            pooling.list(&listing, PLAYLIST, &dates, 3, |_| {
+                next += 1;
+                next
+            });
+        }
+        assert_eq!((1..=6).filter(|&n| pooling.held(n).is_some()).collect::<Vec<_>>(), [4, 5, 6]);
+    }
 }
