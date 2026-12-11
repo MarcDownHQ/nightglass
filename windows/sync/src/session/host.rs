@@ -277,8 +277,8 @@ mod tests {
             self.0.get(view).cloned()
         }
 
-        fn chunk(&self, _: &str, _: i64) -> Option<Bytes> {
-            None
+        fn chunk(&self, view: &str, id: i64) -> Option<Bytes> {
+            self.0.get(view)?.iter().any(|c| c.id == id).then(|| Bytes::copy_from_slice(&id.to_be_bytes()))
         }
     }
 
@@ -306,5 +306,59 @@ mod tests {
         let Some(Message::Have { chunks, .. }) = passing.look(Some(&pool)).pop() else { panic!("no have") };
         assert_eq!(chunks.len(), HAVE_MAX);
         assert_eq!(chunks.last().map(|c| c.id), Some(599 * 2_000));
+    }
+
+    fn ids(sends: &[(String, i64, Bytes)]) -> Vec<i64> {
+        sends.iter().map(|(_, id, _)| *id).collect()
+    }
+
+    #[test]
+    fn an_uploader_sends_at_most_the_room_left_oldest_want_first() {
+        let pool = Kept(HashMap::from([(MAIN.to_owned(), chunks((0..20).map(|i| i * 2_000)))]));
+        let offered = [MAIN.to_owned()];
+        let mut uploader = Uploader::new(Instant::now());
+        for i in 0..20 {
+            uploader.want(MAIN.into(), i * 2_000);
+        }
+        let first = uploader.next(UPLOADS_MAX, &offered, Some(&pool));
+        assert_eq!(ids(&first), (0..8).map(|i| i * 2_000).collect::<Vec<_>>());
+        assert_eq!(first[0].2, Bytes::copy_from_slice(&0i64.to_be_bytes()));
+        assert_eq!(ids(&uploader.next(3, &offered, Some(&pool))), [16_000, 18_000, 20_000]);
+        assert!(uploader.next(0, &offered, Some(&pool)).is_empty(), "no room, nothing sent");
+        assert_eq!(uploader.queued.len(), 9);
+    }
+
+    #[test]
+    fn an_uploader_drops_the_oldest_wants_past_what_it_keeps() {
+        let mut uploader = Uploader::new(Instant::now());
+        for i in 0..QUEUED_MAX + 2 {
+            uploader.want(MAIN.into(), i64::try_from(i).unwrap());
+        }
+        assert_eq!(uploader.queued.len(), QUEUED_MAX);
+        assert_eq!(uploader.queued.front(), Some(&(MAIN.to_owned(), 2)));
+    }
+
+    #[test]
+    fn an_uploader_drops_a_want_it_can_no_longer_answer() {
+        let pool = Kept(HashMap::from([(MAIN.to_owned(), chunks([0, 2_000])), ("tile1".to_owned(), chunks([0]))]));
+        let mut uploader = Uploader::new(Instant::now());
+        uploader.want("tile1".into(), 0);
+        uploader.want(MAIN.into(), 4_000);
+        uploader.want(MAIN.into(), 2_000);
+        assert_eq!(uploader.next(UPLOADS_MAX, &[MAIN.to_owned()], Some(&pool)).iter().map(|(v, id, _)| (v.as_str(), *id)).collect::<Vec<_>>(), [(MAIN, 2_000)], "a view no longer passed on, a chunk no longer kept");
+        uploader.want(MAIN.into(), 0);
+        assert!(uploader.next(UPLOADS_MAX, &[MAIN.to_owned()], None).is_empty(), "nothing passed on");
+        assert!(uploader.queued.is_empty());
+    }
+
+    #[test]
+    fn an_uploader_s_rate_is_the_bytes_sent_since_the_last_one() {
+        let start = Instant::now();
+        let mut uploader = Uploader::new(start);
+        uploader.uploaded.fetch_add(500_000, Ordering::Relaxed);
+        assert_eq!(uploader.rate(start + Duration::from_millis(500)), 1_000_000);
+        uploader.uploaded.fetch_add(100_000, Ordering::Relaxed);
+        assert_eq!(uploader.rate(start + Duration::from_millis(1_500)), 100_000);
+        assert_eq!(uploader.rate(start + Duration::from_millis(1_500)), 0, "nothing more, and no time is one millisecond");
     }
 }

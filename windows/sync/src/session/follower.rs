@@ -229,3 +229,50 @@ pub(super) async fn follow(shared: Arc<Shared>, channel: Channel, player: impl P
         channel.abort().await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use bytes::Bytes;
+
+    use super::*;
+    use crate::protocol::{Chunk, MAIN};
+    use crate::session::Side;
+
+    struct Still;
+
+    impl Player for Still {
+        fn seek(&self, _: &str, _: i64) {}
+        fn speed(&self, _: &str, _: f64) {}
+        fn pause(&self, _: &str, _: bool) {}
+    }
+
+    #[derive(Default)]
+    struct Heard(Mutex<Vec<String>>);
+
+    impl Sink for Heard {
+        fn chunk(&self, view: &str, chunk: Chunk, _: Bytes) {
+            self.0.lock().unwrap().push(format!("{view} {}", chunk.id));
+        }
+
+        fn ended(&self, view: &str) {
+            self.0.lock().unwrap().push(format!("{view} ended"));
+        }
+    }
+
+    #[test]
+    fn the_host_s_views_and_clock_move_the_players_and_what_it_keeps_is_asked_for() {
+        let shared = Shared::new(Side::Follower { missing: watch::Sender::new(Vec::new()) }, Box::new(|_| {}));
+        let heard = Arc::new(Heard::default());
+        let mut following = Following { player: Still, controllers: HashMap::new(), clock: ClockSync::default(), host: None, restream: Restreamed::default(), sink: heard.clone() };
+        assert_eq!(following.heard(Message::Restream { views: vec![MAIN.into()] }, &shared), (Vec::new(), true));
+        let have = Message::Have { view: MAIN.into(), chunks: vec![Chunk { id: 0, duration: 2_000 }] };
+        assert_eq!(following.heard(have, &shared), (vec![Message::Want { view: MAIN.into(), chunk: 0 }], false));
+        following.deliver(following.restream.arrived(Framed { view: MAIN.into(), id: 0, body: Bytes::from_static(&[1]) }));
+        assert_eq!(following.heard(Message::Pong { id: 1, sent: 0, host: 0 }, &shared), (Vec::new(), true));
+        assert_eq!(following.heard(Message::Want { view: MAIN.into(), chunk: 0 }, &shared), (Vec::new(), false), "a host's message");
+        assert_eq!(following.heard(Message::Restream { views: Vec::new() }, &shared), (Vec::new(), true));
+        assert_eq!(*heard.0.lock().unwrap(), ["main 0", "main ended"]);
+    }
+}
