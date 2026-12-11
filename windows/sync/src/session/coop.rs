@@ -196,6 +196,10 @@ impl Hub {
             });
             self.pending.insert(key.clone(), Pending { keeper: asked?, followers: Vec::new(), host: None, since: now });
         }
+        let keeper = self.pending.get(&key)?.keeper;
+        if !self.agree(peer, Peer::Follower(keeper), view) {
+            return None;
+        }
         self.pending.get_mut(&key)
     }
 
