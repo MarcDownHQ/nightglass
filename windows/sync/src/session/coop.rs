@@ -21,6 +21,8 @@ pub(super) const VIEWS_MAX: usize = 16;
 const PENDING_FOR: Duration = Duration::from_secs(10);
 /// Chunks asked of the members at the same time, at most.
 const PENDING_MAX: usize = 256;
+/// Chunks asked of the members that one follower waits for at the same time, at most.
+const PENDING_EACH: usize = 32;
 /// A follower waits this long for a chunk it asked for: past it, a late answer is dropped.
 const ASKED_FOR: Duration = Duration::from_secs(30);
 /// A chunk a follower asked for and still wants is asked again after this long: the host may not have known who keeps
@@ -186,6 +188,11 @@ impl Hub {
     /// already: None when nobody could be asked.
     fn wait(&mut self, peer: Peer, view: &str, id: i64, now: Instant) -> Option<&mut Pending> {
         self.pending.retain(|_, p| now.saturating_duration_since(p.since) < PENDING_FOR);
+        if let Peer::Follower(follower) = peer
+            && self.pending.values().filter(|p| p.followers.contains(&follower)).count() >= PENDING_EACH
+        {
+            return None;
+        }
         let key = (view.to_owned(), id);
         if !self.pending.contains_key(&key) {
             if self.pending.len() >= PENDING_MAX {
