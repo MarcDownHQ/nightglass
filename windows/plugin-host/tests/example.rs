@@ -270,9 +270,46 @@ async fn a_folder_of_plugins() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(status.iter().map(|s| s.file.as_str()).collect::<Vec<_>>(), ["a.wasm", "b.wasm", "c.wasm"]);
     assert_eq!(status[0].provider.as_deref(), Some("JSON list"));
+    assert_eq!(status[0].id.as_deref(), Some("json-list"));
     assert!(status[1].error.as_deref().unwrap().contains("already exists"));
     assert!(status[2].error.is_some());
     assert!(providers.get("json-list").is_ok());
+}
+
+#[test]
+fn installs_a_plugin_under_its_own_name_and_replaces_it() {
+    let root = std::env::temp_dir().join(format!("nightglass-install-{}", std::process::id()));
+    let (from, dir) = (root.join("from"), root.join("plugins"));
+    std::fs::create_dir_all(&from).unwrap();
+    std::fs::write(from.join("mine.wasm"), b"one").unwrap();
+    assert_eq!(nightglass_plugin_host::install(&from.join("mine.wasm"), &dir).unwrap(), "mine.wasm");
+    std::fs::write(from.join("mine.wasm"), b"two").unwrap();
+    nightglass_plugin_host::install(&from.join("mine.wasm"), &dir).unwrap();
+    let installed = std::fs::read(dir.join("mine.wasm")).unwrap();
+    let files = std::fs::read_dir(&dir).unwrap().count();
+    nightglass_plugin_host::install(&dir.join("mine.wasm"), &dir).unwrap();
+    let onto_itself = std::fs::read(dir.join("mine.wasm")).unwrap();
+    std::fs::write(from.join("notes.txt"), b"").unwrap();
+    let not_wasm = nightglass_plugin_host::install(&from.join("notes.txt"), &dir);
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!((installed.as_slice(), files, onto_itself.as_slice()), (&b"two"[..], 1, &b"two"[..]));
+    assert!(not_wasm.is_err());
+}
+
+#[test]
+fn uninstalls_only_a_plugin_of_the_folder() {
+    let root = std::env::temp_dir().join(format!("nightglass-uninstall-{}", std::process::id()));
+    let dir = root.join("plugins");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("mine.wasm"), b"").unwrap();
+    std::fs::write(root.join("outside.wasm"), b"").unwrap();
+    std::fs::write(dir.join("notes.txt"), b"").unwrap();
+    let refused = ["../outside.wasm", "notes.txt", ""].map(|f| nightglass_plugin_host::uninstall(&dir, f).is_err());
+    nightglass_plugin_host::uninstall(&dir, "mine.wasm").unwrap();
+    let (gone, outside) = (!dir.join("mine.wasm").exists(), root.join("outside.wasm").exists());
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(refused, [true; 3]);
+    assert!(gone && outside);
 }
 
 #[tokio::test]
