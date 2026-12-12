@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-12
+
 ### Fixed
 
 - Watching together, a live channel already playing when the session starts is now passed on to viewers who lack it,
