@@ -141,7 +141,7 @@ Le moteur tourne côté Rust (`sync/`, et `src-tauri/src/sync.rs` qui le nourrit
 
 Un plugin ajoute un type de source sans toucher au code de l'app : c'est un composant WebAssembly qui implémente le monde `provider` de [contract/wit/provider.wit](../contract/wit/provider.wit). Il se décrit (`describe` : identifiant, nom, champs du formulaire, préréglages) et répond aux mêmes appels que les fournisseurs intégrés (`load-catalog`, `stream-url`, `catchup-url`, `episodes`, `movie-url`, `episode-url`). Le contrat en est à la version 0.6.1. Trois interfaces sont facultatives : `filter`, `license` et `sharing`, qu'un plugin n'exporte que s'il s'en sert (voir « Filtre », « Partage » et « Contenus protégés » plus bas) ; l'app regarde ce qu'il exporte au chargement, et un appel à une interface absente échoue. Un plugin compilé pour 0.5.0, qui exportait `filter` et `license` depuis son monde, se charge toujours, et le restera au moins jusqu'à la version suivante de l'app ; un plugin plus ancien ne se charge plus. Les règles d'évolution du contrat sont dans [contract/README.md](../contract/README.md).
 
-Au lancement, l'app charge chaque `.wasm` de `%APPDATA%\com.marcdownhq.nightglass\plugins` (sur macOS : `~/Library/Application Support/com.marcdownhq.nightglass/plugins` ; sous Linux : `~/.local/share/com.marcdownhq.nightglass/plugins`). L'écran Sources montre ce dossier et ce que chaque fichier a donné. Un plugin ne remplace pas un fournisseur intégré : un identifiant déjà pris est refusé.
+Au lancement, l'app charge chaque `.wasm` de `%APPDATA%\com.marcdownhq.nightglass\plugins` (sur macOS : `~/Library/Application Support/com.marcdownhq.nightglass/plugins` ; sous Linux : `~/.local/share/com.marcdownhq.nightglass/plugins`). L'écran Sources montre ce dossier et ce que chaque fichier a donné, et le gère sans passer par les fichiers : « Ajouter des plugins… » y copie les `.wasm` choisis (un fichier du même nom est remplacé, un fichier qui ne se charge pas n'est pas copié), la corbeille d'un plugin le supprime du dossier, et « Recharger » relit le dossier après qu'on y a touché à la main. L'app n'a pas à redémarrer : les sources des plugins touchés sont rechargées. Ce que les plugins ont stocké reste dans `plugin-data`, retrouvé si le plugin revient. Un plugin ne remplace pas un fournisseur intégré : un identifiant déjà pris est refusé.
 
 Un plugin tourne dans un bac à sable : pas de fichiers, pas de variables d'environnement, pas de sockets. Il ne sort que par `http.send` (http et https, faite par l'app), `storage` et `log`. Chaque appel a sa propre instance, 256 Mo de mémoire et 5 minutes au plus (10 secondes pour `describe`, 30 pour `filter` et `license`) ; une réponse HTTP ne dépasse pas 128 Mo. Les adresses de flux qu'il renvoie restent sur le réseau (http, https, rtmp, rtsp, rtp, udp, srt, mms) ; celles des guides, logos et affiches sont en http(s). Les plugins se chargent en arrière-plan : la fenêtre s'ouvre sans les attendre.
 
@@ -170,6 +170,8 @@ cd plugin-example
 cargo build --release --target wasm32-wasip2
 copy target\wasm32-wasip2\release\nightglass_plugin_example.wasm "$env:APPDATA\com.marcdownhq.nightglass\plugins\"
 ```
+
+ou ajouter ce `.wasm` depuis l'écran Sources.
 
 Tout langage qui produit un composant WebAssembly (WASI 0.2) convient : le contrat est aussi publié comme paquet WIT sur ghcr.io, à récupérer avec `wkg` (voir [contract/README.md](../contract/README.md)).
 

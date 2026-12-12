@@ -4,6 +4,11 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- Plugins are added, removed and reloaded from the Sources screen, without touching the plugins folder or restarting
+  the app. A file that fails to load is not added, and the sources of a changed plugin reload on their own.
+
 ## [0.13.1] - 2026-12-12
 
 ### Fixed
