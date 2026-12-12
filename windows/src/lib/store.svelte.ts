@@ -326,8 +326,8 @@ class Store {
    * the picture's height on screen, in pixels, when smaller than the player: a multi-view tile. */
   async playback(source: Source, channel: Channel, shown?: number): Promise<Playback> {
     const share = options.restream || this.together;
-    if (share || this.provider(source)?.resolvesStreams) return invoke<Playback>('stream_url', { source, channel, shown: shown ?? null, share });
-    return { url: channel.stream, headers: channel.headers };
+    if (share || this.provider(source)?.resolvesStreams) return { ...(await invoke<Playback>('stream_url', { source, channel, shown: shown ?? null, share })), shared: share };
+    return { url: channel.stream, headers: channel.headers, shared: false };
   }
 
   /** What a player opens for `item`: its own playback when it came with one. */
@@ -337,7 +337,7 @@ class Store {
 
   async playable(item: LiveItem, shown?: number): Promise<Playable> {
     const { channel } = item;
-    const { url, headers } = await this.itemPlayback(item, shown);
+    const { url, headers, shared } = await this.itemPlayback(item, shown);
     return {
       id: item.id,
       title: channel.name,
@@ -348,6 +348,7 @@ class Store {
       number: channel.number ?? undefined,
       item,
       fallback: this.fallback(item),
+      shared,
     };
   }
 

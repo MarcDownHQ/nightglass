@@ -30,6 +30,8 @@ export interface Playable {
   next?: { title: string; play: () => void };
   /** Films and episodes: sorted by start. */
   chapters?: Chapter[];
+  /** Live TV: opened letting its view be passed on. */
+  shared?: boolean;
 }
 
 type MpvEvent =
@@ -155,6 +157,15 @@ class Player {
     this.cancelReconnect();
     this.report(true);
     void this.stopRecording();
+    this.current = p;
+    this.retunes = 0;
+    this.load(p);
+  }
+
+  /** `p`, the channel playing opened anew, in its place: not a change of channel. */
+  replace(p: Playable) {
+    if (p.id !== this.current?.id) return;
+    this.cancelReconnect();
     this.current = p;
     this.retunes = 0;
     this.load(p);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Channel, LiveItem, Source } from './models';
-import { asShown, asStreamRef, asUploads, asViews, findChannel, heardView, isViaHost, missingViews, namesVia, place, placedTiles, rateText, sameRef, streamRef, tidyCode, tileIndex, viaHost } from './sync';
+import { asShown, asStreamRef, asUploads, asViews, findChannel, heardView, isViaHost, missingViews, namesVia, opensAgainToShare, place, placedTiles, rateText, sameRef, streamRef, tidyCode, tileIndex, tilesToShare, viaHost } from './sync';
 
 function item(provider: string, id: string, name: string, epgId: string | null = null): LiveItem {
   const source: Source = { id: `src-${provider}`, name: provider, provider, config: {} };
@@ -139,5 +139,43 @@ describe('the host\'s views as placed here', () => {
     expect(namesVia(placed, 'none', (s) => s.name)).toEqual(['M6']);
     expect(namesVia(placed, 'host', (s) => s.name)).toEqual(['France 2']);
     expect(missingViews([])).toEqual([]);
+  });
+});
+
+describe('opened again to be passed on', () => {
+  const own = item('m3u', '7', 'France 2');
+  const locked = { ...item('m3u', '8', 'Canal+'), channel: { ...item('m3u', '8', 'Canal+').channel, protected: true } };
+  const passed = viaHost('main', streamRef(own), 'http://127.0.0.1:1/x', 'via host');
+  const upFront = { ...item('plugin', '9', 'Arte'), playback: { url: 'http://arte/live.m3u8', headers: {} } };
+
+  it('is a live channel of this app opened while its view could not be passed on', () => {
+    expect(opensAgainToShare(own, false, false)).toBe(true);
+  });
+
+  it('is not one already opened to be passed on, nor one not opened yet', () => {
+    expect(opensAgainToShare(own, true, false)).toBe(false);
+    expect(opensAgainToShare(own, null, false)).toBe(false);
+    expect(opensAgainToShare(own, undefined, false)).toBe(false);
+    expect(opensAgainToShare(null, false, false)).toBe(false);
+  });
+
+  it('is never one played through the host, one with its own playback, or a protected one', () => {
+    expect(opensAgainToShare(passed, false, false)).toBe(false);
+    expect(opensAgainToShare(upFront, false, false)).toBe(false);
+    expect(opensAgainToShare(locked, false, false)).toBe(false);
+    expect(opensAgainToShare(own, false, true)).toBe(false);
+  });
+
+  it('picks the tiles on screen that are, in the grid\'s order', () => {
+    const tiles = [
+      { item: own, shared: false, decoded: null },
+      { item: item('m3u', '10', 'TF1'), shared: true, decoded: null },
+      { item: passed, shared: false, decoded: null },
+      { item: item('m3u', '11', 'M6'), shared: false, decoded: null },
+    ];
+    expect(tilesToShare(tiles, [3, 0, 1, 2])).toEqual([3, 0]);
+    expect(tilesToShare(tiles, [1, 2])).toEqual([]);
+    expect(tilesToShare([...tiles.slice(0, 3), { item: item('m3u', '12', 'W9'), shared: false, decoded: 720 }], [0, 3])).toEqual([0]);
+    expect(tilesToShare([{ item: null, shared: null, decoded: null }, ...tiles.slice(1)], [0, 1, 2, 3])).toEqual([3]);
   });
 });
