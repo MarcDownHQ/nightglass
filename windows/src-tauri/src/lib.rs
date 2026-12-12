@@ -213,6 +213,8 @@ use android::{mpv_command, mpv_play, mpv_seek_absolute, mpv_set, mpv_speed, pip_
 /// Write-locked while the plugins load, so commands wait for them rather than miss them.
 struct Registry {
     dir: std::path::PathBuf,
+    http: Http,
+    host: Result<Arc<nightglass_plugin_host::Host>, String>,
     loaded: Arc<RwLock<Loaded>>,
 }
 
@@ -221,13 +223,35 @@ struct Loaded {
     plugins: Vec<PluginStatus>,
 }
 
+impl Loaded {
+    async fn scan(host: Option<&nightglass_plugin_host::Host>, dir: &std::path::Path, http: &Http) -> Self {
+        let mut providers = Providers::builtin(http);
+        let plugins = match host {
+            Some(host) => host.load_dir(dir, &mut providers).await,
+            None => Vec::new(),
+        };
+        Loaded { providers, plugins }
+    }
+}
+
 impl Registry {
     async fn get(&self, id: &str) -> Result<Arc<dyn Provider>, String> {
         self.loaded.read().await.providers.get(id).cloned().map_err(|e| e.to_string())
     }
+
+    fn host(&self) -> Result<&nightglass_plugin_host::Host, String> {
+        self.host.as_deref().map_err(Clone::clone)
+    }
+
+    /// Loads the folder again, in place of what was loaded.
+    async fn reload(&self) -> Plugins {
+        let mut loaded = self.loaded.write().await;
+        *loaded = Loaded::scan(self.host.as_deref().ok(), &self.dir, &self.http).await;
+        Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone() }
+    }
 }
 
-/// The plugins folder and what became of each file in it at launch.
+/// The plugins folder and what became of each file in it.
 #[derive(serde::Serialize)]
 struct Plugins {
     dir: std::path::PathBuf,
@@ -237,6 +261,36 @@ struct Plugins {
 #[tauri::command]
 async fn plugins(registry: State<'_, Registry>) -> Result<Plugins, String> {
     Ok(Plugins { dir: registry.dir.clone(), plugins: registry.loaded.read().await.plugins.clone() })
+}
+
+#[tauri::command]
+async fn plugins_reload(registry: State<'_, Registry>) -> Result<Plugins, String> {
+    Ok(registry.reload().await)
+}
+
+/// Copies the plugin at `path` into the folder, once it loads and its source type is not another's.
+#[tauri::command]
+async fn plugin_add(registry: State<'_, Registry>, path: std::path::PathBuf) -> Result<Plugins, String> {
+    let info = registry.host()?.load(&path).await?.info().clone();
+    let file = path.file_name().unwrap_or_default().to_string_lossy();
+    {
+        let loaded = registry.loaded.read().await;
+        if let Ok(existing) = loaded.providers.get(&info.id) {
+            match loaded.plugins.iter().find(|p| p.id.as_deref() == Some(info.id.as_str())) {
+                Some(p) if p.file == file => {}
+                Some(p) => return Err(format!("{} is already installed as {}.", info.name, p.file)),
+                None => return Err(format!("{} is built in.", existing.info().name)),
+            }
+        }
+    }
+    nightglass_plugin_host::install(&path, &registry.dir).map_err(|e| e.to_string())?;
+    Ok(registry.reload().await)
+}
+
+#[tauri::command]
+async fn plugin_remove(registry: State<'_, Registry>, file: String) -> Result<Plugins, String> {
+    nightglass_plugin_host::uninstall(&registry.dir, &file).map_err(|e| e.to_string())?;
+    Ok(registry.reload().await)
 }
 
 /// The source types the add form offers, and what each one asks for.
@@ -526,23 +580,20 @@ fn automation() -> HashMap<String, String> {
 }
 
 fn load_plugins(dir: std::path::PathBuf, data: std::path::PathBuf, http: &Http) -> Registry {
+    let host = nightglass_plugin_host::Host::new(http).map(|host| Arc::new(host.with_data_dir(data))).map_err(|e| format!("{e:#}"));
+    if let Err(e) = &host {
+        log::error!("plugin host: {e}");
+    }
     let loaded = Arc::new(RwLock::new(Loaded { providers: Providers::builtin(http), plugins: Vec::new() }));
     let mut guard = loaded.clone().try_write_owned().expect("unshared lock");
-    let (http, folder) = (http.clone(), dir.clone());
+    let (scan_http, folder, started) = (http.clone(), dir.clone(), host.clone().ok());
     tauri::async_runtime::spawn(async move {
         if let Err(e) = std::fs::create_dir_all(&folder) {
             log::warn!("{}: {e}", folder.display());
         }
-        match nightglass_plugin_host::Host::new(&http) {
-            Ok(host) => {
-                let host = host.with_data_dir(data);
-                let Loaded { providers, plugins } = &mut *guard;
-                *plugins = host.load_dir(&folder, providers).await;
-            }
-            Err(e) => log::error!("plugin host: {e:#}"),
-        }
+        *guard = Loaded::scan(started.as_deref(), &folder, &scan_http).await;
     });
-    Registry { dir, loaded }
+    Registry { dir, http: http.clone(), host, loaded }
 }
 
 #[cfg(desktop)]
@@ -632,6 +683,9 @@ pub fn run() {
             pip_close,
             providers,
             plugins,
+            plugins_reload,
+            plugin_add,
+            plugin_remove,
             sources_load,
             sources_save,
             catalog,
