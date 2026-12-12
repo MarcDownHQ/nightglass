@@ -322,6 +322,12 @@ class Store {
     return this.providers.find((p) => p.id === source.provider);
   }
 
+  /** After plugins were added, removed or reloaded: the source types again, and the catalogs of the sources of `ids`. */
+  async pluginsChanged(ids: Set<string>) {
+    this.providers = await invoke<ProviderInfo[]>('providers');
+    for (const s of this.sources) if (ids.has(s.provider)) void this.refresh(s);
+  }
+
   /** What a player opens: asked at play time for providers whose links are short-lived (Stalker, plugins). `shown` is
    * the picture's height on screen, in pixels, when smaller than the player: a multi-view tile. */
   async playback(source: Source, channel: Channel, shown?: number): Promise<Playback> {

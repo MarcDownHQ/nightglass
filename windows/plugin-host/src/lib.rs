@@ -177,6 +177,7 @@ pub struct Host {
 #[serde(rename_all = "camelCase")]
 pub struct PluginStatus {
     pub file: String,
+    pub id: Option<String>,
     pub provider: Option<String>,
     pub error: Option<String>,
 }
@@ -217,19 +218,20 @@ impl Host {
             let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let added = match self.load(&path).await {
                 Ok(provider) => {
-                    let name = provider.info().name.clone();
-                    providers.add(provider).map(|()| name)
+                    let info = provider.info();
+                    let named = (info.id.clone(), info.name.clone());
+                    providers.add(provider).map(|()| named)
                 }
                 Err(e) => Err(e),
             };
             if let Err(e) = &added {
                 log::warn!("plugin {file}: {e}");
             }
-            let (provider, error) = match added {
-                Ok(name) => (Some(name), None),
-                Err(e) => (None, Some(e)),
+            let (id, provider, error) = match added {
+                Ok((id, name)) => (Some(id), Some(name), None),
+                Err(e) => (None, None, Some(e)),
             };
-            out.push(PluginStatus { file, provider, error });
+            out.push(PluginStatus { file, id, provider, error });
         }
         out
     }
@@ -257,6 +259,26 @@ impl Host {
         let info = finish(DESCRIBE_TIMEOUT, call, |info| Ok(Ok(info))).await.map_err(|e| e.to_string())?;
         Ok(Arc::new(WasmProvider { info: convert::info(info)?, runner }))
     }
+}
+
+/// Copies the plugin at `from` into `dir` under its own file name, replacing the one of that name. Returns that name.
+pub fn install(from: &Path, dir: &Path) -> std::io::Result<String> {
+    let file = from.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| n.ends_with(".wasm")).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a .wasm file"))?;
+    std::fs::create_dir_all(dir)?;
+    let part = dir.join(format!("{file}.part"));
+    std::fs::copy(from, &part)?;
+    std::fs::rename(&part, dir.join(&file)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&part);
+    })?;
+    Ok(file)
+}
+
+/// Deletes the plugin `file` of `dir`: a bare `*.wasm` name, never a path.
+pub fn uninstall(dir: &Path, file: &str) -> std::io::Result<()> {
+    if Path::new(file).file_name().is_none_or(|n| n != file) || !file.ends_with(".wasm") {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("not a plugin: {file}")));
+    }
+    std::fs::remove_file(dir.join(file))
 }
 
 const NO_FILTER: &str = "the plugin has no filter interface";
