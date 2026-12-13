@@ -40,6 +40,7 @@
     else if (mod(e) && n >= 1 && n <= SECTIONS.length) {
       nav.searching = false;
       nav.section = SECTIONS[n - 1].id;
+      if (multiview.open) void multiview.close();
       void player.collapse();
     } else if (mod(e) && e.key.toLowerCase() === 'k') nav.searching = !nav.searching;
     else if (e.key === 'F11') await win.setFullscreen(!(await win.isFullscreen()));

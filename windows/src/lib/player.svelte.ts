@@ -7,6 +7,7 @@ import { chapterAt, nextChapter, previousChapter } from './chapters';
 import type { Chapter, LiveItem } from './models';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
 import { videoQualities, type Track } from './tracks';
+import { playPrompt } from './playPrompt.svelte';
 import { hole } from './video.svelte';
 
 /** What the player is showing. */
@@ -196,6 +197,7 @@ class Player {
   }
 
   stop() {
+    playPrompt.cancel();
     this.cancelReconnect();
     this.report(true);
     void this.stopRecording();

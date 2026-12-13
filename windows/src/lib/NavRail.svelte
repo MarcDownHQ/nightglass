@@ -15,14 +15,14 @@
   ];
 
   function show(section: Section) {
-    if (multiview.open) void multiview.close();
     nav.section = section;
+    if (multiview.open) void multiview.close();
     void player.collapse();
   }
 </script>
 
 {#snippet item(id: Section, title: string, glyph: string)}
-  <button class="item" class:on={nav.section === id && !multiview.open} aria-current={nav.section === id ? 'page' : undefined} onclick={() => show(id)}>
+  <button class="item" class:on={nav.section === id && !multiview.open} aria-current={nav.section === id && !multiview.open ? 'page' : undefined} onclick={() => show(id)}>
     <span class="icon">{glyph}</span>{t(title)}
   </button>
 {/snippet}

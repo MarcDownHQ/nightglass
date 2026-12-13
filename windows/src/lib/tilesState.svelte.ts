@@ -10,7 +10,8 @@ import { tilesToShare } from './sync';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
 import { DECODED, decodedHeight, type Arrangement } from './tileLayout';
 import type { Track } from './tracks';
-import type { HoleRect } from './video.svelte';
+import { nav } from './nav.svelte';
+import { hole, type HoleRect } from './video.svelte';
 
 export interface Tile {
   item: LiveItem | null;
@@ -80,9 +81,15 @@ class MultiView {
   /** The channels on screen when multi-view last closed, back in their tiles when it opens again. */
   private kept: { items: (LiveItem | null)[]; slots: number[]; active: number } | null = null;
 
+  /** Live and the grid keep separate selections, even if a tile is replaced or cleared. */
+  private returnChannel: string | undefined;
+  private closing: Promise<void> | null = null;
+
   async show(item?: LiveItem) {
+    if (this.closing) await this.closing;
     if (!this.open) {
       const playing = player.current?.live ? player.current.item : undefined;
+      this.returnChannel = playing?.id;
       player.stop();
       await invoke('tiles_mode', { on: true });
       this.open = true;
@@ -107,11 +114,24 @@ class MultiView {
   }
 
   async close(byUser = true) {
+    if (!this.open) return;
+    if (this.closing) return this.closing;
+    this.closing = this.leave(byUser).finally(() => (this.closing = null));
+    await this.closing;
+    const id = this.returnChannel;
+    this.returnChannel = undefined;
+    if (!byUser || !id || nav.section !== 'live' || nav.focusChannel || player.current) return;
+    // Resolve against the current source, including a manually chosen feed in a merged row.
+    const row = store.lineup.find((c) => c.id === id || c.variants?.some((v) => v.id === id));
+    const feed = row?.variants?.find((v) => v.id === id);
+    if (row) await store.tune(feed ? { ...feed, variants: row.variants } : row);
+  }
+
+  private async leave(byUser: boolean) {
     if (byUser) this.onUser?.();
     this.kept = this.tiles.some((t) => t.item)
       ? { items: this.tiles.map((t) => $state.snapshot(t.item) as LiveItem | null), slots: [...this.slots], active: this.active }
       : null;
-    this.open = false;
     for (let i = 0; i < 4; i++) {
       this.loads[i]++;
       clearTimeout(this.retryTimers[i]);
@@ -120,8 +140,15 @@ class MultiView {
     this.slots = [0, 1, 2, 3];
     this.rects = [null, null, null, null];
     this.pending.clear();
-    await invoke('tile_close', { index: null });
+    // The preview may have exactly the same bounds as before. Re-place it after showing its native window.
+    try {
+      await invoke('tile_close', { index: null });
+    } catch (e) {
+      console.warn('tile_close', e);
+    }
     await invoke('tiles_mode', { on: false });
+    hole.forget();
+    this.open = false;
   }
 
   /** The tiles on screen, in the grid's order. */
