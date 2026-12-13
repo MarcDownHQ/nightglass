@@ -11,13 +11,17 @@ npm run build     # vérifie les types puis écrit dist/
 
 ## Mettre en ligne
 
-À la main, depuis `site/`, avec un compte Cloudflare connecté (`npx wrangler login`) :
+Le workflow [Site](../.github/workflows/site.yml) vérifie et compile les changements de `site/` et du workflow sur les pull requests. Sur `master`, il publie automatiquement ces changements après compilation. Pour republier le site, lancez le workflow manuellement sur `master`.
+
+Seule l’étape de publication reçoit le secret GitHub `CLOUDFLARE_API_TOKEN` du dépôt. [wrangler.jsonc](wrangler.jsonc) configure le compte Cloudflare et le domaine `nightglass.marcdown.dev` qui sert `dist/`.
+
+Pour publier depuis `site/` en local, avec un compte Cloudflare connecté (`npx wrangler login`) :
 
 ```sh
 npm run build && npx wrangler deploy
 ```
 
-`wrangler.jsonc` sert `dist/` sur le domaine `nightglass.marcdown.dev`. Le workflow `site.yml` ne fait que compiler.
+## Versions de l’application
 
 À chaque ouverture, le navigateur demande à GitHub la [dernière version publiée](https://api.github.com/repos/MarcDownHQ/nightglass/releases/latest). La date, les liens des paquets, leurs tailles et les sommes de contrôle correspondent à la même version. Sans JavaScript ou si GitHub ne répond pas, le tableau renvoie à la page permanente de la dernière version. Publier une version ne demande aucune modification du site ni de déploiement.
 

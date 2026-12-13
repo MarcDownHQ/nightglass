@@ -1,4 +1,3 @@
-# Builds the product page in site/ (type check, then the static build). Deploying it is done by hand: see site/README.md.
 name: Site
 
 on:
@@ -11,6 +10,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -27,3 +30,8 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: npm ci
       - run: npm run build
+      - name: Publish nightglass.marcdown.dev
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx wrangler deploy
