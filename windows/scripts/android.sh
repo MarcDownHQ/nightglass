@@ -2,7 +2,7 @@
 # Builds (and installs) the Android phone and TV app. Usage, from windows/:
 #   sh scripts/android.sh build [armv7|aarch64]     signed APK -> apk/nightglass-<abi>.apk   (default: armv7, 32-bit boxes)
 #   sh scripts/android.sh install [armv7|aarch64]   build, then `adb install -r` on the connected device
-#   sh scripts/android.sh dev [x86_64|x86]          debug app on the running emulator, its page served by Vite (hot reload)
+#   sh scripts/android.sh dev <x86_64|x86>          debug app on the running emulator, its page served by Vite (hot reload)
 #   sh scripts/android.sh check                     only report what is missing
 # x86_64 and x86 are the emulators' ABIs: a phone image is x86_64, the Android TV image is 32-bit x86.
 # Needs: JDK 17, the Android SDK with NDK 27.2.12479018 and platform 36, rustup, node, adb. Looks in the usual places;
@@ -10,6 +10,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 cmd=${1:-build}
+if [ "$cmd" = dev ] && [ -z "${2:-}" ]; then
+  echo "usage: sh scripts/android.sh dev <x86_64|x86|armv7|aarch64> [options]" >&2
+  exit 2
+fi
 abi=${2:-armv7}
 case "$abi" in
   armv7) triple=armv7-linux-androideabi; android_abi=armeabi-v7a ;;
@@ -58,7 +62,7 @@ echo "ok: JDK $JAVA_HOME, SDK $ANDROID_HOME, NDK $NDK_HOME"
 rustup target add "$triple" >/dev/null
 [ -d node_modules ] || npm ci
 if [ "$cmd" = dev ]; then
-  shift; [ $# -gt 0 ] && shift
+  shift 2
   exec npm run tauri android dev -- "$@"
 fi
 # Release build (stripped, ~60 MB instead of ~350 MB). Signed with the release key when NIGHTGLASS_ANDROID_KEYSTORE (a PKCS12

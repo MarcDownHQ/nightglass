@@ -13,6 +13,7 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -118,10 +119,15 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     private var view: PlayerView? = null
     private var player: ExoPlayer? = null
 
+    // A provider lookup or a reconnect can finish after onStop.
+    private val canPlay: Boolean
+        get() = (activity as ComponentActivity).lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
     private var volume = 100
     private var muted = false
     private var textOff = false
     private var lastState = Player.STATE_IDLE
+    private var lastSeekable: Boolean? = null
     private var lastPaused: Boolean? = null
     private var lastTime = Double.NEGATIVE_INFINITY
     private var lastDuration = Double.NEGATIVE_INFINITY
@@ -211,7 +217,6 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             .setHandleAudioBecomingNoisy(true)
             .build()
         p.addListener(listener)
-        p.playWhenReady = true
         player = p
         view?.player = p
         applyVolume()
@@ -244,7 +249,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         override fun onVideoSizeChanged(size: VideoSize) {
-            property("width", size.width)
+            property("width", Math.round(size.width * size.pixelWidthHeightRatio))
             property("height", size.height)
         }
 
@@ -279,6 +284,10 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         if (duration != lastDuration) {
             lastDuration = duration
             property("duration", duration)
+        }
+        if (p.isCurrentMediaItemSeekable != lastSeekable) {
+            lastSeekable = p.isCurrentMediaItemSeekable
+            property("seekable", lastSeekable)
         }
         val cache = p.bufferedPosition / 1000.0
         if (Math.abs(cache - lastCache) >= 1.0) {
@@ -378,7 +387,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             val start = options["start"]?.toDoubleOrNull()
             if (start != null && start > 0) p.setMediaSource(source, (start * 1000).toLong()) else p.setMediaSource(source)
             p.prepare()
-            p.playWhenReady = true
+            p.playWhenReady = canPlay
+            lastSeekable = null
             lastPaused = null
             reportPause()
             property("cache-start", 0.0)
@@ -398,7 +408,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     property("track-list", JSONArray())
                 }
                 "cycle" -> if (args.getOrNull(1) == "pause" && p != null) {
-                    p.playWhenReady = !p.playWhenReady
+                    p.playWhenReady = canPlay && !p.playWhenReady
                     reportPause()
                 }
                 "seek" -> if (p != null && p.isCurrentMediaItemSeekable) {
@@ -441,7 +451,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     applyVolume()
                 }
                 "pause" -> player?.let {
-                    it.playWhenReady = args.value != "yes"
+                    it.playWhenReady = canPlay && args.value != "yes"
                     reportPause()
                 }
                 "aid", "sid" -> pickTrack(args.name, args.value)
