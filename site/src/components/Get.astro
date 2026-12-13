@@ -1,0 +1,78 @@
+---
+import { REPO, type Copy } from '../copy';
+
+interface Props {
+  t: Copy;
+}
+
+const { t } = Astro.props;
+const g = t.get;
+const platforms: [keyof typeof g.rows, (keyof typeof g.labels)[]][] = [
+  ['windows', ['exe']],
+  ['macos', ['dmg']],
+  ['linux', ['appimage', 'deb', 'rpm', 'arch']],
+  ['android', ['armv7', 'aarch64']],
+];
+const latest = `${REPO}/releases/latest`;
+const base = `${latest}/download`;
+---
+
+<section class="section" id="get" data-i18n data-section>
+  <div class="wrap">
+    <div class="intro">
+      <h2>{g.title}</h2>
+      <p class="lede"><span data-release={g.release}></span>{g.lede}</p>
+    </div>
+    <table class="get">
+      <thead>
+        <tr>
+          <th scope="col">{g.platform}</th>
+          <th scope="col">{g.needs}</th>
+          <th scope="col">{g.files}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          platforms.map(([os, kinds]) => {
+            const [name, needs, note] = g.rows[os];
+            return (
+              <tr data-os={os}>
+                <th scope="row">{name}</th>
+                <td>
+                  <p>{needs}</p>
+                  <p class="note">{note}</p>
+                </td>
+                <td class="files">
+                  <a href={latest} data-latest>{g.latest}</a>
+                  {kinds.map((kind) => (
+                    <a data-asset={kind} hidden>
+                      <span>{g.labels[kind]}</span>
+                      <span class="size"></span>
+                    </a>
+                  ))}
+                </td>
+              </tr>
+            );
+          })
+        }
+      </tbody>
+    </table>
+    <div class="thirds get-notes">
+      <p>{g.updates}</p>
+      <p>
+        {g.verify}{' '}<a href={`${base}/SHA256SUMS`}>SHA256SUMS</a>, <a href={`${base}/SHA256SUMS.asc`}>SHA256SUMS.asc</a>, <a
+          href={`${base}/nightglass-release-key.asc`}>nightglass-release-key.asc</a
+        >.
+      </p>
+      <p>
+        {g.fingerprint}
+        <span class="fingerprint">2EFE 9661 4E8C CABB BDD9 390F BB8B BD54 3600 48DB</span>
+      </p>
+    </div>
+    <p class="links">
+      <a href={REPO}>{g.source}</a>
+      <a href={`${REPO}/blob/master/CHANGELOG.md`}>{g.changelog}</a>
+      <a href={`${REPO}/releases`}>{g.allReleases}</a>
+    </p>
+  </div>
+</section>

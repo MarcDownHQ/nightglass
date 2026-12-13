@@ -18,6 +18,10 @@ Lecteur IPTV pour Windows, macOS, Linux, les téléphones Android et Android TV.
 
 Voir [DESIGN.md](DESIGN.md) : le style « nuit ».
 
+## Site
+
+La page produit, [nightglass.marcdown.dev](https://nightglass.marcdown.dev), est dans [site/](site/README.md).
+
 ## Sources de test
 
 - M3U : playlists publiques de [iptv-org/iptv](https://github.com/iptv-org/iptv), par exemple `https://iptv-org.github.io/iptv/countries/fr.m3u` (France).

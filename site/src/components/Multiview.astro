@@ -1,0 +1,47 @@
+---
+import type { Copy } from '../copy';
+import { channel } from '../tv/schedule';
+import Icon from './Icon.astro';
+
+interface Props {
+  t: Copy;
+}
+
+const { t } = Astro.props;
+const m = t.multiview;
+const tiles = [4, 5, 3, 1].map(channel);
+---
+
+<section class="section" id="multiview" data-section>
+  <div class="wrap">
+    <div class="intro" data-i18n>
+      <h2>{m.title}</h2>
+      <p class="lede">{m.lede}</p>
+    </div>
+    <div class="mv needs-js" id="mv" data-layout="four">
+      <div class="seg" data-i18n="aria-label" role="group" aria-label={m.layout}>
+        <button class="ghost" data-i18n data-set="two" aria-pressed="false">{m.two}</button>
+        <button class="ghost" data-i18n data-set="four" aria-pressed="true">{m.four}</button>
+        <button class="ghost" data-i18n data-set="main" aria-pressed="false">{m.main}</button>
+      </div>
+      <div class="mv-grid">
+        {
+          tiles.map((ch, i) => (
+            <button class="mv-tile" data-i18n="aria-label" data-channel={ch.n} aria-pressed={i === 0 ? 'true' : 'false'} aria-label={t.ui.listen.replace('{name}', ch.name)}>
+              <canvas aria-hidden="true" />
+              <span class="mv-label">
+                <b>{ch.n}</b>
+                {ch.name}
+              </span>
+              <span class="mv-sound" data-i18n>
+                <Icon name="sound" size={18} />
+                {t.ui.sound}
+              </span>
+            </button>
+          ))
+        }
+      </div>
+    </div>
+    <p class="after" data-i18n>{m.mini}</p>
+  </div>
+</section>

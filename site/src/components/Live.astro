@@ -1,0 +1,59 @@
+---
+import type { Copy } from '../copy';
+import { CHANNELS } from '../tv/schedule';
+import Icon from './Icon.astro';
+
+interface Props {
+  t: Copy;
+}
+
+const { t } = Astro.props;
+---
+
+<section class="live" id="live" data-section>
+  <div class="live-hole" id="hole">
+    <div class="osd" id="osd" aria-hidden="true"><b></b><span></span></div>
+  </div>
+  <div class="hud needs-js" id="hud">
+    <div class="hud-now">
+      <button class="iconbtn" data-act="toggle" data-i18n="data-play data-pause" data-pause={t.ui.pause} data-play={t.ui.play} aria-label={t.ui.pause}>
+        <span class="when-playing"><Icon name="pause" /></span>
+        <span class="when-paused"><Icon name="play" /></span>
+      </button>
+      <span class="hud-channel"><b data-n>1</b><span data-name>Lune</span></span>
+      <span class="hud-title" data-title></span>
+      <span class="hud-time" data-time></span>
+      <span class="progress" aria-hidden="true"><i data-progress></i></span>
+      <span class="hud-next"><span data-i18n>{t.ui.next}</span> <span data-next></span></span>
+      <span class="badge" data-state></span>
+      <button class="ghost" data-act="live" data-i18n hidden>{t.ui.goLive}</button>
+      <button class="iconbtn rec" data-act="record" data-i18n="data-on data-off" data-on={t.ui.stopRecording} data-off={t.ui.record} aria-label={t.ui.record} aria-pressed="false">
+        <Icon name="record" />
+      </button>
+      <span class="rec-time" data-rec hidden></span>
+    </div>
+    <div class="hud-channels">
+      <div class="strip" data-i18n="aria-label" role="group" aria-label={t.hero.channels}>
+        {
+          CHANNELS.map((ch) => (
+            <button data-tune={ch.n} aria-pressed={ch.n === 1 ? 'true' : 'false'}>
+              <b>{ch.n}</b>
+              {ch.name}
+            </button>
+          ))
+        }
+      </div>
+      <p class="hud-hint" data-i18n>{t.hero.hint} <span class="keyboard-only">{t.hero.keys}</span></p>
+    </div>
+  </div>
+  <div class="live-copy" data-i18n>
+    <h1>{t.hero.title}</h1>
+    <div>
+      <p class="lede">{t.hero.lede}</p>
+      <p class="actions">
+        <a class="button" href="#get" data-download={t.hero.downloadFor}>{t.hero.download}</a>
+        <span><span data-version></span>{t.hero.meta}</span>
+      </p>
+    </div>
+  </div>
+</section>

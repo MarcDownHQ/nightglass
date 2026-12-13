@@ -1,0 +1,17 @@
+---
+import type { Copy } from '../copy';
+
+interface Props {
+  t: Copy;
+}
+
+const { t } = Astro.props;
+---
+
+<footer class="foot" data-i18n>
+  <div class="wrap">
+    <p>{t.foot.none}</p>
+    <p>{t.foot.licence}</p>
+    <p><a data-language href={t.other.path} lang={t.other.short.toLowerCase()}>{t.other.label}</a></p>
+  </div>
+</footer>
