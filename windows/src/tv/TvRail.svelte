@@ -4,6 +4,8 @@
   import { t } from '../lib/i18n.svelte';
   import { nav, type Section } from '../lib/nav.svelte';
   import { player } from '../lib/player.svelte';
+  import { store } from '../lib/store.svelte';
+  import { sync } from '../lib/sync.svelte';
   import { displayName } from '../lib/theme';
   import { tv } from './state.svelte';
 
@@ -50,6 +52,18 @@
       </button>
     {/each}
     <div class="spacer"></div>
+    {#if !sync.status}
+      <button class="item" onclick={() => (sync.joinOpen = true)}>
+        <span class="icon">&#xE72C;</span><span class="label">{t('Join a sync')}</span>
+      </button>
+    {/if}
+    {#if store.sources.length}
+      <button class="item switch" aria-haspopup="menu" onclick={(e) => tv.sourceMenu(e)}>
+        <span class="badge mono" aria-hidden="true">{store.visibleSources.length === 1 ? [...store.sourceLabel].slice(0, 3).join('') : t('All')}</span>
+        <span class="label"><small>{t('Switch source')}</small><b>{store.sourceLabel}</b></span>
+        <span class="icon arrow">&#xE70D;</span>
+      </button>
+    {/if}
     <button class="item" aria-current={!panels.settings && nav.section === 'sources' ? 'page' : undefined} onclick={() => pick('sources')}>
       <span class="icon">&#xE8F1;</span><span class="label">{t('Sources')}</span>
     </button>
@@ -82,13 +96,15 @@
     flex-direction: column;
     gap: 4px;
     padding: var(--safe-y) 12px var(--safe-y) 20px;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
     transition:
       width 160ms cubic-bezier(0.2, 0.8, 0.3, 1),
       background-color 160ms;
   }
   .rail:focus-within .panel {
-    width: 230px;
+    width: 242px;
     background: var(--surface);
     box-shadow: 24px 0 60px rgb(0 0 0 / 0.6);
   }
@@ -97,7 +113,7 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    height: 44px;
+    height: clamp(36px, calc((100vh - 2 * var(--safe-y) - 50px) / 11), 44px);
     padding: 0 12px;
     border-radius: var(--r-m);
     color: var(--muted);
@@ -149,8 +165,40 @@
   .item:focus small {
     color: #c22a20;
   }
+  .switch {
+    padding: 0 6px;
+    gap: 8px;
+  }
+  .badge {
+    flex: none;
+    width: 32px;
+    padding: 3px 0;
+    border-radius: 6px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--accent);
+    background: var(--accent-wash);
+    overflow: hidden;
+  }
+  .switch:focus .badge { color: #2a45b0; }
+  .switch .label { flex: 1; }
+  .switch .label small { color: inherit; }
+  .switch b {
+    color: var(--text);
+    font-size: 15px;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .switch:focus b { color: inherit; }
+  .switch .arrow {
+    display: none;
+    font-size: 13px;
+  }
+  .rail:focus-within .arrow { display: block; }
   .gap {
-    height: 14px;
+    height: 10px;
   }
   .spacer {
     flex: 1;

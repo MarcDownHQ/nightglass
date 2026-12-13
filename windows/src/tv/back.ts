@@ -24,7 +24,7 @@ export function closes(node: HTMLElement, close: Closer) {
 export function goBack(): boolean {
   const top = layer();
   // A dialog shared with the other interfaces closes on Escape.
-  if (top !== document.body && !top.closest('[data-tv-back]')) {
+  if (foreignOnTop(top)) {
     top.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     return true;
   }
@@ -32,8 +32,8 @@ export function goBack(): boolean {
   return false;
 }
 
-/** A dialog of its own handles the keyboard's Escape itself. */
-export function foreignOnTop(): boolean {
-  const top = layer();
-  return top !== document.body && !top.closest('[data-tv-back]');
+// Shared dialogs handle Escape even when nested inside the TV shell. Player menus
+// delegate Back to the player, so they carry its marker without another closer.
+export function foreignOnTop(top = layer()): boolean {
+  return top !== document.body && !top.hasAttribute('data-tv-back');
 }

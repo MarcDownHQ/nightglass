@@ -101,7 +101,7 @@ pub struct Playback {
     pub tracks: Vec<Track>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chapters: Vec<Chapter>,
-    /// Set when the stream is encrypted: it is then relayed, decrypted on its way to the player.
+    /// For encrypted streams. Android uses MediaDrm and desktop players use the protected relay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drm: Option<Drm>,
 }

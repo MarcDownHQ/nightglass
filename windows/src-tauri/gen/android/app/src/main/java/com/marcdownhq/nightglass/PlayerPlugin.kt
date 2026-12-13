@@ -7,8 +7,10 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.media.MediaDrm
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -24,6 +26,7 @@ import android.widget.FrameLayout
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -58,6 +61,8 @@ class PlayArgs {
     lateinit var url: String
     var headers: Map<String, String>? = null
     var options: String? = null
+    var licenseUrl: String? = null
+    var manifest: String? = null
 }
 
 @InvokeArg
@@ -147,6 +152,14 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun load(webView: WebView) {
         this.webView = webView
+        // Android WebView does not reliably forward the remote's dedicated CC key.
+        webView.setOnKeyListener { _, key, event ->
+            if (key != KeyEvent.KEYCODE_CAPTIONS || view?.isShown != true) return@setOnKeyListener false
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                webView.evaluateJavascript("window.dispatchEvent(new KeyboardEvent('keydown', {key:'ClosedCaptionToggle'}))", null)
+            }
+            true
+        }
         // The remote's Back is the page's Escape (close the player, leave a menu, go back from a page). With nothing
         // left to close, on the menu or the Home screen, it leaves the app for the launcher, the video paused.
         (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(
@@ -186,11 +199,13 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Out of sight (Home, another app, the screen off), nothing keeps playing: there is no notification to stop it from. */
     override fun onStop(activity: AppCompatActivity) {
+        view?.keepScreenOn = false
         player?.playWhenReady = false
     }
 
     override fun onDestroy(activity: AppCompatActivity) {
         main.removeCallbacks(ticker)
+        view?.keepScreenOn = false
         player?.release()
         player = null
     }
@@ -225,6 +240,14 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private val listener = object : Player.Listener {
+        // Android honours this only while the video surface is visible. Keep it through
+        // rebuffering, and let the normal idle timeout apply on pause, error or end.
+        override fun onEvents(player: Player, events: Player.Events) {
+            val active = player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING
+            view?.keepScreenOn = canPlay && active && player.playWhenReady &&
+                player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+        }
+
         override fun onPlaybackStateChanged(state: Int) {
             val p = player ?: return
             when (state) {
@@ -370,8 +393,21 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             val extractors = DefaultExtractorsFactory().setTsExtractorFlags(
                 DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
             )
+            val item = MediaItem.Builder().setUri(args.url)
+            args.licenseUrl?.let { license ->
+                check(MediaDrm.isCryptoSchemeSupported(C.WIDEVINE_UUID)) { "ERROR_CODE_DRM_SCHEME_UNSUPPORTED" }
+                // Provider URLs can be extensionless. Send the challenge through the plugin
+                // even when a manifest advertises its own license URL.
+                item.setMimeType(if (args.manifest == "dash") MimeTypes.APPLICATION_MPD else MimeTypes.APPLICATION_M3U8)
+                item.setDrmConfiguration(
+                    MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
+                        .setLicenseUri(license)
+                        .setForceDefaultLicenseUri(true)
+                        .build(),
+                )
+            }
             val source = DefaultMediaSourceFactory(activity, extractors).setDataSourceFactory(http)
-                .createMediaSource(MediaItem.fromUri(args.url))
+                .createMediaSource(item.build())
 
             // Per-file options, written as mpv's: `start=93,aid=auto,sid=no`.
             val options = (args.options ?: "").split(',').filter { it.contains('=') }.associate {
@@ -480,6 +516,44 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         editParameters {
             it.setOverrideForType(TrackSelectionOverride(pick.group.mediaTrackGroup, pick.index))
             if (type == "sub") it.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+        }
+    }
+
+    /** Some Android TV builds ship a placeholder which only displays a "no app" toast. */
+    @Command
+    fun pluginInbox(invoke: Invoke) {
+        try {
+            val pick = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT)
+                .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*")
+            val available = activity.packageManager.queryIntentActivities(pick, PackageManager.MATCH_DEFAULT_ONLY)
+                .any { it.activityInfo.packageName != "com.google.android.tv.frameworkpackagestubs" }
+            val result = JSObject().put("picker", available)
+            val dir = activity.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+            if (dir != null) {
+                val files = dir.listFiles()?.filter { it.isFile && it.extension == "wasm" }?.map { it.name }?.sorted()
+                result.put("dir", dir.absolutePath)
+                result.put("files", JSONArray(files.orEmpty()))
+            }
+            invoke.resolve(result)
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "Cannot read the plugin folder")
+        }
+    }
+
+    /** Document providers often return an opaque ID, even for files in Downloads. */
+    @Command
+    fun documentName(invoke: Invoke) {
+        try {
+            val uri = android.net.Uri.parse(invoke.parseArgs(UrlArgs::class.java).url)
+            require(uri.scheme == "content")
+            val column = android.provider.OpenableColumns.DISPLAY_NAME
+            val name = activity.contentResolver.query(uri, arrayOf(column), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+            if (name.isNullOrBlank()) invoke.reject("Missing document name")
+            else invoke.resolve(JSObject().put("name", name))
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "Cannot read this document")
         }
     }
 

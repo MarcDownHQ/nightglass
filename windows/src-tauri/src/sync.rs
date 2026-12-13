@@ -263,6 +263,11 @@ impl Player for AppPlayer {
     }
 }
 
+#[tauri::command]
+pub fn sync_words() -> [Vec<String>; 2] {
+    nightglass_sync::session::code_words()
+}
+
 /// Starts hosting what `shows`: a new code, and the followers that join it. `share`: the views the relay keeps are
 /// passed on to the followers that cannot open them.
 #[tauri::command]

@@ -6,6 +6,8 @@ import type { Prompt } from './models';
  * a cause and something to try. Unknown messages pass through unchanged.
  */
 const RULES: [RegExp, string][] = [
+  [/ERROR_CODE_DRM_SCHEME_UNSUPPORTED/i, 'This device doesn’t support Widevine playback.'],
+  [/ERROR_CODE_DRM_/i, 'Protected playback failed. Check your connection and your access to this programme.'],
   [/^missing or invalid setting/i, 'A setting of this source is missing or invalid: add it again.'],
   [/^no provider .* is installed/i, 'This source comes from a plugin that isn’t installed any more.'],
   [/^the plugin failed/i, 'The plugin of this source failed: try again, or update the plugin.'],

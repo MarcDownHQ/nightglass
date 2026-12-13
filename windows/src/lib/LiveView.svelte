@@ -5,6 +5,7 @@
   import { friendly } from './errors';
   import { library } from './library.svelte';
   import LiveDetails from './LiveDetails.svelte';
+  import type { LiveItem } from './models';
   import { multiview } from './tilesState.svelte';
   import type { LiveTabs } from './liveTabs.svelte';
   import { dial, nav, typing } from './nav.svelte';
@@ -40,7 +41,7 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.defaultPrevented || player.expanded || nav.searching || typing(e) || e.ctrlKey || e.metaKey) return;
+    if (dial.choice || e.defaultPrevented || player.expanded || nav.searching || typing(e) || e.ctrlKey || e.metaKey) return;
     const playing = live.filtered.find((row) => live.isPlaying(row));
     const listId = live.listId;
     if (e.altKey) {
@@ -64,11 +65,13 @@
       const rows = live.list;
       const inList = !!listId;
       dial.type(e.key, (n) => {
-        const item = inList ? rows[n - 1] : store.byNumber(n);
-        if (!item) return;
-        if (!inList) live.tab = 'all';
-        live.query = '';
-        void store.tune(live.byId.get(item.id) ?? item);
+        const play = (item: LiveItem) => {
+          if (!inList) live.tab = 'all';
+          live.query = '';
+          void store.tune(item);
+        };
+        if (!inList) store.dialChannel(n, play);
+        else if (rows[n - 1]) play(rows[n - 1]);
       });
     } else return;
     e.preventDefault();

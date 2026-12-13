@@ -9,6 +9,8 @@ const prefs = (extra: Partial<SubtitlePrefs> = {}): SubtitlePrefs => ({ lang: nu
 describe('closed captions', () => {
   it('are the CEA-608 subtitle tracks', () => {
     expect(isCaption(cc(1))).toBe(true);
+    expect(isCaption(sub(1, { codec: 'cea-608' }))).toBe(true);
+    expect(isCaption(sub(1, { codec: 'cea-708' }))).toBe(true);
     expect(isCaption(sub(1, { codec: 'subrip' }))).toBe(false);
     expect(isCaption({ id: 1, type: 'video', selected: false, codec: 'eia_608' })).toBe(false);
   });

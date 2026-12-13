@@ -69,7 +69,7 @@
 
   function onkeydown(e: KeyboardEvent) {
     poke();
-    if (nav.searching || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (dial.choice || e.defaultPrevented || nav.searching || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === 'Escape' || e.key.toLowerCase() === 'f') void reduce();
     else if (e.key === ' ') player.togglePause();
     else if (e.key === 'ArrowLeft') player.seek(-10);
@@ -84,10 +84,7 @@
     else if (e.key.toLowerCase() === 'p') void player.togglePip();
     else if (e.key.toLowerCase() === 'l' && player.behind) player.goLive();
     else if (/^[0-9]$/.test(e.key)) {
-      dial.type(e.key, (n) => {
-        const found = store.byNumber(n);
-        if (found) void store.tune(found);
-      });
+      dial.type(e.key, (n) => store.dialChannel(n, (item) => void store.tune(item)));
     } else return;
     e.preventDefault();
   }

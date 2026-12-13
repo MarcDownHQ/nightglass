@@ -12,7 +12,7 @@ export interface SubtitlePrefs {
 
 /** Closed captions carried in the video (CEA-608), which mpv lists as a subtitle track once it meets them. */
 export function isCaption(track: Track): boolean {
-  return track.type === 'sub' && track.codec === 'eia_608';
+  return track.type === 'sub' && (track.codec === 'eia_608' || track.codec === 'cea-608' || track.codec === 'cea-708');
 }
 
 /** The `sid` a file opens with. */

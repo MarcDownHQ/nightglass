@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { device } from './device.svelte';
   import { t } from './i18n.svelte';
   import Modal from './Modal.svelte';
   import { playPrompt } from './playPrompt.svelte';
@@ -6,7 +7,7 @@
 </script>
 
 {#if playPrompt.prompt}
-  <Modal title={playPrompt.title} close={() => playPrompt.cancel()} width={520}>
+  <Modal title={playPrompt.title} close={() => playPrompt.cancel()} width={device.form === 'tv' && playPrompt.prompt.url ? 580 : 520}>
     <div class="play-prompt">
       <SignInPrompt prompt={playPrompt.prompt} busy={playPrompt.busy} retry={() => void playPrompt.retry()} />
       <small>{t('It plays as soon as the provider lets it.')}</small>

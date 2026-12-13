@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { ANDROID } from './i18n.svelte';
 
 /** How far the download of Google's Widevine module has got (`widevine-progress`). */
 export type Progress = { stage: 'checking' } | { stage: 'downloading'; received: number; total: number } | { stage: 'verifying' };
@@ -20,10 +21,11 @@ class Widevine {
   private then: (() => void) | null = null;
 
   get enabled(): boolean {
-    return this.version !== null;
+    return ANDROID || this.version !== null;
   }
 
   async load() {
+    if (ANDROID) return;
     try {
       this.version = await invoke<string | null>('widevine_status');
     } catch (e) {

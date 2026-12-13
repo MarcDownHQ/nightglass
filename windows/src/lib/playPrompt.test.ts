@@ -73,6 +73,18 @@ describe('a plugin waiting for the user at play time', () => {
     expect(asked('stream_url')).toBe(3);
   });
 
+  it('keeps native DRM on the playback returned after signing in and drops it on clear channels', async () => {
+    const drm = { manifest: 'dash', license: 'http://127.0.0.1:9/random/license' };
+    invoke.mockRejectedValueOnce(waiting);
+    await store.tune(channel('M6'));
+    invoke.mockResolvedValueOnce({ ...answer, drm });
+    await playPrompt.retry();
+    expect(vi.mocked(player.play).mock.calls[0][0].drm).toEqual(drm);
+    invoke.mockResolvedValueOnce(answer);
+    await store.tune(channel('France 3'));
+    expect(vi.mocked(player.play).mock.calls[1][0].drm).toBeUndefined();
+  });
+
   it('stops when the user cancels, even with an answer on its way', async () => {
     invoke.mockRejectedValueOnce(waiting);
     await store.tune(channel('M6'));

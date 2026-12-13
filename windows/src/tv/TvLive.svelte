@@ -22,6 +22,16 @@
   if (library.favoriteLists[0]?.items.length) live.tab = `list:${library.favoriteLists[0].id}`;
   $effect(() => live.settle());
 
+  // A new source may have no favourites or channels in the previous category.
+  let previousSource = untrack(() => store.activeSource);
+  $effect(() => {
+    if (previousSource === store.activeSource) return;
+    previousSource = store.activeSource;
+    focused = null;
+    live.tab = 'all';
+    void tick().then(() => list?.reveal(0));
+  });
+
   let root: HTMLElement;
   let wasExpanded = false;
   $effect(() => {
@@ -61,6 +71,10 @@
 <section class="screen" bind:this={root}>
   <div class="tabs" data-focus-group>
     <h1 class="tv-screen-title display">{t('Live')}</h1>
+    <button class="tv-row source" aria-haspopup="menu" onclick={(e) => tv.sourceMenu(e)}>
+      <span class="name"><small>{t('Switch source')}</small>{store.sourceLabel}</span>
+      <span class="icon">&#xE70D;</span>
+    </button>
     <div class="scroll">
       {#snippet tab(entry: SideEntry)}
         <button class="tv-row tab" aria-current={live.tab === entry.id ? 'true' : undefined} onfocus={() => open(entry)} onclick={() => open(entry)}>
@@ -97,7 +111,7 @@
       <ChannelLogo channel={item.channel} size={38} />
       <span class="text">
         <b>{displayName(item.channel.name)}</b>
-        <small>{now?.title ?? ''}</small>
+        <small>{#if store.visibleSources.length > 1}{item.source.name}{now?.title ? ' · ' : ''}{/if}{now?.title ?? ''}</small>
       </span>
       {#if library.isFavorite(item.id)}<span class="icon star">&#xE735;</span>{/if}
     </button>
@@ -158,6 +172,20 @@
   .tabs h1 {
     padding: 2px 14px 0;
   }
+  .tabs .source {
+    flex: none;
+    height: 54px;
+    font-size: 16px;
+    font-weight: 600;
+    background: var(--raised);
+  }
+  .source small {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .source .icon { font-size: 14px; }
   .scroll {
     flex: 1;
     min-height: 0;

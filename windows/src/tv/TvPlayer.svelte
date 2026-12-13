@@ -125,7 +125,11 @@
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const top = layer();
     if (top !== root && !root.contains(top)) return;
-    if (e.key === 'ChannelUp' || e.key === 'PageUp') zap(1);
+    if (e.key === 'ClosedCaptionToggle') {
+      if (panel === 'subtitles') leave();
+      else if (subs.length) void open('subtitles');
+      else player.notify(t('No subtitles available'));
+    } else if (e.key === 'ChannelUp' || e.key === 'PageUp') zap(1);
     else if (e.key === 'ChannelDown' || e.key === 'PageDown') zap(-1);
     else if (e.key === 'MediaFastForward') seek(30);
     else if (e.key === 'MediaRewind') seek(-30);
@@ -203,6 +207,7 @@
             <p class="line">
               {#if item.channel.number !== null}<span class="mono">{item.channel.number}</span>{/if}
               <b>{displayName(item.channel.name)}</b>
+              {#if store.sources.length > 1}<span class="source">{item.source.name}</span>{/if}
               {#if quality}<span class="mono tag">{quality}</span>{/if}
               {#if player.behind}<span class="mono behind">−{clock(player.behind)}</span>{:else if live}<span class="on">{t('Live')}</span>{/if}
             </p>
@@ -292,7 +297,7 @@
   {/if}
 
   {#if panel === 'channels'}
-    <div class="panel left" role="menu" aria-label={t('Change channel')} data-focus-group data-focus-wall="up down left right">
+    <div class="panel left" role="menu" data-tv-back aria-label={t('Change channel')} data-focus-group data-focus-wall="up down left right">
       <h2 class="display">{zapTitle}</h2>
       <VirtualList bind:this={list} items={zapList} rowHeight={58} key={(c) => c.id} row={zapRow} />
     </div>
@@ -303,7 +308,7 @@
         : panel === 'subtitles'
           ? subtitles.map((s) => ({ ...s, act: () => player.selectTrack('sub', s.id) }))
           : feeds.map((v) => ({ id: v.id, name: `${v.channel.name} · ${v.source.name}`, selected: v.id === item?.id, act: () => store.chooseFeed(v, feeds) }))}
-    <div class="panel right" role="menu" data-focus-group data-focus-wall="up down left right">
+    <div class="panel right" role="menu" data-tv-back data-focus-group data-focus-wall="up down left right">
       <h2 class="display">{panel === 'audio' ? t('Audio') : panel === 'subtitles' ? t('Subtitles') : t('Feeds')}</h2>
       <div class="rows">
         {#each rows as row (row.id)}
@@ -399,6 +404,13 @@
     margin: 0;
     font-size: 15px;
     color: var(--soft);
+  }
+  .source {
+    max-width: 28%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--accent);
   }
   .tag {
     padding: 1px 6px;

@@ -14,7 +14,6 @@
   const ALL = '';
 
   const title = $derived(multiview.open ? t('Multi-view') : t(SECTIONS.find((s) => s.id === nav.section)?.title ?? ''));
-  const current = $derived(store.visibleSources.length === 1 ? store.visibleSources[0].name : t('All sources'));
   const choices = $derived([
     { id: ALL, name: t('All sources'), selected: store.visibleSources.length !== 1 },
     ...store.sources.map((s) => ({ id: s.id, name: s.name, selected: store.activeSource === s.id })),
@@ -54,7 +53,7 @@
   {#if store.sources.length > 1}
     <Menu label={t('Source')} items={choices} onpick={(id) => store.setActive(id || null)} title={t('Choose the source to show')}>
       {#snippet trigger()}
-        <span class="pill"><span class="dot"></span><span class="name">{current}</span><span class="icon chevron">&#xE70D;</span></span>
+        <span class="pill"><span class="dot"></span><span class="name">{store.sourceLabel}</span><span class="icon chevron">&#xE70D;</span></span>
       {/snippet}
     </Menu>
   {/if}
