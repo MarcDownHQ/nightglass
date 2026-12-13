@@ -1,15 +1,7 @@
 <script lang="ts">
   import { t } from './i18n.svelte';
   import { fold } from './lineup';
-
-  export interface SideEntry {
-    id: string;
-    label: string;
-    count: number;
-    /** Segoe Fluent glyph shown before the label. */
-    glyph?: string;
-    tint?: string;
-  }
+  import type { SideEntry } from './liveTabs.svelte';
 
   /** The Live screen's left column: lists, pinned categories, then every category, filterable. */
   let {

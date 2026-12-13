@@ -1,15 +1,16 @@
 <script lang="ts">
   import { ANDROID, t } from './i18n.svelte';
-  import CategorySidebar, { type SideEntry } from './CategorySidebar.svelte';
+  import CategorySidebar from './CategorySidebar.svelte';
   import ChannelLogo from './ChannelLogo.svelte';
   import { newList, openChannelMenu, openVariantMenu } from './channelMenu';
   import { organizer } from './dialogs.svelte';
   import { options } from './options.svelte';
   import { friendly } from './errors';
-  import { library, listLabel } from './library.svelte';
+  import { library } from './library.svelte';
   import LiveDetails from './LiveDetails.svelte';
   import { multiview } from './tilesState.svelte';
-  import { categoryKey, categoryLabel, type SortMode } from './lineup';
+  import { categoryLabel, type SortMode } from './lineup';
+  import { LiveTabs, type SideEntry } from './liveTabs.svelte';
   import { contextMenu, type MenuEntry } from './menuState.svelte';
   import type { LiveItem } from './models';
   import { dial, nav, typing } from './nav.svelte';
@@ -25,79 +26,28 @@
   import Volume from './Volume.svelte';
   import { locked } from './widevine.svelte';
 
-  /** The shown list: `list:<id>` a favourites list, `cat:<key>` a category, or all / recent / hidden. */
-  let tab = $state('all');
+  const live = new LiveTabs();
   /** TV remote: the column the arrows act in. Up and Down move inside it, Right goes deeper, Left goes back toward the menu. */
   let zone = $state<'categories' | 'channels'>('channels');
   let listView: { reveal: (index: number) => void } | undefined = $state();
   let dragged = $state<string | null>(null);
 
-  const playingId = $derived(player.current?.item?.id);
-  /** The row of the channel playing: the channel itself, or the merged row holding its feed. */
-  const isPlaying = (row: LiveItem) => row.id === playingId || !!row.variants?.some((v) => v.id === playingId);
+  const byId = $derived(live.byId);
+  const lists = $derived(live.lists);
+  const categories = $derived(live.categories);
+  const pinned = $derived(live.pinned);
+  const hiddenEntry = $derived(live.hiddenEntry);
+  const tabs = $derived(live.tabs);
+  const listId = $derived(live.listId);
+  const list = $derived(live.list);
+  const caption = $derived(live.caption);
+  const starList = $derived(live.starList);
+  const isPlaying = (row: LiveItem) => live.isPlaying(row);
+  const starred = (id: string) => live.starred(id);
+  const toggleStar = (id: string) => live.toggleStar(id);
+  const shiftTab = (delta: number) => live.shift(delta);
 
-  const byId = $derived.by(() => {
-    const map = new Map<string, LiveItem>();
-    for (const row of store.lineup) {
-      map.set(row.id, row);
-      for (const v of row.variants ?? []) map.set(v.id, row);
-    }
-    return map;
-  });
-
-  const hidden = $derived.by(() => {
-    if (store.channels === store.allChannels) return [];
-    const shown = new Set(store.channels);
-    // Hidden by the user, not locked: what the PIN guards never shows here.
-    return store.allChannels.filter((c) => !shown.has(c) && !library.isLocked(c.channel.group && categoryKey(c.channel.group)));
-  });
-  const recent = $derived([...new Set(library.recents.flatMap((id) => byId.get(id) ?? []))]);
-
-  /** A list's channels in its own order; a channel in it twice through two feeds shows once. */
-  function listRows(listId: string): LiveItem[] {
-    const items = library.favoriteLists.find((l) => l.id === listId)?.items ?? [];
-    return [...new Set(items.flatMap((id) => byId.get(id) ?? []))];
-  }
-
-  /** Channels per category key, for the counts in the sidebar. */
-  const perCategory = $derived.by(() => {
-    const map = new Map<string, number>();
-    for (const c of store.lineup) if (c.channel.group) map.set(categoryKey(c.channel.group), (map.get(categoryKey(c.channel.group)) ?? 0) + 1);
-    return map;
-  });
-
-  const lists = $derived.by((): SideEntry[] => [
-    ...library.favoriteLists.map((l) => ({ id: `list:${l.id}`, label: listLabel(l), count: listRows(l.id).length, glyph: '', tint: 'var(--fav)' })),
-    ...(recent.length ? [{ id: 'recent', label: t('Recent'), count: recent.length, glyph: '' }] : []),
-    { id: 'all', label: t('All channels'), count: store.lineup.length, glyph: '' },
-  ]);
-  const categories = $derived(store.categories.map((c): SideEntry => ({ id: `cat:${c.key}`, label: c.label, count: perCategory.get(c.key) ?? 0 })));
-  const pinned = $derived(categories.filter((c) => library.pinnedGroups.has(c.id.slice(4))).map((c) => ({ ...c, glyph: '' })));
-  const hiddenEntry = $derived<SideEntry | undefined>(hidden.length ? { id: 'hidden', label: t('Hidden'), count: hidden.length, glyph: '' } : undefined);
-  /** Every entry once, in sidebar order: what ← → step through. */
-  const tabs = $derived([...lists, ...categories, ...(hiddenEntry ? [hiddenEntry] : [])]);
-
-  const listId = $derived(tab.startsWith('list:') ? tab.slice(5) : undefined);
-
-  const list = $derived.by((): LiveItem[] => {
-    if (tab === 'all') return store.lineup;
-    if (tab === 'recent') return recent;
-    if (tab === 'hidden') return hidden;
-    if (listId) return listRows(listId);
-    const key = tab.slice(4);
-    return store.lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key);
-  });
-
-  const caption = $derived(tabs.find((x) => x.id === tab)?.label ?? '');
-
-  /** The list the star adds to: the one shown, else the first. */
-  const starList = $derived(listId ?? library.favoriteLists[0]?.id);
-  const starred = (id: string) => !!starList && !!library.favoriteLists.find((l) => l.id === starList)?.items.includes(id);
-  const toggleStar = (id: string) => starList && library.toggleFavorite(starList, id);
-
-  $effect(() => {
-    if (!tabs.some((x) => x.id === tab)) tab = 'all';
-  });
+  $effect(() => live.settle());
 
   // Keep the playing channel in view, whoever tuned it (keys, dial, search, zapping in fullscreen).
   $effect(() => {
@@ -111,7 +61,7 @@
     const row = id && (byId.get(id) ?? store.channels.find((c) => c.id === id));
     if (!row) return;
     nav.focusChannel = null;
-    tab = 'all';
+    live.tab = 'all';
     void store.tune(row);
   });
 
@@ -119,11 +69,6 @@
     if (!list.length) return;
     const i = list.findIndex(isPlaying);
     void store.tune(list[i < 0 ? 0 : (i + delta + list.length) % list.length]);
-  }
-
-  function shiftTab(delta: number) {
-    const i = tabs.findIndex((x) => x.id === tab);
-    tab = tabs[(i + delta + tabs.length) % tabs.length].id;
   }
 
   function sideMenu(e: MouseEvent, entry: SideEntry) {
@@ -144,7 +89,7 @@
 
   /** Cinema mode has no sidebar: the list's title picks the tab instead. */
   function tabMenu(e: MouseEvent) {
-    const entry = (x: SideEntry) => ({ label: x.label, checked: x.id === tab, action: () => (tab = x.id) });
+    const entry = (x: SideEntry) => ({ label: x.label, checked: x.id === live.tab, action: () => (live.tab = x.id) });
     contextMenu.open(e, [
       ...lists.map(entry),
       ...(categories.length ? [{ heading: t('Categories') }, ...categories.map(entry)] : []),
@@ -252,7 +197,7 @@
       dial.type(e.key, (n) => {
         const item = inList ? rows[n - 1] : store.byNumber(n);
         if (!item) return;
-        if (!inList) tab = 'all';
+        if (!inList) live.tab = 'all';
         void store.tune(byId.get(item.id) ?? item);
       });
     } else return;
@@ -274,7 +219,7 @@
 
 <div class="live" class:cinema={options.cinema} class:slim class:tv={ANDROID} class:zone-categories={ANDROID && zone === 'categories'} class:zone-channels={ANDROID && zone === 'channels'}>
   {#if !options.cinema}
-    <CategorySidebar {lists} {pinned} {categories} hidden={hiddenEntry} selected={tab} onpick={(id) => (tab = id)} onmenu={sideMenu} onnewlist={() => void newList()} />
+    <CategorySidebar {lists} {pinned} {categories} hidden={hiddenEntry} selected={live.tab} onpick={(id) => (live.tab = id)} onmenu={sideMenu} onnewlist={() => void newList()} />
   {/if}
 
   <section class="channels" aria-label={caption}>
@@ -295,7 +240,7 @@
         {/if}
       {/if}
     </header>
-    {#key tab}
+    {#key live.tab}
       <VirtualList items={list} rowHeight={68} key={(c) => c.id} row={channelRow} bind:this={listView} />
     {/key}
     {#if !list.length}

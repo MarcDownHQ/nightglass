@@ -14,7 +14,8 @@ export interface ContinueCard {
 <script lang="ts" generics="T extends { id: string }">
   import type { Snippet } from 'svelte';
   import { ANDROID, plural, t } from './i18n.svelte';
-  import CategorySidebar, { type SideEntry } from './CategorySidebar.svelte';
+  import CategorySidebar from './CategorySidebar.svelte';
+  import type { SideEntry } from './liveTabs.svelte';
   import { library } from './library.svelte';
   import { categoryKey } from './lineup';
   import { contextMenu } from './menuState.svelte';

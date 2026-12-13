@@ -1,0 +1,69 @@
+import { dateLocale, t } from './i18n.svelte';
+import { episodeLine, library } from './library.svelte';
+import type { LiveItem, MovieItem, Programme, SeriesItem } from './models';
+import { store } from './store.svelte';
+import { clock } from './theme';
+
+/** A film or an episode left unfinished, as a Home screen shows it. */
+export interface Continuing {
+  id: string;
+  title: string;
+  subtitle: string;
+  poster: string | null;
+  progress: number;
+  play: () => void;
+  /** The film, or the series of the episode. */
+  movie?: MovieItem;
+  series?: SeriesItem;
+}
+
+/** What a Home screen opens on: the last channel, what was left half-watched, the favourites, the recent ones, what is coming. */
+export class HomeFeed {
+  private byId = $derived(new Map(store.lineup.flatMap((row) => [row, ...(row.variants ?? [])].map((c) => [c.id, row] as const))));
+  private movies = $derived(new Map(store.movies.map((m) => [m.id, m])));
+  private shows = $derived(new Map(store.series.map((s) => [s.id, s])));
+
+  recent = $derived([...new Set(library.recents.flatMap((id) => this.byId.get(id) ?? []))]);
+  last = $derived<LiveItem | undefined>(this.recent[0]);
+  firstList = $derived(library.favoriteLists[0]);
+  favorites = $derived([...new Set((this.firstList?.items ?? []).flatMap((id) => this.byId.get(id) ?? []))]);
+
+  continuing = $derived(
+    library.continuing.slice(0, 12).flatMap(([id, p]): Continuing[] => {
+      const r = p.resume;
+      if (r.kind === 'movie') {
+        const m = this.movies.get(id);
+        return m
+          ? [{ id, title: m.movie.name, subtitle: t('{time} left', { time: clock(p.duration - p.position) }), poster: m.movie.poster, progress: p.position / p.duration, play: () => void store.playMovie(m), movie: m }]
+          : [];
+      }
+      const s = this.shows.get(r.series);
+      return s
+        ? [{ id, title: s.series.name, subtitle: episodeLine(r.episode), poster: s.series.poster, progress: p.position / p.duration, play: () => void store.playEpisode(s, r.episode), series: s }]
+        : [];
+    }),
+  );
+
+  /** Films and series kept in My list, films first. */
+  saved = $derived<(MovieItem | SeriesItem)[]>([...store.movies.filter((m) => library.myList.has(m.id)), ...store.series.filter((s) => library.myList.has(s.id))]);
+
+  /** Channels with a programme on, in the order of the lineup: looked for among its first ones only. */
+  onNow = $derived.by(() => {
+    const out: { item: LiveItem; now: Programme }[] = [];
+    for (const item of store.lineup.slice(0, 400)) {
+      const now = store.nowNext(item.channel).now;
+      if (now) out.push({ item, now });
+      if (out.length === 12) break;
+    }
+    return out;
+  });
+
+  upcoming = $derived(library.reminders.filter((r) => r.end > store.now).slice(0, 6));
+
+  greeting = $derived.by(() => {
+    const h = new Date(store.now * 1000).getHours();
+    return h >= 5 && h < 18 ? t('Hello') : t('Good evening');
+  });
+
+  today = $derived(new Date(store.now * 1000).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' }));
+}
