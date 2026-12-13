@@ -1,0 +1,44 @@
+---
+import '@fontsource-variable/radio-canada/standard.css';
+import '@fontsource-variable/radio-canada-big/index.css';
+import '../styles/global.css';
+import { copy, type Lang } from '../copy';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = copy[lang];
+const url = (path: string) => new URL(path, Astro.site).href;
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0a0c11" />
+    <title data-i18n>{t.meta.title}</title>
+    <meta name="description" data-i18n="content" content={t.meta.description} />
+    <link rel="canonical" data-i18n="href" href={url(t.path)} />
+    <link rel="alternate" hreflang="en" href={url('/')} />
+    <link rel="alternate" hreflang="fr" href={url('/fr/')} />
+    <link rel="alternate" hreflang="x-default" href={url('/')} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" data-i18n="content" content={t.meta.title} />
+    <meta property="og:description" data-i18n="content" content={t.meta.description} />
+    <meta property="og:url" data-i18n="content" content={url(t.path)} />
+    <meta property="og:image" content={url('/og.png')} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script is:inline>
+      document.documentElement.classList.add('js');
+    </script>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

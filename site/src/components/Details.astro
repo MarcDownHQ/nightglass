@@ -1,0 +1,51 @@
+---
+import type { Copy } from '../copy';
+
+interface Props {
+  t: Copy;
+}
+
+const { t } = Astro.props;
+const d = t.details;
+const groups = d.keys.groups as [string, string[][]][];
+---
+
+<section class="section" id="details" data-i18n data-section>
+  <div class="wrap">
+    <h2 class="intro">{d.title}</h2>
+    <ul class="facts">
+      {
+        d.items.map(([lead, rest]) => (
+          <li>
+            <b>{lead}</b> {rest}
+          </li>
+        ))
+      }
+    </ul>
+    <div class="intro keys-intro">
+      <h3>{d.keys.title}</h3>
+      <p>{d.keys.lede}</p>
+    </div>
+    <div class="keys">
+      {
+        groups.map(([name, keys]) => (
+          <div>
+            <h4>{name}</h4>
+            <dl>
+              {keys.map(([key, what, here]) => (
+                <div class={here ? 'here' : undefined}>
+                  <dt>
+                    {key.split(' ').map((token) => (
+                      <kbd>{token}</kbd>
+                    ))}
+                  </dt>
+                  <dd>{what}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>

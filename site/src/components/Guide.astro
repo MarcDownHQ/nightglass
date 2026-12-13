@@ -1,0 +1,50 @@
+---
+import type { Copy } from '../copy';
+import { CHANNELS } from '../tv/schedule';
+
+interface Props {
+  t: Copy;
+}
+
+const { t } = Astro.props;
+const g = t.guide;
+---
+
+<section class="section" id="guide" data-section>
+  <div class="wrap">
+    <div class="intro" data-i18n>
+      <h2>{g.title}</h2>
+      <p class="lede">{g.lede}</p>
+      <p class="needs-js">{g.hint}</p>
+    </div>
+    <div class="guide needs-js" id="epg">
+      <div class="guide-bar">
+        <button class="ghost" data-i18n data-shift="-1">{g.earlier}</button>
+        <button class="ghost" data-i18n data-shift="0">{g.now}</button>
+        <button class="ghost" data-i18n data-shift="1">{g.later}</button>
+        <span class="guide-day" data-day></span>
+      </div>
+      <div class="guide-grid" data-i18n="aria-label" role="group" aria-label={g.grid} data-arrows>
+        <div class="guide-times" data-times aria-hidden="true"></div>
+        {
+          CHANNELS.map((ch) => (
+            <div class="guide-row">
+              <div class="guide-channel">
+                <b>{ch.n}</b>
+                {ch.name}
+              </div>
+              <div class="guide-track" data-track={ch.n} />
+            </div>
+          ))
+        }
+        <div class="guide-nowline" data-nowline hidden><span></span></div>
+      </div>
+      <p class="guide-status" data-status aria-live="polite"></p>
+    </div>
+    <p class="after" data-i18n>{g.more}</p>
+  </div>
+  <div class="toast" id="toast" role="status" hidden>
+    <span data-text></span>
+    <button class="ghost" data-watch data-i18n>{t.ui.watch}</button>
+  </div>
+</section>

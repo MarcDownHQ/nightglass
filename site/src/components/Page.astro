@@ -1,0 +1,41 @@
+---
+import Base from '../layouts/Base.astro';
+import { copy, type Lang } from '../copy';
+import Rail from './Rail.astro';
+import Live from './Live.astro';
+import Sources from './Sources.astro';
+import Guide from './Guide.astro';
+import Multiview from './Multiview.astro';
+import Together from './Together.astro';
+import Details from './Details.astro';
+import Get from './Get.astro';
+import Foot from './Foot.astro';
+import Pip from './Pip.astro';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = copy[lang];
+---
+
+<Base lang={lang}>
+  <canvas class="backdrop" id="backdrop" aria-hidden="true"></canvas>
+  <Rail t={t} />
+  <main>
+    <Live t={t} />
+    <Sources t={t} />
+    <Guide t={t} />
+    <Multiview t={t} />
+    <Together t={t} />
+    <Details t={t} />
+    <Get t={t} />
+  </main>
+  <Foot t={t} />
+  <Pip t={t} />
+  <script type="application/json" id="ui" data-i18n set:html={JSON.stringify(t.ui)} />
+  <script>
+    import '../scripts/main';
+  </script>
+</Base>

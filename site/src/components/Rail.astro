@@ -1,0 +1,33 @@
+---
+import type { Copy } from '../copy';
+import Icon from './Icon.astro';
+
+interface Props {
+  t: Copy;
+}
+
+const { t } = Astro.props;
+const items = ['live', 'sources', 'guide', 'multiview', 'together', 'details', 'get'] as const;
+---
+
+<header class="rail">
+  <a class="rail-mark" href="#live" aria-label="Nightglass">
+    <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="var(--moon)"></path>
+    </svg>
+    <span>Nightglass</span>
+  </a>
+  <nav data-i18n="aria-label" aria-label={t.rail.label}>
+    {
+      items.map((id) => (
+        <a href={`#${id}`} data-rail={id}>
+          <Icon name={id} />
+          <span data-i18n>{t.rail[id]}</span>
+        </a>
+      ))
+    }
+  </nav>
+  <a class="rail-lang" data-language data-i18n="text href lang hreflang aria-label" href={t.other.path} lang={t.other.short.toLowerCase()} hreflang={t.other.short.toLowerCase()} aria-label={t.other.label}>
+    {t.other.short}
+  </a>
+</header>

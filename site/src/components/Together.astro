@@ -1,0 +1,56 @@
+---
+import type { Copy } from '../copy';
+
+interface Props {
+  t: Copy;
+}
+
+const { t } = Astro.props;
+const g = t.together;
+const [lede, ...rest] = g.body;
+---
+
+<section class="section" id="together" data-section>
+  <div class="wrap">
+    <div class="intro" data-i18n>
+      <h2>{g.title}</h2>
+      <p class="lede">{lede}</p>
+    </div>
+    <div class="tg needs-js" id="tg">
+      <div class="tg-code">
+        <span data-i18n>{g.code}</span>
+        <output data-code></output>
+        <button class="ghost" data-i18n data-act="code">{g.newCode}</button>
+      </div>
+      <div class="tg-side">
+        <div class="tg-head">
+          <h3 data-i18n>{g.host}</h3>
+          <span data-host-status></span>
+        </div>
+        <div class="tg-screen"><canvas data-host aria-hidden="true"></canvas></div>
+        <div class="tg-controls">
+          <button class="ghost" data-i18n="data-play data-pause" data-act="pause" data-pause={g.pause} data-play={g.play}>{g.pause}</button>
+          <button class="ghost" data-i18n data-act="zap">{g.zap}</button>
+        </div>
+      </div>
+      <div class="tg-side">
+        <div class="tg-head">
+          <h3 data-i18n>{g.guest}</h3>
+          <span data-guest-status aria-live="polite"></span>
+        </div>
+        <div class="tg-screen">
+          <canvas data-guest aria-hidden="true"></canvas>
+          <button class="button" data-i18n data-act="join">{g.join}</button>
+        </div>
+        <div class="tg-controls">
+          <button class="ghost" data-i18n data-act="half" disabled>{g.half}</button>
+          <button class="ghost" data-i18n data-act="five" disabled>{g.five}</button>
+          <button class="ghost" data-i18n data-act="leave" disabled>{g.leave}</button>
+        </div>
+      </div>
+    </div>
+    <div class="thirds" data-i18n>
+      {rest.map((p) => <p>{p}</p>)}
+    </div>
+  </div>
+</section>
