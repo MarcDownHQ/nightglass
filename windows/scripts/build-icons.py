@@ -29,6 +29,12 @@ ICONS = {
     0xE8FD: 'text_bullet_list_ltr', 0xE921: 'subtract', 0xE922: 'maximize', 0xE993: 'speaker_0', 0xE994: 'speaker_1',
     0xE995: 'speaker_2', 0xEA8F: 'alert', 0xEB51: 'heart', 0xEB52: 'heart:f', 0xED1A: 'eye_off',
     0xED3C: 'skip_back_10', 0xEDE1: 'arrow_export_ltr', 0xF0E2: 'grid',
+    # The phone and TV interfaces.
+    0xE712: 'more_horizontal', 0xE71A: 'stop:f', 0xE72A: 'arrow_right', 0xE72B: 'arrow_left', 0xE774: 'globe',
+    0xE7BA: 'warning', 0xE7F0: 'closed_caption', 0xE892: 'previous', 0xE8D6: 'headphones', 0xE946: 'info',
+    0xED3D: 'skip_forward_10', 0xE7F5: 'tv:f', 0xE810: 'home:f', 0xE8B3: 'movies_and_tv:f', 0xE788: 'calendar_ltr:f',
+    0xE789: 'video_clip_multiple:f', 0xE8EA: 'phone', 0xE7F8: 'desktop', 0xE8AB: 'arrow_swap', 0xE8F2: 'library:f',
+    0xEB9D: 'fast_forward:f', 0xEB9E: 'rewind:f',
 }
 
 

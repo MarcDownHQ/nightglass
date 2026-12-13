@@ -42,9 +42,15 @@
     padding-top: round(down, 50vh, 1px);
     background: rgb(10 12 17 / 0.6);
   }
+  /* Older Android WebViews ignore both round() declarations. */
+  @supports not (padding-top: round(down, 50vh, 1px)) {
+    .scrim {
+      place-items: center;
+    }
+  }
   .dialog {
     translate: 0 round(down, -50%, 1px);
-    width: 420px;
+    width: min(420px, calc(100vw - 32px));
     display: flex;
     flex-direction: column;
     gap: 16px;

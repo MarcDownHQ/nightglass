@@ -1,3 +1,4 @@
+import { dateLocale } from './i18n.svelte';
 import { splitCountry } from './lineup';
 import type { Programme } from './models';
 
@@ -42,7 +43,7 @@ export function initials(name: string): string {
 
 /** Hours and minutes of a Unix time, in the user's locale. */
 export function hm(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return new Date(seconds * 1000).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
 }
 
 export function progress(p: Programme, now: number): number {

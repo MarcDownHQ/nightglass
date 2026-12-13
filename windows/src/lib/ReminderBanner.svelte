@@ -80,6 +80,20 @@
     background: var(--ink);
     border: 1px solid rgb(245 196 81 / 0.5);
   }
+  :global(.form-phone) .banners {
+    top: calc(var(--inset-top) + 8px);
+    right: 12px;
+    left: 12px;
+  }
+  :global(.form-phone) .banner {
+    width: auto;
+    gap: 6px;
+    padding: 8px;
+  }
+  :global(.form-phone) .banner button {
+    min-width: 44px;
+    min-height: 44px;
+  }
   .bell {
     font-size: 18px;
     color: var(--acid);

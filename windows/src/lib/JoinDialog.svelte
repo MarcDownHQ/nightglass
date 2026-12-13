@@ -16,7 +16,7 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Enter') return;
+    if (e.key !== 'Enter' || (e.currentTarget as HTMLInputElement).readOnly) return;
     e.preventDefault();
     join();
   }
@@ -48,6 +48,7 @@
     font-size: 14px;
   }
   input {
+    min-width: 0;
     padding: 10px 12px;
     border-radius: 8px;
     border: 1px solid rgb(233 236 242 / 0.2);

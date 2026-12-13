@@ -1,17 +1,16 @@
 <script lang="ts">
-  import { plural, t } from './i18n.svelte';
+  import { ANDROID, dateLocale, plural, t } from './i18n.svelte';
+  import { ask } from '@tauri-apps/plugin-dialog';
   import AddSource from './AddSource.svelte';
   import HudPanel from './HudPanel.svelte';
   import Plugins from './Plugins.svelte';
   import SignInPrompt from './SignInPrompt.svelte';
-  import type { Source } from './models';
+  import type { Account, Source } from './models';
   import { store } from './store.svelte';
   import Tag from './Tag.svelte';
   import { friendly } from './errors';
-  import type { Account } from './models';
   import { exportSettings, importSettings } from './settings';
   import { neon } from './theme';
-  import { ANDROID } from './i18n.svelte';
 
   /** "Expires 12 Dec 2026 · 1/2 connections": what the provider says about the subscription. */
   function accountLine(a: Account): string {
@@ -20,7 +19,7 @@
     if (a.trial) parts.push(t('Trial'));
     if (a.expires) {
       const days = Math.ceil((a.expires * 1000 - Date.now()) / 86_400_000);
-      const date = new Date(a.expires * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+      const date = new Date(a.expires * 1000).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
       parts.push(
         days < 0
           ? t('Expired on {date}', { date })
@@ -36,6 +35,11 @@
   function toggle(s: Source) {
     store.setActive(store.activeSource === s.id ? null : s.id);
   }
+
+  async function remove(s: Source) {
+    const title = t('Remove {name}?', { name: s.name });
+    if (await ask(t('Its channels, films and series leave the app. Favourites are kept.'), { title, kind: 'warning', okLabel: t('Remove'), cancelLabel: t('Cancel') })) store.remove(s);
+  }
 </script>
 
 <div class="sources">
@@ -47,18 +51,10 @@
       {#each store.sources as s (s.id)}
         {@const kind = store.provider(s)?.name ?? s.provider}
         {@const cat = store.catalogs[s.id]}
-        <div
-          class="row"
-          class:on={store.activeSource === s.id}
-          role="button"
-          tabindex="0"
-          title={t('Click to show only this source')}
-          onclick={() => toggle(s)}
-          onkeydown={(e) => e.key === 'Enter' && toggle(s)}
-        >
+        <div class="row" class:on={store.activeSource === s.id}>
           <span class="kind"><Tag text={kind} color={neon(kind)} /></span>
           <div class="text">
-            <b>{s.name}</b>
+            <button class="toggle" aria-pressed={store.activeSource === s.id} title={t('Click to show only this source')} onclick={() => toggle(s)}>{s.name}</button>
             {#if store.prompts[s.id]}
               <SignInPrompt prompt={store.prompts[s.id]} busy={store.loading.has(s.id)} retry={() => void store.refresh(s)} />
             {:else if store.loading.has(s.id)}
@@ -75,22 +71,8 @@
               {#if cat.account.message}<small class="message">{cat.account.message}</small>{/if}
             {/if}
           </div>
-          <button
-            class="icon"
-            title={t('Refresh')}
-            onclick={(e) => {
-              e.stopPropagation();
-              void store.refresh(s);
-            }}>&#xE72C;</button
-          >
-          <button
-            class="icon remove"
-            title={t('Remove')}
-            onclick={(e) => {
-              e.stopPropagation();
-              store.remove(s);
-            }}>&#xE74D;</button
-          >
+          <button class="icon" title={t('Refresh')} aria-label={t('Refresh')} onclick={() => void store.refresh(s)}>&#xE72C;</button>
+          <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} onclick={() => void remove(s)}>&#xE74D;</button>
         </div>
       {/each}
     </div>
@@ -210,9 +192,20 @@
     flex-direction: column;
     gap: 3px;
   }
-  .text b {
+  .toggle {
+    text-align: left;
+    overflow-wrap: anywhere;
+    border-radius: var(--r-s);
     font-size: 19px;
     font-weight: 600;
+  }
+  .toggle::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .text :global(.prompt) {
+    position: relative;
   }
   .text small {
     font-size: 14px;
@@ -234,7 +227,8 @@
   .text .account.warn {
     color: var(--acid);
   }
-  .row button {
+  .row > button {
+    position: relative;
     font-size: 14px;
     padding: 6px;
     color: var(--dim);

@@ -174,7 +174,7 @@
             <span>{player.current.subtitle}</span>
           {/if}
         </div>
-        <h1>{item ? (np.now?.title ?? displayName(item.channel.name)) : displayName(player.current?.title ?? '')}</h1>
+        <h1 class="display">{item ? (np.now?.title ?? displayName(item.channel.name)) : displayName(player.current?.title ?? '')}</h1>
         {#if !item && player.chapters[player.chapter]}
           <p class="chapter">{player.chapters[player.chapter].title}</p>
         {/if}

@@ -40,7 +40,7 @@
           {#if player.height > 0}<span>·</span><span class="mono">{player.height}p</span>{/if}
           <span>·</span><span class="source">{item.source.name}</span>
         </div>
-        <h2>{np.now?.title ?? displayName(item.channel.name)}</h2>
+        <h2 class="display">{np.now?.title ?? displayName(item.channel.name)}</h2>
         {#if np.now}
           <div class="when">
             <span class="mono">{hm(np.now.start)} – {hm(np.now.end)}</span>
@@ -260,7 +260,8 @@
   }
   .time {
     flex: none;
-    width: 48px;
+    min-width: 48px;
+    white-space: nowrap;
     font-size: 13px;
     color: var(--muted);
   }

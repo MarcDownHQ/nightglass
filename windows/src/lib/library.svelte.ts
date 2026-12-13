@@ -1,7 +1,7 @@
 import { SvelteSet } from 'svelte/reactivity';
 import type { SortMode } from './lineup';
 import type { Episode } from './models';
-import { t } from './i18n.svelte';
+import { dateLocale, t } from './i18n.svelte';
 import { prefs } from './prefs';
 import type { SubtitlePrefs } from './subtitles';
 
@@ -306,7 +306,7 @@ export function episodeKey(series: string, episode: Episode): string {
 /** "S2E5", "E5", or for a dated broadcast the day it aired. */
 export function episodeLabel(e: Episode): string {
   if (e.number != null) return e.season != null ? `S${e.season}E${e.number}` : `E${e.number}`;
-  return e.aired ? new Date(e.aired * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  return e.aired ? new Date(e.aired * 1000).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 }
 
 /** The episode's label and title, either left out when missing. */

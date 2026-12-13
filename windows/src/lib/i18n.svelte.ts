@@ -5,7 +5,7 @@ export type Language = 'auto' | 'en' | 'fr';
 
 /**
  * English is written in the code and is the key; French comes from `fr.ts`. The language follows
- * Windows (the webview's) unless the user picked one in Settings.
+ * the device unless the user picked one in Settings.
  */
 class I18n {
   choice = $state<Language>(prefs.json('language', 'auto'));
@@ -22,7 +22,7 @@ export const i18n = new I18n();
 
 /** macOS: ⌘ stands for Ctrl in shortcuts, and the window keeps its own buttons (traffic lights). */
 export const MAC = typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac OS');
-/** Android TV: the app is the whole screen, with no window of its own to move, resize or take fullscreen. */
+/** Android: the app is the whole screen, with no window of its own to move, resize or take fullscreen. */
 export const ANDROID = typeof navigator !== 'undefined' && navigator.userAgent.includes('Android');
 
 /** The shortcut modifier pressed: Ctrl, or ⌘ on macOS. */
@@ -41,4 +41,9 @@ export function t(text: string, vars?: Record<string, string | number>): string 
 /** "1 channel", "3 channels": English and French plural the same way above one. */
 export function plural(n: number, one: string, many: string): string {
   return t(n === 1 || (i18n.lang === 'fr' && n === 0) ? one : many, { n });
+}
+
+/** The locale of dates: the device's own while it speaks the interface's language, which keeps its conventions. */
+export function dateLocale(): string | [] {
+  return navigator.language.toLowerCase().startsWith(i18n.lang) ? [] : i18n.lang;
 }
