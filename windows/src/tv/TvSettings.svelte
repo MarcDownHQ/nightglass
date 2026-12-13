@@ -1,0 +1,132 @@
+<script lang="ts">
+  import { getVersion } from '@tauri-apps/api/app';
+  import { device, type FormChoice } from '../lib/device.svelte';
+  import { i18n, t, type Language } from '../lib/i18n.svelte';
+  import { library } from '../lib/library.svelte';
+  import type { SortMode } from '../lib/lineup';
+  import { options, type StartScreen } from '../lib/options.svelte';
+  import { sync } from '../lib/sync.svelte';
+  import { widevine } from '../lib/widevine.svelte';
+
+  /** Settings with a remote: each line shows its choice, OK moves to the next one. */
+  let version = $state('');
+  $effect(() => void getVersion().then((v) => (version = v)));
+
+  const FORMS: Record<FormChoice, string> = { auto: 'Automatic', desktop: 'Computer', phone: 'Phone', tv: 'Television' };
+  const STARTS: Record<StartScreen, string> = { home: 'Home', live: 'Live', last: 'Last channel' };
+  const RELOADS: Record<number, string> = { 6: 'every 6 hours', 12: 'every 12 hours', 24: 'every day', 0: 'only at launch' };
+  const LANGUAGES: Record<Language, string> = { auto: 'Same as the device', en: 'English', fr: 'Français' };
+  const SORTS: Record<SortMode, string> = { playlist: 'Playlist order', name: 'Name', number: 'Number', watched: 'Most watched' };
+
+  function after<T>(list: T[], value: T): T {
+    return list[(list.indexOf(value) + 1) % list.length];
+  }
+
+  function setLibrary<K extends 'sort' | 'mergeDuplicates'>(key: K, value: (typeof library)[K]) {
+    library[key] = value;
+    library.persist(key);
+  }
+
+  function protect() {
+    if (widevine.enabled) void widevine.remove();
+    else widevine.explain();
+  }
+</script>
+
+<section class="settings">
+  <h1 class="tv-screen-title display">{t('Settings')}</h1>
+  <div class="list" data-focus-group>
+    {#snippet line(label: string, hint: string, value: string, act: () => void, first = false)}
+      <button class="tv-row line" data-focus-default={first ? '' : undefined} onclick={act}>
+        <span class="text"><b>{label}</b><small>{hint}</small></span>
+        <span class="value">{value}</span>
+      </button>
+    {/snippet}
+
+    {#if device.forms.length > 1}
+      {@render line(
+        t('Interface'),
+        t('Automatic picks from the device: a television, a phone or a computer.'),
+        t(FORMS[device.choice]),
+        () => device.set(after<FormChoice>(['auto', ...device.forms], device.choice)),
+        true,
+      )}
+    {/if}
+    {@render line(t('At launch'), t('The screen the app opens on.'), t(STARTS[options.startScreen]), () =>
+      options.set('startScreen', after<StartScreen>(['home', 'live', 'last'], options.startScreen)),
+    )}
+    {#if !sync.status}
+      {@render line(t('Watch together'), t('Code given by the host'), t('Join'), () => (sync.joinOpen = true))}
+    {:else}
+      {@render line(t('Watch together'), sync.status.code ?? '', sync.hosting ? t('Stop') : t('Leave'), () => sync.stop())}
+    {/if}
+    {@render line(t('Language'), '', i18n.choice === 'auto' ? t(LANGUAGES.auto) : LANGUAGES[i18n.choice], () => i18n.set(after<Language>(['auto', 'en', 'fr'], i18n.choice)))}
+    {@render line(t('Reload catalogs and guides'), '', t(RELOADS[options.refreshHours] ?? RELOADS[12]), () => options.set('refreshHours', after([6, 12, 24, 0], options.refreshHours)))}
+    {@render line(t('Channel order'), '', t(SORTS[library.sort]), () => setLibrary('sort', after<SortMode>(['playlist', 'name', 'number', 'watched'], library.sort)))}
+    {@render line(t('Merge HD, SD and backup feeds'), t('One line per channel, its feeds behind it.'), library.mergeDuplicates ? t('Turned on') : t('Turned off'), () =>
+      setLibrary('mergeDuplicates', !library.mergeDuplicates),
+    )}
+    {@render line(
+      t('Protected content (Widevine)'),
+      widevine.version ? t('Google’s Widevine module {version} is installed', { version: widevine.version }) : t('Off: they are greyed out. Turning it on downloads a module from Google.'),
+      widevine.enabled ? t('Turned on') : t('Turned off'),
+      protect,
+    )}
+  </div>
+  <p class="tv-hint">Nightglass {version}</p>
+</section>
+
+<style>
+  .settings {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: var(--safe-y) var(--safe-x) 0 4px;
+    max-width: 700px;
+  }
+  h1 {
+    padding: 2px 14px 0;
+  }
+  .list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+    scroll-padding: 60px 0;
+  }
+  .line {
+    min-height: 58px;
+    padding: 8px 16px;
+    gap: 20px;
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .text b {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .text small {
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--muted);
+  }
+  .text small:empty {
+    display: none;
+  }
+  .value {
+    flex: none;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .tv-hint {
+    padding: 0 16px 16px;
+  }
+</style>

@@ -1,0 +1,256 @@
+/**
+ * The remote's arrows move the focus to the nearest control in their direction; OK presses it, held it asks for its
+ * menu. Screens only mark their structure:
+ * - `data-layer`: something over the screen (the player, a page, a panel). The topmost one holds the focus;
+ *   dialogs and menus (`role=dialog`, `role=menu`) are layers too.
+ * - `data-focus-group`: a row or a column. Coming back into it lands where the focus left it.
+ * - `data-focus-wall="up down"`: sides of a group the focus does not leave through.
+ * - `data-focus-default`: where the focus starts in a layer.
+ * - `data-focus-keys`: the control handles the arrows itself while they have somewhere to go (a slider, a grid).
+ */
+export type Direction = 'up' | 'down' | 'left' | 'right';
+
+const KEYS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+const LAYER = '[data-layer], [role=dialog], [role=menu]';
+/** OK held this long asks for the control's menu instead of pressing it. */
+const HOLD = 500;
+
+const remembered = new WeakMap<Element, HTMLElement>();
+
+function visible(el: HTMLElement): boolean {
+  if (!el.getClientRects().length) return false;
+  const style = getComputedStyle(el);
+  return style.visibility !== 'hidden' && style.pointerEvents !== 'none';
+}
+
+/** The topmost layer, or the page. */
+export function layer(): HTMLElement {
+  const layers = [...document.querySelectorAll<HTMLElement>(LAYER)].filter(visible);
+  // A keyboard opened from a shared dialog sits above it, regardless of component order.
+  return layers.find((el) => el.hasAttribute('data-tv-keyboard')) ?? layers.at(-1) ?? document.body;
+}
+
+function candidates(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => visible(el) && !el.closest('[inert]'));
+}
+
+function groupsOf(el: Element): Element[] {
+  const groups: Element[] = [];
+  for (let g = el.closest('[data-focus-group]'); g; g = g.parentElement?.closest('[data-focus-group]') ?? null) groups.push(g);
+  return groups;
+}
+
+/** Shows the control, keeping what its scroller pads (a row's title above it, the next card peeking in). */
+function reveal(el: HTMLElement, smooth: boolean) {
+  const center = el.closest('[data-focus-scroll=center]');
+  el.scrollIntoView({ block: center ? 'center' : 'nearest', inline: 'nearest', behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+}
+
+export function focusOn(el: HTMLElement | null | undefined, smooth = false): boolean {
+  if (!el) return false;
+  el.focus({ preventScroll: true });
+  reveal(el, smooth);
+  return document.activeElement === el;
+}
+
+/** Where a layer starts: its marked default (the innermost one), else the screen it is on in a menu, else its first control. */
+export function focusStart(root: HTMLElement = layer()): boolean {
+  const marked = [...root.querySelectorAll<HTMLElement>('[data-focus-default]')].filter(visible);
+  for (const m of marked) {
+    if (marked.some((other) => other !== m && m.contains(other))) continue;
+    const el = m.matches(FOCUSABLE) ? m : candidates(m)[0];
+    if (el) return focusOn(el);
+  }
+  const all = candidates(root);
+  return focusOn(all.find((el) => el.getAttribute('aria-current') === 'page') ?? all[0]);
+}
+
+/** Into a group: where the focus left it, else its default, else its first control. */
+export function focusInto(group: Element | null | undefined): boolean {
+  if (!(group instanceof HTMLElement)) return false;
+  const last = remembered.get(group);
+  if (last?.isConnected && visible(last)) return focusOn(last);
+  const preferred = group.querySelector<HTMLElement>('[data-focus-default], [aria-current=true], [aria-current=page], [aria-selected=true]');
+  if (preferred && visible(preferred)) return focusOn(preferred.matches(FOCUSABLE) ? preferred : candidates(preferred)[0]);
+  return focusOn(candidates(group)[0]);
+}
+
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** How far `b` is from `a` going `dir`, or null when it is not that way. Aligned controls come first. */
+export function distance(a: Box, b: Box, dir: Direction): number | null {
+  const horizontal = dir === 'left' || dir === 'right';
+  const [aStart, aEnd, bStart, bEnd] = horizontal ? [a.left, a.right, b.left, b.right] : [a.top, a.bottom, b.top, b.bottom];
+  const [aLow, aHigh, bLow, bHigh] = horizontal ? [a.top, a.bottom, b.top, b.bottom] : [a.left, a.right, b.left, b.right];
+  const forward = dir === 'right' || dir === 'down';
+  // Past the middle of where the focus is: a control that merely overlaps it is not "that way".
+  const aMid = (aStart + aEnd) / 2;
+  const bMid = (bStart + bEnd) / 2;
+  if (forward ? bMid <= aMid || bEnd <= aEnd : bMid >= aMid || bStart >= aStart) return null;
+  const along = Math.max(0, forward ? bStart - aEnd : aStart - bEnd);
+  const overlap = Math.min(aHigh, bHigh) - Math.max(aLow, bLow);
+  const across = overlap > 0 ? 0 : Math.max(aLow - bHigh, bLow - aHigh);
+  // Without overlap, the offset across counts more than the distance along: the eye goes straight first.
+  const offCentre = Math.abs((aLow + aHigh) / 2 - (bLow + bHigh) / 2);
+  return along + across * 3 + (overlap > 0 ? offCentre * 0.05 : offCentre * 0.3);
+}
+
+/** Moves the focus one step; false when nothing lies that way. */
+export function move(dir: Direction, smooth = false): boolean {
+  const root = layer();
+  const from = document.activeElement instanceof HTMLElement && root.contains(document.activeElement) ? document.activeElement : null;
+  if (!from || from === document.body) return focusStart(root);
+  const groups = groupsOf(from);
+  const wall = groups.find((g) => root.contains(g) && (g.getAttribute('data-focus-wall') ?? '').split(' ').includes(dir));
+  const pool = candidates(wall instanceof HTMLElement ? wall : root);
+  const a = from.getBoundingClientRect();
+  let best: HTMLElement | null = null;
+  let bestScore = Infinity;
+  for (const el of pool) {
+    if (el === from) continue;
+    const d = distance(a, el.getBoundingClientRect(), dir);
+    if (d === null) continue;
+    // Staying in the same row or column is cheaper than jumping out of it.
+    const shared = groups.length && groups[0].contains(el) ? 0 : 40;
+    if (d + shared < bestScore) {
+      bestScore = d + shared;
+      best = el;
+    }
+  }
+  if (!best) return false;
+  // Into another group: back where the focus left it.
+  const entered = groupsOf(best).filter((g) => !g.contains(from));
+  const outer = entered.at(-1);
+  if (outer && !outer.hasAttribute('data-focus-nearest')) {
+    const last = remembered.get(outer);
+    if (last?.isConnected && visible(last)) best = last;
+    else {
+      const current = outer.querySelector<HTMLElement>('[aria-current=true], [aria-current=page]');
+      if (current && visible(current) && current.matches(FOCUSABLE)) best = current;
+    }
+  }
+  return focusOn(best, smooth);
+}
+
+function typingIn(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
+  return el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'button'].includes(el.type));
+}
+
+/**
+ * Installs the remote on the page; returns the stop function. `ownKeyboard`: text fields are typed into with the
+ * app's keyboard (the `tv-edit` event). They are read-only while they hold the focus: an editable one keeps OK for
+ * the system's keyboard, which many boxes never show in a web page.
+ */
+export function startFocus(ownKeyboard = false): () => void {
+  let held: { el: HTMLElement; menu: boolean; timer: number } | null = null;
+
+  const onkeydown = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dir = KEYS[e.key];
+    if (dir) {
+      // A text field keeps Left and Right for its caret.
+      if (typingIn(active) && !active.readOnly && (dir === 'left' || dir === 'right') && active.value) return;
+      e.preventDefault();
+      move(dir, !e.repeat);
+      return;
+    }
+    if (e.key !== 'Enter' || !active || active === document.body || active instanceof HTMLSelectElement) return;
+    // OK on a text field asks for the keyboard on the screen.
+    if (typingIn(active)) {
+      if (!e.repeat && active.dispatchEvent(new CustomEvent('tv-edit', { bubbles: true, cancelable: true }))) return;
+      e.preventDefault();
+      return;
+    }
+    // The click waits for the key to come up: held, it is the control's menu instead.
+    e.preventDefault();
+    if (e.repeat) return;
+    clearTimeout(held?.timer);
+    // A press made by the app (a gamepad button) has no key coming up.
+    if (!e.isTrusted) {
+      held = null;
+      active.click();
+      return;
+    }
+    const press = { el: active, menu: false, timer: 0 };
+    press.timer = window.setTimeout(() => {
+      if (held !== press || document.activeElement !== active) return;
+      press.menu = true;
+      const r = active.getBoundingClientRect();
+      active.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+    }, HOLD);
+    held = press;
+  };
+
+  const onkeyup = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || !held) return;
+    const { el, menu, timer } = held;
+    clearTimeout(timer);
+    held = null;
+    if (!menu && el === document.activeElement) el.click();
+  };
+
+  const onfocusin = (e: FocusEvent) => {
+    if (!(e.target instanceof HTMLElement)) return;
+    for (const g of groupsOf(e.target)) remembered.set(g, e.target);
+    if (ownKeyboard && typingIn(e.target) && !e.target.readOnly) {
+      e.target.readOnly = true;
+      e.target.dataset.tvField = '';
+    }
+  };
+
+  const release = (e: FocusEvent) => {
+    const field = e.target instanceof Element && typingIn(e.target) ? e.target : null;
+    if (!field || !('tvField' in field.dataset)) return;
+    field.readOnly = false;
+    delete field.dataset.tvField;
+  };
+
+  // What held the focus went away (a list reloaded, a panel closed): the remote must not be left with nothing.
+  let check = 0;
+  const onfocusout = (e?: FocusEvent) => {
+    if (e) release(e);
+    cancelAnimationFrame(check);
+    check = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body || !layer().contains(active)) focusStart();
+    });
+  };
+
+  // Removed from the page, what held the focus loses it without a word.
+  const observer = new MutationObserver(() => {
+    if (document.activeElement === document.body) onfocusout();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+
+  addEventListener('keydown', onkeydown);
+  addEventListener('keyup', onkeyup);
+  addEventListener('focusin', onfocusin);
+  addEventListener('focusout', onfocusout);
+  return () => {
+    clearTimeout(held?.timer);
+    observer.disconnect();
+    removeEventListener('keydown', onkeydown);
+    removeEventListener('keyup', onkeyup);
+    removeEventListener('focusin', onfocusin);
+    removeEventListener('focusout', onfocusout);
+    cancelAnimationFrame(check);
+  };
+}
+
+/** Action: the focus starts here when the element appears, and goes back where it was when it leaves. */
+export function takesFocus(node: HTMLElement) {
+  const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  queueMicrotask(() => node.contains(document.activeElement) || focusStart(node) || undefined);
+  return {
+    destroy() {
+      if (back?.isConnected) queueMicrotask(() => focusOn(back));
+    },
+  };
+}
