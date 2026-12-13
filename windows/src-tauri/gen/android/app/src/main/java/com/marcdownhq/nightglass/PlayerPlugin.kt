@@ -1,12 +1,22 @@
 package com.marcdownhq.nightglass
 
 import android.app.Activity
+import android.app.UiModeManager
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -83,19 +93,17 @@ class PlaceArgs {
     var h: Int = 0
 }
 
+@InvokeArg
+class ImmersiveArgs {
+    var on: Boolean = false
+    var landscape: Boolean = false
+}
+
 /**
- * Run by the remote's Back: "leave" when there is nothing to close (no full-screen player, dialog, film or series page,
- * search) and the focus is on the menu or the Home screen is shown; otherwise the page gets Escape and "page" comes back.
+ * Run by Back (the remote's, the phone's gesture): the page closes what is open and answers "page", or "leave" when
+ * nothing is left to close (see `src/lib/device.svelte.ts`).
  */
-private const val BACK = """(() => {
-  const open = document.querySelector('div.screen, [role=dialog], .detail.tv');
-  const focus = document.activeElement;
-  const items = document.querySelectorAll('nav .item');
-  const home = items.length > 0 && items[0].getAttribute('aria-current') === 'page';
-  if (!open && ((focus && focus.closest('nav')) || home)) return 'leave';
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-  return 'page';
-})()"""
+private const val BACK = """(() => (window.__ngBack ? window.__ngBack() : 'leave'))()"""
 
 /**
  * The video player of the Android TV build. The page was written for mpv: it sends mpv commands and properties and listens
@@ -147,6 +155,12 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 }
             },
         )
+        // The page draws edge to edge: it is told where the system bars, the cutout and the keyboard are.
+        ViewCompat.setOnApplyWindowInsetsListener(activity.window.decorView) { v, insets ->
+            val i = insetsJson(insets)
+            webView.evaluateJavascript("window.__ngInsets && window.__ngInsets($i)", null)
+            ViewCompat.onApplyWindowInsets(v, insets)
+        }
         main.post {
             // Transparent page over a surface: where the page paints nothing, the video shows.
             webView.setBackgroundColor(Color.TRANSPARENT)
@@ -164,7 +178,12 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    override fun onDestroy() {
+    /** Out of sight (Home, another app, the screen off), nothing keeps playing: there is no notification to stop it from. */
+    override fun onStop(activity: AppCompatActivity) {
+        player?.playWhenReady = false
+    }
+
+    override fun onDestroy(activity: AppCompatActivity) {
         main.removeCallbacks(ticker)
         player?.release()
         player = null
@@ -462,6 +481,52 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(args.url))
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             activity.startActivity(intent)
+        }
+    }
+
+    /** In CSS pixels, which a webview at its default zoom makes the size of a dp. */
+    private fun insetsJson(insets: WindowInsetsCompat?): JSONObject {
+        val d = activity.resources.displayMetrics.density
+        val bars = insets?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val keyboard = insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+        return JSONObject()
+            .put("top", (bars?.top ?: 0) / d)
+            .put("right", (bars?.right ?: 0) / d)
+            .put("bottom", (bars?.bottom ?: 0) / d)
+            .put("left", (bars?.left ?: 0) / d)
+            .put("keyboard", keyboard / d)
+    }
+
+    /** What the page lays itself out for: a television driven by a remote, or a touch screen, and the screen's edges. */
+    @Command
+    fun device(invoke: Invoke) {
+        val mode = (activity.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType
+        val pm = activity.packageManager
+        val tv = mode == Configuration.UI_MODE_TYPE_TELEVISION ||
+            pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            !pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+        main.post {
+            // The first direction key should move the page cursor, not enter the WebView.
+            if (tv) webView?.requestFocus()
+            val insets = insetsJson(ViewCompat.getRootWindowInsets(activity.window.decorView))
+            invoke.resolve(JSObject().put("tv", tv).put("insets", JSObject(insets.toString())))
+        }
+    }
+
+    /** The phone's full-screen player: the system bars out of the way and, with `landscape`, the screen turned. */
+    @Command
+    fun immersive(invoke: Invoke) {
+        val args = invoke.parseArgs(ImmersiveArgs::class.java)
+        onMain(invoke) {
+            val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            if (args.on) {
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+            activity.requestedOrientation =
+                if (args.on && args.landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 

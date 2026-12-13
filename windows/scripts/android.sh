@@ -1,15 +1,24 @@
 #!/bin/sh
-# Builds (and installs) the Android TV app. Usage, from windows/:
+# Builds (and installs) the Android phone and TV app. Usage, from windows/:
 #   sh scripts/android.sh build [armv7|aarch64]     signed APK -> apk/nightglass-<abi>.apk   (default: armv7, 32-bit boxes)
 #   sh scripts/android.sh install [armv7|aarch64]   build, then `adb install -r` on the connected device
+#   sh scripts/android.sh dev [x86_64|x86]          debug app on the running emulator, its page served by Vite (hot reload)
 #   sh scripts/android.sh check                     only report what is missing
+# x86_64 and x86 are the emulators' ABIs: a phone image is x86_64, the Android TV image is 32-bit x86.
 # Needs: JDK 17, the Android SDK with NDK 27.2.12479018 and platform 36, rustup, node, adb. Looks in the usual places;
 # JAVA_HOME, ANDROID_HOME and NDK_HOME override.
 set -eu
 cd "$(dirname "$0")/.."
 cmd=${1:-build}
 abi=${2:-armv7}
-case "$abi" in armv7) triple=armv7-linux-androideabi; clang=armv7a-linux-androideabi ;; aarch64) triple=aarch64-linux-android; clang=aarch64-linux-android ;; *) echo "abi: armv7 or aarch64"; exit 1 ;; esac
+case "$abi" in
+  armv7) triple=armv7-linux-androideabi; android_abi=armeabi-v7a ;;
+  aarch64) triple=aarch64-linux-android; android_abi=arm64-v8a ;;
+  x86_64) triple=x86_64-linux-android; android_abi=x86_64 ;;
+  x86) triple=i686-linux-android; android_abi=x86 ;;
+  *) echo "abi: armv7, aarch64, x86_64 or x86"; exit 1 ;;
+esac
+case "$abi" in x86) target=i686 ;; *) target=$abi ;; esac
 
 fail() { echo "missing: $1"; echo "  -> $2"; missing=1; }
 missing=0
@@ -18,10 +27,10 @@ missing=0
 [ -d "$ANDROID_HOME" ] || [ ! -d "$HOME/Android/Sdk" ] || ANDROID_HOME=$HOME/Android/Sdk
 : "${NDK_HOME:=$ANDROID_HOME/ndk/27.2.12479018}"
 if [ -z "${JAVA_HOME:-}" ]; then
-  for j in "$HOME"/android-tools/jdk-17*/Contents/Home /Library/Java/JavaVirtualMachines/*17*/Contents/Home /usr/lib/jvm/*17*; do [ -x "$j/bin/java" ] && JAVA_HOME=$j && break; done
+  for j in "$HOME"/android-tools/jdk-17*/Contents/Home /Library/Java/JavaVirtualMachines/*17*/Contents/Home /usr/lib/jvm/*17* "$HOME"/.local/share/mise/installs/java/temurin-17; do [ -x "$j/bin/java" ] && JAVA_HOME=$j && break; done
 fi
 export ANDROID_HOME NDK_HOME JAVA_HOME="${JAVA_HOME:-}"
-export PATH="$HOME/.cargo/bin:$ANDROID_HOME/platform-tools:$PATH"
+export PATH="$JAVA_HOME/bin:$HOME/.cargo/bin:$ANDROID_HOME/platform-tools:$PATH"
 
 [ -x "${JAVA_HOME:-/nonexistent}/bin/java" ] || fail "JDK 17" "install Temurin 17 (adoptium.net) and set JAVA_HOME"
 [ -d "$NDK_HOME" ] || fail "NDK 27.2.12479018 in $NDK_HOME" "sdkmanager 'ndk;27.2.12479018'"
@@ -34,13 +43,12 @@ command -v node >/dev/null || fail "node" "install Node 24"
 bin=$(ls -d "$NDK_HOME"/toolchains/llvm/prebuilt/*/bin)
 shim=$PWD/target/ndk-shims
 mkdir -p "$shim"
-for t in arm-linux-androideabi armv7a-linux-androideabi aarch64-linux-android; do
+for t in arm-linux-androideabi armv7a-linux-androideabi aarch64-linux-android x86_64-linux-android i686-linux-android; do
   ln -sf "$bin/llvm-ar" "$shim/$t-ar"
   ln -sf "$bin/llvm-ranlib" "$shim/$t-ranlib"
 done
 export PATH="$shim:$PATH"
 # BoringSSL (the browser handshakes of nightglass-core) is built with CMake: through the NDK's toolchain, for this ABI.
-case "$abi" in armv7) android_abi=armeabi-v7a ;; aarch64) android_abi=arm64-v8a ;; esac
 toolchain=$PWD/target/ndk-shims/android-$abi.cmake
 printf 'set(ANDROID_ABI %s)\nset(ANDROID_PLATFORM 24)\ninclude("%s/build/cmake/android.toolchain.cmake")\n' "$android_abi" "$NDK_HOME" > "$toolchain"
 export ANDROID_NDK_HOME="$NDK_HOME" "CMAKE_TOOLCHAIN_FILE_$(echo "$triple" | tr - _)=$toolchain"
@@ -49,10 +57,14 @@ echo "ok: JDK $JAVA_HOME, SDK $ANDROID_HOME, NDK $NDK_HOME"
 
 rustup target add "$triple" >/dev/null
 [ -d node_modules ] || npm ci
+if [ "$cmd" = dev ]; then
+  shift; [ $# -gt 0 ] && shift
+  exec npm run tauri android dev -- "$@"
+fi
 # Release build (stripped, ~60 MB instead of ~350 MB). Signed with the release key when NIGHTGLASS_ANDROID_KEYSTORE (a PKCS12
 # file, alias nightglass) and NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD are set, otherwise with the debug key: an APK only replaces
 # an installed one signed with the same key.
-npm run tauri android build -- --target "$abi" --apk
+npm run tauri android build -- --target "$target" --apk
 unsigned=$(ls src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk | head -1)
 if [ -n "${NIGHTGLASS_ANDROID_KEYSTORE:-}" ]; then
   key=$NIGHTGLASS_ANDROID_KEYSTORE alias=nightglass pass=pass:${NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD:?}

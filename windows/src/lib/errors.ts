@@ -18,7 +18,7 @@ const RULES: [RegExp, string][] = [
   [/r[ée]ponse inattendue|unexpected|expected value|bad response/i, 'The server answered, but not like an IPTV server: check the address.'],
   [/fichier illisible|can't read the file|cannot read|no such file|introuvable/i, 'The file can’t be read: check the path.'],
   [/unrecognized file format|no video or audio/i, 'This address doesn’t lead to a video stream.'],
-  [/loading failed|failed to open|stream ended/i, 'The stream didn’t play: the channel may be offline, blocked in this country, or refused by the provider.'],
+  [/loading failed|failed to open|stream ended|ERROR_CODE_(PARSING|DECOD|IO_)/i, 'The stream didn’t play: the channel may be offline, blocked in this country, or refused by the provider.'],
 ];
 
 export function friendly(raw: string): string {
