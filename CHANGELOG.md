@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-13
+
 ### Added
 
 - Android phones get bottom tabs, a mini player and a channel list alongside the video in landscape or below it in portrait.
