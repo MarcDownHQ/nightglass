@@ -19,7 +19,7 @@ type Release = { tag_name: string; published_at: string; assets: Asset[]; draft:
 function platform(agent: string) {
   // iPadOS can request desktop pages with a Macintosh user agent.
   if (/iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 0)) return;
-  if (/Android/.test(agent)) return /Mobile/.test(agent) ? undefined : 'android';
+  if (/Android/.test(agent)) return 'android';
   if (/Windows/.test(agent)) return 'windows';
   if (/Mac OS/.test(agent)) return 'macos';
   if (/Linux/.test(agent)) return 'linux';
@@ -55,6 +55,7 @@ function render(release?: Release) {
   if (!os) return;
   const row = $(`tr[data-os="${os}"]`);
   row.classList.add('current');
+  if (os === 'android' && row.previousElementSibling) row.parentElement!.prepend(row);
   const download = $<HTMLAnchorElement>('[data-download]');
   download.textContent = download.dataset.download!.replace('{os}', $('th', row).textContent!);
   const files = $$<HTMLAnchorElement>('[data-asset]:not([hidden])', row);

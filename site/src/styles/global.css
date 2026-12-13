@@ -1142,6 +1142,7 @@ kbd.down {
   font-weight: 400;
 }
 
+tr.current[data-os='android'] .files a,
 tr.current .files a:nth-child(1 of :not([hidden])) {
   border-color: var(--moon);
   background: var(--moon);
@@ -1149,6 +1150,7 @@ tr.current .files a:nth-child(1 of :not([hidden])) {
   font-weight: 600;
 }
 
+tr.current[data-os='android'] .files a .size,
 tr.current .files a:nth-child(1 of :not([hidden])) .size {
   color: inherit;
 }
@@ -1473,6 +1475,19 @@ tr.current .files a:nth-child(1 of :not([hidden])) .size {
   .mv-sound {
     font-size: 0;
     gap: 0;
+  }
+
+  #get {
+    padding-top: 32px;
+  }
+
+  #get .intro {
+    margin-bottom: 20px;
+  }
+
+  #get .lede {
+    margin-top: 12px;
+    font-size: 1rem;
   }
 
   .get thead {
