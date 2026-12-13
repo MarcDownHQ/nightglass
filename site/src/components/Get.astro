@@ -11,7 +11,7 @@ const platforms: [keyof typeof g.rows, (keyof typeof g.labels)[]][] = [
   ['windows', ['exe']],
   ['macos', ['dmg']],
   ['linux', ['appimage', 'deb', 'rpm', 'arch']],
-  ['android', ['armv7', 'aarch64']],
+  ['android', ['aarch64', 'armv7']],
 ];
 const latest = `${REPO}/releases/latest`;
 const base = `${latest}/download`;

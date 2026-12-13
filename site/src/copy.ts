@@ -6,9 +6,9 @@ const en = {
   path: '/',
   other: { path: '/fr/', label: 'Français', short: 'FR' },
   meta: {
-    title: 'Nightglass, an IPTV player for Windows, macOS, Linux and Android TV',
+    title: 'Nightglass, an IPTV player for Windows, macOS, Linux, Android phones and Android TV',
     description:
-      'Nightglass plays your M3U playlists, Xtream Codes accounts and Stalker portals: live TV, guide, replay, films and series, multi-view and watching together. Free and open source.',
+      'Watch live TV, catch up on shows and browse films on your computer, Android phone or Android TV. Bring your own M3U playlist, Xtream Codes account or Stalker portal.',
   },
   rail: {
     label: 'Sections',
@@ -22,7 +22,7 @@ const en = {
   },
   hero: {
     title: 'Live TV from your own sources',
-    lede: 'Nightglass is a free IPTV player for Windows, macOS, Linux and Android TV. Bring your M3U playlist, Xtream Codes account or Stalker portal.',
+    lede: 'Nightglass is a free IPTV player for Windows, macOS, Linux, Android phones and Android TV. Bring your M3U playlist, Xtream Codes account or Stalker portal.',
     download: 'Download Nightglass',
     downloadFor: 'Download for {os}',
     meta: 'Open source, MIT licence.',
@@ -66,7 +66,7 @@ const en = {
   },
   multiview: {
     title: 'Two or four channels at once',
-    lede: 'Multi-view puts two or four channels on screen, each with its own player. The sound follows the tile you pick, tiles swap places, one can take the large spot, and the layout is still there next time.',
+    lede: 'On desktop, multi-view puts two or four channels on screen, each with its own player. The sound follows the tile you pick, tiles swap places, one can take the large spot, and the layout is still there next time.',
     layout: 'Layout',
     two: '2 channels',
     four: '4 channels',
@@ -110,8 +110,8 @@ const en = {
       ['English or French.', 'It follows your system language, or the one you pick in Settings.'],
     ],
     keys: {
-      title: 'Everything from the keyboard',
-      lede: 'Every screen is driven from the keyboard, and from a gamepad. The outlined keys work on this page too.',
+      title: 'Touch, remote or keyboard',
+      lede: 'On Android phones, tap the tabs at the bottom and turn your phone sideways for full screen. On Android TV, use the remote’s arrows or enter a channel number. On desktop, use a gamepad or the shortcuts below. The outlined keys work on this page too.',
       groups: [
         ['Everywhere', [['Ctrl K', 'Search'], ['Ctrl 1…6', 'Home, Live, Guide, Movies, Series, Sources'], ['Y', 'Watch together'], ['J', 'Join with a code'], ['?', 'Every shortcut']]],
         ['Live', [['0–9', 'Channel number', '1'], ['↑ ↓', 'Previous, next channel'], ['S', 'Favourite'], ['R', 'Record', '1'], ['P', 'Mini player', '1']]],
@@ -132,7 +132,7 @@ const en = {
       windows: ['Windows', 'Windows 10 or 11, x64', 'The installer is not code-signed, so Windows SmartScreen asks before it runs.'],
       macos: ['macOS', 'macOS 13 or later, Apple silicon or Intel', 'Not notarized: allow the first launch in System Settings, under Privacy & Security.'],
       linux: ['Linux', 'x64', 'The AppImage carries mpv and runs on any recent distribution (glibc 2.39 or later). The other packages use your distribution’s mpv.'],
-      android: ['Android TV', 'Android 7 or later', 'Installed with adb. Most boxes are 32-bit. No built-in updates.'],
+      android: ['Android', 'Phones and Android TV · Android 7+', 'Open the APK on your phone or install it on your TV with adb. Install updates manually.'],
     },
     labels: {
       exe: 'Installer',
@@ -141,8 +141,8 @@ const en = {
       deb: '.deb for Debian, Ubuntu',
       rpm: '.rpm for Fedora, openSUSE',
       arch: 'Arch package',
-      armv7: 'APK, 32-bit',
-      aarch64: 'APK, 64-bit',
+      armv7: 'APK, 32-bit ARM',
+      aarch64: 'APK, 64-bit ARM',
     },
     updates: 'Update from the title bar on Windows, macOS and Linux (AppImage, .deb and .rpm). On Arch, install the new package with pacman -U.',
     verify: 'Every file’s checksum is in SHA256SUMS, signed with the release key.',
@@ -152,7 +152,7 @@ const en = {
     allReleases: 'Every release',
   },
   foot: {
-    licence: 'Nightglass is MIT-licensed. It plays through libmpv and FFmpeg (LGPL) on the desktop, and through Media3 on Android TV.',
+    licence: 'Nightglass is MIT-licensed. It plays through libmpv and FFmpeg (LGPL) on the desktop, and through Media3 on Android.',
     none: 'It comes with no channels, playlists or subscriptions.',
   },
   ui: {
@@ -195,9 +195,9 @@ const fr: Copy = {
   path: '/fr/',
   other: { path: '/', label: 'English', short: 'EN' },
   meta: {
-    title: 'Nightglass, un lecteur IPTV pour Windows, macOS, Linux et Android TV',
+    title: 'Nightglass, un lecteur IPTV pour Windows, macOS, Linux, les téléphones Android et Android TV',
     description:
-      'Nightglass lit vos playlists M3U, vos comptes Xtream Codes et vos portails Stalker : direct, guide, replay, films et séries, multi-vue et visionnage à plusieurs. Gratuit et open source.',
+      'Regardez le direct, les replays et les films sur ordinateur, téléphone Android ou Android TV avec votre playlist M3U, votre compte Xtream Codes ou votre portail Stalker.',
   },
   rail: {
     label: 'Sections',
@@ -211,7 +211,7 @@ const fr: Copy = {
   },
   hero: {
     title: 'La télé en direct, depuis vos propres sources',
-    lede: 'Nightglass est un lecteur IPTV gratuit pour Windows, macOS, Linux et Android TV. Ajoutez votre playlist M3U, compte Xtream Codes ou portail Stalker.',
+    lede: 'Nightglass est un lecteur IPTV gratuit pour Windows, macOS, Linux, les téléphones Android et Android TV. Ajoutez votre playlist M3U, compte Xtream Codes ou portail Stalker.',
     download: 'Télécharger Nightglass',
     downloadFor: 'Télécharger pour {os}',
     meta: 'Open source, licence MIT.',
@@ -255,7 +255,7 @@ const fr: Copy = {
   },
   multiview: {
     title: 'Deux ou quatre chaînes à la fois',
-    lede: 'La multi-vue affiche deux ou quatre chaînes, chacune avec son propre lecteur. Le son suit la tuile choisie, les tuiles s’échangent, l’une peut prendre la grande place, et la disposition est gardée pour la prochaine fois.',
+    lede: 'Sur ordinateur, la multi-vue affiche deux ou quatre chaînes, chacune avec son propre lecteur. Le son suit la tuile choisie, les tuiles s’échangent, l’une peut prendre la grande place, et la disposition est gardée pour la prochaine fois.',
     layout: 'Disposition',
     two: '2 chaînes',
     four: '4 chaînes',
@@ -299,8 +299,8 @@ const fr: Copy = {
       ['En français ou en anglais.', 'Il suit la langue de votre système, ou celle choisie dans les réglages.'],
     ],
     keys: {
-      title: 'Tout se pilote au clavier',
-      lede: 'Chaque écran se pilote au clavier, et à la manette. Les touches entourées marchent aussi sur cette page.',
+      title: 'Au doigt, à la télécommande ou au clavier',
+      lede: 'Sur téléphone Android, touchez les onglets en bas de l’écran et tournez le téléphone pour passer en plein écran. Sur Android TV, utilisez les flèches de la télécommande ou tapez le numéro de la chaîne. Sur ordinateur, utilisez une manette ou les raccourcis ci-dessous. Les touches entourées fonctionnent aussi sur cette page.',
       groups: [
         ['Partout', [['Ctrl K', 'Recherche'], ['Ctrl 1…6', 'Accueil, Direct, Guide, Films, Séries, Sources'], ['Y', 'Regarder ensemble'], ['J', 'Rejoindre avec un code'], ['?', 'Tous les raccourcis']]],
         ['Direct', [['0–9', 'Numéro de chaîne', '1'], ['↑ ↓', 'Chaîne précédente, suivante'], ['S', 'Favori'], ['R', 'Enregistrer', '1'], ['P', 'Mini-lecteur', '1']]],
@@ -321,7 +321,7 @@ const fr: Copy = {
       windows: ['Windows', 'Windows 10 ou 11, x64', 'L’installeur n’est pas signé : Windows SmartScreen demande confirmation avant de le lancer.'],
       macos: ['macOS', 'macOS 13 ou plus récent, Apple silicon ou Intel', 'Non notarisé : autorisez le premier lancement dans Réglages Système, Confidentialité et sécurité.'],
       linux: ['Linux', 'x64', 'L’AppImage embarque mpv et tourne sur toute distribution récente (glibc 2.39 ou plus). Les autres paquets utilisent le mpv de votre distribution.'],
-      android: ['Android TV', 'Android 7 ou plus récent', 'S’installe avec adb. La plupart des box sont en 32 bits. Pas de mise à jour intégrée.'],
+      android: ['Android', 'Téléphones et Android TV · Android 7+', 'Ouvrez l’APK sur votre téléphone ou installez-le sur la TV avec adb. Mises à jour manuelles.'],
     },
     labels: {
       exe: 'Installeur',
@@ -330,8 +330,8 @@ const fr: Copy = {
       deb: '.deb pour Debian, Ubuntu',
       rpm: '.rpm pour Fedora, openSUSE',
       arch: 'Paquet Arch',
-      armv7: 'APK 32 bits',
-      aarch64: 'APK 64 bits',
+      armv7: 'APK ARM 32 bits',
+      aarch64: 'APK ARM 64 bits',
     },
     updates: 'Lancez la mise à jour depuis la barre de titre sous Windows, macOS et Linux (AppImage, .deb et .rpm). Sous Arch, installez le nouveau paquet avec pacman -U.',
     verify: 'L’empreinte de chaque fichier est dans SHA256SUMS, signé avec la clé de publication.',
@@ -341,7 +341,7 @@ const fr: Copy = {
     allReleases: 'Toutes les versions',
   },
   foot: {
-    licence: 'Nightglass est sous licence MIT. La lecture passe par libmpv et FFmpeg (LGPL) sur ordinateur, et par Media3 sur Android TV.',
+    licence: 'Nightglass est sous licence MIT. La lecture passe par libmpv et FFmpeg (LGPL) sur ordinateur, et par Media3 sur Android.',
     none: 'Il arrive sans chaînes, sans playlist et sans abonnement.',
   },
   ui: {
