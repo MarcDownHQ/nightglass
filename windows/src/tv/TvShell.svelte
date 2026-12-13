@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount, tick } from 'svelte';
   import { device } from '../lib/device.svelte';
+  import { contextMenu } from '../lib/menuState.svelte';
   import { panels } from '../lib/dialogs.svelte';
   import { friendly } from '../lib/errors';
   import { ANDROID, t } from '../lib/i18n.svelte';
@@ -72,13 +74,19 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (e.defaultPrevented) return;
+    if (e.key === 'F11' && !ANDROID) {
+      e.preventDefault();
+      const win = getCurrentWindow();
+      void win.isFullscreen().then((on) => win.setFullscreen(!on));
+      return;
+    }
     if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
       if (foreignOnTop()) return;
       e.preventDefault();
       goBack();
     } else if (e.key === 'MediaPlayPause' && player.current) player.togglePause();
     else if (e.key === 'MediaStop' && player.current) player.stop();
-    else if (/^[0-9]$/.test(e.key) && !typing(e) && !editing && !foreignOnTop() && !tv.searching && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    else if (/^[0-9]$/.test(e.key) && !typing(e) && !editing && !foreignOnTop() && !tv.searching && !contextMenu.entries.length && !e.ctrlKey && !e.altKey && !e.metaKey) {
       dial.type(e.key, (n) => {
         const found = store.byNumber(n);
         if (found) tv.watch(found);
@@ -113,8 +121,9 @@
   $effect(() => {
     const id = nav.focusChannel;
     if (!id || !ready) return;
-    nav.focusChannel = null;
     const item = store.lineup.find((c) => c.id === id || c.variants?.some((v) => v.id === id));
+    if (!item && store.loading.size) return;
+    nav.focusChannel = null;
     if (item) tv.watch(item);
   });
 
@@ -124,13 +133,19 @@
   });
 
   async function go(section: typeof nav.section) {
+    nav.focusChannel = null;
     nav.section = section;
     await enter();
   }
+  $effect(() => {
+    void [nav.section, tv.page, tv.searching, panels.settings, contextMenu.entries, player.expanded, editing];
+    dial.cancel();
+  });
+  onDestroy(() => dial.cancel());
 </script>
 
 <div class="tv" class:hidden={player.expanded} use:closes={leave}>
-  <TvRail bind:element={rail} onpick={() => void enter()} />
+  <TvRail bind:element={rail} onpick={() => { nav.focusChannel = null; void enter(); }} />
   <main data-focus-group data-focus-default>
     {#if panels.settings}
       <TvSettings />

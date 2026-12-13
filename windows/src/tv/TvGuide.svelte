@@ -21,20 +21,21 @@
   const ROW = 46;
   const LIMIT = 48 * 3600;
 
-  let rowIndex = $state(0);
+  let selected = $state<string | undefined>(untrack(() => player.current?.item?.id));
   let top = $state(0);
-  /** Half-hours the window was moved from now. */
-  let shift = $state(0);
+  let anchor = $state<number | null>(null);
   /** The moment the cursor is on; null follows the clock. */
   let picked = $state<number | null>(null);
   let height = $state(0);
 
   const rows = $derived(store.lineup.filter((c) => store.programmes(c.channel).length));
   const base = $derived(Math.floor(store.now / HALF) * HALF);
-  const start = $derived(base + shift * HALF);
+  const start = $derived(anchor ?? base);
   const time = $derived(picked ?? store.now);
   const count = $derived(Math.max(1, Math.floor(height / ROW)));
   const visible = $derived(rows.slice(top, top + count + 1));
+  const indexOf = (id?: string) => rows.findIndex((c) => c.id === id || c.variants?.some((v) => v.id === id));
+  const rowIndex = $derived(Math.max(0, indexOf(selected)));
   const row = $derived<LiveItem | undefined>(rows[rowIndex]);
   const at = (item: LiveItem, when: number) => store.programmes(item.channel).find((p) => p.start <= when && p.end > when);
   const cursor = $derived(row && at(row, time));
@@ -42,27 +43,27 @@
   const pct = (s: number) => `${(Math.min(Math.max(s, start), start + SPAN) - start) / (SPAN / 100)}%`;
 
   function toRow(index: number) {
-    rowIndex = Math.min(rows.length - 1, Math.max(0, index));
-    if (rowIndex < top) top = rowIndex;
-    else if (rowIndex >= top + count) top = rowIndex - count + 1;
+    nav.guideChannel = null;
+    selected = rows[Math.min(rows.length - 1, Math.max(0, index))]?.id;
   }
 
   function toTime(when: number) {
     picked = when;
-    const from = Math.floor((when - base) / HALF);
-    if (from < shift) shift = from;
-    else if (from >= shift + SPAN / HALF) shift = from - SPAN / HALF + 1;
+    const slot = Math.floor(when / HALF) * HALF;
+    anchor = Math.max(slot - SPAN + HALF, Math.min(start, slot));
   }
 
-  // A channel asked for from elsewhere, else the one playing.
+  // A requested channel may arrive in a later guide download. Keep the cursor on its ID as rows move.
   $effect(() => {
-    const id = nav.guideChannel ?? untrack(() => player.current?.item?.id);
-    if (!id) return;
-    untrack(() => {
+    const id = nav.guideChannel;
+    if (id && indexOf(id) >= 0) {
+      selected = id;
       nav.guideChannel = null;
-      const i = rows.findIndex((c) => c.id === id || c.variants?.some((v) => v.id === id));
-      if (i >= 0) toRow(i);
-    });
+    }
+  });
+
+  $effect(() => {
+    top = Math.max(0, rowIndex - count + 1, Math.min(untrack(() => top), rowIndex, rows.length - count));
   });
 
   function onkeydown(e: KeyboardEvent) {
@@ -72,27 +73,34 @@
     else if (e.key === 'PageUp' || e.key === 'ChannelDown') toRow(rowIndex - count);
     else if (e.key === 'PageDown' || e.key === 'ChannelUp') toRow(rowIndex + count);
     else if (e.key === 'ArrowRight') {
-      const next = cursor ? cursor.end : time + HALF;
+      const next = store.programmes(row.channel).find((p) => p.start >= (cursor?.end ?? time))?.start;
+      if (next === undefined) return e.preventDefault();
       if (next > store.now + LIMIT) return e.preventDefault();
       toTime(next);
     } else if (e.key === 'ArrowLeft') {
-      const before = cursor ? cursor.start - 1 : time - HALF;
-      const previous = at(row, before);
+      const previous = [...store.programmes(row.channel)].reverse().find((p) => p.end <= (cursor?.start ?? time));
+      if (!previous) return;
+      const before = previous.end - 1;
       // Before what is on now there is only what the server can replay; without it, Left leaves the grid.
-      if (before < store.now && !(previous && store.canReplay(row, previous))) return;
+      if (previous.end <= store.now && !store.canReplay(row, previous)) return;
       toTime(before);
     } else return;
     e.preventDefault();
   }
 
-  function act() {
-    if (!row) return;
+  // Remote OK targets the grid. A pointer must have selected a programme cell.
+  function onCell(e: MouseEvent) {
+    return (!e.isTrusted && e.target === e.currentTarget) || (e.target instanceof Element && e.target.closest('[role=gridcell]'));
+  }
+
+  function act(e: MouseEvent) {
+    if (!row || !onCell(e)) return;
     if (cursor) actOnProgramme(row, cursor, (item) => tv.watch(item));
     else tv.watch(row);
   }
 
   function menu(e: MouseEvent) {
-    if (!row) return;
+    if (!row || !onCell(e)) return;
     const item = row;
     const p = cursor;
     const entries: MenuEntry[] = [{ label: t('Watch {name}', { name: displayName(item.channel.name) }), icon: '', action: () => tv.watch(item) }];
@@ -109,7 +117,7 @@
 
   function point(index: number, p: Programme) {
     toRow(index);
-    picked = Math.max(p.start, Math.min(p.end - 1, picked ?? store.now));
+    toTime(Math.max(p.start, start, Math.min(p.end - 1, time)));
   }
 </script>
 

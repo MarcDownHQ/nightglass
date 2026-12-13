@@ -113,7 +113,7 @@
           {#each list as item (item.id)}
             <TvChannelCard {item} onfocus={() => (stage = { kind: 'channel', item })} />
           {/each}
-          {#if more}<button class="tv-pill more" onclick={more}>{t('All channels')}</button>{/if}
+          {#if more}<button class="tv-pill more" onfocus={() => (stage = null)} onclick={more}>{t('All channels')}</button>{/if}
         </div>
       {/if}
     {/snippet}
@@ -135,7 +135,7 @@
               />
             </div>
           {/each}
-          {#if more}<button class="tv-pill more" onclick={more}>{moreLabel}</button>{/if}
+          {#if more}<button class="tv-pill more" onfocus={() => (stage = null)} onclick={more}>{moreLabel}</button>{/if}
         </div>
       {/if}
     {/snippet}

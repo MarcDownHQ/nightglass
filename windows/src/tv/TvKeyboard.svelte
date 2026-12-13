@@ -26,6 +26,11 @@
     const text = secret ? '•'.repeat(value.length) : value;
     return text.length > 46 ? `…${text.slice(-45)}` : text;
   });
+  let preview = $state<HTMLElement>();
+  $effect(() => {
+    void shown;
+    if (preview) preview.scrollLeft = preview.scrollWidth;
+  });
   const rows = $derived((symbols ? SYMBOLS : LETTERS).map((row) => [...(caps && !symbols ? row.toUpperCase() : row)]));
 
   function write(next: string) {
@@ -37,7 +42,7 @@
   function onkeydown(e: KeyboardEvent) {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === 'Backspace') write(value.slice(0, -1));
-    else if (e.key.length === 1 && e.key !== ' ') write(value + e.key);
+    else if (e.key.length === 1) write(value + e.key);
     else return;
     e.preventDefault();
   }
@@ -47,7 +52,7 @@
 <div class="scrim" role="dialog" data-tv-keyboard tabindex="-1" aria-label={label} use:takesFocus use:closes={close} {onkeydown}>
   <div class="board" data-focus-group data-focus-wall="up down left right">
     {#if label}<p class="label">{label}</p>{/if}
-    <p class="value" class:empty={!value}>{value ? shown : field.placeholder}</p>
+    <p bind:this={preview} class="value" class:empty={!value}>{value ? shown : field.placeholder}</p>
     <div class="keys" data-focus-nearest>
       {#each rows as row, r (r)}
         {#each row as key, i (i)}

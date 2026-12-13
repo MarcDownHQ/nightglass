@@ -39,6 +39,10 @@
   const rowHeight = $derived(Math.round(card * 1.5 + 6 + 20 + 18));
   const rows = $derived(Array.from({ length: Math.ceil(shown.length / COLUMNS) }, (_, r) => ({ r, cells: shown.slice(r * COLUMNS, (r + 1) * COLUMNS) })));
 
+  $effect(() => {
+    if (category.startsWith('cat:') && !groups.some(([g]) => 'cat:' + g === category)) open(ALL);
+  });
+
   function open(id: string) {
     if (category === id) return;
     category = id;

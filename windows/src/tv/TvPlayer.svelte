@@ -7,6 +7,7 @@
   import { categoryKey, categoryLabel } from '../lib/lineup';
   import type { LiveItem } from '../lib/models';
   import { nav } from '../lib/nav.svelte';
+  import { playPrompt } from '../lib/playPrompt.svelte';
   import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
   import { sync } from '../lib/sync.svelte';
@@ -75,12 +76,15 @@
   }
 
   function zap(delta: number) {
-    const i = zapList.findIndex(isRow);
+    const pending = playPrompt.key;
+    const target = pending ? zapList.findIndex((row) => row.id === pending || row.variants?.some((v) => v.id === pending)) : -1;
+    const i = target >= 0 ? target : zapList.findIndex(isRow);
     if (i >= 0) void store.tune(zapList[(i + delta + zapList.length) % zapList.length]);
     show('banner');
   }
 
   function seek(by: number) {
+    if (!player.seekable) return;
     player.seek(by);
     if (hud !== 'controls') show('banner');
     else show('controls');

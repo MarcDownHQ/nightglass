@@ -4,7 +4,7 @@
   import { t } from '../lib/i18n.svelte';
   import { Searcher, type Hit } from '../lib/searcher.svelte';
   import { closes } from './back';
-  import { takesFocus } from './focus';
+  import { focusOn, layer, takesFocus } from './focus';
   import { tv } from './state.svelte';
 
   /** Search with a remote: letters picked on the screen, results beside them as they come. */
@@ -17,8 +17,21 @@
 
   const erase = () => (search.query = search.query.slice(0, -1));
 
+  let expanding = $state<{ index: number; query: string; kind: string } | null>(null);
+  $effect(() => {
+    if (!expanding || search.busy) return;
+    const { index, query, kind } = expanding;
+    if (search.query === query && search.hits[index]?.kind === kind) {
+      focusOn(layer().querySelector<HTMLElement>('[data-hit="' + index + '"]'));
+    }
+    expanding = null;
+  });
+
   function pick(hit: Hit) {
-    if (hit.kind === 'More') search.expand(hit.of);
+    if (hit.kind === 'More') {
+      expanding = { index: search.hits.indexOf(hit), query: search.query, kind: hit.of };
+      search.expand(hit.of);
+    }
     else if (hit.kind === 'Live') tv.watch(hit.item);
     else if (hit.kind === 'TV') {
       if (search.programme(hit.item, hit.programme)) tv.watch(hit.item);
@@ -36,7 +49,7 @@
   function onkeydown(e: KeyboardEvent) {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === 'Backspace') erase();
-    else if (e.key.length === 1 && e.key !== ' ' && /\S/.test(e.key)) search.query += e.key;
+    else if (e.key.length === 1) search.query += e.key;
     else return;
     e.preventDefault();
   }
@@ -67,7 +80,7 @@
         {#if hit.kind !== 'More' && search.hits[i - 1]?.kind !== hit.kind}
           <p class="heading">{t(HEADINGS[hit.kind])}</p>
         {/if}
-        <button class="tv-row hit" class:more={hit.kind === 'More'} onclick={() => pick(hit)} oncontextmenu={(e) => menu(e, hit)}>
+        <button class="tv-row hit" data-hit={i} class:more={hit.kind === 'More'} onclick={() => pick(hit)} oncontextmenu={(e) => menu(e, hit)}>
           {#if hit.kind === 'Live' || hit.kind === 'TV'}<ChannelLogo channel={hit.item.channel} size={34} />{/if}
           <span class="text">
             <b>{hit.title}</b>

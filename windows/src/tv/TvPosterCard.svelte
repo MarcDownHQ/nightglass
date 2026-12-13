@@ -30,14 +30,14 @@
     oncontextmenu?: (e: MouseEvent) => void;
   } = $props();
 
-  let failed = $state(false);
+  let failed = $state<string | null>(null);
   const tone = $derived(TONES[[...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % TONES.length]);
 </script>
 
 <button class="tv-card card" class:wide class:dimmed {onclick} {onfocus} {oncontextmenu}>
-  <span class="art" style:background={url && !failed ? null : tone}>
-    {#if url && !failed}
-      <img src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => (failed = true)} />
+  <span class="art" style:background={url && failed !== url ? null : tone}>
+    {#if url && failed !== url}
+      <img src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => (failed = url)} />
     {:else}
       <span class="fallback">{title}</span>
     {/if}

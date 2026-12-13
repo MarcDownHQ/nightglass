@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from '../lib/device.svelte';
-  import { i18n, t, type Language } from '../lib/i18n.svelte';
+  import { ANDROID, i18n, t, type Language } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import type { SortMode } from '../lib/lineup';
   import { options, type StartScreen } from '../lib/options.svelte';
@@ -66,12 +66,14 @@
     {@render line(t('Merge HD, SD and backup feeds'), t('One line per channel, its feeds behind it.'), library.mergeDuplicates ? t('Turned on') : t('Turned off'), () =>
       setLibrary('mergeDuplicates', !library.mergeDuplicates),
     )}
+    {#if !ANDROID}
     {@render line(
       t('Protected content (Widevine)'),
       widevine.version ? t('Google’s Widevine module {version} is installed', { version: widevine.version }) : t('Off: they are greyed out. Turning it on downloads a module from Google.'),
       widevine.enabled ? t('Turned on') : t('Turned off'),
       protect,
     )}
+    {/if}
   </div>
   <p class="tv-hint">Nightglass {version}</p>
 </section>

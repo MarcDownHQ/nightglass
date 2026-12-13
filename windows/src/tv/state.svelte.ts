@@ -1,3 +1,4 @@
+import { panels } from '../lib/dialogs.svelte';
 import { t } from '../lib/i18n.svelte';
 import { library, listLabel } from '../lib/library.svelte';
 import { contextMenu, type MenuEntry } from '../lib/menuState.svelte';
@@ -15,7 +16,8 @@ class Tv {
 
   /** A channel picked anywhere: played on the whole screen. */
   watch(item: LiveItem) {
-    void store.tune(item).then(() => player.expand());
+    nav.focusChannel = null;
+    void store.tune(item, { fullscreen: true });
   }
 
   /** OK held on a channel. */
@@ -31,6 +33,7 @@ class Tv {
           this.page = null;
           this.searching = false;
           void player.collapse();
+          panels.settings = false;
           nav.guideChannel = item.id;
           nav.section = 'guide';
         },
@@ -51,8 +54,7 @@ class Tv {
           label: `${v.channel.name} · ${v.source.name}`,
           checked: v.id === (playing && variants.some((x) => x.id === playing) ? playing : item.id),
           action: () => {
-            store.chooseFeed(v, variants);
-            void player.expand();
+            this.watch(store.preferFeed(v, variants));
           },
         })),
       );

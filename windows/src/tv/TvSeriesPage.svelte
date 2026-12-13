@@ -9,7 +9,7 @@
   import { openTrailer } from '../lib/titleInfo';
   import { SeriesPage } from '../lib/titlePage.svelte';
   import { closes } from './back';
-  import { focusStart, takesFocus } from './focus';
+  import { focusStart, layer, takesFocus } from './focus';
   import { tv } from './state.svelte';
 
   /** A series' own page: carry on where it was left, or pick a season and an episode. */
@@ -22,7 +22,9 @@
 
   // The episode to carry on with is only known once the list came: the focus goes to it then.
   $effect(() => {
-    if (!page.loading) void tick().then(() => root?.isConnected && focusStart(root));
+    if (!page.loading) void tick().then(() => {
+      if (root?.isConnected && layer() === root && document.activeElement === document.body) focusStart(root);
+    });
   });
 
   function menu(e: MouseEvent, episode: Episode) {
@@ -83,6 +85,7 @@
           {/each}
         </div>
       {/if}
+      {#key page.season}
       <div class="list" data-focus-group>
         {#each page.list as e (e.id)}
           {@const p = page.progress(e)}
@@ -100,6 +103,7 @@
           </button>
         {/each}
       </div>
+      {/key}
     {/if}
   </div>
 </div>

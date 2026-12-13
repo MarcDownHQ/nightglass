@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import { focusOn, layer } from './focus';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { programmeLength } from '../lib/guideActions';
   import { t } from '../lib/i18n.svelte';
@@ -20,6 +22,29 @@
   if (library.favoriteLists[0]?.items.length) live.tab = `list:${library.favoriteLists[0].id}`;
   $effect(() => live.settle());
 
+  let root: HTMLElement;
+  let wasExpanded = false;
+  $effect(() => {
+    if (player.expanded) {
+      wasExpanded = true;
+      return;
+    }
+    if (!wasExpanded) return;
+    wasExpanded = false;
+    untrack(async () => {
+      const current = player.current?.item;
+      if (!current) return;
+      if (!live.list.some((r) => live.isPlaying(r))) live.tab = 'all';
+      focused = live.byId.get(current.id) ?? current;
+      await tick();
+      const index = live.list.findIndex((r) => live.isPlaying(r));
+      if (index < 0) return;
+      list?.reveal(index);
+      await tick();
+      if (root?.isConnected && layer().contains(root)) focusOn(root.querySelector<HTMLElement>('.channel[aria-current=true]'));
+    });
+  });
+
   const shown = $derived(focused && live.list.includes(focused) ? focused : (live.list.find((r) => live.isPlaying(r)) ?? live.list[0] ?? null));
   const np = $derived(shown ? store.nowNext(shown.channel) : {});
   const coming = $derived(shown ? store.programmes(shown.channel).filter((p) => p.start > store.now).slice(0, 4) : []);
@@ -33,7 +58,7 @@
   }
 </script>
 
-<section class="screen">
+<section class="screen" bind:this={root}>
   <div class="tabs" data-focus-group>
     <h1 class="tv-screen-title display">{t('Live')}</h1>
     <div class="scroll">
