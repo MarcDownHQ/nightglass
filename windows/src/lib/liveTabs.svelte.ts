@@ -80,6 +80,8 @@ export class LiveTabs {
 
   /** The text filter narrows the current category without renumbering favourites or changing the zap order. */
   query = $state('');
+  readonly offsets = new Map<string, number>();
+  scrollKey = $derived(JSON.stringify([store.activeSource,this.tab,this.query]));
   filtered = $derived.by(() => {
     const query = fold(this.query.trim());
     if (!query) return this.list;

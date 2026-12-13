@@ -12,7 +12,7 @@ import { isCaption } from '../lib/subtitles';
 import { displayName } from '../lib/theme';
 import { qualityLabel, trackName } from '../lib/tracks';
 
-export type Tab = 'home' | 'live' | 'guide' | 'movies' | 'series';
+export type Tab = 'library' | 'home' | 'live' | 'guide' | 'movies' | 'series';
 
 /** A page over the tabs: Back takes it away. */
 export type Page =
@@ -32,6 +32,7 @@ export interface Sheet {
 }
 
 class Phone {
+  locked = $state(false);
   pages = $state.raw<Page[]>([]);
   /** The player page is open: the picture on top, the channels to zap to under it. */
   watching = $state(false);
@@ -74,18 +75,23 @@ class Phone {
     void store.tune(item);
   }
 
-  /** Out of the full screen: live TV goes back to its page, a film stops. */
+  /** Out of the full screen: live TV goes back to its page, a film goes to the mini player. */
   leaveFullscreen() {
     const item = player.current?.live ? player.current.item : undefined;
-    void player.collapse();
-    if (!item) return;
+    void player.minimize();
+    if (!item) {
+      this.pages = [];
+      this.watching = false;
+      return;
+    }
     if (!this.tuning && !player.error) this.item = item;
     this.watching = true;
   }
 
   /** Android's Back: closes what is on top, and says whether something was. */
   back(): boolean {
-    if (this.sheet) this.sheet = null;
+    if (this.locked && player.expanded) this.locked=false;
+    else if (this.sheet) this.sheet = null;
     else if (player.expanded) this.leaveFullscreen();
     else if (this.pop()) return true;
     else if (this.watching) this.watching = false;

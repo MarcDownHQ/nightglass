@@ -37,8 +37,12 @@ Ce qui est commun vit dans `src/lib` sous forme de classes d'état sans rendu (`
 - **Les flèches suivent la géométrie** (`src/tv/focus.ts`) : l'élément le plus proche dans la direction demandée. Un groupe (`data-focus-group`) se souvient de son dernier élément, un mur (`data-focus-wall`) retient le focus, une couche (`data-layer`, dialogue, menu) le garde tant qu'elle est ouverte.
 - **OK** agit, **OK maintenu** ouvre le menu de l'élément (favori, guide, masquer, marquer comme vu).
 - **Retour** défait une chose à la fois (`src/tv/back.ts`) : panneau, commandes du lecteur, lecteur, page, puis le menu de gauche, puis l'accueil, puis la sortie.
-- **Dans le lecteur** : haut et bas zappent, gauche ouvre la liste des chaînes, droite ou OK montre les commandes ; sur un film, gauche et droite avancent et reculent par pas qui grandissent. Les chiffres de la télécommande composent un numéro de chaîne.
+- **Dans le lecteur** : haut et bas parcourent la liste de départ, gauche ouvre les chaînes et leur programme à côté de la vidéo, droite ou OK montre les commandes. « Plus » regroupe le transfert, la séance partagée et les flux disponibles ; sur un film, gauche et droite avancent et reculent par pas qui grandissent. Les chiffres de la télécommande composent un numéro de chaîne.
 - **Saisie** : OK sur un champ ouvre un clavier à l'écran ; la recherche a sa propre grille de lettres.
+
+## Passer d’un écran à l’autre
+
+Sur un appareil associé et libre, l’accueil propose de reprendre la lecture en cours sur un autre écran. La détection seule ne lance aucune vidéo. Une demande explicite de transfert ouvre une confirmation si le second écran est disponible. L’écran de départ attend la fermeture effective du lecteur et le délai éventuel du fournisseur avant d’autoriser le nouveau départ. Un échec ou une déconnexion ne relance aucun lecteur automatiquement.
 
 ## Règles
 
@@ -51,7 +55,7 @@ Ce qui est commun vit dans `src/lib` sous forme de classes d'état sans rendu (`
 
 | Écran | Contenu |
 |---|---|
-| **Accueil** | Reprendre la lecture, programmes en cours, favoris, chaînes récentes, films, séries et rappels. |
+| **Accueil** | Reprendre la lecture, favoris, chaînes récentes, émissions en cours et à venir, replays, films, séries, rappels et enregistrements locaux. Les rubriques vides disparaissent. |
 | **Direct** | Trois colonnes : catégories (recherche, épinglage), chaînes (étoile par chaîne), aperçu avec ses commandes et « À suivre ». |
 | **Guide** | Grille des programmes, replay quand la source le permet. |
 | **Films / Séries** | Grille d'affiches, « Ma liste », reprise de lecture ; saisons et épisodes d'une série. |

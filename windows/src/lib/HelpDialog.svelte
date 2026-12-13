@@ -23,6 +23,7 @@
       'Live',
       [
         ['↑ ↓', 'Previous, next channel'],
+        ['B', 'Previous channel'],
         ['← →', 'Previous, next tab'],
         ['0–9', 'Channel number (in a favourites tab: its position)'],
         ['Enter', 'Fullscreen'],

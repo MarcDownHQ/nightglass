@@ -6,8 +6,10 @@
   /** A window over the app: Esc or a click outside closes it. */
   let { title, close, width = 640, children }: { title: string; close: () => void; width?: number; children: Snippet } = $props();
 
+  let dialog: HTMLElement;
+
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !document.querySelector('[data-tv-keyboard]')) {
+    if (e.key === 'Escape' && !e.defaultPrevented && dialog === [...document.querySelectorAll('[role=dialog]')].at(-1) && !document.querySelector('[data-tv-keyboard]')) {
       e.preventDefault();
       e.stopPropagation();
       close();
@@ -18,7 +20,7 @@
 <svelte:window onkeydowncapture={onkeydown} />
 
 <div class="scrim" role="presentation" onmousedown={(e) => e.target === e.currentTarget && close()}>
-  <div class="dialog" role="dialog" aria-label={title} use:dialogFocus style:width="min({width}px, calc(100vw - 80px))">
+  <div class="dialog" bind:this={dialog} role="dialog" aria-label={title} use:dialogFocus style:width="min({width}px, calc(100vw - 80px))">
     <header>
       <h2 class="display">{title}</h2>
       <button class="icon close" title={t('Close (Esc)')} onclick={close}>&#xE8BB;</button>

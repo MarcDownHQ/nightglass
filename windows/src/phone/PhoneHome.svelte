@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Highlights from '../lib/Highlights.svelte';
+  let {libraryOnly=false}:{libraryOnly?:boolean}=$props();
+  import ContinueHere from '../lib/ContinueHere.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { friendly } from '../lib/errors';
   import { HomeFeed } from '../lib/homeFeed.svelte';
@@ -34,9 +37,20 @@
   }
 </script>
 
-<PhoneTopBar title={feed.greeting} detail={feed.today} />
+<PhoneTopBar title={libraryOnly?t('My library'):feed.greeting} detail={feed.today} />
+{#if !libraryOnly && (store.movies.length || store.series.length)}
+  <div class="browse">
+    {#if store.movies.length}<button onclick={()=>nav.section='movies'}>{t('Movies')} ›</button>{/if}
+    {#if store.series.length}<button onclick={()=>nav.section='series'}>{t('Series')} ›</button>{/if}
+  </div>
+{/if}
 
 <div class="home">
+  {#if libraryOnly && !saved.length && !feed.upcoming.length && !favorites.length && !continuing.length && !recent.length}
+    <p class="ph-note">{t('Save a title, star a channel or set a reminder to find it here.')}</p>
+  {/if}
+  {#if !libraryOnly}
+    <div class="near"><ContinueHere /></div>
   {#each failed as s (s.id)}
     <div class="notice">
       <span class="icon">&#xE7BA;</span>
@@ -67,13 +81,14 @@
     </button>
   {/if}
 
+  {/if}
   {#if continuing.length}
     <section>
       <h2>{t('Continue watching')}</h2>
       <div class="rail posters">
         {#each continuing as c (c.id)}
           <div class="cell">
-            <PhonePoster title={c.title} url={c.poster} subtitle={c.subtitle} progress={c.progress} onclick={c.play} />
+            <PhonePoster title={c.title} url={c.poster} subtitle={c.subtitle} progress={c.progress} onclick={c.play} onhold={()=>phone.sheet={title:c.title,entries:[{label:t('Remove from Continue Watching'),action:()=>library.dismiss(c.id)}]}} />
           </div>
         {/each}
       </div>
@@ -112,7 +127,8 @@
     </section>
   {/if}
 
-  {#if onNow.length}
+  {#if !libraryOnly}<Highlights {feed} />{/if}
+  {#if !libraryOnly && onNow.length}
     <section>
       <button class="head" onclick={() => (nav.section = 'guide')}><h2>{t('On now')}</h2><span class="icon">&#xE76C;</span></button>
       <div class="rail">
@@ -161,7 +177,23 @@
     </section>
   {/if}
 
-  {#if films.length}
+  {#if !libraryOnly && feed.added.length}
+    <section>
+      <h2>{t('Recently added')}</h2>
+      <div class="rail posters">
+        {#each feed.added as item (item.id)}
+          <div class="cell">
+            {#if 'movie' in item}
+              <PhonePoster title={item.movie.name} url={item.movie.poster} subtitle={item.source.name} onclick={()=>phone.open({kind:'movie',item})}/>
+            {:else}
+              <PhonePoster title={item.series.name} url={item.series.poster} subtitle={item.source.name} onclick={()=>phone.open({kind:'series',item})}/>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+  {#if !libraryOnly && films.length}
     <section>
       <button class="head" onclick={() => (nav.section = 'movies')}><h2>{t('Movies')}</h2><span class="icon">&#xE76C;</span></button>
       <div class="rail posters">
@@ -174,7 +206,7 @@
     </section>
   {/if}
 
-  {#if shows.length}
+  {#if !libraryOnly && shows.length}
     <section>
       <button class="head" onclick={() => (nav.section = 'series')}><h2>{t('Series')}</h2><span class="icon">&#xE76C;</span></button>
       <div class="rail posters">
@@ -196,6 +228,9 @@
 </div>
 
 <style>
+  .near{margin-inline:var(--gutter)}
+  .browse{display:flex;gap:8px;padding:4px var(--gutter) 8px}
+  .browse button{background:var(--raised);font-size:15px;min-height:44px;font-weight:600;padding:0 16px;border-radius:22px}
   .home {
     flex: 1;
     min-height: 0;

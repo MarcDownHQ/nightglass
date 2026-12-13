@@ -19,7 +19,7 @@
   let focused = $state.raw<LiveItem | null>(null);
   let list = $state<ReturnType<typeof VirtualList<LiveItem>>>();
 
-  if (library.favoriteLists[0]?.items.length) live.tab = `list:${library.favoriteLists[0].id}`;
+  if (library.favoriteLists[0]?.items.some((id) => live.byId.has(id))) live.tab = `list:${library.favoriteLists[0].id}`;
   $effect(() => live.settle());
 
   // A new source may have no favourites or channels in the previous category.
@@ -58,8 +58,8 @@
   const shown = $derived(focused && live.list.includes(focused) ? focused : (live.list.find((r) => live.isPlaying(r)) ?? live.list[0] ?? null));
   const np = $derived(shown ? store.nowNext(shown.channel) : {});
   const coming = $derived(shown ? store.programmes(shown.channel).filter((p) => p.start > store.now).slice(0, 4) : []);
-  /** The picture of the channel playing, when it is the one shown. */
-  const preview = $derived(!!shown && !player.expanded && !!player.current?.live && live.isPlaying(shown) && !player.error);
+  /** Keep the tuned channel visible while the focus moves through the guide. */
+  const preview = $derived(!player.expanded && !!player.current?.live && !player.error);
 
   function open(entry: SideEntry) {
     if (live.tab === entry.id) return;
@@ -104,7 +104,7 @@
       class="tv-row channel"
       aria-current={live.isPlaying(item) ? 'true' : undefined}
       onfocus={() => (focused = item)}
-      onclick={() => tv.watch(item)}
+      onclick={() => tv.watch(item,{title:live.caption,list:live.filtered})}
       oncontextmenu={(e) => tv.channelMenu(e, item)}
     >
       <span class="mono number">{item.channel.number ?? ''}</span>
@@ -120,7 +120,9 @@
   <aside class="details">
     {#if shown}
       {#if preview}
-        <div class="picture" use:videoHole={12}></div>
+        <div class="picture" use:videoHole={12}>
+          <span class="watching">{t('Playing')} · {displayName(player.current?.title??'')}</span>
+        </div>
       {:else}
         <div class="picture still">
           <ChannelLogo channel={shown.channel} size={72} />
@@ -284,7 +286,9 @@
     gap: 8px;
     padding-top: 2px;
   }
+  .watching{position:absolute;left:8px;bottom:8px;background:rgb(9 11 16 / .84);border-radius:8px;padding:5px 9px;font-size:13px}
   .picture {
+    position:relative;
     flex: none;
     aspect-ratio: 16 / 9;
     border-radius: var(--r-m);

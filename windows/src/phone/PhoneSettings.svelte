@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nearby } from '../lib/nearby.svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from '../lib/device.svelte';
   import { ANDROID, i18n, t, type Language } from '../lib/i18n.svelte';
@@ -68,6 +69,7 @@
 </script>
 
 <PhonePage title={t('Settings')}>
+    <section><button class="ph-setting ph-row" onclick={() => nearby.open('devices')}>{t('Nearby devices')}</button></section>
   <section>
     <h2>{t('Interface')}</h2>
     <div class="segments" role="radiogroup" aria-label={t('Interface')}>

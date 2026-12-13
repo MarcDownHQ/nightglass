@@ -161,6 +161,7 @@ struct Api {
     initialize: unsafe extern "C" fn(Handle) -> c_int,
     set_option_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
     set_property_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
+    get_property: unsafe extern "C" fn(Handle, *const c_char, c_int, *mut c_void) -> c_int,
     command: unsafe extern "C" fn(Handle, *mut *const c_char) -> c_int,
     observe_property: unsafe extern "C" fn(Handle, u64, *const c_char, c_int) -> c_int,
     request_log_messages: unsafe extern "C" fn(Handle, *const c_char) -> c_int,
@@ -186,6 +187,7 @@ impl Api {
             initialize: symbol(&lib, "mpv_initialize")?,
             set_option_string: symbol(&lib, "mpv_set_option_string")?,
             set_property_string: symbol(&lib, "mpv_set_property_string")?,
+            get_property: symbol(&lib, "mpv_get_property")?,
             command: symbol(&lib, "mpv_command")?,
             observe_property: symbol(&lib, "mpv_observe_property")?,
             request_log_messages: symbol(&lib, "mpv_request_log_messages")?,
@@ -314,6 +316,23 @@ impl Mpv {
         };
         unsafe { (mpv.api.observe_property)(handle, START_TIME, c("demuxer-start-time").as_ptr(), FORMAT_DOUBLE) };
         Ok(mpv)
+    }
+
+    /// A successful stop command alone does not mean the demuxer has shut down.
+    pub fn stop_for_move(&self) -> Result<(), String> {
+        self.loaded.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.command(&["stop"])?;
+        for _ in 0..120 {
+            let mut idle: c_int = 0;
+            self.check(unsafe { (self.api.get_property)(self.handle, c("idle-active").as_ptr(), FORMAT_FLAG, (&raw mut idle).cast()) })?;
+            if idle != 0 {
+                // mpv keeps pause across files. Clear it only after the old stream has
+                // stopped so a later handoff back to this device starts playing.
+                return self.set("pause", "no");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        Err("Player did not stop".into())
     }
 
     pub fn command(&self, args: &[&str]) -> Result<(), String> {

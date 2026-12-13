@@ -3,7 +3,7 @@
   import { device } from '../lib/device.svelte';
   import { friendly } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
-  import { nav, type Section } from '../lib/nav.svelte';
+  import { nav } from '../lib/nav.svelte';
   import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
   import './phone.css';
@@ -27,15 +27,16 @@
   /** The interface of a phone: one hand, one thumb. */
   let { ready }: { ready: boolean } = $props();
 
-  const TABS: { id: Tab; title: string; glyph: string; on: string }[] = [
+  const TABS: { id: Tab|'search'; title: string; glyph: string; on: string }[] = [
     { id: 'home', title: 'Home', glyph: '', on: '' },
     { id: 'live', title: 'Live', glyph: '', on: '' },
     { id: 'guide', title: 'Guide', glyph: '', on: '' },
-    { id: 'movies', title: 'Movies', glyph: '', on: '' },
-    { id: 'series', title: 'Series', glyph: '', on: '' },
+    { id: 'search', title: 'Search', glyph: '', on: '' },
+    { id: 'library', title: 'My library', glyph: '', on: '' },
   ];
 
-  const tab = $derived<Tab>(nav.section === 'sources' ? 'home' : nav.section);
+  let personal = $state(false);
+  const tab = $derived<Tab>(personal && nav.section === 'home' ? 'library' : nav.section==='sources' ? 'home' : nav.section);
   /** The tabs opened so far stay as they were left: their category, how far they were scrolled. */
   let visited = $state<Tab[]>([]);
   $effect(() => {
@@ -43,12 +44,14 @@
   });
 
   const empty = $derived(ready && !store.sources.length);
-  const mini = $derived(player.current?.live && !phone.watching && !player.expanded ? player.current.item : undefined);
+  const mini = $derived(!!player.current && !phone.watching && !player.expanded);
 
-  function go(to: Section) {
+  function go(to: Tab|'search') {
+    if(to==='search')return phone.open({kind:'search'});
+    personal=to==='library';
     nav.focusChannel = null;
     phone.watching = false;
-    nav.section = to;
+    nav.section = to==='library'?'home':to;
   }
 
   /** A dialog shared with the other interfaces closes on Escape. */
@@ -59,6 +62,7 @@
       return true;
     }
     if (phone.back()) return true;
+    if (personal){ personal=false; nav.section='home';return true; }
     if (nav.section === 'home') return false;
     nav.section = 'home';
     return true;
@@ -73,6 +77,7 @@
   });
 
   $effect(() => device.immersive(player.expanded));
+  $effect(()=>{if(!player.expanded)phone.locked=false;});
 
   // Asked for by what the interfaces share: a reminder, the last channel at launch, a title found.
   $effect(() => {
@@ -138,6 +143,8 @@
         <div class="screen" class:off={id !== tab || phone.watching} inert={id !== tab || phone.watching}>
           {#if id === 'home'}
             <PhoneHome />
+          {:else if id === 'library'}
+            <PhoneHome libraryOnly />
           {:else if id === 'live'}
             <PhoneLive />
           {:else if id === 'guide'}
@@ -151,7 +158,7 @@
       {/each}
       {#if phone.watching}<PhoneWatch />{/if}
     </div>
-    {#if mini}<PhoneMini item={player.error && phone.item ? phone.item : mini} />{/if}
+    {#if mini}<PhoneMini item={player.current?.item} />{/if}
     <nav aria-label={t('Screens')}>
       {#each TABS as s (s.id)}
         {@const on = s.id === tab && !phone.watching}

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The paths from icons/source.svg, centred inside the adaptive icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1120" android:viewportHeight="1120">
+    <group android:translateX="254.25" android:translateY="263.5" android:scaleX="25" android:scaleY="25">
+        <path android:pathData="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="4" android:startY="4" android:endX="20" android:endY="20"
+                    android:startColor="#b6c6ff" android:endColor="#7f99f5" />
+            </aapt:attr>
+        </path>
+    </group>
+    <group android:translateX="748" android:translateY="348">
+        <path android:fillColor="#e9ecf2"
+            android:pathData="M0 -64 C8 -18 18 -8 64 0 C18 8 8 18 0 64 C-8 18 -18 8 -64 0 C-18 -8 -8 -18 0 -64Z" />
+    </group>
+</vector>

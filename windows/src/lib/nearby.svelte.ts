@@ -1,0 +1,382 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { device, type Form } from './device.svelte';
+import { describe, fingerprint, match, Receiver, Sender, validOffer, validTime, type Offer, type Media } from './handoff';
+import { t } from './i18n.svelte';
+import { nav } from './nav.svelte';
+import { player, type MoveSettings } from './player.svelte';
+import { playPrompt } from './playPrompt.svelte';
+import { prefs } from './prefs';
+import { store } from './store.svelte';
+import { multiview } from './tilesState.svelte';
+import { locked } from './widevine.svelte';
+
+export const delays = [0, 3, 5, 10, 20, 30];
+
+interface Peer {
+  id: string;
+  session?: string;
+  name: Form;
+  known: boolean;
+  ready: boolean;
+  code?: string;
+}
+interface Message {
+  id: string;
+  session: string;
+  data: { type: string; offer?: Offer; token: string; request: string; position: number; delay: number; settings?: MoveSettings };
+}
+interface Suggestion {
+  peer: Peer;
+  offer: Offer;
+}
+
+export function deviceName(peer: Peer) {
+  const name = peer.name === 'tv' ? t('TV') : peer.name === 'phone' ? t('Phone') : t('Computer');
+  return name + ' · ' + peer.id.slice(0, 4);
+}
+
+/** Only consult the local catalogue and episode metadata here. Asking for a playable
+ * URL can itself acquire a subscription slot, so that must wait for "stopped". */
+function unavailable(id: string) {
+  return store.loading.has(id) || store.errors[id] || store.prompts[id] || !store.sources.some((s) => s.id === id);
+}
+
+async function prepare(o: Offer) {
+  // A browsing filter on the receiver shouldn't hide a configured provider.
+  // Use the same channel visibility and PIN checks without changing the filter.
+  const sources = store.sources.filter((s) => s.provider === o.provider);
+  if (o.kind === 'live' || o.kind === 'replay') {
+    const row = await match(o, store.channelsFrom(sources), (r) => r.channel);
+    if (!row || locked(row.channel) || unavailable(row.source.id)) return;
+    if (o.kind === 'live')
+      return async () => {
+        nav.section = 'live';
+        await store.tune(row, { fullscreen: true, transferred: true });
+      };
+    const programme = store.programmes(row.channel).find((p) => p.start === o.start);
+    if (programme && store.canReplay(row, programme)) return (position: number) => store.playReplay(row, programme, position);
+  } else if (o.kind === 'movie') {
+    const row = await match(o, store.moviesFrom(sources), (r) => r.movie);
+    if (row && !locked(row.movie) && !unavailable(row.source.id) && (!row.movie.availableUntil || row.movie.availableUntil > store.now))
+      return (position: number) => store.playMovie(row, false, position);
+  } else {
+    const row = await match(o, store.seriesFrom(sources), (r) => r.series);
+    if (!row || unavailable(row.source.id)) return;
+    const episodes = await store.episodes(row);
+    for (const e of episodes) {
+      if ((await fingerprint(row.source, row.series.id, e.id)) !== o.episode) continue;
+      if (!locked(e) && (!e.availableUntil || e.availableUntil > store.now))
+        return (position: number) => store.playEpisode(row, e, episodes, false, position);
+    }
+  }
+}
+
+class Nearby {
+  enabled = $state(false);
+  changing = $state(false);
+  panel = $state<'devices' | 'move' | 'receive' | null>(null);
+  peers = $state.raw<Peer[]>([]);
+  offers = $state.raw<Suggestion[]>([]);
+  suggestion = $state.raw<Suggestion | null>(null);
+  delays = $state(prefs.json<Record<string, number>>('moveDelays', {}));
+  busy = $state(false);
+  error = $state('');
+  private sender = new Sender();
+  private receiver = new Receiver();
+  private dismissed = new Set<string>();
+  private sent: Offer | null = null;
+  private generation = -1;
+  private target = '';
+  private until = 0;
+  retry = $state.raw<(() => Promise<void>) | null>(null);
+  private timeout?: ReturnType<typeof setTimeout>;
+  private timer?: ReturnType<typeof setInterval>;
+  private polling?: Promise<void>;
+  private finish?: (position: number) => Promise<void>;
+  private localGeneration = -1;
+
+  get idle() {
+    return !player.current && !player.moving && !player.recording && !multiview.open && !store.together && !playPrompt.key && !nav.focusChannel;
+  }
+
+  get transferable() {
+    return !player.loading && !player.error && !player.recording && !player.moving && !multiview.open && !store.together && !playPrompt.key
+      ? player.current?.media
+      : undefined;
+  }
+
+  async init() {
+    await listen<Message>('nearby-message', ({ payload }) => void this.receive(payload));
+    if (prefs.get('nearby') === '1') await this.enable(true);
+  }
+
+  async enable(on: boolean) {
+    if (this.changing) return;
+    this.changing = true;
+    clearInterval(this.timer);
+    this.enabled = false;
+    this.error = '';
+    this.offers = [];
+    this.peers = [];
+    this.sent = null;
+    this.sender.token = null;
+    this.target = '';
+    if (this.panel === 'receive') this.close();
+    try {
+      await invoke('nearby_enable', { name: on ? device.form : null });
+      this.enabled = on;
+      prefs.set('nearby', on ? '1' : null);
+      if (on) {
+        this.timer = setInterval(() => void this.poll(), 2000);
+        void this.poll();
+      }
+    } catch {
+      this.error = t('Local discovery unavailable. Check network permissions.');
+    } finally {
+      this.changing = false;
+    }
+  }
+
+  open(panel: 'devices' | 'move') {
+    this.error = '';
+    this.panel = panel;
+  }
+
+  delayFor(id: string) {
+    // Providers can observe the old connection briefly after the player releases it.
+    const seconds = this.delays[id];
+    return delays.includes(seconds) ? seconds : 3;
+  }
+
+  setDelay(id: string, seconds: number) {
+    this.delays[id] = seconds;
+    prefs.setJson('moveDelays', this.delays);
+  }
+
+  async trust(peer: Peer, trust: boolean) {
+    try {
+      await invoke('nearby_peer', { id: peer.id, session: peer.session ?? '', trust });
+      this.peers = await invoke<Peer[]>('nearby_peers');
+      if (!trust) this.offers = this.offers.filter((s) => s.peer.id !== peer.id);
+    } catch {
+      this.error = t('Connection changed. Check both screens again.');
+    }
+  }
+
+  private send(p: Peer, data: object) {
+    return invoke<void>('nearby_peer', { id: p.id, session: p.session, data });
+  }
+
+  private poll() {
+    return (this.polling ??= this.update().finally(() => {
+      this.polling = undefined;
+    }));
+  }
+
+  private async update() {
+    if (!this.enabled) return;
+    try {
+      const peers = await invoke<Peer[]>('nearby_peers');
+      if (!this.enabled) return;
+      this.peers = peers;
+      const connected = (s: Suggestion) => peers.some((p) => p.ready && p.session === s.peer.session);
+      this.offers = this.offers.filter(connected);
+      if (this.suggestion && !connected(this.suggestion) && this.panel === 'receive' && !this.retry) this.fail();
+      const media = this.transferable;
+      const generation = player.generation;
+      if (this.target && (Date.now() >= this.until || !peers.some((p) => p.ready && p.session === this.target))) this.target = '';
+      if (!media || this.generation !== generation) {
+        this.sent = null;
+        this.target = '';
+        this.sender.token = null;
+      }
+      if (media && !this.sent) {
+        const offer = await describe(media);
+        if (!offer || this.transferable !== media || player.generation !== generation) return;
+        this.sent = offer;
+        this.generation = generation;
+        this.sender.token = offer.token;
+      }
+      for (const peer of peers.filter((p) => p.ready)) {
+        const offer =
+          this.sent && (!this.target || peer.session === this.target)
+            ? { ...this.sent, position: player.livePosition, requested: !!this.target }
+            : null;
+        await this.send(peer, { type: 'offer', offer }).catch(() => {});
+      }
+    } catch {
+      this.error = t('Connection changed. Check both screens again.');
+    }
+  }
+
+  async move(peer: Peer) {
+    if (!this.transferable || !peer.session) return;
+    await this.poll();
+    if (!this.sent || !this.transferable || this.generation !== player.generation) {
+      this.error = t('Could not confirm the handoff.');
+      return;
+    }
+    this.target = peer.session;
+    this.until = Date.now() + 60000;
+    this.sent = { ...this.sent, token: crypto.randomUUID() };
+    this.sender.token = this.sent.token;
+    this.panel = null;
+    void this.poll();
+    player.notify(t('Confirm on {name}', { name: deviceName(peer) }), 4500);
+  }
+
+  private async release(peer: Peer, data: Message['data']) {
+    const media = this.transferable;
+    const { token, request } = data;
+    if (
+      !media ||
+      this.generation !== player.generation ||
+      (this.target && this.target !== peer.session) ||
+      typeof request !== 'string' ||
+      request.length !== 36
+    )
+      return;
+    const position = player.livePosition;
+    const settings = player.moveSettings();
+    const delay = this.delayFor(media.item.source.id);
+    const generation = player.generation;
+    try {
+      if (!(await this.sender.release(token, () => player.releaseForMove()))) return;
+      // Keep the final permission to play on the sender during a provider's grace period.
+      // A reconnect, a new local play or a lost link invalidates the permission.
+      if (delay) {
+        await this.send(peer, { type: 'waiting', token, request, delay });
+        await new Promise((resolve) => setTimeout(resolve, delay * 1000));
+      }
+      if (!this.enabled || !this.idle || player.generation !== generation) throw Error('Playback changed');
+      await this.send(peer, { type: 'stopped', token, request, position, settings });
+      player.notify(t('Playback stopped for {name}', { name: deviceName(peer) }), 4000);
+    } catch {
+      await this.send(peer, { type: 'failed', token, request }).catch(() => {});
+      player.notify(t('Could not confirm the handoff.'), 5000);
+    }
+  }
+
+  private async receive({ session, id, data }: Message) {
+    const peer = this.peers.find((p) => p.id === id && p.session === session && p.ready);
+    if (!this.enabled || !peer || !data) return;
+    if (data.type === 'offer') {
+      this.offers = this.offers.filter((s) => s.peer.id !== peer.id);
+      if (!validOffer(data.offer) || this.dismissed.has(data.offer.token)) return;
+      const suggestion = { peer, offer: data.offer };
+      this.offers = [suggestion, ...this.offers];
+      if (data.offer.requested && this.idle && !this.panel && !document.hidden && !document.querySelector('[role=dialog]')) this.ask(suggestion);
+    } else if (data.type === 'decline' && this.target === session && this.sent?.token === data.token) {
+      this.target = '';
+    } else if (data.type === 'take') await this.release(peer, data);
+    else if (data.type === 'waiting' && this.receiver.matches({ session, token: data.token, request: data.request })) {
+      if (!data.delay || !delays.includes(data.delay)) return this.fail();
+      clearTimeout(this.timeout);
+      this.timeout = setTimeout(() => this.fail(), (data.delay + 8) * 1000);
+    } else if ((data.type === 'stopped' || data.type === 'failed') && this.receiver.consume({ session, token: data.token, request: data.request })) {
+      clearTimeout(this.timeout);
+      if (data.type !== 'stopped' || !validTime(data.position)) return this.fail();
+      const start = this.finish;
+      if (!start || !this.suggestion) return;
+      const offer = this.suggestion.offer;
+      const ready = await prepare(offer).catch(() => undefined);
+      if (start !== this.finish) return;
+      if (
+        !ready ||
+        !this.idle ||
+        this.localGeneration !== player.generation ||
+        !this.enabled ||
+        document.hidden ||
+        !this.peers.some((p) => p.ready && p.session === session)
+      )
+        return this.fail();
+      const attempt = async () => {
+        if (this.busy || !this.idle || this.localGeneration !== player.generation) return;
+        this.busy = true;
+        this.error = '';
+        player.error = null;
+        try {
+          await ready(data.position);
+          if (player.current) player.restoreMove(data.settings, data.position);
+          if (!player.current && !playPrompt.key) {
+            this.error = t('Playback failed. Retry manually.');
+            this.retry = attempt;
+            return;
+          }
+          this.close();
+        } finally {
+          this.busy = false;
+        }
+      };
+      this.finish = undefined;
+      this.busy = false;
+      await attempt();
+    }
+  }
+
+  ask(s: Suggestion) {
+    this.suggestion = s;
+    this.panel = 'receive';
+    this.error = '';
+  }
+
+  async confirm(s: Suggestion) {
+    if (this.busy || !this.idle) return;
+    this.localGeneration = player.generation;
+    this.busy = true;
+    this.error = '';
+    const start = await prepare(s.offer).catch(() => undefined);
+    if (this.suggestion !== s || !this.busy) return;
+    if (!start) {
+      this.busy = false;
+      this.error = t('Check the source, sign-in and access on this device. The other player is unchanged.');
+      return;
+    }
+    if (
+      !this.idle ||
+      this.localGeneration !== player.generation ||
+      !s.peer.session ||
+      !this.offers.some((x) => x.offer.token === s.offer.token && x.peer.session === s.peer.session)
+    )
+      return this.fail();
+    const ticket = { session: s.peer.session, token: s.offer.token, request: crypto.randomUUID() };
+    this.receiver.pending = ticket;
+    this.finish = start;
+    this.timeout = setTimeout(() => this.fail(), 15000);
+    try {
+      await this.send(s.peer, { type: 'take', token: ticket.token, request: ticket.request });
+    } catch {
+      this.fail();
+    }
+  }
+
+  private fail() {
+    this.cancel();
+    this.error = t('Could not confirm the handoff.');
+  }
+
+  private cancel() {
+    clearTimeout(this.timeout);
+    this.receiver.pending = null;
+    this.finish = undefined;
+    this.busy = false;
+  }
+
+  close() {
+    if (this.suggestion) {
+      const token = this.suggestion.offer.token;
+      if (!this.busy && !this.retry && this.suggestion.offer.requested)
+        void this.send(this.suggestion.peer, { type: 'decline', token }).catch(() => {});
+      this.dismissed.add(token);
+      if (this.dismissed.size > 128) this.dismissed.delete(this.dismissed.values().next().value!);
+      this.offers = this.offers.filter((s) => s.offer.token !== token);
+    }
+    this.retry = null;
+    this.suggestion = null;
+    this.panel = null;
+    this.cancel();
+  }
+}
+
+export const nearby = new Nearby();

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { programmeMenu } from './programmeMenu';
+  import { nearby } from './nearby.svelte';
   import { t } from './i18n.svelte';
   import { library } from './library.svelte';
   import type { LiveItem } from './models';
@@ -51,6 +53,7 @@
         {#if np.now?.desc}<p class="desc">{np.now.desc}</p>{/if}
       </div>
       <div class="actions">
+    {#if nearby.enabled}<button class="chip" aria-label={t('Move playback')} onclick={()=>nearby.open('move')}>{t('Move to…')}</button>{/if}
         <button class="chip" class:fav={favorite} aria-pressed={favorite} onclick={ontogglefavorite}>
           <span class="icon">{favorite ? '' : ''}</span>{favorite ? t('In favorites') : t('Favorite')}
         </button>
@@ -75,7 +78,7 @@
       </header>
       {#each upcoming as p (p.start)}
         {@const on = library.hasReminder(item.id, p.start)}
-        <div class="prog">
+        <div class="prog" role="presentation" oncontextmenu={(e) => item && programmeMenu(e, item, p, (row) => void store.tune(row))}>
           <span class="mono time">{hm(p.start)}</span>
           <span class="title">{p.title}</span>
           <button class="chip small" class:on aria-pressed={on} onclick={() => remind(p)}>

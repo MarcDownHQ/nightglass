@@ -18,22 +18,25 @@
   import VirtualList from './VirtualList.svelte';
   import { locked } from './widevine.svelte';
 
-  let { live, selected, tile, onpick, onexpand }: {
+  let { live, selected, tile, drawer=false, onpick, onexpand }: {
     live: LiveTabs;
     selected?: string;
     tile?: number;
+    drawer?: boolean;
     onpick: (item: LiveItem) => void;
     onexpand?: () => void;
   } = $props();
 
   const wide = new MediaQuery('(min-width: 1180px)');
-  const docked = $derived(!tile && wide.current && !options.cinema);
-  const slim = $derived(!tile && options.slimList);
+  const docked = $derived(!drawer && !tile && wide.current && !options.cinema);
+  const compact = new MediaQuery('(max-width: 930px)');
+  let expanded = $state(false);
+  const slim = $derived(!drawer && !tile && (options.slimList || (compact.current && !expanded && !live.query)));
   let popup = $state(false);
   let trigger: HTMLButtonElement | undefined = $state();
   let panel: HTMLElement | undefined = $state();
   let filter: HTMLInputElement | undefined = $state();
-  let listView: { reveal: (index: number) => void } | undefined = $state();
+  let listView: { restore: () => boolean; reveal: (index: number) => void } | undefined = $state();
   let dragged = $state<string | null>(null);
   const listId = $derived(live.listId);
   const list = $derived(live.filtered);
@@ -42,16 +45,22 @@
 
   $effect(() => live.settle());
 
+  let restored: typeof listView;
   // Keep the playing channel in view, whoever tuned it (keys, dial, search, zapping in fullscreen).
   $effect(() => {
     const i = list.findIndex(isPlaying);
-    if (i >= 0) listView?.reveal(i);
+    if (!listView) return;
+    if (restored !== listView) {
+      restored = listView;
+      if (listView.restore()) return;
+    }
+    if (i >= 0) listView.reveal(i);
   });
 
   // The same category picker docks beside the list or opens over it in a narrow window.
   export function toggleCategories() {
-    if (slim) options.set('slimList', false);
-    if (!tile && wide.current) options.set('cinema', !options.cinema);
+    if (slim) {expanded=true; options.set('slimList', false);}
+    if (!drawer && !tile && wide.current) options.set('cinema', !options.cinema);
     else popup = !popup;
   }
 
@@ -159,10 +168,10 @@
     selected={live.tab} onpick={pickTab} onmenu={sideMenu} onnewlist={() => void newList()} />
 {/snippet}
 
-<section class="channels" class:slim class:multi={!!tile} aria-label={live.caption}>
+<section class="channels" class:slim class:drawer class:multi={!!tile} aria-label={live.caption}>
   <header>
     {#if slim}
-      <button class="icon tool" title={t('Show channel names')} aria-label={t('Show channel names')} onclick={() => options.set('slimList', false)}>&#xE76C;</button>
+      <button class="icon tool" title={t('Show channel names')} aria-label={t('Show channel names')} onclick={() => {expanded=true; options.set('slimList', false);}}>&#xE76C;</button>
     {:else}
       <button class="pick" bind:this={trigger} title={t('Lists and categories')} aria-expanded={docked || popup} onclick={toggleCategories}>
         <span class="caption">{live.caption}</span><span class="icon">{docked ? '' : popup ? '' : ''}</span>
@@ -170,8 +179,8 @@
       <span class="count mono">{list.length}</span>
       <span class="spacer"></span>
       <button class="icon tool" title={t('Order, feeds, countries, categories')} aria-label={t('Order, feeds, countries, categories')} onclick={viewMenu}>&#xE71C;</button>
-      {#if !tile}
-        <button class="icon tool" title={t('Logos only')} aria-label={t('Logos only')} onclick={() => { live.query = ''; options.set('slimList', true); }}>&#xE76B;</button>
+      {#if !tile && !drawer}
+        <button class="icon tool" title={t('Logos only')} aria-label={t('Logos only')} onclick={() => { expanded=false; options.set('slimList', true); }}>&#xE76B;</button>
       {/if}
     {/if}
   </header>
@@ -188,8 +197,8 @@
     </div>
   {/if}
   {#if tile}<div class="target">{t('Into tile {n}', { n: tile })}</div>{/if}
-  {#key live.tab + ':' + live.query}
-    <VirtualList items={list} rowHeight={68} key={(c) => c.id} row={channelRow} bind:this={listView} />
+  {#key live.scrollKey}
+    <VirtualList remember={{offsets:live.offsets,key:live.scrollKey}} items={list} rowHeight={68} key={(c) => c.id} row={channelRow} bind:this={listView} />
   {/key}
   {#if !list.length}
     <p class="none">{live.query.trim() ? t('Nothing matches.') : listId ? t('Click the star of a channel to add it here.') : t('No channels here.')}</p>
@@ -231,7 +240,7 @@
       <ChannelLogo channel={ch} size={44} />
       <span class="text">
         <span class="name"><b>{displayName(ch.name)}</b>{#if quality && variants <= 1}<Tag text={quality} />{/if}</span>
-        <small>{np.now?.title ?? (ch.group ? categoryLabel(ch.group) : '')}</small>
+        <small>{#if store.visibleSources.length>1}{item.source.name} · {/if}{np.now?.title ?? (ch.group ? categoryLabel(ch.group) : '')}</small>
         <span class="progress"><ProgressLine value={np.now ? progress(np.now, store.now) : 0} /></span>
       </span>
     </button>
@@ -427,6 +436,7 @@
     color: var(--fav);
   }
   /* Slim list: the logos alone, the name in the tooltip. */
+  .channels.drawer {width:100%;flex:1;border:0}
   .channels.slim {
     width: 72px;
   }

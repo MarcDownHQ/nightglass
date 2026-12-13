@@ -21,7 +21,7 @@ En plus de la version macOS :
 - **clic droit** sur une chaîne : favori, voir dans le guide, copier l'URL du flux, masquer la chaîne ou sa catégorie (clic droit sur un onglet pour masquer une catégorie) ;
 - films et épisodes **repris là où on s'était arrêté**, marqués vus (à la main ou à 92 %), rangée **Continue watching**, **épisode suivant** dans le lecteur et enchaîné à la fin ;
 - **volume**, langues audio / sous-titres et hauteur de l'image choisies mémorisés d'une lecture à l'autre ;
-- **liste des chaînes** commune au direct et à la multi-vue. Chaque écran garde sa catégorie et son filtre par nom ou numéro. Dans le direct, cliquer sur le nom de la catégorie ou appuyer sur `T` pour voir les catégories. La flèche à droite réduit la liste aux logos. En revenant de la multi-vue, le direct reprend sur la chaîne précédente.
+- **liste des chaînes** commune au direct, au plein écran et à la multi-vue. La catégorie, la recherche par nom ou numéro et la position dans la liste suivent le changement d’écran. Dans le direct, cliquer sur le nom de la catégorie ou appuyer sur `T` pour voir les catégories. La flèche à droite réduit la liste aux logos. En quittant la multi-vue, revenez à la chaîne de départ ou choisissez « Voir en solo » sur une vignette. La touche `B` rappelle la chaîne précédente.
 - **classement des chaînes** (bouton entonnoir à droite des onglets) : ordre de la playlist, par nom, par numéro ou les plus regardées ; filtre par pays ou langue d'après les préfixes `FR |`, `|FR|`, `[FR]`… ;
 - **doublons regroupés** : « TF1 », « TF1 HD » et « FR | TF1 FHD » font une seule ligne, sur le meilleur flux ; l'étiquette de qualité ouvre la liste des flux, et si un flux tombe, le suivant prend le relais ;
 - **catégories fusionnées** entre sources et préfixes (« FR | Sport » et « Sport » ne font qu'un onglet), noms de chaînes et de catégories affichés sans préfixe ;
@@ -50,11 +50,23 @@ En plus de la version macOS :
 - **reconnexion automatique** d'un direct coupé ou bloqué en mise en mémoire tampon : nouvelles tentatives après 1, 2, 4… jusqu'à 30 s, pendant environ 2 min 30 ; hors ligne, elle attend le retour du réseau ;
 - **grosses playlists** : la M3U est lue pendant son téléchargement, et le guide XMLTV est écrit sur le disque puis lu en continu, sans être gardé en mémoire (50 000 chaînes en 1,2 s ; guide de 67 Mo et 291 000 programmes en 6,6 s, build de débogage).
 
+## Transférer la lecture
+
+1. Sur les deux écrans, ouvrez **Réglages → Appareils à proximité** et lancez la recherche. Les deux appareils doivent être sur le même réseau local, avec la détection multicast autorisée.
+2. Comparez les six chiffres et choisissez **Associer** de chaque côté uniquement si les codes sont identiques. Les deux appareils se reconnaissent ensuite automatiquement.
+3. Depuis l’accueil de l’appareil libre, sélectionnez **Reprendre depuis…**, ou choisissez **Transférer vers…** sur l’écran qui lit la vidéo (sur TV, **OK → Plus**). Confirmez sur l’écran de destination.
+
+Le nouvel appareil doit disposer de la source, du plugin et des droits nécessaires. Si la chaîne ou le titre est introuvable ou ambigu, vérifiez le filtre de source et la connexion au fournisseur. Terminez tout enregistrement, toute multi-vue ou séance partagée avant le transfert.
+
+L’appareil de départ enregistre la position et arrête le lecteur. Il doit confirmer cet arrêt avant que l’autre appareil ne demande le flux. Le **Délai de reconnexion** est de trois secondes par défaut. Réglez-le pour chaque source sur l’appareil de départ si le fournisseur met plus de temps à libérer une connexion. Seul le fournisseur sait quand une place est réellement libérée. Si la demande échoue, vérifiez les deux écrans avant de réessayer.
+
+Les deux appareils échangent le titre et la référence du contenu en cours sur une liaison chiffrée. Les adresses de flux et les identifiants restent sur chaque appareil. Films, épisodes et replays reprennent à la position transmise. Le différé et les langues dépendent des pistes et de la durée disponible dans le nouveau lecteur. La détection est facultative. Vous pouvez l’arrêter ou oublier un appareil depuis le même écran. Les appareils hors ligne ne reçoivent aucun historique.
+
 ## Android : téléphone et TV
 
 Un port pour Android : le même cœur Rust, la lecture passe par **Media3 (ExoPlayer)** (`PlayerPlugin.kt`) au lieu de libmpv. Le même APK choisit l’interface selon l’appareil. Sur téléphone, le réglage « Interface » permet aussi de passer en mode télévision.
 
-- **Téléphone** (`src/phone`) : onglets en bas (Accueil, Direct, Guide, Films, Séries), lecteur en page avec la liste des chaînes dessous, plein écran en paysage, mini-lecteur, appui long pour les actions d'une chaîne ou d'un épisode, recherche, sources et réglages dans des pages.
+- **Téléphone** (`src/phone`) : onglets en bas (Accueil, Direct, Guide, Recherche, Ma bibliothèque), films et séries depuis l’accueil, favoris et programme sous la vidéo, mini-lecteur pour le direct et la vidéo à la demande, plein écran en paysage avec verrouillage des commandes, double appui pour avancer ou reculer de dix secondes quand le flux le permet, glissement vers le bas pour réduire la vidéo, appui long pour les actions d'une chaîne ou d'un épisode, recherche, sources et réglages dans des pages.
 - **Télévision** (`src/tv`, Android TV / Google TV) : tout à la télécommande. Flèches, OK, OK maintenu pour le menu, Retour ; dans le lecteur, haut et bas zappent, gauche ouvre la liste des chaînes ; les chiffres composent un numéro, et le menu latéral ou le haut de la liste des catégories du direct permet de changer de source ; un clavier à l'écran pour les champs. Pour afficher ou couper les sous-titres, appuyez sur OK puis « Sous-titres », ou sur la touche CC de la télécommande. Le menu apparaît quand le flux propose une piste compatible. Quand un fournisseur demande de se connecter sur un autre appareil, scannez le code QR avec votre téléphone ou ouvrez le lien affiché et saisissez le code. Sur un ordinateur branché sur une télé, cette interface accepte aussi le clavier et la manette (A pour sélectionner, B pour revenir, Y pour ouvrir le menu de l’élément sélectionné).
 
 Les films et séries ont une fiche (synopsis, distribution, bande-annonce ouverte dans l'app YouTube). L’interface TV a été testée sur un téléviseur TCL sous Android 8 et sur émulateur, et l’interface téléphone sur émulateur. Android 7 (API 24) minimum, pas de picture-in-picture, pas de mise à jour intégrée. Le principe des trois interfaces est décrit dans [DESIGN.md](../DESIGN.md#trois-interfaces).

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nearby } from '../lib/nearby.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { friendly } from '../lib/errors';
@@ -16,6 +17,8 @@
   import { trackName } from '../lib/tracks';
   import { videoHole } from '../lib/video.svelte';
   import VirtualList from '../lib/VirtualList.svelte';
+  import { tv } from './state.svelte';
+  import { prefs } from '../lib/prefs';
   import { closes } from './back';
   import { focusOn, focusStart, layer } from './focus';
 
@@ -23,7 +26,7 @@
    * The picture on the whole screen. Nothing over it until a key asks: on a channel Up and Down zap, Left lists the
    * channels and OK brings the controls; on a film Left and Right move through it.
    */
-  type Panel = 'channels' | 'audio' | 'subtitles' | 'feeds';
+  type Panel = 'more' | 'channels' | 'audio' | 'subtitles' | 'feeds';
 
   let root: HTMLElement;
   let hud = $state<'hidden' | 'banner' | 'controls'>('banner');
@@ -33,20 +36,30 @@
   /** Left or Right held on a film: the steps grow. */
   let streak = 0;
 
+  let preview = $state.raw<LiveItem|null>(null);
+  let learned = $state(prefs.get('tvBrowseHint')==='1');
   const current = $derived(player.current);
   const item = $derived(current?.item);
+  const showing = $derived(preview ?? item);
+  const previewGuide = $derived(showing ? store.nowNext(showing.channel) : {});
   const live = $derived(!!current?.live);
   const np = $derived(item ? store.nowNext(item.channel) : {});
   const quality = $derived(item ? qualityTag(item.channel.name) : null);
   const isRow = (row: LiveItem) => row.id === item?.id || !!row.variants?.some((v) => v.id === item?.id);
   const feeds = $derived(item ? (item.variants ?? store.lineup.find(isRow)?.variants ?? []) : []);
-  /** What Up and Down zap through: the playing channel's category, else every channel. */
+  // A snapshot of the order at selection prevents Recently watched from moving under the remote.
+  const origin = $derived.by(() => {
+    if (!tv.origin) return [];
+    const rows = new Map(store.lineup.map(c=>[c.id,c]));
+    return tv.origin.ids.flatMap(id=>rows.get(id)??[]);
+  });
   const zapList = $derived.by(() => {
+    if (origin.some(isRow)) return origin;
     const key = item?.channel.group ? categoryKey(item.channel.group) : null;
     const same = key ? store.lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
     return same.length > 1 ? same : store.lineup;
   });
-  const zapTitle = $derived(zapList === store.lineup || !item?.channel.group ? t('All channels') : categoryLabel(item.channel.group));
+  const zapTitle = $derived(zapList === origin && tv.origin ? tv.origin.title : zapList === store.lineup || !item?.channel.group ? t('All channels') : categoryLabel(item.channel.group));
   const firstList = $derived(library.favoriteLists[0]);
   const favorite = $derived(!!item && !!firstList?.items.includes(item.id));
   const audio = $derived(player.audioTracks.map((tr) => ({ id: tr.id, name: trackName(tr) || t('Track {n}', { n: tr.id }), selected: !!tr.selected })));
@@ -91,6 +104,11 @@
   }
 
   async function open(which: Panel) {
+    if(which==='channels'){
+      preview=item??null;
+      learned=true;
+      prefs.set('tvBrowseHint','1');
+    }
     panel = which;
     hud = 'hidden';
     await tick();
@@ -125,7 +143,10 @@
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const top = layer();
     if (top !== root && !root.contains(top)) return;
-    if (e.key === 'ClosedCaptionToggle') {
+    if ((e.key === 'MediaLast' || e.key === 'GoBackChannel') && live && !panel) {
+      if(store.previous) void store.tune(store.previous);
+      else player.notify(t('No previous channel'));
+    } else if (e.key === 'ClosedCaptionToggle') {
       if (panel === 'subtitles') leave();
       else if (subs.length) void open('subtitles');
       else player.notify(t('No subtitles available'));
@@ -186,13 +207,17 @@
   });
 </script>
 
-<div class="screen" bind:this={root} data-layer use:videoHole={0} use:closes={leave}>
+<div class="screen" bind:this={root} data-layer use:closes={leave}>
+  <div class="picture" class:browse={panel==='channels'} use:videoHole={0}></div>
+  {#if hud==='banner' && !learned && item && !panel}
+    <span class="coach">{t('← Channels   ↑ ↓ Switch   OK Controls')}</span>
+  {/if}
   {#if player.error}
-    <div class="status">
+    <div class="status" class:inset={panel === 'channels'}>
       <p>{friendly(player.error)}</p>
     </div>
   {:else if player.loading}
-    <div class="status">
+    <div class="status" class:inset={panel === 'channels'}>
       <p>{player.reconnecting ? t('Signal lost: reconnecting (attempt {n})…', { n: player.reconnecting }) : t('Loading {name}…', { name: displayName(current?.title ?? '') })}</p>
     </div>
   {/if}
@@ -245,6 +270,7 @@
 
       {#if hud === 'controls'}
         <div class="controls" data-focus-group data-focus-wall="left right down">
+
           {#if player.error}
             <button class="tv-pill" data-focus-default onclick={() => player.retry()}>{t('Retry')}</button>
           {/if}
@@ -282,7 +308,19 @@
           {#if subs.length}
             <button class="tv-pill" data-opens="subtitles" onclick={() => void open('subtitles')}><span class="icon">&#xE7F0;</span>{t('Subtitles')}</button>
           {/if}
-          {#if sync.canHost && !sync.hosting}
+          {#if item && store.previous}
+            <button class="tv-pill" onclick={()=>{if(store.previous)void store.tune(store.previous);show('banner')}}>↶ {displayName(store.previous.channel.name)}</button>
+          {/if}
+          <button class="tv-pill" data-opens="more" onclick={()=>void open('more')}>{t('More')}</button>
+        </div>
+      {/if}
+    </div>
+  {/if}
+  {#if panel==='more'}
+    <div class="panel right" role="menu" data-tv-back data-focus-group data-focus-wall="up down left right">
+      <h2>{t('More')}</h2>
+      <button class="tv-pill" onclick={()=>nearby.open('move')}>{t('Move to…')}</button>
+      {#if sync.canHost && !sync.hosting}
             <button class="tv-pill" onclick={() => sync.host()}>{t('Watch together')}</button>
           {:else if sync.status}
             {#if sync.status.state === 'desynced'}<button class="tv-pill" onclick={() => sync.resync()}>{t('Resync')}</button>{/if}
@@ -291,12 +329,19 @@
           {#if feeds.length > 1}
             <button class="tv-pill" data-opens="feeds" onclick={() => void open('feeds')}><span class="icon">&#xE8AB;</span>{t('Feeds')}</button>
           {/if}
-        </div>
-      {/if}
+      <button class="tv-pill" onclick={() => player.stop()}>{t('Stop playback')}</button>
     </div>
-  {/if}
-
-  {#if panel === 'channels'}
+  {:else if panel === 'channels'}
+    {#if showing}
+      <div class="browsing">
+        {#if !player.error}<p>{t('Playing')} · {displayName(item?.channel.name??'')}</p>{/if}
+        <div class="line"><b>{displayName(showing.channel.name)}</b> · {showing.source.name}
+          {#if previewGuide.now}<span>{t('{n} min left',{n:Math.ceil((previewGuide.now.end-store.now)/60)})}</span>{/if}
+        </div>
+        <h2 class="display">{previewGuide.now?.title ?? t('No programme information')}</h2>
+        {#if previewGuide.next}<small>{hm(previewGuide.next.start)}　{previewGuide.next.title}</small>{/if}
+      </div>
+    {/if}
     <div class="panel left" role="menu" data-tv-back aria-label={t('Change channel')} data-focus-group data-focus-wall="up down left right">
       <h2 class="display">{zapTitle}</h2>
       <VirtualList bind:this={list} items={zapList} rowHeight={58} key={(c) => c.id} row={zapRow} />
@@ -327,6 +372,7 @@
   <button
     class="tv-row channel"
     role="menuitem"
+    onfocus={()=>preview=row}
     aria-current={isRow(row) ? 'true' : undefined}
     onclick={() => {
       void store.tune(row);
@@ -339,11 +385,23 @@
     <span class="text">
       <b>{displayName(row.channel.name)}</b>
       <small>{now?.title ?? ''}</small>
+      {#if now}<span class="tv-progress"><span style:width="{progress(now,store.now)*100}%"></span></span>{/if}
     </span>
   </button>
 {/snippet}
 
 <style>
+  .picture{position:absolute;inset:0}
+  .picture.browse{inset:var(--safe-y) var(--safe-x) auto 410px;aspect-ratio:16/9}
+  .browsing{position:absolute;inset:auto var(--safe-x) var(--safe-y) 410px;min-width:0}
+  .browsing p{color:var(--soft);font-size:14px;margin-bottom:12px}
+  .browsing .line{color:var(--accent);font-size:15px}
+  .browsing .line span{margin-left:auto}
+  .browsing h2,.browsing small,.browsing p{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .browsing h2{font-size:24px;margin:5px 0}
+  .browsing small{font-size:15px;color:var(--muted)}
+  .coach{position:absolute;left:var(--safe-x);top:var(--safe-y);padding:8px 14px;background:#090b10cc;border-radius:10px;font-size:15px;z-index:1}
+  .channel .tv-progress{width:85%;height:2px;display:block;margin-top:3px}
   .screen {
     position: fixed;
     inset: 0;
@@ -357,6 +415,11 @@
     place-items: center;
     padding: 0 120px 80px;
     text-align: center;
+  }
+  .status.inset {
+    inset: var(--safe-y) var(--safe-x) auto 410px;
+    aspect-ratio: 16 / 9;
+    padding: 18px;
   }
   .status p {
     margin: 0;

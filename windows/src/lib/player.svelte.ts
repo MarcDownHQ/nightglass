@@ -2,6 +2,7 @@ import { ANDROID, MAC, t } from './i18n.svelte';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { prefs } from './prefs';
 import { library } from './library.svelte';
 import { chapterAt, nextChapter, previousChapter } from './chapters';
 import type { Chapter, LiveItem, Playback } from './models';
@@ -19,6 +20,9 @@ export interface Playable {
   headers?: Record<string, string>;
   drm?: Playback['drm'];
   live: boolean;
+  media?: import('./handoff').Media;
+  /** A transferred stream cannot automatically retry or fall back on refusal. */
+  transferred?: boolean;
   number?: number;
   /** The channel, for live TV: zapping and now/next. */
   item?: LiveItem;
@@ -43,6 +47,15 @@ type MpvEvent =
   | { event: 'playback-restart' };
 
 const win = getCurrentWindow();
+
+export interface MoveSettings {
+  audio?: string;
+  subtitles?: string;
+}
+
+function trackLanguage(lang:unknown) {
+  return typeof lang==='string' && /^[a-zA-Z0-9-]{2,18}$/.test(lang) ? lang.toLowerCase() : undefined;
+}
 
 class Player {
   current = $state<Playable | null>(null);
@@ -102,6 +115,44 @@ class Player {
     });
   }
 
+  private resumeTracks: MoveSettings | undefined;
+  private resumeDelay = 0;
+
+  moveSettings(): MoveSettings {
+    const selected = (type:string) => this.tracks.find(track => track.type === type && track.selected);
+    const sub = selected('sub');
+    return { audio: trackLanguage(selected('audio')?.lang), subtitles: sub ? trackLanguage(sub.lang) : 'off' };
+  }
+
+  /** Match languages against the destination's tracks. Keep its saved defaults and volume. */
+  restoreMove(settings: MoveSettings | undefined, position:number) {
+    this.resumeTracks = {audio:trackLanguage(settings?.audio), subtitles:trackLanguage(settings?.subtitles)};
+    this.resumeDelay = this.current?.live ? position : 0;
+    if (this.started) this.applyMove();
+  }
+
+  private applyMove() {
+    if (this.resumeDelay) {
+      const delay = this.resumeDelay;
+      this.resumeDelay = 0;
+      if (this.seekable && this.liveEdge - this.cacheStart >= delay) this.seekTo(this.liveEdge - delay);
+      else this.notify(t('Live buffer unavailable. Joined live.'), 4000);
+    }
+    const settings = this.resumeTracks;
+    if (!settings || !this.tracks.length) return;
+    this.resumeTracks = undefined;
+    for (const [type, lang] of [['audio', settings.audio], ['sub', settings.subtitles]] as const) {
+      if (!lang) continue;
+      const track = this.tracks.find(tr => tr.type === type && trackLanguage(tr.lang) === lang);
+      const value = type === 'sub' && lang === 'off' ? 'no' : track?.id;
+      if (value === undefined) continue;
+      if (type === 'sub') this.subtitleChosen = true;
+      void invoke('mpv_set', { name: type === 'sub' ? 'sid' : 'aid', value: String(value) });
+    }
+  }
+
+  get livePosition() { return this.current?.live ? this.behind : Math.max(0, this.time); }
+
   get signal(): number {
     if (this.error) return 0;
     if (this.loading || this.buffering) return 2;
@@ -155,11 +206,17 @@ class Player {
     }
   }
 
+  moving = $state(false);
+  generation = $state(0);
+  private opening: Promise<unknown> | undefined;
+
   play(p: Playable) {
+    if (this.moving) return;
     if (p.id === this.current?.id && !this.error) return;
     this.cancelReconnect();
     this.report(true);
     void this.stopRecording();
+    if (p.live) prefs.set('movedAway', null);
     this.current = p;
     this.retunes = 0;
     this.load(p);
@@ -175,6 +232,10 @@ class Player {
   }
 
   private load(p: Playable) {
+    this.generation++;
+    this.resumeTracks = undefined;
+    this.resumeDelay = 0;
+    this.tracks = [];
     this.error = null;
     this.loading = true;
     this.started = false;
@@ -190,13 +251,43 @@ class Player {
     this.seekable = !ANDROID;
     // Per-file options: the start position and the subtitle choice must not carry over to the next file.
     const options = [p.start ? `start=${Math.floor(p.start)}` : '', 'vid=auto', 'aid=auto', `sid=${initialSid(library.subtitles)}`].filter(Boolean).join(',');
-    invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options, drm: p.drm }).catch((e) => (this.error = String(e)));
+    this.opening = invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options, drm: p.drm }).catch((e) => (this.error = String(e)));
   }
 
   /** Tells the film or episode where it is; `final` when it stops being played. */
   private report(final: boolean) {
     const p = this.current;
     if (p?.onprogress && this.started && this.duration > 0) p.onprogress(this.time, this.duration, final);
+  }
+
+  /** No reconnect, stale provider prompt or next episode may revive this session. */
+  async releaseForMove() {
+    const current = this.current;
+    if (!current || this.moving || this.recording || this.loading || this.error || playPrompt.key) throw Error('Busy');
+    this.moving = true;
+    if (current.live) prefs.set('movedAway', '1');
+    this.cancelReconnect();
+    this.report(true);
+    playPrompt.cancel();
+    const generation = this.generation;
+    this.current = null;
+    this.tracks = [];
+    this.absoluteTime = null;
+    try {
+      await this.opening;
+      await invoke('stop_for_move', { url: current.url });
+      if (this.generation !== generation || this.current) throw Error('Playback changed');
+    } catch (e) {
+      await invoke('mpv_command', { args: ['stop'] }).catch(() => {});
+      throw e;
+    } finally {
+      try {
+        if (this.pip) await invoke('pip_close');
+        await this.leaveFullscreen();
+      } finally {
+        this.moving = false;
+      }
+    }
   }
 
   stop() {
@@ -232,6 +323,11 @@ class Player {
     else await this.leaveFullscreen();
   }
 
+  /** A phone can keep playing a film in its floating strip. */
+  async minimize() {
+    await this.leaveFullscreen();
+  }
+
   private async leaveFullscreen() {
     if (!this.expanded) return;
     this.expanded = false;
@@ -252,6 +348,7 @@ class Player {
    * about two and a half minutes; offline, it waits for the network to come back. False when it gave up.
    */
   private reconnect(p: Playable): boolean {
+    if (p.transferred) return false;
     const delays = [1, 2, 4, 8, 15, 30, 30, 30];
     if (this.retunes >= delays.length) return false;
     const delay = delays[this.retunes++];
@@ -454,6 +551,7 @@ class Player {
       case 'playback-restart':
         this.loading = false;
         this.started = true;
+        this.applyMove();
         // Playing again: the next drop gets the whole series of attempts.
         this.retunes = 0;
         this.reconnecting = 0;
@@ -464,7 +562,7 @@ class Player {
         // A live stream never ends on its own: the server dropped it, so tune again, a bounded number of times.
         if (p.live && (this.started || this.reconnecting) && this.reconnect(p)) {
           // Waiting for the next attempt.
-        } else if (p.live && p.fallback) {
+        } else if (p.live && !p.transferred && p.fallback) {
           this.reconnecting = 0;
           p.fallback();
         } else if (e.reason === 'error' || p.live) {
@@ -533,6 +631,7 @@ class Player {
         this.tracks = Array.isArray(value) ? (value as Track[]) : [];
         this.applyQuality();
         this.applyCaptions();
+        if (this.started) this.applyMove();
         break;
     }
   }

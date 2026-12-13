@@ -260,11 +260,25 @@ impl RelayServer {
         all.insert(token, served);
     }
 
-    /// The token of `player`, an address this relay gave.
     /// The token the relay serves `player`, an address `open` gave, under.
     pub fn token_of<'a>(&self, player: &'a str) -> Option<&'a str> {
         let prefix = format!("http://{}/", SocketAddr::from((Ipv4Addr::LOCALHOST, *self.0.port.get()?)));
         player.split_once(&prefix)?.1.split('/').next()
+    }
+
+    /// Retire the local URL and wait for in-flight playlist and segment requests
+    /// before another device is allowed to open the provider stream.
+    pub async fn retire(&self, player: &str) -> bool {
+        let Some(token) = self.token_of(player) else { return true };
+        let served = lock(&self.0.served).remove(token);
+        if let Some(Served::Relayed(session)) = served {
+            for _ in 0..100 {
+                if Arc::strong_count(&session) == 1 { return true; }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            return false;
+        }
+        true
     }
 
     fn served(&self, token: &str) -> Option<Served> {
@@ -718,6 +732,21 @@ mod tests {
 
     pub(super) fn addresses(playlist: &str) -> Vec<String> {
         playlist.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).map(str::to_string).collect()
+    }
+
+    #[tokio::test]
+    async fn handoff_revokes_relay_and_waits_for_outstanding_requests() {
+        let server = MockServer::start().await;
+        let (relay, local) = open(&server, "/live/index.m3u8", Relay::default()).await;
+        let token = relay.token_of(local.as_str()).unwrap();
+        let held = relay.served(token).unwrap();
+        let retire = relay.retire(local.as_str());
+        tokio::pin!(retire);
+        assert!(tokio::time::timeout(Duration::from_millis(20), &mut retire).await.is_err());
+        assert!(relay.served(token).is_none());
+        drop(held);
+        assert!(retire.await);
+        assert!(relay.retire("https://example.test/direct").await);
     }
 
     #[tokio::test]

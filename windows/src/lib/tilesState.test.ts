@@ -50,6 +50,16 @@ describe('Live and Multi-view', () => {
     expect(live.filtered).toHaveLength(1);
   });
 
+  it('promotes only the chosen tile without tuning the original channel first', async () => {
+    await multiview.show();
+    const picked = store.lineup[1];
+    const tune = vi.spyOn(store, 'tune').mockResolvedValue(undefined);
+    await multiview.watchAlone(picked);
+    expect(multiview.open).toBe(false);
+    expect(tune).toHaveBeenCalledExactlyOnceWith(picked);
+    expect(nav.section).toBe('live');
+  });
+
   it('waits for a starting tile before closing and skips repeated positioning', async () => {
     let finish!: () => void;
     const starting = new Promise<void>((done) => (finish = done));

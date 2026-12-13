@@ -4,6 +4,21 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- Move a live channel, film, episode or replay between paired devices on your local network. Confirm on the receiving screen. Nightglass waits for the original player to stop before requesting playback. The default three-second delay gives providers time to release the connection. You can adjust it per source.
+- Home brings together upcoming programmes, available catch-up, recent additions where providers supply dates, and local desktop recordings. Remove a title from Continue watching without losing its position.
+
+### Changed
+
+- On TV, browse other channels while the current picture keeps playing. Channel changes follow the list you started from. Jump back to the previous channel, or open More for handoff, Watch together and feed selection.
+- On phones, Search and My library are on the bottom bar. Movies and Series are on Home. Minimize live or on-demand playback, double-tap to seek, or lock the fullscreen controls.
+- On desktop, Live, fullscreen and Multi-view share channel filters and scroll positions. Return to the original live channel or watch a single tile. Press B to switch back to the previous channel.
+
+### Fixed
+
+- Android launchers now show the Nightglass crescent and star, including when themed icons are enabled.
+
 ## [0.16.0] - 2026-12-13
 
 ### Added

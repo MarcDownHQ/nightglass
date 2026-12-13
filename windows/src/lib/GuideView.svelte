@@ -3,7 +3,7 @@
   import ChannelLogo from './ChannelLogo.svelte';
   import { openChannelMenu } from './channelMenu';
   import { library } from './library.svelte';
-  import { contextMenu, type MenuEntry } from './menuState.svelte';
+  import { programmeMenu } from './programmeMenu';
   import type { LiveItem, Programme } from './models';
   import { nav, typing } from './nav.svelte';
   import { player } from './player.svelte';
@@ -66,23 +66,6 @@
     if (p.end <= store.now && store.canReplay(item, p)) void store.playReplay(item, p);
     else if (p.start > store.now) remind(item, p);
     else open(item);
-  }
-
-  function programmeMenu(e: MouseEvent, item: LiveItem, p: Programme) {
-    const now = store.now;
-    const entries: MenuEntry[] = [{ heading: `${hm(p.start)}–${hm(p.end)} · ${p.title}` }];
-    if (p.start <= now && p.end > now) entries.push({ label: t('Watch live'), icon: '', action: () => open(item) });
-    if (store.canReplay(item, p)) {
-      entries.push({ label: p.end > now ? t('Watch from the start') : t('Replay'), icon: '', action: () => void store.playReplay(item, p) });
-    }
-    if (p.start > now) {
-      entries.push({
-        label: library.hasReminder(item.id, p.start) ? t('Cancel the reminder') : t('Remind me'),
-        icon: '',
-        action: () => remind(item, p),
-      });
-    }
-    contextMenu.open(e, entries);
   }
 
   /**
@@ -284,7 +267,7 @@
           title={p.desc ? `${p.title}\n\n${p.desc}` : p.title}
           onclick={() => choose(item, p)}
           ondblclick={() => act(item, p)}
-          oncontextmenu={(e) => programmeMenu(e, item, p)}
+          oncontextmenu={(e) => programmeMenu(e, item, p, open)}
         >
           <b>{#if replay}<span class="icon mark">&#xE72C;</span>{:else if reminded}<span class="icon mark">&#xEA8F;</span>{/if}{p.title}</b>
           <small class="mono">{hm(p.start)} – {hm(p.end)}</small>
