@@ -1,3 +1,11 @@
+// The static host returns the whole clip even for byte ranges. Give each
+// decoder a seekable source, sharing the eight seconds of data across screens.
+let source: Promise<string | undefined> | undefined;
+async function loadSea() {
+  const response = await fetch('/sea.mp4');
+  if (response.ok) return URL.createObjectURL(await response.blob());
+}
+
 // One media clock per screen. Replays and guests can be at different
 // positions, even when two screens are tuned to the same channel.
 export class Film {
@@ -5,7 +13,6 @@ export class Film {
   private time = 0;
   private blocked = false;
   private started = false;
-  private lastSeek = -Infinity;
 
   pause() {
     if (this.video && !this.video.paused) this.video.pause();
@@ -21,7 +28,10 @@ export class Film {
       video.muted = true;
       video.playsInline = true;
       video.preload = 'auto';
-      video.src = '/sea.mp4';
+      source ??= loadSea().catch(() => undefined);
+      source.then((url) => {
+        if (url) video.src = url;
+      });
       this.video = video;
       this.time = time;
     }
@@ -33,16 +43,19 @@ export class Film {
     if (!Number.isFinite(video.duration) || !video.duration || video.error) return;
 
     const target = time % video.duration;
-    const difference = Math.abs(video.currentTime - target);
-    const drift = Math.min(difference, video.duration - difference);
+    let drift = target - video.currentTime;
+    if (drift > video.duration / 2) drift -= video.duration;
+    if (drift < -video.duration / 2) drift += video.duration;
     if (still) this.pause();
-    // On slower decoders a seek can itself take longer than the drift.
-    // Wait for playback to settle before correcting the clock again.
-    const now = performance.now();
-    const precise = still || this.blocked || jumped || video.paused;
-    if (!video.seeking && (precise ? drift > 0.02 : drift > 0.22 && now - this.lastSeek > 2500)) {
-      video.currentTime = target;
-      this.lastSeek = now;
+    // Seek on a change of position. During playback ease out decoder drift
+    // without skipping waves or restarting the loop.
+    if (!video.seeking) {
+      if (still || this.blocked || jumped || video.paused) {
+        if (Math.abs(drift) > 0.02) video.currentTime = target;
+      } else {
+        const rate = Math.abs(drift) < 0.06 ? 1 : drift > 0 ? 1.03 : 0.97;
+        if (video.playbackRate !== rate) video.playbackRate = rate;
+      }
     }
     if (!still && video.paused && !this.blocked) {
       video.play().catch((error) => {

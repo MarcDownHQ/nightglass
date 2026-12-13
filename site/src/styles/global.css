@@ -841,6 +841,7 @@ pre {
 }
 
 .mv-grid {
+  --corner: 11px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
@@ -854,10 +855,31 @@ pre {
 .mv-tile {
   position: relative;
   aspect-ratio: 16 / 9;
+  overflow: hidden;
   padding: 0;
   border: 0;
   background: #000;
   color: #fff;
+}
+
+/* Follow the grid's inner edge, keeping the joins between tiles square. */
+.mv-tile:first-child {
+  border-top-left-radius: var(--corner);
+}
+
+.mv-tile:nth-child(2) {
+  border-top-right-radius: var(--corner);
+}
+
+[data-layout='four'] .mv-tile:nth-child(3),
+[data-layout='two'] .mv-tile:first-child,
+[data-layout='main'] .mv-tile:first-child {
+  border-bottom-left-radius: var(--corner);
+}
+
+.mv-tile:last-child,
+[data-layout='two'] .mv-tile:nth-child(2) {
+  border-bottom-right-radius: var(--corner);
 }
 
 .mv-tile canvas,
@@ -873,6 +895,7 @@ pre {
   position: absolute;
   inset: 0;
   border: 2px solid var(--moon);
+  border-radius: inherit;
   pointer-events: none;
 }
 
@@ -1618,6 +1641,11 @@ tr.current .files a:nth-child(1 of :not([hidden])) .size {
   [data-layout='main'] .mv-tile:first-child {
     grid-area: 1 / 1 / 2 / -1;
     aspect-ratio: 16 / 9;
+    border-radius: var(--corner) var(--corner) 0 0;
+  }
+
+  [data-layout='main'] .mv-tile:nth-child(2) {
+    border-radius: 0 0 0 var(--corner);
   }
 
   .mv-label,
