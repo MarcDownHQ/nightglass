@@ -4,6 +4,24 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- Android phones get bottom tabs, a mini player and a channel list alongside the video in landscape or below it in portrait.
+  Tap the fullscreen control to watch in landscape. Long-press a channel or episode for more options.
+- Android TV gets a remote-friendly interface. Use the arrows to move, press OK to select, hold OK for more options
+  and press Back to return one step. While watching live TV, press Up or Down to change channels, Left for the
+  channel list, or enter a channel number. Text fields have an on-screen keyboard.
+- On a computer or phone, choose Television under Settings → Interface to use a remote, arrow keys or a gamepad.
+  Android TV opens directly in television mode.
+- Desktop Home shows movies, series and a selection of programmes currently airing alongside the last channel.
+
+### Changed
+
+- All platforms use the same bundled typeface, with wider headings and aligned digits for times and channel numbers.
+  Desktop menus and form controls use the same palette as the player.
+- Dates and times follow the language chosen in Settings.
+- Android now keeps the system icons legible against dark backgrounds and pauses playback when the app leaves the screen.
+
 ## [0.14.0] - 2026-12-12
 
 ### Added

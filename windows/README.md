@@ -48,9 +48,14 @@ En plus de la version macOS :
 - **reconnexion automatique** d'un direct coupé ou bloqué en mise en mémoire tampon : nouvelles tentatives après 1, 2, 4… jusqu'à 30 s, pendant environ 2 min 30 ; hors ligne, elle attend le retour du réseau ;
 - **grosses playlists** : la M3U est lue pendant son téléchargement, et le guide XMLTV est écrit sur le disque puis lu en continu, sans être gardé en mémoire (50 000 chaînes en 1,2 s ; guide de 67 Mo et 291 000 programmes en 6,6 s, build de débogage).
 
-## Android TV
+## Android : téléphone et TV
 
-Un port pour Android TV / Google TV : le même cœur Rust et la même interface, la lecture passe par **Media3 (ExoPlayer)** (`PlayerPlugin.kt`) au lieu de libmpv. La télécommande navigue par colonnes (menu, catégories, liste, détail), les films et séries ont une fiche (synopsis, distribution, bande-annonce ouverte dans l'app YouTube). Testé sur une Google TV Streamer en 32 bits (`armeabi-v7a`) ; l'APK `aarch64` se compile aussi mais n'a pas été essayé sur un appareil. Android 7 (API 24) minimum, pas de picture-in-picture, pas de mise à jour intégrée.
+Un port pour Android : le même cœur Rust, la lecture passe par **Media3 (ExoPlayer)** (`PlayerPlugin.kt`) au lieu de libmpv. Le même APK choisit l’interface selon l’appareil. Sur téléphone, le réglage « Interface » permet aussi de passer en mode télévision.
+
+- **Téléphone** (`src/phone`) : onglets en bas (Accueil, Direct, Guide, Films, Séries), lecteur en page avec la liste des chaînes dessous, plein écran en paysage, mini-lecteur, appui long pour les actions d'une chaîne ou d'un épisode, recherche, sources et réglages dans des pages.
+- **Télévision** (`src/tv`, Android TV / Google TV) : tout à la télécommande. Flèches, OK, OK maintenu pour le menu, Retour ; dans le lecteur, haut et bas zappent, gauche ouvre la liste des chaînes ; les chiffres composent un numéro ; un clavier à l'écran pour les champs. La même interface se choisit aussi sur un ordinateur branché sur une télé (clavier ou manette).
+
+Les films et séries ont une fiche (synopsis, distribution, bande-annonce ouverte dans l'app YouTube). La version TV a été testée sur une Google TV Streamer en 32 bits (`armeabi-v7a`) avant sa refonte ; depuis, les deux interfaces n'ont été essayées que sur émulateurs (téléphone `x86_64`, Android TV `x86`), pas encore sur un appareil. Android 7 (API 24) minimum, pas de picture-in-picture, pas de mise à jour intégrée. Le principe des trois interfaces est décrit dans [DESIGN.md](../DESIGN.md#trois-interfaces).
 
 ### Compiler et installer (pour toi ou pour Claude)
 
@@ -62,6 +67,8 @@ sh scripts/android.sh check             # ce qui manque, sans rien construire
 sh scripts/android.sh build armv7       # APK 32 bits (la plupart des box) -> apk/nightglass-armv7.apk
 sh scripts/android.sh build aarch64     # APK 64 bits
 sh scripts/android.sh install armv7     # construit puis installe sur l'appareil connecté
+sh scripts/android.sh dev x86_64        # débogage sur un émulateur de téléphone, avec Vite
+sh scripts/android.sh dev x86           # débogage sur un émulateur Android TV 32 bits
 ```
 
 Pour se connecter à la box : Options pour les développeurs → Débogage USB ou Wi-Fi, puis `adb pair <ip>:<port>` (code à 6 chiffres) et `adb connect <ip>:<port>`. En une phrase à Claude : « compile et installe nightglass en armv7 sur ma box (ip:port) ».

@@ -8,15 +8,37 @@ Un style sombre et calme, le même sous Windows et macOS : surfaces légèrement
 
 | Token | Valeur | Usage |
 |---|---|---|
-| `bg` | `#0a0c11` | fond |
-| `surface` / `raised` / `hover` | `#10131a` / `#161a23` / `#1c212c` | panneaux, boutons, survol |
-| `border` | blanc à 6 % | séparations |
-| `text` / `soft` / `muted` | `#e9ecf2` / `#c3c9d4` / `#9aa3b2` | texte, texte secondaire |
-| `accent` | `#8fa8ff` | sélection, action principale, progression |
+| `bg` | `#090b10` | fond |
+| `surface` / `raised` / `hover` | `#10131b` / `#171b26` / `#1f2432` | panneaux, boutons, survol |
+| `border` / `border-strong` | blanc à 7 % / 14 % | séparations, contours des champs |
+| `text` / `soft` / `muted` / `faint` | `#eef1f7` / `#c5cbd7` / `#98a1b2` / `#6c7486` | texte, texte secondaire, mentions |
+| `accent` / `accent-wash` | `#8fa8ff` / le même à 13 % | sélection, action principale, progression ; fond de ce qui est sélectionné |
+| `lit` / `lit-ink` | `#eef1f7` / `#0b0e15` | ce qui a le focus à la télécommande, et son texte |
 | `live` | `#ff5a4e` | « En direct », enregistrement |
 | `fav` | `#f5c451` | favoris |
 
-Police : Segoe UI Variable (Segoe UI sous Windows 10), la police système sous macOS ; chiffres alignés pour les heures et les numéros. Icônes : Segoe Fluent Icons, ou NG Icons (les mêmes glyphes tirés de Fluent UI System Icons) sous macOS. Navigation : barre verticale à gauche ; la barre du haut garde le titre de l'écran, la source, la recherche et, sous Windows, les boutons de fenêtre (macOS garde ses feux tricolores).
+Police : **NG Sans** sur toutes les plateformes (Mona Sans sous OFL, renommée et embarquée, `scripts/build-font.py`), avec un axe de graisse et un axe de largeur. Large (`.display`, 112 %) pour ce dont l'écran parle : son titre, le programme en cours, le nom d'un film. Étroite avec chiffres alignés (`.mono`, 88 %) pour les heures, les numéros et les compteurs. Icônes : Segoe Fluent Icons sous Windows, NG Icons (les mêmes glyphes tirés de Fluent UI System Icons, `scripts/build-icons.py`) ailleurs et dans l'interface télévision. Navigation : barre verticale à gauche ; la barre du haut garde le titre de l'écran, la source, la recherche et, sous Windows, les boutons de fenêtre (macOS garde ses feux tricolores).
+
+## Trois interfaces
+
+Les mêmes données et le même lecteur, trois façons de les tenir en main. `device.form` choisit (`src/lib/device.svelte.ts`) : selon l’appareil. Sur ordinateur et téléphone, le réglage « Interface » permet aussi de passer en mode télévision. Sur Android TV, ce mode reste actif pour que la télécommande permette toujours de naviguer. Chaque interface est chargée à la demande, dans son dossier.
+
+| Interface | Où | Dossier | Principe |
+|---|---|---|---|
+| **Ordinateur** | Windows, macOS, Linux | `src/lib` (`DesktopShell.svelte`) | Souris et clavier, colonnes, barre de titre. |
+| **Téléphone** | Android, écran tactile | `src/phone` | Une colonne, onglets en bas, pages qui s'empilent, feuilles qui montent du bas, cibles de 44 px, lecteur en page puis en plein écran paysage, mini-lecteur au-dessus des onglets. |
+| **Télévision** | Android TV, ou un ordinateur branché sur une télé | `src/tv` | Dessinée pour 960 × 540 et lue depuis le canapé ; tout se fait avec les flèches, OK et Retour. |
+
+Ce qui est commun vit dans `src/lib` sous forme de classes d'état sans rendu (`liveTabs`, `homeFeed`, `searcher`, `titlePage`, `guideActions`) : une interface ne refait que l'affichage.
+
+### Télévision : le focus
+
+- **Ce qui a le focus est éclairé** : lignes et boutons passent en blanc lune, les images prennent un anneau et avancent. Rien d'autre ne bouge.
+- **Les flèches suivent la géométrie** (`src/tv/focus.ts`) : l'élément le plus proche dans la direction demandée. Un groupe (`data-focus-group`) se souvient de son dernier élément, un mur (`data-focus-wall`) retient le focus, une couche (`data-layer`, dialogue, menu) le garde tant qu'elle est ouverte.
+- **OK** agit, **OK maintenu** ouvre le menu de l'élément (favori, guide, masquer, marquer comme vu).
+- **Retour** défait une chose à la fois (`src/tv/back.ts`) : panneau, commandes du lecteur, lecteur, page, puis le menu de gauche, puis l'accueil, puis la sortie.
+- **Dans le lecteur** : haut et bas zappent, gauche ouvre la liste des chaînes, droite ou OK montre les commandes ; sur un film, gauche et droite avancent et reculent par pas qui grandissent. Les chiffres de la télécommande composent un numéro de chaîne.
+- **Saisie** : OK sur un champ ouvre un clavier à l'écran ; la recherche a sa propre grille de lettres.
 
 ## Règles
 
@@ -29,7 +51,7 @@ Police : Segoe UI Variable (Segoe UI sous Windows 10), la police système sous m
 
 | Écran | Contenu |
 |---|---|
-| **Accueil** | Reprendre (avec la chaîne en direct dans la carte), favoris en tuiles, récentes, rappels. |
+| **Accueil** | Reprendre la lecture, programmes en cours, favoris, chaînes récentes, films, séries et rappels. |
 | **Direct** | Trois colonnes : catégories (recherche, épinglage), chaînes (étoile par chaîne), aperçu avec ses commandes et « À suivre ». |
 | **Guide** | Grille des programmes, replay quand la source le permet. |
 | **Films / Séries** | Grille d'affiches, « Ma liste », reprise de lecture ; saisons et épisodes d'une série. |
