@@ -1,0 +1,182 @@
+import { t } from '../lib/i18n.svelte';
+import { library, listLabel } from '../lib/library.svelte';
+import { categoryKey, categoryLabel } from '../lib/lineup';
+import { LiveTabs } from '../lib/liveTabs.svelte';
+import type { MenuEntry } from '../lib/menuState.svelte';
+import type { LiveItem, MovieItem, SeriesItem } from '../lib/models';
+import { player } from '../lib/player.svelte';
+import { store } from '../lib/store.svelte';
+import { isCaption } from '../lib/subtitles';
+import { displayName } from '../lib/theme';
+import { qualityLabel, trackName } from '../lib/tracks';
+
+export type Tab = 'home' | 'live' | 'guide' | 'movies' | 'series';
+
+/** A page over the tabs: Back takes it away. */
+export type Page =
+  | { kind: 'movie'; item: MovieItem }
+  | { kind: 'series'; item: SeriesItem }
+  | { kind: 'schedule'; item: LiveItem }
+  | { kind: 'search' }
+  | { kind: 'sources' }
+  | { kind: 'add-source' }
+  | { kind: 'settings' };
+
+/** What slides up from the bottom edge: a channel's actions, the tracks of what plays. */
+export interface Sheet {
+  title: string;
+  subtitle?: string;
+  entries: MenuEntry[];
+}
+
+class Phone {
+  pages = $state.raw<Page[]>([]);
+  /** The player page is open: the picture on top, the channels to zap to under it. */
+  watching = $state(false);
+  sheet = $state.raw<Sheet | null>(null);
+  /** The channel the player page is about: the one asked for, then the one playing. */
+  item = $state.raw<LiveItem | null>(null);
+  /** A channel was asked for and its stream is not known yet. */
+  tuning = $state(false);
+  /** The channels the player page zaps through, when a list was left to play one: a favourites list, the recent ones. */
+  private origin = $state.raw<{ title: string; list: LiveItem[] } | null>(null);
+  /** One for the Live tab and the player page: the category stays as it was left. */
+  readonly tabs = new LiveTabs();
+
+  page = $derived(this.pages.at(-1));
+
+  open(page: Page) {
+    this.pages = [...this.pages, page];
+  }
+
+  /** Takes the top page away; true when there was one. */
+  pop(): boolean {
+    if (!this.pages.length) return false;
+    this.pages = this.pages.slice(0, -1);
+    return true;
+  }
+
+  /** `page` instead of the one on top: the form once its source is added. */
+  replace(page: Page) {
+    this.pages = [...this.pages.slice(0, -1), page];
+  }
+
+  /** A channel picked anywhere: played in the player page. `from`: the list it was picked in, to zap through. */
+  watch(item: LiveItem, from?: { title: string; list: LiveItem[] }) {
+    if (from) this.origin = from;
+    else if (this.origin && !this.origin.list.some((row) => same(row, item))) this.origin = null;
+    this.pages = [];
+    this.item = item;
+    this.watching = true;
+    this.tuning = true;
+    void store.tune(item).finally(() => (this.tuning = false));
+  }
+
+  /** Out of the full screen: live TV goes back to its page, a film stops. */
+  leaveFullscreen() {
+    const item = player.current?.live ? player.current.item : undefined;
+    void player.collapse();
+    if (!item) return;
+    this.item = item;
+    this.watching = true;
+  }
+
+  /** Android's Back: closes what is on top, and says whether something was. */
+  back(): boolean {
+    if (this.sheet) this.sheet = null;
+    else if (player.expanded) this.leaveFullscreen();
+    else if (this.pop()) return true;
+    else if (this.watching) this.watching = false;
+    else return false;
+    return true;
+  }
+
+  /** What the player page lists: where the channel was picked, else its category, else every channel. */
+  zap = $derived.by((): { title: string; list: LiveItem[] } => {
+    const item = this.item;
+    if (this.origin && item && this.origin.list.some((row) => same(row, item))) return this.origin;
+    const group = item?.channel.group;
+    const key = group ? categoryKey(group) : null;
+    const list = key ? store.lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
+    return list.length > 1 && group ? { title: categoryLabel(group), list } : { title: t('All channels'), list: store.lineup };
+  });
+
+  /** A long press on a channel. */
+  channelSheet(item: LiveItem) {
+    const variants = item.variants ?? [];
+    const playing = player.current?.item?.id;
+    const hidden = library.hiddenChannels.has(item.id);
+    const entries: MenuEntry[] = [
+      { label: t('Play'), icon: '', action: () => this.watch(item) },
+      { label: t('See its programmes'), icon: '', action: () => this.open({ kind: 'schedule', item }) },
+    ];
+    for (const list of library.favoriteLists) {
+      const inside = list.items.includes(item.id);
+      entries.push({
+        label: t(inside ? 'Remove from {list}' : 'Add to {list}', { list: listLabel(list) }),
+        icon: inside ? '' : '',
+        action: () => library.toggleFavorite(list.id, item.id),
+      });
+    }
+    entries.push({
+      label: hidden ? t('Show this channel again') : t('Hide this channel'),
+      icon: hidden ? '' : '',
+      action: () => library.toggleHidden(library.hiddenChannels, item.id),
+    });
+    if (variants.length > 1) {
+      entries.push(
+        { heading: t('Feeds') },
+        ...variants.map((v) => ({
+          label: `${v.channel.name}, ${v.source.name}`,
+          checked: v.id === (playing && variants.some((x) => x.id === playing) ? playing : item.id),
+          action: () => {
+            this.pages = [];
+            this.item = v;
+            this.watching = true;
+            store.chooseFeed(v, variants);
+          },
+        })),
+      );
+    }
+    this.sheet = { title: displayName(item.channel.name), subtitle: store.nowNext(item.channel).now?.title, entries };
+  }
+}
+
+/** The tracks of what plays, to choose from: the picture's quality, the sound, the subtitles. */
+export function tracksSheet() {
+  const entries: MenuEntry[] = [];
+  const named = (name: string, id: number) => name || t('Track {n}', { n: id });
+  const video = player.videoTracks;
+  if (video.length > 1) {
+    entries.push({ heading: t('Quality') }, ...video.map((tr) => ({ label: named(qualityLabel(tr), tr.id), checked: tr.selected, action: () => player.selectTrack('video', tr.id) })));
+  }
+  const audio = player.audioTracks;
+  if (audio.length > 1) {
+    entries.push({ heading: t('Audio') }, ...audio.map((tr) => ({ label: named(trackName(tr), tr.id), checked: tr.selected, action: () => player.selectTrack('audio', tr.id) })));
+  }
+  const subs = player.tracks.filter((tr) => tr.type === 'sub');
+  if (subs.length) {
+    entries.push(
+      { heading: t('Subtitles') },
+      { label: t('Off'), checked: !subs.some((tr) => tr.selected), action: () => player.selectTrack('sub', 'no') },
+      ...subs.map((tr) => ({
+        label: isCaption(tr) ? t('Closed captions') : named(trackName(tr), tr.id),
+        checked: tr.selected,
+        action: () => player.selectTrack('sub', tr.id),
+      })),
+    );
+  }
+  phone.sheet = { title: t('Audio and subtitles'), entries };
+}
+
+/** Whether what plays has anything to choose: several qualities or languages, or subtitles. */
+export function hasTracks(): boolean {
+  return player.videoTracks.length > 1 || player.audioTracks.length > 1 || player.tracks.some((tr) => tr.type === 'sub');
+}
+
+/** The same lineup row: the channel itself, or the merged row holding its feed. */
+export function same(row: LiveItem, item: LiveItem): boolean {
+  return row.id === item.id || !!row.variants?.some((v) => v.id === item.id);
+}
+
+export const phone = new Phone();

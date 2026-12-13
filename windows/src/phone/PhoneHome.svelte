@@ -1,0 +1,494 @@
+<script lang="ts">
+  import ChannelLogo from '../lib/ChannelLogo.svelte';
+  import { friendly } from '../lib/errors';
+  import { HomeFeed } from '../lib/homeFeed.svelte';
+  import { t } from '../lib/i18n.svelte';
+  import { library, listLabel } from '../lib/library.svelte';
+  import type { LiveItem } from '../lib/models';
+  import { nav } from '../lib/nav.svelte';
+  import { store } from '../lib/store.svelte';
+  import { displayName, hm, progress } from '../lib/theme';
+  import PhonePoster from './PhonePoster.svelte';
+  import PhoneTopBar from './PhoneTopBar.svelte';
+  import { longpress } from './press';
+  import { phone } from './state.svelte';
+
+  /** Where the app opens: back to the last channel, what was left half-watched, the favourites, what is on. */
+  const feed = new HomeFeed();
+  const last = $derived(feed.last);
+  const lastNow = $derived(last ? store.nowNext(last.channel).now : undefined);
+  const favorites = $derived(feed.favorites.slice(0, 16));
+  const recent = $derived(feed.recent.slice(1, 15));
+  const continuing = $derived(feed.continuing);
+  const saved = $derived(feed.saved.slice(0, 20));
+  const films = $derived(store.movies.slice(0, 12));
+  const shows = $derived(store.series.slice(0, 12));
+  const failed = $derived(store.sources.filter((s) => store.errors[s.id] && !store.loading.has(s.id)));
+  const waiting = $derived(store.sources.filter((s) => store.prompts[s.id]));
+
+  const onNow = $derived(feed.onNow);
+
+  function toLive(tab: string) {
+    phone.tabs.tab = tab;
+    nav.section = 'live';
+  }
+</script>
+
+<PhoneTopBar title={feed.greeting} detail={feed.today} />
+
+<div class="home">
+  {#each failed as s (s.id)}
+    <div class="notice">
+      <span class="icon">&#xE7BA;</span>
+      <div class="text">
+        <b>{t('{name} could not be loaded', { name: s.name })}</b>
+        <p>{friendly(store.errors[s.id])}</p>
+      </div>
+      <button class="ph-btn" onclick={() => void store.refresh(s)}>{t('Try again')}</button>
+    </div>
+  {/each}
+  {#each waiting as s (s.id)}
+    <button class="notice ph-row" onclick={() => phone.open({ kind: 'sources' })}>
+      <span class="icon">&#xE946;</span>
+      <span class="text"><b>{t('{name} is waiting for you', { name: s.name })}</b></span>
+    </button>
+  {/each}
+
+  {#if last}
+    <button class="resume" onclick={() => phone.watch(last)} use:longpress={() => phone.channelSheet(last)}>
+      <ChannelLogo channel={last.channel} size={56} />
+      <span class="text">
+        <small>{t('Last channel watched')}</small>
+        <b class="display">{displayName(last.channel.name)}</b>
+        <span class="now">{lastNow?.title ?? last.channel.group ?? ''}</span>
+      </span>
+      <span class="go icon">&#xE768;</span>
+      {#if lastNow}<span class="line"><span style:width="{progress(lastNow, store.now) * 100}%"></span></span>{/if}
+    </button>
+  {/if}
+
+  {#if continuing.length}
+    <section>
+      <h2>{t('Continue watching')}</h2>
+      <div class="rail posters">
+        {#each continuing as c (c.id)}
+          <div class="cell">
+            <PhonePoster title={c.title} url={c.poster} subtitle={c.subtitle} progress={c.progress} onclick={c.play} />
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  {#if favorites.length && feed.firstList}
+    {@const list = feed.firstList}
+    <section>
+      <button class="head" onclick={() => toLive(`list:${list.id}`)}><h2>{listLabel(list)}</h2><span class="icon">&#xE76C;</span></button>
+      <div class="rail">
+        {#each favorites as item (item.id)}
+          {@const np = store.nowNext(item.channel)}
+          <button class="tile" onclick={() => phone.watch(item, { title: listLabel(list), list: feed.favorites })} use:longpress={() => phone.channelSheet(item)}>
+            <ChannelLogo channel={item.channel} size={40} />
+            <b>{displayName(item.channel.name)}</b>
+            <small>{np.now?.title ?? item.channel.group ?? ''}</small>
+            <span class="line"><span style:width="{np.now ? progress(np.now, store.now) * 100 : 0}%"></span></span>
+          </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  {#if recent.length}
+    <section>
+      <button class="head" onclick={() => toLive('recent')}><h2>{t('Recent channels')}</h2><span class="icon">&#xE76C;</span></button>
+      <div class="rail">
+        {#each recent as item (item.id)}
+          <button class="round" onclick={() => phone.watch(item, { title: t('Recent'), list: feed.recent })} use:longpress={() => phone.channelSheet(item)}>
+            <ChannelLogo channel={item.channel} size={64} />
+            <span>{displayName(item.channel.name)}</span>
+          </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  {#if onNow.length}
+    <section>
+      <button class="head" onclick={() => (nav.section = 'guide')}><h2>{t('On now')}</h2><span class="icon">&#xE76C;</span></button>
+      <div class="rail">
+        {#each onNow as { item, now } (item.id)}
+          <button class="show" onclick={() => phone.watch(item)} use:longpress={() => phone.channelSheet(item)}>
+            <b>{now.title}</b>
+            <span class="where">
+              <ChannelLogo channel={item.channel} size={26} />
+              <span class="name">{displayName(item.channel.name)}</span>
+              <span class="mono">{t('until {time}', { time: hm(now.end) })}</span>
+            </span>
+            <span class="line"><span style:width="{progress(now, store.now) * 100}%"></span></span>
+          </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  {#if saved.length}
+    <section>
+      <h2>{t('My list')}</h2>
+      <div class="rail posters">
+        {#each saved as item (item.id)}
+          <div class="cell">
+            {#if 'movie' in item}
+              <PhonePoster title={item.movie.name} url={item.movie.poster} onclick={() => phone.open({ kind: 'movie', item })} />
+            {:else}
+              <PhonePoster title={item.series.name} url={item.series.poster} onclick={() => phone.open({ kind: 'series', item })} />
+            {/if}
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  {#if feed.upcoming.length}
+    <section>
+      <h2>{t('Your reminders')}</h2>
+      {#each feed.upcoming as r (r.channel + r.start)}
+        <div class="reminder">
+          <span class="mono">{hm(r.start)}</span>
+          <span class="text"><b>{r.title}</b><small>{r.channelName}</small></span>
+          <button class="ph-icon" aria-label={t('Cancel the reminder')} onclick={() => library.toggleReminder(r)}>&#xE711;</button>
+        </div>
+      {/each}
+    </section>
+  {/if}
+
+  {#if films.length}
+    <section>
+      <button class="head" onclick={() => (nav.section = 'movies')}><h2>{t('Movies')}</h2><span class="icon">&#xE76C;</span></button>
+      <div class="rail posters">
+        {#each films as item (item.id)}
+          <div class="cell">
+            <PhonePoster title={item.movie.name} url={item.movie.poster} onclick={() => phone.open({ kind: 'movie', item })} />
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  {#if shows.length}
+    <section>
+      <button class="head" onclick={() => (nav.section = 'series')}><h2>{t('Series')}</h2><span class="icon">&#xE76C;</span></button>
+      <div class="rail posters">
+        {#each shows as item (item.id)}
+          <div class="cell">
+            <PhonePoster title={item.series.name} url={item.series.poster} onclick={() => phone.open({ kind: 'series', item })} />
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  {#if !store.lineup.length && !store.movies.length && !store.series.length && !failed.length}
+    <p class="ph-note">{store.loading.size ? t('Loading your sources…') : t('Nothing to show yet. Your sources have no channel, film or series.')}</p>
+  {/if}
+</div>
+
+<style>
+  .home {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 0 24px;
+  }
+
+  .notice {
+    width: calc(100% - 2 * var(--gutter));
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 var(--gutter) 12px;
+    padding: 12px 14px;
+    border-radius: var(--r-m);
+    background: var(--surface);
+    text-align: left;
+  }
+  .notice > .icon {
+    flex: none;
+    font-size: 20px;
+    color: var(--fav);
+  }
+  .notice .text {
+    flex: 1;
+    min-width: 0;
+  }
+  .notice b {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .notice p {
+    margin-top: 2px;
+    font-size: 13px;
+    line-height: 1.35;
+    color: var(--muted);
+  }
+  .notice .ph-btn {
+    flex: none;
+    min-height: 40px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .resume {
+    position: relative;
+    width: calc(100% - 2 * var(--gutter));
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 0 var(--gutter);
+    padding: 16px;
+    border-radius: var(--r-l);
+    background: var(--surface);
+    text-align: left;
+    overflow: hidden;
+    transition:
+      transform 0.14s,
+      background-color 0.14s;
+  }
+  .resume:active {
+    transform: scale(0.985);
+    background: var(--raised);
+  }
+  .resume .text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .resume small {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .resume b {
+    font-size: 21px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .resume .now {
+    font-size: 14px;
+    color: var(--soft);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .go {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 17px;
+  }
+  .resume .line {
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    margin: 0;
+    border-radius: 0;
+  }
+  .resume .line span {
+    background: var(--accent);
+  }
+
+  section {
+    margin-top: 26px;
+  }
+  h2 {
+    font-size: 17px;
+    font-weight: 650;
+  }
+  section > h2 {
+    padding: 0 var(--gutter);
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+  }
+  .head {
+    width: 100%;
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 var(--gutter);
+    text-align: left;
+  }
+  .head .icon {
+    font-size: 12px;
+    color: var(--muted);
+    transition: transform 0.12s;
+  }
+  .head:active .icon {
+    transform: translateX(3px);
+  }
+
+  .rail {
+    display: flex;
+    gap: 10px;
+    padding: 4px var(--gutter) 2px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-padding-left: var(--gutter);
+  }
+  .rail > * {
+    flex: none;
+  }
+  .rail.posters {
+    gap: 12px;
+  }
+  .cell {
+    width: 112px;
+  }
+
+  .line {
+    display: block;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--border);
+    overflow: hidden;
+  }
+  .line span {
+    display: block;
+    height: 100%;
+    background: var(--faint);
+  }
+
+  .tile {
+    width: 148px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 12px;
+    border-radius: var(--r-m);
+    background: var(--surface);
+    text-align: left;
+    transition: background-color 0.12s;
+  }
+  .tile:active,
+  .show:active {
+    background: var(--hover);
+  }
+  .tile b {
+    margin-top: 8px;
+    font-size: 15px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tile small {
+    min-height: 17px;
+    font-size: 13px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tile .line {
+    margin-top: 6px;
+  }
+
+  .round {
+    width: 76px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    transition: opacity 0.12s;
+  }
+  .round:active {
+    opacity: 0.6;
+  }
+  .round span {
+    max-width: 100%;
+    font-size: 12.5px;
+    color: var(--soft);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .show {
+    width: 236px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 14px 12px;
+    border-radius: var(--r-m);
+    background: var(--surface);
+    text-align: left;
+    transition: background-color 0.12s;
+  }
+  .show b {
+    height: 40px;
+    font-size: 15.5px;
+    font-weight: 600;
+    line-height: 20px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .where {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .where .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .where .mono {
+    flex: none;
+  }
+
+  .reminder {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 56px;
+    padding: 0 6px 0 var(--gutter);
+  }
+  .reminder .mono {
+    flex: none;
+    font-size: 15px;
+    color: var(--accent);
+  }
+  .reminder .text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .reminder b {
+    font-size: 15px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .reminder small {
+    font-size: 13px;
+    color: var(--muted);
+  }
+</style>

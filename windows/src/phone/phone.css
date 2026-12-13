@@ -1,0 +1,219 @@
+/* The phone interface: what its screens share. Everything is under `.phone`, the shell's root. */
+.phone {
+  --gutter: 16px;
+  --tabbar: 58px;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.phone * {
+  scrollbar-width: none;
+}
+
+.phone *::-webkit-scrollbar {
+  display: none;
+}
+
+.phone h1,
+.phone h2,
+.phone h3,
+.phone p {
+  margin: 0;
+}
+
+/* A round button holding one glyph: 44 px to the thumb whatever the glyph's size. */
+.phone .ph-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-family: var(--icons);
+  font-size: 20px;
+  color: var(--soft);
+  transition: background-color 0.12s;
+}
+
+.phone .ph-icon:active {
+  background: var(--hover);
+}
+
+.phone .ph-icon:disabled {
+  opacity: 0.35;
+}
+
+/* The main action of a page, and the ones beside it. */
+.phone .ph-btn {
+  min-height: 48px;
+  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: var(--r-m);
+  background: var(--raised);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  transition:
+    transform 0.12s,
+    background-color 0.12s;
+}
+
+.phone .ph-btn:active {
+  transform: scale(0.97);
+  background: var(--hover);
+}
+
+.phone .ph-btn.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.phone .ph-btn.primary:active {
+  background: var(--accent-hover);
+}
+
+.phone .ph-btn:disabled {
+  opacity: 0.45;
+  transform: none;
+}
+
+.phone .ph-btn .icon {
+  font-size: 16px;
+}
+
+/* A row of a list that answers the thumb. */
+.phone .ph-row {
+  transition: background-color 0.12s;
+}
+
+.phone .ph-row:active {
+  background: var(--raised);
+}
+
+/* One line of a settings page: what it is, a word about it, and its control at the thumb's side. */
+.phone .ph-setting {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px var(--gutter);
+  text-align: left;
+}
+
+.phone .ph-setting > span:first-child {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.phone .ph-setting b {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.phone .ph-setting small {
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.phone input[role='switch'] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 52px;
+  height: 32px;
+  margin: 0;
+  border-radius: 16px;
+  background: var(--hover);
+  transition: background-color 0.15s;
+}
+
+.phone input[role='switch']::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--soft);
+  transition:
+    transform 0.15s,
+    background-color 0.15s;
+}
+
+.phone input[role='switch']:checked {
+  background: var(--accent);
+}
+
+.phone input[role='switch']:checked::after {
+  transform: translateX(20px);
+  background: var(--accent-ink);
+}
+
+.phone input[role='switch']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.phone .ph-note {
+  padding: 48px 32px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.phone .ph-spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid rgb(255 255 255 / 0.18);
+  border-top-color: #fff;
+  animation: ph-spin 0.8s linear infinite;
+}
+
+@keyframes ph-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ph-page-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes ph-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ph-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* The toast every interface shares, drawn by `App.svelte`: on a phone, clear of the tab bar. */
+:root.form-phone .toast {
+  bottom: calc(var(--inset-bottom) + 78px);
+  border-radius: 22px;
+  background: var(--raised);
+  text-align: center;
+  line-height: 1.3;
+  box-shadow: var(--shadow);
+}
