@@ -21,7 +21,7 @@
 {#snippet line(item: LiveItem)}
   {@const np = store.nowNext(item.channel)}
   <div class="entry" class:playing={tabs.isPlaying(item)}>
-    <button class="main ph-row" onclick={() => phone.open({ kind: 'schedule', item })} use:longpress={() => phone.channelSheet(item)}>
+    <button class="main ph-row" onclick={() => phone.open({ kind: 'schedule', item, from: { title: tabs.caption, list: tabs.list } })} use:longpress={() => phone.channelSheet(item)}>
       <ChannelLogo channel={item.channel} size={44} />
       <span class="text">
         <small class="channel">{displayName(item.channel.name)}</small>

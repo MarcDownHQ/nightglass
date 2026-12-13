@@ -4,6 +4,8 @@ import { categoryKey, categoryLabel } from '../lib/lineup';
 import { LiveTabs } from '../lib/liveTabs.svelte';
 import type { MenuEntry } from '../lib/menuState.svelte';
 import type { LiveItem, MovieItem, SeriesItem } from '../lib/models';
+import { playPrompt } from '../lib/playPrompt.svelte';
+import { nav } from '../lib/nav.svelte';
 import { player } from '../lib/player.svelte';
 import { store } from '../lib/store.svelte';
 import { isCaption } from '../lib/subtitles';
@@ -16,7 +18,7 @@ export type Tab = 'home' | 'live' | 'guide' | 'movies' | 'series';
 export type Page =
   | { kind: 'movie'; item: MovieItem }
   | { kind: 'series'; item: SeriesItem }
-  | { kind: 'schedule'; item: LiveItem }
+  | { kind: 'schedule'; item: LiveItem; from?: { title: string; list: LiveItem[] } }
   | { kind: 'search' }
   | { kind: 'sources' }
   | { kind: 'add-source' }
@@ -37,7 +39,7 @@ class Phone {
   /** The channel the player page is about: the one asked for, then the one playing. */
   item = $state.raw<LiveItem | null>(null);
   /** A channel was asked for and its stream is not known yet. */
-  tuning = $state(false);
+  tuning = $derived(!!this.item && playPrompt.key === this.item.id);
   /** The channels the player page zaps through, when a list was left to play one: a favourites list, the recent ones. */
   private origin = $state.raw<{ title: string; list: LiveItem[] } | null>(null);
   /** One for the Live tab and the player page: the category stays as it was left. */
@@ -68,8 +70,8 @@ class Phone {
     this.pages = [];
     this.item = item;
     this.watching = true;
-    this.tuning = true;
-    void store.tune(item).finally(() => (this.tuning = false));
+    nav.focusChannel = null;
+    void store.tune(item);
   }
 
   /** Out of the full screen: live TV goes back to its page, a film stops. */
@@ -77,7 +79,7 @@ class Phone {
     const item = player.current?.live ? player.current.item : undefined;
     void player.collapse();
     if (!item) return;
-    this.item = item;
+    if (!this.tuning && !player.error) this.item = item;
     this.watching = true;
   }
 
@@ -94,7 +96,10 @@ class Phone {
   /** What the player page lists: where the channel was picked, else its category, else every channel. */
   zap = $derived.by((): { title: string; list: LiveItem[] } => {
     const item = this.item;
-    if (this.origin && item && this.origin.list.some((row) => same(row, item))) return this.origin;
+    if (this.origin && item) {
+      const list = [...new Set(this.origin.list.flatMap((row) => this.tabs.byId.get(row.id) ?? []))];
+      if (list.some((row) => same(row, item))) return { title: this.origin.title, list };
+    }
     const group = item?.channel.group;
     const key = group ? categoryKey(group) : null;
     const list = key ? store.lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
@@ -130,10 +135,7 @@ class Phone {
           label: `${v.channel.name}, ${v.source.name}`,
           checked: v.id === (playing && variants.some((x) => x.id === playing) ? playing : item.id),
           action: () => {
-            this.pages = [];
-            this.item = v;
-            this.watching = true;
-            store.chooseFeed(v, variants);
+            this.watch(store.preferFeed(v, variants));
           },
         })),
       );

@@ -12,14 +12,14 @@
 
   function expiry(a: Account): string | null {
     if (!a.expires) return null;
-    const days = Math.ceil((a.expires * 1000 - Date.now()) / 86_400_000);
+    const days = Math.ceil((a.expires - store.now) / 86_400);
     const date = new Date(a.expires * 1000).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
-    if (days < 0) return t('Expired on {date}', { date });
+    if (a.expires <= store.now) return t('Expired on {date}', { date });
     if (days <= 14) return t(days === 1 ? 'Expires in {n} day ({date})' : 'Expires in {n} days ({date})', { n: days, date });
     return t('Expires {date}', { date });
   }
 
-  const ending = (a: Account) => (!!a.expires && a.expires * 1000 - Date.now() < 14 * 86_400_000) || (!!a.status && a.status !== 'Active');
+  const ending = (a: Account) => (!!a.expires && a.expires - store.now < 14 * 86_400) || (!!a.status && a.status !== 'Active');
 
   function more(s: Source) {
     const only = store.activeSource === s.id;

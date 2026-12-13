@@ -25,17 +25,30 @@
     if (from !== null) drag = Math.max(0, e.clientY - from);
   }
 
-  function up() {
-    if (drag > 70) close();
+  function reset() {
     from = null;
     drag = 0;
   }
+  function up() {
+    if (drag > 70) close();
+    reset();
+  }
+
+  $effect(() => {
+    reset();
+    if (!sheet) return;
+    const previous = document.activeElement;
+    queueMicrotask(() => document.querySelector<HTMLElement>('[data-phone].sheet button')?.focus());
+    return () => queueMicrotask(() => {
+      if (!phone.sheet && previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    });
+  });
 </script>
 
 {#if sheet}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && close()}>
     <div class="sheet" role="dialog" aria-label={sheet.title} data-phone style:transform={drag ? `translateY(${drag}px)` : null}>
-      <header role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
+      <header role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={reset} onlostpointercapture={reset}>
         <span class="grip"></span>
         <h2 class="display">{sheet.title}</h2>
         {#if sheet.subtitle}<p>{sheet.subtitle}</p>{/if}

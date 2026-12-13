@@ -187,6 +187,9 @@
     </section>
   {/if}
 
+  {#if store.lineup.length && !feed.last && !feed.favorites.length && !feed.onNow.length}
+    <button class="head" onclick={() => (nav.section = 'live')}><h2>{t('All channels')}</h2><span class="icon">&#xE76C;</span></button>
+  {/if}
   {#if !store.lineup.length && !store.movies.length && !store.series.length && !failed.length}
     <p class="ph-note">{store.loading.size ? t('Loading your sources…') : t('Nothing to show yet. Your sources have no channel, film or series.')}</p>
   {/if}

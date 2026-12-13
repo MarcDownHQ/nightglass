@@ -29,12 +29,13 @@
 
   function hold(e: Episode) {
     const p = page.progress(e);
+    const resume = library.startAt(episodeKey(item.id, e)) > 0;
     phone.sheet = {
       title: e.title,
       subtitle: episodeLabel(e),
       entries: [
-        { label: p && !p.watched && p.position > 0 ? t('Resume') : t('Play'), icon: '', action: () => page.play(e) },
-        ...(p && p.position > 0 ? [{ label: t('Play from the start'), icon: '', action: () => page.play(e, true) }] : []),
+        { label: resume ? t('Resume') : t('Play'), icon: '', action: () => page.play(e) },
+        ...(resume ? [{ label: t('Play from the start'), icon: '', action: () => page.play(e, true) }] : []),
         { label: p?.watched ? t('Mark as unwatched') : t('Mark as watched'), icon: '', action: () => page.toggleWatched(e) },
         ...(e.season != null ? [{ label: t('Mark the whole season as watched'), icon: '', action: () => page.markSeason(e.season as number) }] : []),
       ],

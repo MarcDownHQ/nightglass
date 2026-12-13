@@ -14,15 +14,15 @@
 
   const current = $derived(player.current);
   const live = $derived(!!current?.live);
-  const item = $derived(current?.item);
+  const item = $derived(live && phone.item ? phone.item : current?.item);
   const np = $derived(item ? store.nowNext(item.channel) : {});
-  const title = $derived(live ? displayName(current?.title ?? '') : (current?.title ?? ''));
+  const title = $derived(live ? displayName(item?.channel.name ?? current?.title ?? '') : (current?.title ?? ''));
   const subtitle = $derived(live ? (np.now?.title ?? '') : (current?.subtitle ?? ''));
   const min = $derived(live ? player.cacheStart : 0);
   const max = $derived(live ? player.liveEdge : player.duration);
   const span = $derived(max - min);
   /** Live TV: a bar only once there is something to go back to. */
-  const seekable = $derived(live ? span > 15 : span > 0);
+  const seekable = $derived(player.seekable && (live ? span > 15 : span > 0));
   const at = $derived(scrub ?? (live && !player.behind ? max : player.time));
   const share = $derived(span > 0 ? Math.min(1, Math.max(0, (at - min) / span)) : 0);
 
@@ -50,8 +50,7 @@
     const i = item ? list.findIndex((row) => same(row, item)) : -1;
     if (i >= 0) {
       const to = list[(i + delta + list.length) % list.length];
-      phone.item = to;
-      void store.tune(to);
+      phone.watch(to);
     }
   }
 
@@ -60,18 +59,34 @@
     return min + span * Math.min(1, Math.max(0, (e.clientX - left) / width));
   }
 
+  let pointer: number | null = null;
+
+  function resetScrub(e?: PointerEvent) {
+    if (e && pointer !== e.pointerId) return;
+    pointer = null;
+    scrub = null;
+  }
+
+  $effect(() => {
+    void current;
+    resetScrub();
+  });
+
   function down(e: PointerEvent) {
+    if (pointer !== null || !e.isPrimary) return;
+    pointer = e.pointerId;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     scrub = valueAt(e);
   }
 
   function move(e: PointerEvent) {
-    if (scrub !== null) scrub = valueAt(e);
+    if (pointer === e.pointerId) scrub = valueAt(e);
   }
 
-  function up() {
+  function up(e: PointerEvent) {
+    if (pointer !== e.pointerId) return;
     if (scrub !== null) player.seekTo(scrub);
-    scrub = null;
+    resetScrub();
     poke();
   }
 
@@ -84,12 +99,12 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="full" class:shown onclick={tap}>
+<div class="full" inert={!!phone.sheet} class:shown onclick={tap}>
   <PhoneVideo />
   {#if player.error}
     <div class="cover">
       <p>{friendly(player.error)}</p>
-      <button class="ph-btn" onclick={() => player.retry()}>{t('Try again')}</button>
+      <button class="ph-btn" onclick={() => live && item && item.id !== current?.item?.id ? phone.watch(item) : player.retry()}>{t('Try again')}</button>
     </div>
   {:else if player.loading || player.buffering}
     <div class="wait" class:cover={player.loading}>
@@ -99,7 +114,7 @@
   {/if}
 
   {#if shown || player.error}
-    <div class="hud">
+    <div class="hud" class:failed={!!player.error}>
       <header>
         <button class="ph-icon" aria-label={t('Back')} onclick={() => phone.leaveFullscreen()}>&#xE72B;</button>
         <div class="names">
@@ -114,9 +129,9 @@
       {#if !player.error}
         <div class="centre">
           {#if live}<button class="ph-icon" aria-label={t('Previous channel')} onclick={() => zap(-1)}>&#xE892;</button>{/if}
-          <button class="ph-icon skip" aria-label={t('Back 10 seconds')} disabled={live && !seekable} onclick={() => player.seek(-10)}>&#xED3C;</button>
+          <button class="ph-icon skip" aria-label={t('Back 10 seconds')} disabled={!seekable} onclick={() => player.seek(-10)}>&#xED3C;</button>
           <button class="ph-icon play" aria-label={player.paused ? t('Play') : t('Pause')} onclick={() => player.togglePause()}>{player.paused ? '' : ''}</button>
-          <button class="ph-icon skip" aria-label={t('Forward 10 seconds')} disabled={live && !player.behind} onclick={() => player.seek(10)}>&#xED3D;</button>
+          <button class="ph-icon skip" aria-label={t('Forward 10 seconds')} disabled={!seekable || (live && !player.behind)} onclick={() => player.seek(10)}>&#xED3D;</button>
           {#if live}<button class="ph-icon" aria-label={t('Next channel')} onclick={() => zap(1)}>&#xE893;</button>{/if}
         </div>
       {/if}
@@ -137,7 +152,8 @@
             onpointerdown={down}
             onpointermove={move}
             onpointerup={up}
-            onpointercancel={up}
+            onpointercancel={resetScrub}
+            onlostpointercapture={resetScrub}
             {onkeydown}
           >
             <span class="track"><span class="fill" style:width="{share * 100}%"></span></span>
@@ -196,6 +212,8 @@
     background: rgb(0 0 0 / 0.5);
     animation: ph-fade-in 0.15s ease-out;
   }
+  .hud.failed { pointer-events: none; background: none; }
+  .hud.failed header { pointer-events: auto; }
   .hud .ph-icon {
     color: #fff;
     font-size: 22px;

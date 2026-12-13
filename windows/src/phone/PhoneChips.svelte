@@ -18,13 +18,19 @@
 
   $effect(() => {
     void selected;
-    void tick().then(() => scroller?.querySelector('[aria-selected=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }));
+    void tick().then(() => {
+      const chip = scroller?.querySelector('[aria-selected=true]')?.getBoundingClientRect();
+      if (!scroller || !chip) return;
+      const box = scroller.getBoundingClientRect();
+      const left = Math.min(0, chip.left - box.left) + Math.max(0, chip.right - box.right);
+      if (left) scroller.scrollBy({ left, behavior: 'smooth' });
+    });
   });
 </script>
 
 <div class="chips" role="tablist" aria-label={label} bind:this={scroller}>
   {#each entries as e (e.id)}
-    <button role="tab" aria-selected={e.id === selected} class:on={e.id === selected} onclick={() => onpick(e.id)}>
+    <button type="button" role="tab" aria-selected={e.id === selected} class:on={e.id === selected} onclick={() => onpick(e.id)}>
       {#if e.glyph}<span class="icon" style:color={e.id === selected ? null : e.tint}>{e.glyph}</span>{/if}
       {e.label}
     </button>

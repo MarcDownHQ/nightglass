@@ -46,6 +46,7 @@
   const mini = $derived(player.current?.live && !phone.watching && !player.expanded ? player.current.item : undefined);
 
   function go(to: Section) {
+    nav.focusChannel = null;
     phone.watching = false;
     nav.section = to;
   }
@@ -77,15 +78,17 @@
   $effect(() => {
     const id = nav.focusChannel;
     if (!id || !ready) return;
-    nav.focusChannel = null;
     const item = store.lineup.find((c) => c.id === id || c.variants?.some((v) => v.id === id));
+    if (!item && store.loading.size) return;
+    nav.focusChannel = null;
     if (item) untrack(() => phone.watch(item));
   });
   $effect(() => {
     const id = nav.guideChannel;
     if (!id || !ready) return;
-    nav.guideChannel = null;
     const item = store.lineup.find((c) => c.id === id || c.variants?.some((v) => v.id === id));
+    if (!item && store.loading.size) return;
+    nav.guideChannel = null;
     if (item) untrack(() => phone.open({ kind: 'schedule', item }));
   });
   $effect(() => {
@@ -102,7 +105,7 @@
 
   $effect(() => {
     const item = player.current?.live ? player.current.item : undefined;
-    if (item) phone.item = item;
+    if (item && !phone.tuning && !player.error) phone.item = item;
   });
   $effect(() => {
     if (phone.watching && !player.current && !phone.tuning && !player.error) phone.watching = false;
@@ -114,7 +117,8 @@
 </script>
 
 <div class="phone">
-<div class="app" class:hidden={player.expanded}>
+<div class="app" class:hidden={player.expanded} inert={player.expanded || !!phone.sheet}>
+  <div style="display: contents" inert={!!phone.page}>
   {#if !ready}
     <div class="state">
       <span class="ph-spinner"></span>
@@ -146,7 +150,7 @@
       {/each}
       {#if phone.watching}<PhoneWatch />{/if}
     </div>
-    {#if mini}<PhoneMini item={mini} />{/if}
+    {#if mini}<PhoneMini item={player.error && phone.item ? phone.item : mini} />{/if}
     <nav aria-label={t('Screens')}>
       {#each TABS as s (s.id)}
         {@const on = s.id === tab && !phone.watching}
@@ -158,6 +162,7 @@
     </nav>
   {/if}
 
+  </div>
   {#each phone.pages as page, i (page)}
     <div class="layer" inert={i < phone.pages.length - 1}>
       {#if page.kind === 'movie'}
@@ -165,7 +170,7 @@
       {:else if page.kind === 'series'}
         <PhoneSeriesPage item={page.item} />
       {:else if page.kind === 'schedule'}
-        <PhoneSchedule item={page.item} />
+        <PhoneSchedule item={page.item} from={page.from} />
       {:else if page.kind === 'search'}
         <PhoneSearch />
       {:else if page.kind === 'sources'}

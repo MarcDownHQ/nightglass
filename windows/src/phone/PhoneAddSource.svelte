@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { friendly, promptOf } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
@@ -17,6 +18,8 @@
   let typed = $state<Record<string, Record<string, string>>>({});
   let error = $state<string | null>(null);
   let busy = $state(false);
+  let disposed = false;
+  onDestroy(() => (disposed = true));
 
   const value = (p: ProviderInfo, f: Field) => typed[p.id]?.[f.key] ?? f.default ?? '';
   const missing = $derived(!provider || provider.fields.some((f) => f.required && !value(provider, f).trim()));
@@ -33,8 +36,8 @@
   /** Addresses go through `parse_location`, which also turns a path into a file URL. */
   async function settings(p: ProviderInfo): Promise<Record<string, string>> {
     const config: Record<string, string> = {};
-    for (const f of p.fields) {
-      const raw = value(p, f);
+    const fields = p.fields.map((f) => ({ f, raw: value(p, f) }));
+    for (const { f, raw } of fields) {
       if (!raw.trim()) continue;
       config[f.key] =
         f.kind === 'url' || f.kind === 'location' ? await invoke<string>('parse_location', { input: raw, files: f.kind === 'location' }) : f.kind === 'mac' ? raw.trim() : raw;
@@ -44,23 +47,30 @@
 
   async function connect() {
     const p = provider;
+    const label = name.trim();
+    const page = phone.page;
+    const active = () => !disposed && phone.page === page;
     busy = true;
     error = null;
     let source: Source | undefined;
     try {
       const config = await settings(p);
+      if (!active()) return;
       const address = p.fields.find((f) => (f.kind === 'url' || f.kind === 'location') && config[f.key]);
       const host = address ? new URL(config[address.key]).host : '';
-      source = { id: crypto.randomUUID(), name: name.trim() || host || p.name, provider: p.id, config };
+      source = { id: crypto.randomUUID(), name: label || host || p.name, provider: p.id, config };
       const catalog = await invoke<Catalog>('catalog', { source, reduced: store.reducedArg });
+      if (!active()) return;
       store.add(source, catalog);
       player.notify(t('Added · {channels} channels, {movies} movies, {series} series', { channels: catalog.channels.length, movies: catalog.movies.length, series: catalog.series.length }), 4000);
       phone.pop();
     } catch (e) {
+      if (!active()) return;
       const prompt = promptOf(e);
       if (prompt && source) {
         store.addWaiting(source, prompt);
-        phone.replace({ kind: 'sources' });
+        if (phone.pages.at(-2)?.kind === 'sources') phone.pop();
+        else phone.replace({ kind: 'sources' });
       } else error = friendly(String(e));
     } finally {
       busy = false;
@@ -82,6 +92,7 @@
       if (!busy && !missing) void connect();
     }}
   >
+    <fieldset disabled={busy}>
     <div class="kinds">
       <PhoneChips label={t('Kind of source')} entries={store.providers.map((p) => ({ id: p.id, label: p.name }))} selected={provider?.id ?? ''} onpick={(id) => ((chosen = id), (error = null))} />
     </div>
@@ -116,6 +127,7 @@
     {/if}
 
     {#if error}<p class="error" role="alert">{error}</p>{/if}
+    </fieldset>
     <button type="submit" class="ph-btn primary" disabled={busy || missing}>
       {#if busy}<span class="ph-spinner"></span>{t('Connecting…')}{:else}{t('Connect')}{/if}
     </button>
@@ -123,6 +135,7 @@
 </PhonePage>
 
 <style>
+  fieldset { display: contents; }
   form {
     display: flex;
     flex-direction: column;

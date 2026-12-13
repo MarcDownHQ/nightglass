@@ -5,7 +5,7 @@ const SLOP = 10;
  * Action: a finger held on the element calls `held`, and the tap that would follow lifting it is dropped.
  * A mouse's right click does the same.
  */
-export function longpress(node: HTMLElement, held: () => void) {
+export function longpress(node: HTMLElement, held: (() => void) | undefined) {
   let current = held;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let x = 0;
@@ -14,12 +14,13 @@ export function longpress(node: HTMLElement, held: () => void) {
 
   const cancel = () => clearTimeout(timer);
   const down = (e: PointerEvent) => {
-    if (e.button !== 0) return;
+    if (!current || e.button !== 0) return;
     fired = false;
     x = e.clientX;
     y = e.clientY;
     cancel();
     timer = setTimeout(() => {
+      if (!current) return;
       fired = true;
       navigator.vibrate?.(12);
       current();
@@ -35,6 +36,7 @@ export function longpress(node: HTMLElement, held: () => void) {
     e.stopPropagation();
   };
   const menu = (e: MouseEvent) => {
+    if (!current) return;
     e.preventDefault();
     if (fired) return;
     cancel();
@@ -50,7 +52,7 @@ export function longpress(node: HTMLElement, held: () => void) {
   node.addEventListener('click', click, true);
   node.addEventListener('contextmenu', menu);
   return {
-    update(next: () => void) {
+    update(next: (() => void) | undefined) {
       current = next;
     },
     destroy() {

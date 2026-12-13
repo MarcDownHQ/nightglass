@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from '../lib/device.svelte';
-  import { i18n, t, type Language } from '../lib/i18n.svelte';
+  import { ANDROID, i18n, t, type Language } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import type { SortMode } from '../lib/lineup';
   import { options } from '../lib/options.svelte';
@@ -110,6 +110,7 @@
     </button>
   </section>
 
+  {#if !ANDROID}
   <section>
     <h2>{t('Protected content (Widevine)')}</h2>
     <label class="ph-setting">
@@ -120,6 +121,7 @@
       <input type="checkbox" role="switch" checked={widevine.enabled} onchange={protect} />
     </label>
   </section>
+  {/if}
 
   <section>
     <h2>{t('Language')}</h2>

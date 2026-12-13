@@ -11,7 +11,7 @@
   import { phone } from './state.svelte';
 
   /** A channel's programmes, a day at a time: a tap watches what is on, replays what is kept, or sets a reminder. */
-  let { item }: { item: LiveItem } = $props();
+  let { item, from }: { item: LiveItem; from?: { title: string; list: LiveItem[] } } = $props();
 
   const dayOf = (s: number) => new Date(s * 1000).toDateString();
   const programmes = $derived(store.programmes(item.channel));
@@ -19,8 +19,11 @@
   const days = $derived.by(() => {
     const seen = new Map<string, number>();
     for (const p of programmes) if (!seen.has(dayOf(p.start))) seen.set(dayOf(p.start), p.start);
-    const tomorrow = dayOf(store.now + 86_400);
-    const yesterday = dayOf(store.now - 86_400);
+    const date = new Date(store.now * 1000);
+    date.setDate(date.getDate() + 1);
+    const tomorrow = date.toDateString();
+    date.setDate(date.getDate() - 2);
+    const yesterday = date.toDateString();
     return [...seen].map(([id, start]) => ({
       id,
       label:
@@ -34,12 +37,18 @@
     }));
   });
   let picked = $state<string | null>(null);
-  const day = $derived(picked && days.some((d) => d.id === picked) ? picked : days.some((d) => d.id === today) ? today : (days[0]?.id ?? today));
+  const day = $derived.by(() => {
+    if (picked && days.some((d) => d.id === picked)) return picked;
+    const current = store.nowNext(item.channel).now;
+    if (current) return dayOf(current.start);
+    return days.some((d) => d.id === today) ? today : (days[0]?.id ?? today);
+  });
   const list = $derived(programmes.filter((p) => dayOf(p.start) === day));
   let body = $state<HTMLElement>();
 
   $effect(() => {
     void day;
+    if (!body) return;
     void tick().then(() => {
       const now = body?.querySelector('.now');
       if (now) now.scrollIntoView({ block: 'center' });
@@ -54,7 +63,7 @@
 
 <PhonePage title={displayName(item.channel.name)}>
   {#snippet actions()}
-    <button class="ph-btn watch" onclick={() => phone.watch(item)}><span class="icon">&#xE768;</span>{t('Watch')}</button>
+    <button class="ph-btn watch" onclick={() => phone.watch(item, from)}><span class="icon">&#xE768;</span>{t('Watch')}</button>
   {/snippet}
   {#if !programmes.length}
     <p class="ph-note">{t('No programme information for this channel.')}</p>
@@ -65,7 +74,7 @@
         {@const s = when(p)}
         {@const replay = s === 'past' && store.canReplay(item, p)}
         {@const reminded = s === 'coming' && library.hasReminder(item.id, p.start)}
-        <button class="programme ph-row {s}" disabled={s === 'past' && !replay} onclick={() => actOnProgramme(item, p, (i) => phone.watch(i))}>
+        <button class="programme ph-row {s}" disabled={s === 'past' && !replay} onclick={() => actOnProgramme(item, p, (i) => phone.watch(i, from))}>
           <span class="time mono">{hm(p.start)}</span>
           <span class="text">
             <b>{p.title}</b>

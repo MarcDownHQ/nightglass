@@ -39,7 +39,7 @@
     </span>
   </button>
   {#if onstar}
-    <button class="ph-icon star" class:on={starred} aria-pressed={starred} aria-label={starred ? t('Remove from favorites') : t('Add to favorites')} onclick={onstar}>
+    <button class="ph-icon star" class:on={starred} aria-pressed={starred} aria-label="{starred ? t('Remove from favorites') : t('Add to favorites')} · {displayName(item.channel.name)}" onclick={onstar}>
       {starred ? '' : ''}
     </button>
   {/if}
