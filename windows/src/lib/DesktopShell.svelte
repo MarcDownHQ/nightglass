@@ -67,7 +67,6 @@
 
   onMount(() => {
     void options.applyZoom();
-    if (options.startFullscreen) void win.setFullscreen(true);
   });
 </script>
 

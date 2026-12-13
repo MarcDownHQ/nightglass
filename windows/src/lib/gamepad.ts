@@ -31,6 +31,12 @@ const REPEATS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 export function press({ key, ctrlKey = false }: Press) {
   // Focused buttons (the D-pad moved focus) take Enter as a click.
   const active = document.activeElement;
+  // Y opens the focused item's menu in the television interface.
+  if (key === 'f' && active && document.documentElement.classList.contains('form-tv')) {
+    const rect = active.getBoundingClientRect();
+    active.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
+    return;
+  }
   const target = active && (document.documentElement.classList.contains('form-tv') || (key === 'Enter' && active instanceof HTMLButtonElement)) ? active : window;
   target.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }));
 }

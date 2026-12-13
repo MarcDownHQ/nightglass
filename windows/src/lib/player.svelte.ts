@@ -52,6 +52,7 @@ class Player {
   buffering = $state(false);
   time = $state(0);
   duration = $state(0);
+  seekable = $state(!ANDROID);
   width = $state(0);
   height = $state(0);
   tracks = $state<Track[]>([]);
@@ -185,6 +186,7 @@ class Player {
     this.edgeLag = 0;
     this.atLive = true;
     this.duration = 0;
+    this.seekable = !ANDROID;
     // Per-file options: the start position and the subtitle choice must not carry over to the next file.
     const options = [p.start ? `start=${Math.floor(p.start)}` : '', 'vid=auto', 'aid=auto', `sid=${initialSid(library.subtitles)}`].filter(Boolean).join(',');
     invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options }).catch((e) => (this.error = String(e)));
@@ -506,6 +508,9 @@ class Player {
         this.time = n;
         this.report(false);
         this.trackEdge();
+        break;
+      case 'seekable':
+        this.seekable = value === true;
         break;
       case 'duration':
         this.duration = n;

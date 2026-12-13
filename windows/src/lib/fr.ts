@@ -189,6 +189,9 @@ export const FR: Record<string, string> = {
   // Search
   'Channels, programmes, movies, series': 'Chaînes, programmes, films, séries',
   'Nothing matches.': 'Aucun résultat.',
+  'This device cannot decode this video format. Try another feed.': 'Cet appareil ne peut pas décoder ce format vidéo. Essayez un autre flux.',
+  'The interface could not load.': 'Impossible de charger l’interface.',
+  'Show {n}': 'Afficher {n} résultats',
   'Show all {n}': 'Tout afficher ({n})',
   Movie: 'Film',
   TV: 'TV',

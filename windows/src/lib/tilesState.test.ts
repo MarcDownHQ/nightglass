@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({}) }));
 
 import { LiveTabs } from './liveTabs.svelte';
-import { nav } from './nav.svelte';
+import { dial, nav } from './nav.svelte';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
 import { multiview } from './tilesState.svelte';
@@ -72,6 +72,26 @@ describe('Live and Multi-view', () => {
     } finally {
       finish();
     }
+  });
+
+  it('shares opening across rapid clicks and cancels pending channel digits', async () => {
+    await multiview.close();
+    invoke.mockClear();
+    dial.type('3', vi.fn());
+    await Promise.all([multiview.show(), multiview.show()]);
+    expect(dial.digits).toBe('');
+    expect(invoke.mock.calls.filter(([name]) => name === 'tiles_mode')).toHaveLength(1);
+    await multiview.close();
+    expect(player.current?.item?.id).toBe(store.lineup[0].id);
+  });
+
+  it('moves a tile to the correct physical pixels after changing displays', async () => {
+    const rect = { x: 5, y: 10, w: 400, h: 225, radius: 12 };
+    multiview.place(0, rect);
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('tile_play', expect.anything()));
+    vi.stubGlobal('devicePixelRatio', 2);
+    multiview.place(0, { ...rect });
+    expect(invoke).toHaveBeenCalledWith('tile_rect', { index: 0, rect: [10, 20, 800, 450] });
   });
 
   it('resumes the original Live channel even after changing the tile', async () => {

@@ -101,13 +101,15 @@
     font-size: 13px;
   }
   :global(.form-phone) :is(.card, .pill) {
-    top: calc(var(--inset-top) + 10px);
+    top: calc(var(--inset-top) + 68px);
     right: 12px;
     max-width: calc(100vw - 24px);
     box-sizing: border-box;
     overflow-wrap: anywhere;
   }
   :global(.form-phone) .card {
+    max-height: calc(100dvh - var(--inset-top) - var(--inset-bottom) - 80px);
+    overflow-y: auto;
     padding-right: 44px;
   }
   :global(.form-phone) .card button,

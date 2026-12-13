@@ -8,7 +8,7 @@
   import type { Account, Source } from './models';
   import { store } from './store.svelte';
   import Tag from './Tag.svelte';
-  import { friendly } from './errors';
+  import { errorText, friendly } from './errors';
   import { exportSettings, importSettings } from './settings';
   import { neon } from './theme';
 
@@ -36,15 +36,23 @@
     store.setActive(store.activeSource === s.id ? null : s.id);
   }
 
+  let removeError = $state('');
+
   async function remove(s: Source) {
     const title = t('Remove {name}?', { name: s.name });
-    if (await ask(t('Its channels, films and series leave the app. Favourites are kept.'), { title, kind: 'warning', okLabel: t('Remove'), cancelLabel: t('Cancel') })) store.remove(s);
+    removeError = '';
+    try {
+      if (await ask(t('Its channels, films and series leave the app. Favourites are kept.'), { title, kind: 'warning', okLabel: t('Remove'), cancelLabel: t('Cancel') })) store.remove(s);
+    } catch (e) {
+      removeError = friendly(errorText(e));
+    }
   }
 </script>
 
 <div class="sources">
   <HudPanel caption={t('Sources')} trailing={String(store.sources.length)}>
     <div class="rows">
+      {#if removeError}<p class="empty unreadable" role="alert">{removeError}</p>{/if}
       {#if store.sourcesError}
         <p class="empty unreadable" title={store.sourcesError}>{t('Saved sources could not be read; changes are not saved until the next launch.')}</p>
       {:else if !store.sources.length}<p class="empty">{t('No source yet.')}</p>{/if}

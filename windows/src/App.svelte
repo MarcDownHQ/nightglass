@@ -4,7 +4,8 @@
   import { runAutomation } from './lib/automation';
   import { device } from './lib/device.svelte';
   import { startGamepad } from './lib/gamepad';
-  import { ANDROID } from './lib/i18n.svelte';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { ANDROID, t } from './lib/i18n.svelte';
   import JoinDialog from './lib/JoinDialog.svelte';
   import { library } from './lib/library.svelte';
   import { nav } from './lib/nav.svelte';
@@ -41,7 +42,10 @@
 
   onMount(async () => {
     void listen('pip-ready', sendPip);
-    if (!ANDROID) void updater.check();
+    if (!ANDROID) {
+      void updater.check();
+      if (options.startFullscreen) void getCurrentWindow().setFullscreen(true);
+    }
     void widevine.load();
     startGamepad();
     nav.section = options.startScreen === 'home' || device.form === 'phone' ? 'home' : 'live';
@@ -63,6 +67,11 @@
 
 {#await SHELLS[device.form]() then { default: Shell }}
   <Shell {ready} />
+{:catch}
+  <section class="failed" role="alert">
+    <p>{t('The interface could not load.')}</p>
+    <button onclick={() => { device.set('auto'); location.reload(); }}>{t('Retry')}</button>
+  </section>
 {/await}
 
 <ReminderBanner />
@@ -77,6 +86,18 @@
 {/if}
 
 <style>
+  .failed {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    text-align: center;
+  }
+  .failed button {
+    background: var(--raised);
+    border-radius: 12px;
+    padding: 14px;
+  }
   .backdrop {
     position: fixed;
     inset: 0;

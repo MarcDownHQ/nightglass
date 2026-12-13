@@ -3,6 +3,7 @@
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from './device.svelte';
   import { organizer, panels } from './dialogs.svelte';
+  import { errorText } from './errors';
   import Modal from './Modal.svelte';
   import { options, type StartScreen } from './options.svelte';
   import { exportSettings, importSettings } from './settings';
@@ -20,9 +21,22 @@
   ];
   const FORMS: Record<FormChoice, string> = { auto: 'Automatic', desktop: 'Computer', phone: 'Phone', tv: 'Television' };
 
-  function setInterface(choice: FormChoice) {
-    if (choice === 'tv' && multiview.open) void multiview.close('replace');
-    device.set(choice);
+  let switching = $state(false);
+  let switchError = $state('');
+
+  async function setInterface(select: HTMLSelectElement) {
+    const choice = select.value as FormChoice;
+    switching = true;
+    switchError = '';
+    try {
+      if (choice === 'tv' && multiview.open) await multiview.close('replace');
+      device.set(choice);
+    } catch (e) {
+      select.value = device.choice;
+      switchError = errorText(e);
+    } finally {
+      switching = false;
+    }
   }
 </script>
 
@@ -106,12 +120,13 @@
     <section>
       <h3 class="mono">{t('Interface')}</h3>
       <label class="select">
-        <select value={device.choice} onchange={(e) => setInterface(e.currentTarget.value as FormChoice)}>
+        <select value={device.choice} disabled={switching} onchange={(e) => setInterface(e.currentTarget)}>
           {#each ['auto', ...device.forms] as const as f (f)}
             <option value={f}>{t(FORMS[f])}</option>
           {/each}
         </select>
       </label>
+      {#if switchError}<small role="alert">{switchError}</small>{/if}
       <small class="hint">{t('Television is drawn for a remote control or a gamepad, from the couch.')}</small>
     </section>
 

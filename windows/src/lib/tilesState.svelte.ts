@@ -10,7 +10,8 @@ import { tilesToShare } from './sync';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
 import { DECODED, decodedHeight, type Arrangement } from './tileLayout';
 import type { Track } from './tracks';
-import { nav } from './nav.svelte';
+import { dial, nav } from './nav.svelte';
+import { locked, widevine } from './widevine.svelte';
 import { hole, type HoleRect } from './video.svelte';
 
 export interface Tile {
@@ -85,19 +86,26 @@ class MultiView {
   private returnChannel: string | undefined;
   private closing: Promise<void> | null = null;
 
+  private opening: Promise<void> | null = null;
+
   async show(item?: LiveItem) {
     if (this.closing) await this.closing;
     if (!this.open) {
-      const playing = player.current?.live ? player.current.item : undefined;
-      this.returnChannel = playing?.id;
-      player.stop();
-      await invoke('tiles_mode', { on: true });
-      this.open = true;
-      this.restore();
-      // The channel on screen carries on in a tile.
-      if (playing && !this.has(playing)) this.add(playing);
+      this.opening ??= this.enter().finally(() => (this.opening = null));
+      await this.opening;
     }
     if (item && !this.has(item)) this.add(item);
+  }
+
+  private async enter() {
+    const playing = player.current?.live ? player.current.item : undefined;
+    this.returnChannel = playing?.id;
+    dial.cancel();
+    player.stop();
+    await invoke('tiles_mode', { on: true });
+    this.open = true;
+    this.restore();
+    if (playing && !this.has(playing)) this.add(playing);
   }
 
   private has(item: LiveItem) {
@@ -114,6 +122,7 @@ class MultiView {
   }
 
   async close(reason: 'navigate' | 'replace' | 'sync' = 'navigate') {
+    if (this.opening) await this.opening;
     if (!this.open) return;
     if (this.closing) return this.closing;
     this.closing = this.leave(reason !== 'sync').finally(() => (this.closing = null));
@@ -122,7 +131,7 @@ class MultiView {
     this.returnChannel = undefined;
     if (reason !== 'navigate' || !id || nav.section !== 'live' || nav.focusChannel || player.current) return;
     // Resolve against the current source, including a manually chosen feed in a merged row.
-    const row = store.lineup.find((c) => c.id === id || c.variants?.some((v) => v.id === id));
+    const row = store.lineup.find((c) => c.id === id || c.variants?.some((v) => v.id === id)) ?? store.channels.find((c) => c.id === id);
     const feed = row?.variants?.find((v) => v.id === id);
     if (row) await store.tune(feed ? { ...feed, variants: row.variants } : row);
   }
@@ -149,6 +158,8 @@ class MultiView {
     }
     await invoke('tiles_mode', { on: false });
     hole.forget();
+    // LiveView consumes the focus request as soon as it mounts.
+    if (nav.focusChannel) this.returnChannel = undefined;
     this.open = false;
   }
 
@@ -169,6 +180,8 @@ class MultiView {
   private starting = new Map<number, Promise<void>>();
 
   async assign(index: number, item: LiveItem) {
+    if (!this.open || this.closing) return;
+    if (locked(item.channel)) return widevine.blocked(item.channel.name, () => void this.assign(index, item));
     this.onUser?.();
     await this.load(index, item);
   }
@@ -372,11 +385,14 @@ class MultiView {
     for (const i of tilesToShare(this.tiles, this.shown)) void this.load(i, $state.snapshot(this.tiles[i].item) as LiveItem);
   }
 
+  private scales: number[] = [];
+
   /** A tile's element moved or resized: its window follows. */
   place(index: number, rect: HoleRect | null) {
     if (this.closing) return;
     const old = this.rects[index];
-    if (old?.x === rect?.x && old?.y === rect?.y && old?.w === rect?.w && old?.h === rect?.h) return;
+    if (this.scales[index] === devicePixelRatio && old?.x === rect?.x && old?.y === rect?.y && old?.w === rect?.w && old?.h === rect?.h) return;
+    this.scales[index] = devicePixelRatio;
     this.rects[index] = rect;
     const physical = this.physical(index);
     if (!physical || !this.tiles[index].item) return;

@@ -20,7 +20,7 @@ export function programmeLength(p: Programme): string {
 /** Where a programme stands: finished (and whether it can be replayed), on now, or coming. */
 export function programmeState(item: LiveItem, p: Programme, now = store.now): string {
   const minutes = (s: number) => Math.max(0, Math.round(s / 60));
-  if (p.end <= now) return store.canReplay(item, p) ? t('Finished · available in replay') : t('Finished');
+  if (p.end <= now) return store.canReplay(item, p, now) ? t('Finished · available in replay') : t('Finished');
   if (p.start <= now) return t('On now · {n} min left', { n: minutes(p.end - now) });
   return t('Starts in {n} min', { n: minutes(p.start - now) });
 }
@@ -30,8 +30,9 @@ export function programmeState(item: LiveItem, p: Programme, now = store.now): s
  * the one on now is watched with `watch`.
  */
 export function actOnProgramme(item: LiveItem, p: Programme, watch: (item: LiveItem) => void) {
-  if (p.end <= store.now) {
-    if (store.canReplay(item, p)) void store.playReplay(item, p);
-  } else if (p.start > store.now) toggleReminder(item, p);
+  const now = Date.now() / 1000;
+  if (p.end <= now) {
+    if (store.canReplay(item, p, now)) void store.playReplay(item, p);
+  } else if (p.start > now) toggleReminder(item, p);
   else watch(item);
 }

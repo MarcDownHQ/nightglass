@@ -55,9 +55,9 @@
   }
 
   function watchFullscreen(item: LiveItem) {
-    nav.focusChannel = item.id;
+    nav.focusChannel = null;
     nav.section = 'live';
-    void store.tune(item).then(() => player.expand());
+    void store.tune(item, { fullscreen: true });
   }
 </script>
 
@@ -79,7 +79,7 @@
 {#snippet shelf(title: string, items: (MovieItem | SeriesItem)[], section: 'movies' | 'series')}
   {#if items.length}
     <section>
-      <h2><button class="more" onclick={() => (nav.section = section)}>{title}<span class="icon">&#xE76C;</span></button></h2>
+      <h2><button class="more" onclick={() => { if (section === 'series') nav.openSeries = null; nav.section = section; }}>{title}<span class="icon">&#xE76C;</span></button></h2>
       <div class="shelf">
         {#each items as item (item.id)}
           {@const about = 'movie' in item ? item.movie : item.series}
@@ -299,6 +299,12 @@
     padding: 6px 10px;
     text-align: left;
     border-radius: var(--r-m);
+  }
+  .airing .what b,
+  .airing .what small {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .airing:hover {
     background: var(--hover);
@@ -571,5 +577,9 @@
     color: var(--bg);
     font-size: 14px;
     font-weight: 600;
+  }
+  @media (max-width: 1030px) {
+    .resume.withGuide { grid-template-columns: minmax(0, 1fr); }
+    .shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
 </style>

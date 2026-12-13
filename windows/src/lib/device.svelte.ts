@@ -58,8 +58,7 @@ class Device {
   /** Android's Back: the interface closes something, or the app is left. */
   back(): boolean {
     if (this.onBack) return this.onBack();
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    return true;
+    return !window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   }
 
   /** The phone's full-screen player: system bars hidden, the screen turned to landscape. */

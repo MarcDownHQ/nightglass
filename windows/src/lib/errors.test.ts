@@ -14,6 +14,8 @@ describe('friendly', () => {
     ['Le serveur a répondu 404.', /nothing at this address/],
     ['Le serveur a répondu 502.', /failing/],
     ['Connexion impossible : error sending request: client error (Connect): dns error', /can’t be reached/],
+    ['ERROR_CODE_DECODING_FORMAT_UNSUPPORTED: decoder failed', /device cannot decode/],
+    ['ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES', /device cannot decode/],
     ['loading failed', /didn’t play/],
     ['unrecognized file format', /video stream/],
     ['Invalid URL', /isn’t valid/],

@@ -52,8 +52,11 @@
 
   async function open(hit: Hit) {
     if (hit.kind === 'More') return search.expand(hit.of);
+    const now = Date.now() / 1000;
+    const ended = hit.kind === 'TV' && hit.programme.end <= now;
+    if (ended && !store.canReplay(hit.item, hit.programme, now)) return;
     nav.searching = false;
-    if (multiview.open && (hit.kind === 'Movie' || hit.kind === 'Series' || (hit.kind === 'TV' && hit.programme.end <= store.now))) {
+    if (multiview.open && (hit.kind === 'Movie' || hit.kind === 'Series' || ended)) {
       // A film or replay uses the main player, so bring its window back before playback.
       await multiview.close('replace');
     }
@@ -62,7 +65,7 @@
         watch(hit.item);
         break;
       case 'TV':
-        if (search.programme(hit.item, hit.programme)) watch(hit.item);
+        if (search.programme(hit.item, hit.programme, now)) watch(hit.item);
         break;
       case 'Movie':
         void store.playMovie(hit.item);

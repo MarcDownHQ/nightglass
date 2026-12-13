@@ -39,6 +39,8 @@
     const top = headerHeight + index * rowHeight;
     if (top < viewport.scrollTop) viewport.scrollTop = top;
     else if (top + rowHeight > viewport.scrollTop + height) viewport.scrollTop = top + rowHeight - height;
+    // Render the new slice for callers that focus the row on the next tick.
+    scrollTop = viewport.scrollTop;
   }
 </script>
 

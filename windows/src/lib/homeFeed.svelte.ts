@@ -28,21 +28,26 @@ export class HomeFeed {
   firstList = $derived(library.favoriteLists[0]);
   favorites = $derived([...new Set((this.firstList?.items ?? []).flatMap((id) => this.byId.get(id) ?? []))]);
 
-  continuing = $derived(
-    library.continuing.slice(0, 12).flatMap(([id, p]): Continuing[] => {
+  continuing = $derived.by(() => {
+    const out: Continuing[] = [];
+    for (const [id, p] of library.continuing) {
       const r = p.resume;
+      const progress = p.position / p.duration;
       if (r.kind === 'movie') {
-        const m = this.movies.get(id);
-        return m
-          ? [{ id, title: m.movie.name, subtitle: t('{time} left', { time: clock(p.duration - p.position) }), poster: m.movie.poster, progress: p.position / p.duration, play: () => void store.playMovie(m), movie: m }]
-          : [];
+        const movie = this.movies.get(id);
+        if (!movie) continue;
+        const subtitle = t('{time} left', { time: clock(p.duration - p.position) });
+        out.push({ id, title: movie.movie.name, subtitle, poster: movie.movie.poster, progress, play: () => void store.playMovie(movie), movie });
+      } else {
+        const series = this.shows.get(r.series);
+        if (!series) continue;
+        const subtitle = episodeLine(r.episode);
+        out.push({ id, title: series.series.name, subtitle, poster: series.series.poster, progress, play: () => void store.playEpisode(series, r.episode), series });
       }
-      const s = this.shows.get(r.series);
-      return s
-        ? [{ id, title: s.series.name, subtitle: episodeLine(r.episode), poster: s.series.poster, progress: p.position / p.duration, play: () => void store.playEpisode(s, r.episode), series: s }]
-        : [];
-    }),
-  );
+      if (out.length === 12) break;
+    }
+    return out;
+  });
 
   /** Films and series kept in My list, films first. */
   saved = $derived<(MovieItem | SeriesItem)[]>([...store.movies.filter((m) => library.myList.has(m.id)), ...store.series.filter((s) => library.myList.has(s.id))]);

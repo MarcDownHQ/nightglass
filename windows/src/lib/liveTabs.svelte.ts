@@ -104,12 +104,21 @@ export class LiveTabs {
     return row.id === id || !!row.variants?.some((v) => v.id === id);
   }
 
+  private savedFeeds(id: string) {
+    const row = this.byId.get(id);
+    const list = library.favoriteLists.find((l) => l.id === this.starList);
+    return list?.items.filter((saved) => saved === id || (row && this.byId.get(saved) === row)) ?? [];
+  }
+
   starred(id: string): boolean {
-    return !!this.starList && !!library.favoriteLists.find((l) => l.id === this.starList)?.items.includes(id);
+    return this.savedFeeds(id).length > 0;
   }
 
   toggleStar(id: string) {
-    if (this.starList) library.toggleFavorite(this.starList, id);
+    if (!this.starList) return;
+    const saved = this.savedFeeds(id);
+    if (!saved.length) library.toggleFavorite(this.starList, id);
+    else for (const feed of saved) library.toggleFavorite(this.starList, feed);
   }
 
   /** The tab before or after the one shown, around the ends. */

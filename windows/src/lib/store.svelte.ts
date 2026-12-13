@@ -27,6 +27,11 @@ import { ANDROID } from './i18n.svelte';
 import { prefs } from './prefs';
 import { locked, widevine } from './widevine.svelte';
 
+interface TuneOptions {
+  fullscreen?: boolean;
+  wanted?: () => boolean;
+}
+
 class Store {
   providers = $state.raw<ProviderInfo[]>([]);
   sources = $state.raw<Source[]>([]);
@@ -192,6 +197,7 @@ class Store {
         invoke<Catalog | null>('catalog_cached', { id: source.id }),
         invoke<Record<string, Programme[]> | null>('guide_cached', { id: source.id }),
       ]);
+      if (!this.sources.some((s) => s.id === source.id)) return;
       if (catalog && !this.catalogs[source.id]) {
         this.catalogs = { ...this.catalogs, [source.id]: catalog };
         this.mergeProgrammes(catalog);
@@ -202,15 +208,23 @@ class Store {
     }
   }
 
+  private refreshes = new Map<string, symbol>();
+  private guides = new Map<string, symbol>();
+
   async refresh(source: Source) {
+    const request = Symbol();
+    this.refreshes.set(source.id, request);
+    const current = () => this.refreshes.get(source.id) === request;
     this.loading.add(source.id);
     delete this.errors[source.id];
     try {
       const catalog = await invoke<Catalog>('catalog', { source, reduced: this.reducedArg });
+      if (!current()) return;
       delete this.prompts[source.id];
       this.setCatalog(source, catalog);
       this.refreshed[source.id] = Date.now();
     } catch (e) {
+      if (!current()) return;
       const prompt = promptOf(e);
       if (prompt && this.sources.some((s) => s.id === source.id)) this.prompts[source.id] = prompt;
       else if (!prompt) {
@@ -218,11 +232,15 @@ class Store {
         this.errors[source.id] = String(e);
       }
     } finally {
-      this.loading.delete(source.id);
+      if (current()) {
+        this.refreshes.delete(source.id);
+        this.loading.delete(source.id);
+      }
     }
   }
 
   private setCatalog(source: Source, catalog: Catalog) {
+    this.guides.delete(source.id);
     this.catalogs = { ...this.catalogs, [source.id]: catalog };
     this.mergeProgrammes(catalog);
     if (catalog.epgUrl) void this.loadGuide(source, catalog.epgUrl, catalog.channels);
@@ -245,8 +263,11 @@ class Store {
     const ids = channels.map((c) => library.epgOverrides[source.id + c.id] ?? c.epgId);
     const keys = [...new Set(ids.flatMap((id) => (id ? [epgKey(id)] : [])))];
     if (!keys.length) return;
+    const request = Symbol();
+    this.guides.set(source.id, request);
     try {
-      this.mergeGuide(await invoke<Record<string, Programme[]>>('guide', { url, keys, cache: source.id }));
+      const guide = await invoke<Record<string, Programme[]>>('guide', { url, keys, cache: source.id });
+      if (this.guides.get(source.id) === request) this.mergeGuide(guide);
     } catch (e) {
       console.warn(`guide ${source.name}: ${e}`);
     }
@@ -282,6 +303,10 @@ class Store {
   }
 
   remove(source: Source) {
+    this.refreshes.delete(source.id);
+    this.guides.delete(source.id);
+    this.loading.delete(source.id);
+    delete this.errors[source.id];
     this.sources = this.sources.filter((s) => s.id !== source.id);
     const { [source.id]: _, ...rest } = this.catalogs;
     this.catalogs = rest;
@@ -384,9 +409,9 @@ class Store {
   }
 
   /** Whether `p` can be replayed: the channel keeps past programmes and `p` started within that window. */
-  canReplay(item: LiveItem, p: Programme): boolean {
+  canReplay(item: LiveItem, p: Programme, now = this.now): boolean {
     const seconds = item.channel.catchupWindow;
-    return !!seconds && p.start <= this.now && p.start > this.now - seconds;
+    return !!seconds && p.start <= now && p.start > now - seconds;
   }
 
   /** The last movie or episode asked for: an answer to an earlier one comes too late. */
@@ -402,7 +427,12 @@ class Store {
     const request = ++this.vodRequest;
     const playing = player.current;
     const token = playPrompt.starting(key);
-    const wanted = () => this.stillWanted(request, playing) && playPrompt.wanted(token);
+    const wanted = () => {
+      if (!playPrompt.wanted(token)) return false;
+      if (this.stillWanted(request, playing)) return true;
+      playPrompt.done(key);
+      return false;
+    };
     try {
       const playback = await ask();
       if (!wanted()) return null;
@@ -530,7 +560,8 @@ class Store {
     const next = variants[variants.indexOf(variants.find((v) => v.id === item.id)!) + 1];
     if (!next) return undefined;
     return () => {
-      if (this.onFallback?.(item)) return;
+      // A late failure from the previous feed must not overtake a new selection.
+      if (playPrompt.key !== null || this.onFallback?.(item)) return;
       player.notify(t('Feed failed: trying {name}', { name: next.channel.name }));
       this.fallingBack = next.id;
       void this.tune({ ...next, variants });
@@ -538,37 +569,49 @@ class Store {
   }
 
   /** A feed picked by hand: played now, and the one its channel plays from then on. */
-  chooseFeed(v: LiveItem, variants: LiveItem[] | undefined) {
+  preferFeed(v: LiveItem, variants: LiveItem[] | undefined): LiveItem {
     library.feeds[channelKey(v.channel.name)] = v.id;
     library.persist('feeds');
-    void this.tune({ ...v, variants });
+    return { ...v, variants };
+  }
+
+  chooseFeed(v: LiveItem, variants: LiveItem[] | undefined) {
+    void this.tune(this.preferFeed(v, variants));
   }
 
   private tunedAt = 0;
 
-  async tune(item: LiveItem) {
-    if (locked(item.channel)) return widevine.blocked(item.channel.name, () => this.tune(item));
+  async tune(item: LiveItem, options: TuneOptions = {}) {
+    if (options.wanted && !options.wanted()) return;
+    if (locked(item.channel)) return widevine.blocked(item.channel.name, () => this.tune(item, options));
     const previous = player.current?.item;
     if (previous && this.tunedAt) library.watched(previous.id, (Date.now() - this.tunedAt) / 1000);
     this.tunedAt = Date.now();
     library.tuned(item.id);
-    await this.startLive(item);
+    await this.startLive(item, options);
   }
 
   /** The channel's stream, played; a plugin waiting for the user keeps its prompt on screen and this is tried again. */
-  private async startLive(item: LiveItem): Promise<void> {
+  private async startLive(item: LiveItem, options: TuneOptions): Promise<void> {
     const token = playPrompt.starting(item.id);
+    const wanted = () => {
+      if (!playPrompt.wanted(token)) return false;
+      if (!options.wanted || options.wanted()) return true;
+      playPrompt.done(item.id);
+      return false;
+    };
     try {
       const playable = await this.playable(item);
-      if (!playPrompt.wanted(token)) return;
+      if (!wanted()) return;
       playPrompt.done(item.id);
       player.play(playable);
+      if (options.fullscreen && !player.expanded) void player.expand();
     } catch (e) {
-      if (!playPrompt.wanted(token)) return;
+      if (!wanted()) return;
       const prompt = promptOf(e);
-      if (prompt) return playPrompt.show(item.id, item.channel.name, prompt, () => this.startLive(item));
+      if (prompt) return playPrompt.show(item.id, item.channel.name, prompt, () => this.startLive(item, options));
       playPrompt.done(item.id);
-      if (protectedOff(e)) widevine.blocked(item.channel.name, () => this.tune(item));
+      if (protectedOff(e)) widevine.blocked(item.channel.name, () => this.tune(item, options));
       else player.error = String(e);
     }
   }

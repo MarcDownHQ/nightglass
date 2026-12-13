@@ -44,7 +44,7 @@
   </div>
   {#each MAIN as s (s.id)}{@render item(s.id, s.title, s.glyph)}{/each}
   {#if !ANDROID}
-    <button class="item" class:on={multiview.open} aria-current={multiview.open ? 'page' : undefined} title={t('Multi-view: 2 or 4 channels at once (V)')} onclick={() => void multiview.show()}>
+    <button class="item" aria-label={t('Multi-view')} class:on={multiview.open} aria-current={multiview.open ? 'page' : undefined} title={t('Multi-view: 2 or 4 channels at once (V)')} onclick={() => void multiview.show()}>
       <span class="icon">&#xF0E2;</span>{#if !iconsOnly}{t('Multi-view')}{/if}
     </button>
   {/if}

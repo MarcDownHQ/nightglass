@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { t } from './i18n.svelte';
   import ChannelPicker from './ChannelPicker.svelte';
   import { friendly } from './errors';
@@ -30,10 +31,12 @@
   });
 
   function move(delta: number) {
-    const list = live.filtered;
+    const list = live.list;
     if (!list.length) return;
     const i = list.findIndex((row) => live.isPlaying(row));
-    void store.tune(list[i < 0 ? 0 : (i + delta + list.length) % list.length]);
+    const next = list[i < 0 ? 0 : (i + delta + list.length) % list.length];
+    if (!live.filtered.includes(next)) live.query = '';
+    void store.tune(next);
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -75,6 +78,7 @@
     e.preventDefault();
     player.setVolume(library.volume + (e.deltaY < 0 ? 5 : -5));
   }
+  onDestroy(() => dial.cancel());
 </script>
 
 <svelte:window {onkeydown} />
@@ -110,7 +114,7 @@
           <span class="spacer"></span>
           <button class="icon ctl" aria-label={t('Multi-view: 2 or 4 channels at once (V)')} title={t('Multi-view: 2 or 4 channels at once (V)')} onclick={() => multiview.show()}>&#xF0E2;</button>
           <button class="icon ctl" aria-label={t('Mini player above the other windows (P)')} title={t('Mini player above the other windows (P)')} onclick={() => player.togglePip()}>&#xE8A7;</button>
-          <button class="icon ctl" aria-label={t('Lists and categories')} title={t('Lists and categories') + ' (T)'} onclick={() => picker.toggleCategories()}>&#xE8FD;</button>
+          <button class="icon ctl" aria-label={t('Lists and categories')} title={t('Lists and categories') + ' (T)'} data-category-toggle onclick={() => picker.toggleCategories()}>&#xE8FD;</button>
           <button class="icon ctl" aria-label={t('Fullscreen (F)')} title={t('Fullscreen (F)')} onclick={() => player.expand()}>&#xE740;</button>
         </div>
       </div>

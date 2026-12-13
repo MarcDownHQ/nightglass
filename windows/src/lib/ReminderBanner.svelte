@@ -3,10 +3,12 @@
   import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
   import { onMount } from 'svelte';
   import { fly } from 'svelte/transition';
+  import { device } from './device.svelte';
   import { library, type Reminder } from './library.svelte';
   import { nav } from './nav.svelte';
   import { player } from './player.svelte';
   import { store } from './store.svelte';
+  import { multiview } from './tilesState.svelte';
   import { hm } from './theme';
 
   /** Programmes the user asked about, starting now: a Windows notification and a banner with Watch. */
@@ -40,11 +42,12 @@
     void player.collapse();
     nav.focusChannel = r.channel;
     nav.section = 'live';
+    if (multiview.open) void multiview.close('replace');
     if (!store.channels.some((c) => c.id === r.channel)) player.notify(t('{name} is not in the sources shown', { name: r.channelName }));
   }
 </script>
 
-{#if due.length}
+{#if due.length && !(device.form === 'tv' && player.expanded)}
   <div class="banners">
     {#each due as r (r.channel + r.start)}
       <div class="banner" transition:fly={{ y: -20, duration: 200 }}>

@@ -223,10 +223,19 @@ class Library {
     this.save();
   }
 
+  markEpisodes(series: string, episodes: Episode[]) {
+    for (const episode of episodes) this.mark(episodeKey(series, episode), { kind: 'episode', series, episode }, true);
+    this.save();
+  }
+
   setWatched(id: string, resume: Resume, watched: boolean) {
+    this.mark(id, resume, watched);
+    this.save();
+  }
+
+  private mark(id: string, resume: Resume, watched: boolean) {
     const p = this.progress[id];
     this.progress[id] = { position: 0, duration: p?.duration ?? 0, updated: Date.now(), watched, resume };
-    this.save();
   }
 
   /** Where to start: the saved position, unless it was watched to the end or barely started. */

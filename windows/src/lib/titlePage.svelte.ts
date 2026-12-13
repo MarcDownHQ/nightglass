@@ -50,7 +50,7 @@ export class SeriesPage {
       .episodes(item)
       .then((list) => {
         this.episodes = list;
-        this.season = this.resumeSeason(list) ?? list.map((e) => e.season).sort(bySeason)[0] ?? null;
+        this.season = this.next?.season ?? null;
       })
       .catch((e) => (this.error = errorText(e)))
       .finally(() => (this.loading = false));
@@ -75,10 +75,6 @@ export class SeriesPage {
     return ordered.find((e) => library.startAt(episodeKey(this.item.id, e)) > 0) ?? ordered.find((e) => !state(e)?.watched) ?? ordered[0];
   });
 
-  private resumeSeason(list: Episode[]): number | null | undefined {
-    return list.find((e) => library.startAt(episodeKey(this.item.id, e)) > 0)?.season;
-  }
-
   progress(e: Episode) {
     return library.progress[episodeKey(this.item.id, e)];
   }
@@ -93,9 +89,7 @@ export class SeriesPage {
   }
 
   markSeason(season: number) {
-    for (const e of this.episodes.filter((x) => x.season === season)) {
-      library.setWatched(episodeKey(this.item.id, e), { kind: 'episode', series: this.item.id, episode: e }, true);
-    }
+    library.markEpisodes(this.item.id, this.episodes.filter((e) => e.season === season));
   }
 
   toggleSaved() {

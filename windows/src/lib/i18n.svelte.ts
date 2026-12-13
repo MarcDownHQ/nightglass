@@ -9,7 +9,7 @@ export type Language = 'auto' | 'en' | 'fr';
  */
 class I18n {
   choice = $state<Language>(prefs.json('language', 'auto'));
-  lang = $derived<'en' | 'fr'>(this.choice === 'auto' ? (navigator.language.toLowerCase().startsWith('fr') ? 'fr' : 'en') : this.choice);
+  lang = $derived<'en' | 'fr'>(this.choice === 'auto' ? (navigator.language.split('-')[0].toLowerCase() === 'fr' ? 'fr' : 'en') : this.choice);
 
   set(choice: Language) {
     this.choice = choice;
@@ -44,6 +44,6 @@ export function plural(n: number, one: string, many: string): string {
 }
 
 /** The locale of dates: the device's own while it speaks the interface's language, which keeps its conventions. */
-export function dateLocale(): string | [] {
-  return navigator.language.toLowerCase().startsWith(i18n.lang) ? [] : i18n.lang;
+export function dateLocale(): string {
+  return navigator.language.split('-')[0].toLowerCase() === i18n.lang ? navigator.language : i18n.lang;
 }

@@ -64,6 +64,7 @@
     if (!panel) return;
     panel.querySelector('input')?.focus();
     const outside = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-category-toggle]')) return;
       if (!panel?.contains(e.target as Node) && !trigger?.contains(e.target as Node)) popup = false;
     };
     const escape = (e: KeyboardEvent) => {
@@ -170,7 +171,7 @@
       <span class="spacer"></span>
       <button class="icon tool" title={t('Order, feeds, countries, categories')} aria-label={t('Order, feeds, countries, categories')} onclick={viewMenu}>&#xE71C;</button>
       {#if !tile}
-        <button class="icon tool" title={t('Logos only')} aria-label={t('Logos only')} onclick={() => options.set('slimList', true)}>&#xE76B;</button>
+        <button class="icon tool" title={t('Logos only')} aria-label={t('Logos only')} onclick={() => { live.query = ''; options.set('slimList', true); }}>&#xE76B;</button>
       {/if}
     {/if}
   </header>

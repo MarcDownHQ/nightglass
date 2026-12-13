@@ -1,7 +1,7 @@
 import { dateLocale, t } from './i18n.svelte';
 import { library } from './library.svelte';
 import { categoryLabel, fold } from './lineup';
-import type { LiveItem, MovieItem, Programme, SeriesItem } from './models';
+import { epgKey, type LiveItem, type MovieItem, type Programme, type SeriesItem } from './models';
 import { player } from './player.svelte';
 import { column, find, type Column, type Found, type Stale } from './search';
 import { store } from './store.svelte';
@@ -9,37 +9,35 @@ import { displayName, hm, qualityTag } from './theme';
 
 /** Folded names of everything searchable: built once, kept while the lists stay the same. */
 interface Index {
-  from: unknown[];
+  from: Inputs;
   live: Column<LiveItem>;
   tv: Column<{ item: LiveItem; p: Programme }>;
   movies: Column<MovieItem>;
   series: Column<SeriesItem>;
 }
 let cached: Index | null = null;
-let building: Promise<Index | null> | null = null;
-
-function getIndex(closed: Stale): Promise<Index | null> {
-  const from = [store.channels, store.lineup, store.movies, store.series, store.guide];
-  if (cached && cached.from.every((x, i) => x === from[i])) return Promise.resolve(cached);
-  building ??= build(from, closed).finally(() => (building = null));
-  return building;
+function inputs() {
+  return [store.channels, store.lineup, store.movies, store.series, store.guide] as const;
 }
+type Inputs = ReturnType<typeof inputs>;
+const same = (a: Inputs, b: Inputs) => a.every((value, i) => value === b[i]);
 
-async function build(from: unknown[], closed: Stale): Promise<Index | null> {
-  const lineup = store.lineup;
+async function build(from: Inputs, closed: Stale): Promise<Index | null> {
+  const [channels, lineup, films, shows, guide] = from;
   const programmes: { item: LiveItem; p: Programme }[] = [];
   for (let i = 0; i < lineup.length; i++) {
-    for (const p of store.programmes(lineup[i].channel)) programmes.push({ item: lineup[i], p });
+    const key = lineup[i].channel.epgId;
+    if (key) for (const p of guide[epgKey(key)] ?? []) programmes.push({ item: lineup[i], p });
     if (i % 2000 === 1999) {
       await new Promise((r) => setTimeout(r));
       if (closed()) return null;
     }
   }
-  const live = await column(store.channels, (i) => i.channel.name, closed);
+  const live = await column(channels, (i) => i.channel.name, closed);
   const tv = live && (await column(programmes, (x) => x.p.title, closed));
-  const movies = tv && (await column(store.movies, (i) => i.movie.name, closed));
-  const series = movies && (await column(store.series, (i) => i.series.name, closed));
-  if (!live || !tv || !movies || !series) return null;
+  const movies = tv && (await column(films, (i) => i.movie.name, closed));
+  const series = movies && (await column(shows, (i) => i.series.name, closed));
+  if (!live || !tv || !movies || !series || closed()) return null;
   cached = { from, live, tv, movies, series };
   return cached;
 }
@@ -68,6 +66,14 @@ interface Results {
 const join = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ');
 const stars = (rating: number | null) => (rating ? `★ ${rating.toFixed(1)}` : null);
 
+function programmeDetail(p: Programme, now: number) {
+  if (p.end <= now) return t('replay');
+  if (p.start <= now) return t('now');
+  const start = new Date(p.start * 1000);
+  if (start.toDateString() === new Date(now * 1000).toDateString()) return hm(p.start);
+  return start.toLocaleDateString(dateLocale(), { weekday: 'short' }) + ' ' + hm(p.start);
+}
+
 /** One field across channels, guide programmes, movies and series. Typing never waits for the search. */
 export class Searcher {
   query = $state('');
@@ -79,6 +85,17 @@ export class Searcher {
   /** Each search has a number; an older one stops as soon as a newer began. */
   private run = 0;
   private closed = false;
+  // Only completed indexes are shared. Closing one palette must not abort another's build.
+  private sources?: Inputs;
+  private building?: { from: Inputs; index: Promise<Index | null> };
+
+  private getIndex(from: Inputs) {
+    if (cached && same(cached.from, from)) return cached;
+    if (this.building && same(this.building.from, from)) return this.building.index;
+    const index = build(from, () => this.closed || this.sources !== from);
+    this.building = { from, index };
+    return index;
+  }
 
   /** The body of an `$effect`: searches again when the query or the expanded kinds change. */
   watch(): (() => void) | void {
@@ -90,9 +107,17 @@ export class Searcher {
       this.busy = false;
       return;
     }
+    // Read before the debounce so a new catalogue or guide retriggers the effect.
+    const current = inputs();
+    if (!this.sources || !same(this.sources, current)) {
+      this.sources = current;
+      this.building = undefined;
+      this.results = null;
+    }
+    const from = this.sources;
     this.busy = true;
     // A short pause after the last key: typing a word runs one search, not one per letter.
-    const timer = setTimeout(() => void this.search(q, kinds, id), 120);
+    const timer = setTimeout(() => void this.search(q, kinds, id, from), 120);
     return () => clearTimeout(timer);
   }
 
@@ -101,9 +126,9 @@ export class Searcher {
     this.closed = true;
   }
 
-  private async search(q: string, kinds: Kind[], id: number) {
+  private async search(q: string, kinds: Kind[], id: number, from: Inputs) {
     const stale = () => this.closed || id !== this.run;
-    const ix = await getIndex(() => this.closed);
+    const ix = await this.getIndex(from);
     if (!ix || stale()) return;
     const limit = (k: Kind) => (kinds.includes(k) ? ALL : LIMITS[k]);
     const now = store.now;
@@ -119,8 +144,9 @@ export class Searcher {
 
   private group<T>(kind: Kind, found: Found<T>, hit: (t: T) => Hit): Hit[] {
     const out = found.list.map(hit);
-    if (found.count > found.list.length) {
-      out.push({ kind: 'More', key: `more-${kind}`, of: kind, count: found.count, title: t('Show all {n}', { n: found.count }) });
+    const count = Math.min(ALL, found.count);
+    if (count > found.list.length) {
+      out.push({ kind: 'More', key: `more-${kind}`, of: kind, count, title: t('Show {n}', { n: count }) });
     }
     return out;
   }
@@ -149,15 +175,8 @@ export class Searcher {
         title: p.title,
         sub: join(displayName(item.channel.name), item.channel.group && categoryLabel(item.channel.group)),
         badge: qualityTag(item.channel.name),
-        detail:
-          p.start <= now && p.end > now
-            ? t('now')
-            : p.end <= now
-              ? t('replay')
-              : new Date(p.start * 1000).toDateString() === new Date(now * 1000).toDateString()
-                ? hm(p.start)
-                : new Date(p.start * 1000).toLocaleDateString(dateLocale(), { weekday: 'short' }) + ' ' + hm(p.start),
-      })),
+        detail: programmeDetail(p, now),
+      })).filter((hit) => hit.kind !== 'TV' || hit.programme.end > now || store.canReplay(hit.item, hit.programme, now)),
       ...this.group('Movie', results.movies, (item) => ({
         kind: 'Movie',
         key: item.id,
@@ -179,13 +198,14 @@ export class Searcher {
 
   /** "Show all N" of a kind. */
   expand(kind: Kind) {
-    this.expanded = [...this.expanded, kind];
+    if (!this.expanded.includes(kind)) this.expanded = [...this.expanded, kind];
   }
 
   /** A programme found: replayed when past, reminded of when coming; true when it is on now, for the caller to tune. */
-  programme(item: LiveItem, p: Programme): boolean {
-    if (p.end <= store.now) void store.playReplay(item, p);
-    else if (p.start > store.now) {
+  programme(item: LiveItem, p: Programme, now = Date.now() / 1000): boolean {
+    if (p.end <= now) {
+      if (store.canReplay(item, p, now)) void store.playReplay(item, p);
+    } else if (p.start > now) {
       library.toggleReminder({ channel: item.id, channelName: displayName(item.channel.name), title: p.title, start: p.start, end: p.end });
       player.notify(library.hasReminder(item.id, p.start) ? t('Reminder set for {time}', { time: hm(p.start) }) : t('Reminder cancelled'));
     } else return true;
