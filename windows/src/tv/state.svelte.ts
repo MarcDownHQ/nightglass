@@ -20,6 +20,20 @@ class Tv {
     void store.tune(item, { fullscreen: true });
   }
 
+  /** The rail and Live use the same source filter as desktop and phone. */
+  sourceMenu(e: MouseEvent) {
+    const current = store.sources.find((s) => s.id === store.activeSource);
+    contextMenu.open(e, [
+      { heading: t('Switch source') },
+      { label: t('All sources'), checked: !current, action: () => store.setActive(null) },
+      ...store.sources.map((s) => ({
+        label: s.name,
+        checked: s === current,
+        action: () => store.setActive(s.id),
+      })),
+    ]);
+  }
+
   /** OK held on a channel. */
   channelMenu(e: MouseEvent, item: LiveItem) {
     const variants = item.variants ?? [];

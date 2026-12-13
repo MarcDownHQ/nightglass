@@ -7,10 +7,12 @@ mod host_linux;
 mod host_macos;
 #[cfg(desktop)]
 mod mpv;
+mod plugin_transfer;
 mod sources;
 mod sync;
 #[cfg(desktop)]
 mod tiles;
+#[cfg(desktop)]
 mod widevine;
 
 use std::collections::{HashMap, HashSet};
@@ -21,12 +23,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use mpv::Mpv;
 use nightglass_core::{Catalog, Channel, Chapter, Episode, Http, Info, IptvError, Movie, Playback, Programme, Prompt, Provider, ProviderInfo, Providers, RelayServer, Series, Sharing, Source, chapters_in_order, poolable, xmltv};
 use nightglass_plugin_host::PluginStatus;
+use qrcode::{QrCode, render::svg};
 use tauri::async_runtime::RwLock;
 use tauri::{AppHandle, Manager, State};
 #[cfg(desktop)]
 use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use url::Url;
+#[cfg(desktop)]
 use widevine::Widevine;
+#[cfg(mobile)]
+use android::Widevine;
 
 // Multi-view needs several decoders drawing into windows of their own: not on a TV. The commands exist so the page's calls resolve.
 #[cfg(mobile)]
@@ -268,13 +274,29 @@ async fn plugins_reload(registry: State<'_, Registry>) -> Result<Plugins, String
     Ok(registry.reload().await)
 }
 
-/// Copies the plugin at `path` into the folder, once it loads and its source type is not another's.
 #[tauri::command]
-async fn plugin_add(registry: State<'_, Registry>, path: std::path::PathBuf) -> Result<Plugins, String> {
-    let info = registry.host()?.load(&path).await?.info().clone();
-    let file = path.file_name().unwrap_or_default().to_string_lossy();
-    {
-        let loaded = registry.loaded.read().await;
+async fn plugin_inbox(_app: AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    return _app.state::<android::Player>().plugin_inbox();
+    #[cfg(not(target_os = "android"))]
+    Ok(serde_json::Value::Null)
+}
+
+#[tauri::command]
+async fn plugin_add(_app: AppHandle, registry: State<'_, Registry>, path: String) -> Result<Plugins, String> {
+    #[cfg(target_os = "android")]
+    return plugin_transfer::document(&_app, &registry, &path).await;
+    #[cfg(not(target_os = "android"))]
+    registry.install(std::path::Path::new(&path)).await
+}
+
+impl Registry {
+    /// Keep the validated instance. Compiling it and every other plugin again is costly on a TV.
+    async fn install(&self, path: &std::path::Path) -> Result<Plugins, String> {
+        let provider = self.host()?.load(path).await?;
+        let info = provider.info().clone();
+        let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let mut loaded = self.loaded.write().await;
         if let Ok(existing) = loaded.providers.get(&info.id) {
             match loaded.plugins.iter().find(|p| p.id.as_deref() == Some(info.id.as_str())) {
                 Some(p) if p.file == file => {}
@@ -282,9 +304,26 @@ async fn plugin_add(registry: State<'_, Registry>, path: std::path::PathBuf) -> 
                 None => return Err(format!("{} is built in.", existing.info().name)),
             }
         }
+        let mut providers = Providers::builtin(&self.http);
+        for p in &loaded.plugins {
+            if let Some(id) = &p.id {
+                if p.file == file {
+                    if *id != info.id {
+                        return Err(format!("{file} belongs to another provider."));
+                    }
+                } else {
+                    providers.add(loaded.providers.get(id).map_err(|e| e.to_string())?.clone())?;
+                }
+            }
+        }
+        providers.add(provider)?;
+        nightglass_plugin_host::install(path, &self.dir).map_err(|e| e.to_string())?;
+        loaded.providers = providers;
+        loaded.plugins.retain(|p| p.file != file);
+        loaded.plugins.push(PluginStatus { file, id: Some(info.id), provider: Some(info.name), error: None });
+        loaded.plugins.sort_by(|a, b| a.file.cmp(&b.file));
+        Ok(Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone() })
     }
-    nightglass_plugin_host::install(&path, &registry.dir).map_err(|e| e.to_string())?;
-    Ok(registry.reload().await)
 }
 
 #[tauri::command]
@@ -316,6 +355,7 @@ fn sources_save(app: AppHandle, sources: Vec<Source>) -> Result<(), String> {
 enum Failure {
     Message(String),
     ActionRequired { prompt: Box<Prompt> },
+    #[cfg(desktop)]
     ProtectedOff { protected: &'static str },
 }
 
@@ -406,10 +446,13 @@ struct PlayerInput {
     link: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     chapters: Vec<Chapter>,
+    #[cfg(mobile)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drm: Option<android::NativeDrm>,
 }
 
-/// The item's own headers under those the provider gave; a playback the app fetches itself moves to 127.0.0.1, an
-/// encrypted one through the CDM once protected content is on.
+/// Provider headers take precedence. Android plays encrypted media directly and sends
+/// license requests through the provider. Desktop decrypts protected streams in its relay.
 #[expect(clippy::too_many_arguments, reason = "each command passes its own few")]
 async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Provider>, source: Source, headers: &HashMap<String, String>, mut playback: Playback, shown: Option<u32>, sharing: Sharing) -> Result<PlayerInput, Failure> {
     for (name, value) in headers {
@@ -419,13 +462,33 @@ async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Pr
     }
     let link = playback.url.to_string();
     let chapters = chapters_in_order(std::mem::take(&mut playback.chapters));
+    #[cfg(mobile)]
+    let drm = if let Some(drm) = playback.drm.take() {
+        let _ = shown;
+        Some(widevine.prepare(provider.clone(), source.config.clone(), playback.url.clone(), drm).await?)
+    } else {
+        None
+    };
+    #[cfg(desktop)]
     if playback.drm.is_some() {
         let cdm = widevine.cdm().ok_or(Failure::ProtectedOff { protected: "off" })?;
         playback = widevine.open(&cdm, provider, source.config, playback, shown).await?;
-    } else if playback.relay.is_some() || sharing == Sharing::Allowed {
+        return Ok(PlayerInput { url: playback.player_url(), headers: playback.headers, link, chapters });
+    }
+    if playback.relay.is_some() || sharing == Sharing::Allowed {
         playback = relay.relay(provider, source.config, playback, sharing).await.map_err(|e| e.to_string())?;
     }
-    Ok(PlayerInput { url: playback.player_url(), headers: playback.headers, link, chapters })
+    Ok(PlayerInput {
+        #[cfg(mobile)]
+        url: playback.url.to_string(),
+        #[cfg(desktop)]
+        url: playback.player_url(),
+        headers: playback.headers,
+        link,
+        chapters,
+        #[cfg(mobile)]
+        drm,
+    })
 }
 
 #[tauri::command]
@@ -517,6 +580,16 @@ async fn catchup_url(registry: State<'_, Registry>, relay: State<'_, RelayServer
     let provider = registry.get(&source.provider).await?;
     let playback = provider.catchup_url(&source.config, &channel, start, end).await?;
     playable(&relay, &widevine, provider, source, &channel.headers, playback, None, Sharing::Off).await
+}
+
+/// Encode the original link locally, including any provider-supplied activation parameters.
+#[tauri::command]
+fn link_qr(url: &str) -> Option<String> {
+    let parsed = Url::parse(url).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") || !parsed.has_host() {
+        return None;
+    }
+    Some(QrCode::new(url).ok()?.render::<svg::Color>().min_dimensions(320, 320).build())
 }
 
 /// A link a plugin gave, in the system browser: http(s) only.
@@ -662,8 +735,9 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(mobile)]
-    let builder = builder.plugin(android::plugin());
+    let builder = builder.plugin(tauri_plugin_fs::init()).plugin(android::plugin());
     builder
+        .manage(plugin_transfer::Transfers::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -679,7 +753,10 @@ pub fn run() {
             let opened = Opened::default();
             app.manage(relay.clone());
             app.manage(opened.clone());
+            #[cfg(desktop)]
             app.manage(Widevine::new(app_data.join("widevine"), Arc::new(relay.clone())));
+            #[cfg(mobile)]
+            app.manage(Widevine(relay.clone()));
             app.manage(http);
             sync::setup(app.handle(), relay, opened);
             Ok(())
@@ -699,7 +776,12 @@ pub fn run() {
             providers,
             plugins,
             plugins_reload,
+            plugin_inbox,
             plugin_add,
+            plugin_transfer::plugin_url,
+            plugin_transfer::plugin_pair,
+            plugin_transfer::plugin_receive,
+            plugin_transfer::plugin_finish,
             plugin_remove,
             sources_load,
             sources_save,
@@ -728,10 +810,15 @@ pub fn run() {
             tiles::tiles_mode,
             parse_location,
             open_link,
+            link_qr,
             automation,
+            #[cfg(desktop)]
             widevine::widevine_status,
+            #[cfg(desktop)]
             widevine::widevine_install,
+            #[cfg(desktop)]
             widevine::widevine_remove,
+            sync::sync_words,
             sync::sync_host,
             sync::sync_join,
             sync::sync_stop,
@@ -749,6 +836,14 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn qr_codes_only_for_web_links_that_fit() {
+        assert!(link_qr("https://example.org/tv?user_code=1234-5678&lang=fr").unwrap().contains("<svg"));
+        assert!(link_qr("javascript:alert(1)").is_none());
+        assert!(link_qr("file:///example").is_none());
+        assert!(link_qr(&format!("https://example.org/{}", "a".repeat(4096))).is_none());
+    }
 
     #[test]
     fn a_prompt_reaches_the_page_as_an_object_other_errors_as_text() {

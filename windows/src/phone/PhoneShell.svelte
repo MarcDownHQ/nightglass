@@ -129,6 +129,7 @@
       <h1 class="display">{t('No source yet')}</h1>
       <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
       <button class="ph-btn primary" onclick={() => phone.open({ kind: 'add-source' })}>{t('Add a source')}</button>
+      <button class="ph-btn quiet" onclick={() => phone.open({ kind: 'sources' })}>{t('Plugins')}</button>
       <button class="ph-btn quiet" onclick={() => phone.open({ kind: 'settings' })}>{t('Settings')}</button>
     </div>
   {:else}

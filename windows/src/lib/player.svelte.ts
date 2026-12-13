@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { library } from './library.svelte';
 import { chapterAt, nextChapter, previousChapter } from './chapters';
-import type { Chapter, LiveItem } from './models';
+import type { Chapter, LiveItem, Playback } from './models';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
 import { videoQualities, type Track } from './tracks';
 import { playPrompt } from './playPrompt.svelte';
@@ -17,6 +17,7 @@ export interface Playable {
   subtitle: string;
   url: string;
   headers?: Record<string, string>;
+  drm?: Playback['drm'];
   live: boolean;
   number?: number;
   /** The channel, for live TV: zapping and now/next. */
@@ -189,7 +190,7 @@ class Player {
     this.seekable = !ANDROID;
     // Per-file options: the start position and the subtitle choice must not carry over to the next file.
     const options = [p.start ? `start=${Math.floor(p.start)}` : '', 'vid=auto', 'aid=auto', `sid=${initialSid(library.subtitles)}`].filter(Boolean).join(',');
-    invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options }).catch((e) => (this.error = String(e)));
+    invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options, drm: p.drm }).catch((e) => (this.error = String(e)));
   }
 
   /** Tells the film or episode where it is; `final` when it stops being played. */

@@ -19,6 +19,7 @@ import {
   type Source,
 } from './models';
 import { options } from './options.svelte';
+import { dial } from './nav.svelte';
 import { player, type Playable } from './player.svelte';
 import { withoutOverlaps } from './epg';
 import { errorText, promptOf, protectedOff } from './errors';
@@ -65,6 +66,7 @@ class Store {
   visibleSources = $derived(
     this.sources.some((s) => s.id === this.activeSource) ? this.sources.filter((s) => s.id === this.activeSource) : this.sources,
   );
+  sourceLabel = $derived(this.visibleSources.length === 1 ? this.visibleSources[0].name : t('All sources'));
 
   /**
    * Every channel of the sources shown, hidden ones included. Playlists without tvg-chno get their
@@ -105,24 +107,26 @@ class Store {
     return [...counts].sort((a, b) => b[1] - a[1]).map(([code]) => code);
   });
 
+  private mergeFeeds(list: LiveItem[]): LiveItem[] {
+    const picked = library.feeds;
+    return groupDuplicates(list, (c) => c.channel.name).map(({ lead, variants }) => {
+      if (variants.length < 2) return lead;
+      // The feed the user picked leads, the others stay behind it in quality order as fallbacks.
+      const chosen = variants.find((v) => v.id === picked[channelKey(lead.channel.name)]);
+      if (chosen) variants = [chosen, ...variants.filter((v) => v !== chosen)];
+      return { ...variants[0], variants };
+    });
+  }
+
   /**
    * What the Live screen lists: the country picked, duplicates merged behind their best feed, in the
-   * order chosen. Zapping, the guide and the numbers keep to it.
+   * order chosen. Zapping and the guide keep to it. Number keys use the original source numbers.
    */
   lineup = $derived.by(() => {
     let list = this.channels;
     const country = library.country;
     if (country && this.countries.includes(country)) list = list.filter((c) => countryOf(c) === country);
-    if (library.mergeDuplicates) {
-      const picked = library.feeds;
-      list = groupDuplicates(list, (c) => c.channel.name).map(({ lead, variants }) => {
-        if (variants.length < 2) return lead;
-        // The feed the user picked leads, the others stay behind it in quality order as fallbacks.
-        const chosen = variants.find((v) => v.id === picked[channelKey(lead.channel.name)]);
-        if (chosen) variants = [chosen, ...variants.filter((v) => v !== chosen)];
-        return { ...variants[0], variants };
-      });
-    }
+    if (library.mergeDuplicates) list = this.mergeFeeds(list);
     switch (library.sort) {
       case 'name':
         return [...list].sort((a, b) => fold(categoryLabel(a.channel.name)).localeCompare(fold(categoryLabel(b.channel.name))));
@@ -327,6 +331,7 @@ class Store {
   }
 
   setActive(id: string | null) {
+    dial.cancel();
     this.activeSource = id;
     prefs.set('activeSource', id);
   }
@@ -368,13 +373,14 @@ class Store {
 
   async playable(item: LiveItem, shown?: number): Promise<Playable> {
     const { channel } = item;
-    const { url, headers, shared } = await this.itemPlayback(item, shown);
+    const { url, headers, drm, shared } = await this.itemPlayback(item, shown);
     return {
       id: item.id,
       title: channel.name,
       subtitle: this.nowNext(channel).now?.title ?? channel.group ?? '',
       url,
       headers,
+      drm,
       live: true,
       number: channel.number ?? undefined,
       item,
@@ -390,7 +396,7 @@ class Store {
     if (locked(item.channel)) return widevine.blocked(p.title, again);
     const token = playPrompt.starting(id);
     try {
-      const { url, headers, chapters } = await invoke<Playback>('catchup_url', { source: item.source, channel: item.channel, start: p.start, end: p.end });
+      const { url, headers, drm, chapters } = await invoke<Playback>('catchup_url', { source: item.source, channel: item.channel, start: p.start, end: p.end });
       if (!playPrompt.wanted(token)) return;
       playPrompt.done(id);
       player.play({
@@ -399,6 +405,7 @@ class Store {
         subtitle: t('{channel} · replay', { channel: item.channel.name }),
         url,
         headers,
+        drm,
         live: false,
         chapters,
       });
@@ -470,6 +477,7 @@ class Store {
       subtitle: movie.group ?? '',
       url: playback.url,
       headers: playback.headers,
+      drm: playback.drm,
       live: false,
       start: fromStart ? 0 : library.startAt(id),
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
@@ -503,6 +511,7 @@ class Store {
       subtitle: [item.series.name, episodeLabel(e)].filter(Boolean).join(' · '),
       url: playback.url,
       headers: playback.headers,
+      drm: playback.drm,
       live: false,
       start: fromStart ? 0 : library.startAt(id),
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
@@ -540,10 +549,25 @@ class Store {
     return p;
   }
 
-  /** A channel by the number typed, from the source playing first when several sources share it. */
-  byNumber(n: number): LiveItem | undefined {
+  /** Resolve before merging feeds. A number belongs to its source, regardless of what is playing. */
+  numberMatches(n: number): LiveItem[] {
     const matches = this.channels.filter((c) => c.channel.number === n);
-    return matches.find((c) => c.source.id === player.current?.item?.source.id) ?? matches[0];
+    if (!library.mergeDuplicates || matches.length < 2) return matches;
+    // Keep quality variants only within the same source and number, including for automatic fallback.
+    const sources = new Map<string, LiveItem[]>();
+    for (const item of matches) {
+      const group = sources.get(item.source.id);
+      if (group) group.push(item);
+      else sources.set(item.source.id, [item]);
+    }
+    return [...sources.values()].flatMap((items) => this.mergeFeeds(items));
+  }
+
+  dialChannel(n: number, tune: (item: LiveItem) => void) {
+    const matches = this.numberMatches(n);
+    if (!matches.length) player.notify(t('Channel {n} unavailable · {source}', { n, source: this.sourceLabel }));
+    else if (matches.length === 1) tune(matches[0]);
+    else dial.choice = { number: n, tune };
   }
 
   /** Watching together: what plays keeps its last minute, for the others to repair theirs from. */

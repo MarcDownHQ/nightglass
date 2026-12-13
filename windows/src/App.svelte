@@ -6,6 +6,7 @@
   import { startGamepad } from './lib/gamepad';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { ANDROID, t } from './lib/i18n.svelte';
+  import ChannelNumberDialog from './lib/ChannelNumberDialog.svelte';
   import JoinDialog from './lib/JoinDialog.svelte';
   import { library } from './lib/library.svelte';
   import { nav } from './lib/nav.svelte';
@@ -74,11 +75,12 @@
   </section>
 {/await}
 
+<ChannelNumberDialog />
 <ReminderBanner />
 <SyncCard />
 <JoinDialog />
 <PromptDialog />
-<WidevineDialog />
+{#if !ANDROID}<WidevineDialog />{/if}
 <PlayPromptDialog />
 
 {#if player.osd}

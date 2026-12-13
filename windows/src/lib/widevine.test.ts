@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.hoisted(() => vi.fn());
+const platform = vi.hoisted(() => ({ ANDROID: false }));
+vi.mock('./i18n.svelte', () => platform);
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 
@@ -8,9 +10,18 @@ const { locked, widevine } = await import('./widevine.svelte');
 
 describe('protected content', () => {
   afterEach(() => {
+    platform.ANDROID = false;
     invoke.mockReset();
     widevine.version = null;
     widevine.step = null;
+  });
+
+  it('lets Android resolve a protected stream without checking for a desktop module', async () => {
+    platform.ANDROID = true;
+    await widevine.load();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(locked({ protected: true })).toBe(false);
+    expect(widevine.step).toBeNull();
   });
 
   it('greys out protected items only while it is off', () => {

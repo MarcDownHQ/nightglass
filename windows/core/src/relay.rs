@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http_body_util::combinators::UnsyncBoxBody;
-use http_body_util::{BodyExt, Full, StreamBody};
+use http_body_util::{BodyExt, Full, Limited, StreamBody};
 use hyper::body::Frame;
 use hyper::header::{HeaderValue, CONTENT_LENGTH, CONTENT_TYPE, RANGE};
 use hyper::{Response, StatusCode};
@@ -21,7 +21,7 @@ use tokio::sync::OnceCell;
 use url::Url;
 use uuid::Uuid;
 
-use crate::{Config, Http, IptvError, Media, Playback, Provider, Relay, Request, Result, Track};
+use crate::{Config, Http, IptvError, LicenseKind, LicenseRequest, Media, Playback, Provider, Relay, Request, Result, Track};
 
 mod dash;
 pub mod decoded;
@@ -88,6 +88,48 @@ pub(super) struct Fetch<'a> {
 enum Served {
     Relayed(Arc<Session>),
     Restreamed(Arc<restream::Feed>),
+    License(Arc<License>),
+}
+
+/// Only the opaque challenge and response cross the loopback connection.
+/// The plugin retains its credentials, playback context and license server address.
+struct License {
+    provider: Arc<dyn Provider>,
+    config: Config,
+    url: Url,
+    context: String,
+    used: Mutex<Instant>,
+}
+
+impl License {
+    async fn answer(&self, request: hyper::Request<hyper::body::Incoming>) -> Response<Body> {
+        if request.method() != hyper::Method::POST {
+            return status(StatusCode::METHOD_NOT_ALLOWED);
+        }
+        let Ok(body) = Limited::new(request.into_body(), 1 << 20).collect().await else {
+            return status(StatusCode::PAYLOAD_TOO_LARGE);
+        };
+        let challenge = body.to_bytes();
+        if challenge.is_empty() {
+            return status(StatusCode::BAD_REQUEST);
+        }
+        *lock(&self.used) = Instant::now();
+        let request = LicenseRequest {
+            kind: LicenseKind::Request,
+            challenge: challenge.to_vec(),
+            url: self.url.clone(),
+            context: self.context.clone(),
+        };
+        match self.provider.license(&self.config, &request).await {
+            Ok(bytes) if !bytes.is_empty() => {
+                let mut response = Response::new(Full::new(Bytes::from(bytes)).map_err(|e| match e {}).boxed_unsync());
+                response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+                response.headers_mut().insert(hyper::header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                response
+            }
+            _ => status(StatusCode::BAD_GATEWAY),
+        }
+    }
 }
 
 struct Session {
@@ -189,6 +231,15 @@ impl RelayServer {
         Ok(local)
     }
 
+    /// Android's MediaDrm acquires and renews licenses via the plugin that resolved this playback.
+    pub async fn license_url(&self, provider: Arc<dyn Provider>, config: Config, url: Url, context: String) -> Result<Url> {
+        let port = self.port().await?;
+        let token = Uuid::new_v4().simple().to_string();
+        let local = Url::parse(&format!("http://127.0.0.1:{port}/{token}/license")).expect("local license address");
+        self.serve(token, Served::License(Arc::new(License { provider, config, url, context, used: Mutex::new(Instant::now()) })));
+        Ok(local)
+    }
+
     /// Whether shared views keep their segments: while off, their pools stay empty.
     pub fn keep_pools(&self, keeping: bool) {
         self.0.keeping.store(keeping, Ordering::SeqCst);
@@ -231,7 +282,7 @@ impl RelayServer {
                 *lock(&session.clock) = clock.clone();
                 Some(clock)
             }
-            Served::Relayed(_) => None,
+            Served::Relayed(_) | Served::License(_) => None,
         }
     }
 
@@ -293,7 +344,8 @@ impl RelayServer {
         let session = match self.served(token) {
             Some(Served::Relayed(session)) => session,
             Some(Served::Restreamed(feed)) => return feed.answer(name).await,
-            None => return status(StatusCode::NOT_FOUND),
+            Some(Served::License(license)) if name == "license" => return license.answer(request).await,
+            Some(Served::License(_)) | None => return status(StatusCode::NOT_FOUND),
         };
         let range = request.headers().get(RANGE).and_then(|v| v.to_str().ok()).map(str::to_string);
         if let Some(protected) = &session.protected {
@@ -604,6 +656,7 @@ fn forget_idle(served: &mut HashMap<String, Served>) {
             }
             idle < if s.protected.is_some() { PROTECTED_IDLE } else { IDLE }
         }
+        Served::License(l) => lock(&l.used).elapsed() < IDLE,
         Served::Restreamed(_) => true,
     });
 }

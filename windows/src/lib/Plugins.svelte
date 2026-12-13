@@ -1,10 +1,12 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { ask, open } from '@tauri-apps/plugin-dialog';
-  import { t } from './i18n.svelte';
+  import { onDestroy, tick } from 'svelte';
+  import { device } from './device.svelte';
+  import Modal from './Modal.svelte';
+  import { ANDROID, t } from './i18n.svelte';
   import HudPanel from './HudPanel.svelte';
   import type { PluginStatus } from './models';
-  import { player } from './player.svelte';
   import { store } from './store.svelte';
 
   type Plugins = { dir: string; plugins: PluginStatus[] };
@@ -13,13 +15,72 @@
   let plugins = $state<PluginStatus[]>([]);
   let busy = $state(false);
 
-  void invoke<Plugins>('plugins').then((r) => ({ dir, plugins } = r));
+  let error = $state('');
+  type Inbox = { dir?: string; files?: string[]; picker: boolean };
+  let inbox = $state<Inbox>();
+  let panel = $state<'url' | 'pair' | 'file' | null>(null);
+  let address = $state('');
+  let session = $state<{ id: string; svg: string } | null>(null);
+  let upload = $state<{ name: string; size: number } | null>(null);
+  let approve = $state<HTMLButtonElement>();
+  let generation = 0;
+
+  void invoke<Plugins>('plugins').then((r) => ({ dir, plugins } = r)).catch((e) => error = String(e));
+
+  function discard(id: string) {
+    void invoke('plugin_finish', { id, install: false }).catch(() => {});
+  }
+
+  function close() {
+    generation++;
+    if (session) discard(session.id);
+    panel = session = upload = null;
+    address = error = '';
+  }
+  onDestroy(close);
+
+  async function pair() {
+    close();
+    panel = 'pair';
+    const current = generation;
+    try {
+      const code = await invoke<{ id: string; svg: string }>('plugin_pair');
+      if (current !== generation) return discard(code.id);
+      session = code;
+      const incoming = await invoke<{ name: string; size: number }>('plugin_receive', { id: code.id });
+      if (current !== generation) return;
+      upload = incoming;
+      await tick();
+      approve?.focus();
+    } catch (e) {
+      if (current !== generation) return;
+      error = t(String(e));
+      if (session) discard(session.id);
+      session = null;
+    }
+  }
+
+  function install() {
+    const id = session?.id;
+    const url = address.trim();
+    if (!id && !url) return;
+    void change(async () => {
+      session = null;
+      const current = generation;
+      const result = id
+        ? await invoke<Plugins>('plugin_finish', { id, install: true })
+        : await invoke<Plugins>('plugin_url', { url });
+      if (current === generation) close();
+      return result;
+    });
+  }
 
   const ids = (list: PluginStatus[]) => list.flatMap((p) => (p.id ? [p.id] : []));
 
   async function change(run: () => Promise<Plugins | undefined>) {
     if (busy) return;
     busy = true;
+    error = '';
     const before = ids(plugins);
     try {
       const r = await run();
@@ -27,22 +88,44 @@
         ({ dir, plugins } = r);
         await store.pluginsChanged(new Set([...before, ...ids(plugins)]));
       }
+    } catch (e) {
+      error = t(String(e));
+      if (panel === 'pair') upload = null;
     } finally {
       busy = false;
     }
   }
 
-  function add() {
+  async function add() {
+    if (ANDROID && device.detected === 'tv') {
+      try {
+        inbox = await invoke<Inbox>('plugin_inbox');
+        if (!inbox.picker || inbox.files?.length) {
+          error = '';
+          panel = 'file';
+          return;
+        }
+      } catch (e) {
+        error = String(e);
+        return;
+      }
+    }
+    pick();
+  }
+
+  function pick(local?: string) {
     void change(async () => {
-      const picked = await open({ multiple: true, directory: false, filters: [{ name: t('Nightglass plugin'), extensions: ['wasm'] }] });
+      if (panel === 'file' && !local) close();
+      const picked = local ? [local] : await open({ multiple: true, directory: false, filters: ANDROID ? [] : [{ name: t('Nightglass plugin'), extensions: ['wasm'] }] });
       let r: Plugins | undefined;
       for (const path of picked ?? []) {
         try {
           r = await invoke<Plugins>('plugin_add', { path });
         } catch (e) {
-          player.notify(t('{file} was not added: {error}', { file: path.split(/[\\/]/).pop() ?? path, error: String(e) }), 5000);
+          error = t('{file} was not added: {error}', { file: ANDROID ? t('Nightglass plugin') : path.split(/[\\/]/).pop() ?? path, error: t(String(e)) });
         }
       }
+      if (local && r) close();
       return r;
     });
   }
@@ -57,7 +140,7 @@
       try {
         return await invoke<Plugins>('plugin_remove', { file: p.file });
       } catch (e) {
-        player.notify(t('Removal failed: {error}', { error: String(e) }), 4000);
+        error = t('Removal failed: {error}', { error: String(e) });
       }
     });
   }
@@ -76,14 +159,82 @@
         <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} disabled={busy} onclick={() => remove(p)}>&#xE74D;</button>
       </div>
     {/each}
-    <small>{t('Source types from .wasm files in this folder:')}</small>
-    <code>{dir}</code>
+    {#if !ANDROID && device.form !== 'tv'}
+      <small>{t('Source types from .wasm files in this folder:')}</small>
+      <code>{dir}</code>
+    {/if}
+    {#if !panel && error}<p role="alert">{error}</p>{/if}
+    {#if busy && !panel}<small role="status">{t('Loading plugins…')}</small>{/if}
     <div class="actions">
-      <button disabled={busy} onclick={add}><span class="icon">&#xE710;</span> {t('Add plugins…')}</button>
-      <button disabled={busy} onclick={reload} title={t('Load the folder again, after changing its files')}><span class="icon">&#xE72C;</span> {t('Reload')}</button>
+      {#if device.form === 'tv'}
+        <button class="pair" data-focus-default={!store.sources.length ? '' : undefined} disabled={busy} onclick={pair}>{t('Send from phone')}</button>
+      {/if}
+      <button disabled={busy} onclick={add}><span class="icon">&#xE710;</span> {t('From a file')}</button>
+      <button disabled={busy} onclick={() => { error = ''; panel = 'url'; }}>{t('From a URL')}</button>
+      {#if device.form !== 'tv'}
+        <button disabled={busy} onclick={pair}>{t('Receive via QR code')}</button>
+      {/if}
+      {#if !ANDROID}
+        <button disabled={busy} onclick={reload} title={t('Load the folder again, after changing its files')}><span class="icon">&#xE72C;</span> {t('Reload')}</button>
+      {/if}
     </div>
   </div>
 </HudPanel>
+
+{#if panel}
+  <Modal title={panel === 'url' ? t('Install from a URL') : panel === 'file' ? t('From a file') : t('Receive a plugin')} {close} width={520}>
+    {#if busy}
+      <p role="status">{t('Loading plugins…')}</p>
+    {:else if panel === 'file' && inbox}
+      {#if inbox.files?.length}
+        <p>{t('Select a trusted plugin to install.')}</p>
+        <div class="actions files">
+          {#each inbox.files as file}
+            <button onclick={() => pick(inbox?.dir + '/' + file)}>{file}</button>
+          {/each}
+        </div>
+      {:else}
+        <p>{t('This TV has no file picker. Send a plugin from your phone or copy a .wasm file to the folder below and reopen this screen.')}</p>
+      {/if}
+      {#if inbox.dir}
+        <code class="folder">{#each inbox.dir.split('/') as part, index}{#if index}/{/if}<wbr />{part}{/each}</code>
+      {/if}
+      <div class="actions">
+        {#if inbox.picker}<button onclick={() => pick()}>{t('Browse files')}</button>{/if}
+        <button onclick={pair}>{t('Send from phone')}</button>
+      </div>
+    {:else if panel === 'url'}
+      <form onsubmit={(e) => { e.preventDefault(); install(); }}>
+        <p>{t('Enter a direct link to a trusted .wasm file.')}</p>
+        <input bind:value={address} type="url" aria-label={t('Plugin URL')} placeholder="https://example.org/plugin.wasm" autocapitalize="off" spellcheck="false" />
+        <div class="actions"><button class="primary" type="submit" disabled={!address.trim()}>{t('Install plugin')}</button></div>
+      </form>
+    {:else if upload}
+      <p class="file"><b>{upload.name}</b> · {Math.ceil(upload.size / 1024)} {t('KB')}</p>
+      <p>{t('Only install this plugin if you trust the sender and the file.')}</p>
+      {#if plugins.some((p) => p.file === upload?.name)}<p>{t('This will replace the installed file.')}</p>{/if}
+      <div class="actions">
+        <button bind:this={approve} class="primary" onclick={install}>{t('Install plugin')}</button>
+        <button onclick={close}>{t('Cancel')}</button>
+      </div>
+    {:else if session}
+      <div class="scan">
+        <img alt={t('Scan to send a plugin')} src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(session.svg)} />
+        <div>
+          <p>{t('Scan with a phone on the same network, then choose a .wasm file.')}</p>
+          <small>{t('One file per code. Expires in five minutes.')}</small>
+          <div class="actions"><button onclick={close}>{t('Cancel')}</button></div>
+        </div>
+      </div>
+    {:else if !error}
+      <p role="status">{t('Loading…')}</p>
+    {/if}
+    {#if error}
+      <p role="alert">{error}</p>
+      {#if panel === 'pair'}<div class="actions"><button onclick={pair}>{t('New code')}</button></div>{/if}
+    {/if}
+  </Modal>
+{/if}
 
 <style>
   .plugins {
@@ -134,14 +285,15 @@
     display: flex;
     gap: 10px;
     margin-top: 6px;
+    flex-wrap: wrap;
   }
   .actions button {
-    flex: 1;
+    flex: 1 1 135px;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    height: 36px;
+    min-height: 38px;
     padding: 0 12px;
     border-radius: 999px;
     border: 1px solid rgb(233 236 242 / 0.1);
@@ -154,4 +306,21 @@
   button:disabled {
     opacity: 0.5;
   }
+  .actions .pair { flex-basis: 100%; }
+  .actions .primary, .actions .pair { background: var(--cyan); color: var(--bg); font-weight: 650; }
+  .scan { display: flex; align-items: center; gap: 20px; }
+  .scan img { flex: none; width: min(212px, 40vw, 52vh); border-radius: 10px; }
+  p { margin: 0 0 14px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+  p[role=alert] { color: var(--live); margin: 10px 0 0; max-height: 24vh; overflow: auto; }
+  .file { color: var(--cyan); }
+  .folder { display: block; margin: 14px 0; }
+  .files { margin-bottom: 14px; }
+  .files button { flex-basis: 100%; overflow-wrap: anywhere; }
+  form { display: flex; flex-direction: column; min-width: 0; gap: 16px; }
+  form p, form .actions { margin: 0; }
+  input { box-sizing: border-box; min-width: 0; width: 100%; border: 1px solid var(--border); background: var(--surface); padding: 12px; font-size: 16px; border-radius: 10px; }
+  .scan .actions { margin-top: 18px; }
+  :global(.form-tv) .actions button { min-height: 42px; }
+  :global(.form-phone) .scan { flex-direction: column; text-align: center; }
+  :global(.form-phone) .scan img { width: min(232px, 70vw, 40vh); }
 </style>

@@ -17,7 +17,9 @@ export interface Track {
 
 export function trackName(track: Track): string {
   const channels = track['demux-channel-count'] ?? 0;
-  return [track.lang?.toUpperCase(), track.title, track.codec?.toUpperCase(), channels > 2 ? `${channels}ch` : undefined]
+  // Media3's internal representation of decoded cues says nothing about the source format.
+  const codec = track.codec === 'x-media3-cues' ? undefined : track.codec;
+  return [track.lang?.toUpperCase(), track.title, codec?.toUpperCase(), channels > 2 ? `${channels}ch` : undefined]
     .filter(Boolean)
     .join(' · ');
 }

@@ -16,6 +16,13 @@ tauri-build = { version = "2.7.4", features = [] }
 
 [dependencies]
 bytes = "1.12.1"
+http-body-util = "0.1.5"
+hyper = { version = "1.12.0", features = ["server", "http1"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
+qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
+tempfile = "3.27.0"
+uuid = { version = "1.29.0", features = ["v4"] }
+percent-encoding = "2.3.2"
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
@@ -25,7 +32,7 @@ tauri-plugin-log = "2"
 nightglass-core = { version = "0.1.0", path = "../core" }
 nightglass-plugin-host = { version = "0.1.0", path = "../plugin-host" }
 nightglass-sync = { version = "0.1.0", path = "../sync" }
-tokio = { version = "1.54.1", features = ["macros", "sync"] }
+tokio = { version = "1.54.1", features = ["macros", "sync", "net", "time"] }
 url = { version = "2.5.8", features = ["serde"] }
 tauri-plugin-notification = "2"
 tauri-plugin-dialog = "2"
@@ -36,6 +43,12 @@ tauri-plugin-updater = "2.14.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.4"
+rustls = { version = "0.23.46", default-features = false, features = ["ring"] }
+rustls-platform-verifier = "0.7.1"
+tauri-plugin-fs = "2.7.1"
 
 [target.'cfg(unix)'.dependencies]
 ring = "0.17"

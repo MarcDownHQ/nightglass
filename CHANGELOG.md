@@ -4,6 +4,23 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- Android phones and TVs use built-in Widevine for protected DASH and HLS streams. Sign in with your provider when prompted.
+- Scan a provider’s sign-in link on TV with your phone. The original link and activation code stay on screen.
+- Open the subtitle menu with the remote’s CC key when the TV passes it to Nightglass.
+- Switch sources from the TV sidebar or Live. On TV and desktop, if several channels share a number, choose the channel and source when dialing it.
+- Join a watch party from the TV sidebar. Enter the seven digits, then use the remote’s number keys or the on-screen keypad to find each word.
+- Install a plugin from a direct link or scan a QR code to send a file from another device on the same network.
+  Confirm the file on the receiving device. On TV, choose Sources → Send from phone.
+- TVs without a system file picker can import plugins from the Nightglass download folder shown under From a file.
+
+### Fixed
+
+- Android keeps the screen awake during playback and lets the screensaver return when playback pauses or stops.
+- Android can import a plugin from a document picker, including files in Downloads.
+- Android now uses the system trust store for HTTPS. Connecting a source could previously hang while checking the server certificate.
+
 ## [0.15.0] - 2026-12-13
 
 ### Added

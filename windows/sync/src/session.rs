@@ -193,6 +193,18 @@ pub enum JoinError {
     Network(String),
 }
 
+/// The remote's predictive keypad needs the host's two position-specific dictionaries.
+/// Use Wyrmyon's completions locally. Neither the number nor partial guesses go to the relay.
+pub fn code_words() -> [Vec<String>; WORDS] {
+    std::array::from_fn(|i| {
+        let prefix = format!("1-{}", "word-".repeat(i));
+        wyrmyon_wormhole::code::completions(&prefix, WORDS)
+            .into_iter()
+            .map(|code| code[prefix.len()..].trim_end_matches('-').to_owned())
+            .collect()
+    })
+}
+
 /// A code as typed: words separated by spaces or hyphens, any case.
 pub fn parse_code(typed: &str) -> Result<Code, JoinError> {
     let words: Vec<String> = typed.split(|c: char| c.is_whitespace() || c == '-').filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
@@ -511,6 +523,21 @@ mod tests {
         }
         assert_eq!(sent.len(), WANTED_MAX);
         assert_eq!(sent.last(), Some(&(MAIN.to_owned(), i64::try_from(WANTED_MAX).unwrap() - 1)), "the newest dropped");
+    }
+
+    #[test]
+    fn keypad_words_match_the_host_in_order() {
+        let [first, second] = code_words();
+        assert!(first.iter().any(|w| w == "guitarist"));
+        assert!(second.iter().any(|w| w == "revenge"));
+        let code = Code::reusable(WORDS).to_string();
+        let mut parts = code.split('-');
+        assert_eq!(parts.next().unwrap().len(), 7);
+        for list in [first, second] {
+            assert_eq!(list.len(), 256);
+            assert!(list.contains(&parts.next().unwrap().to_string()));
+            assert!(list.iter().all(|w| w.bytes().all(|b| b.is_ascii_lowercase())));
+        }
     }
 
     #[test]

@@ -5,16 +5,64 @@
 
 use std::collections::HashMap;
 
+use nightglass_core::{Config, Drm, Manifest, Provider, RelayServer};
 use serde_json::{Value, json};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Emitter, Manager, State, Wry};
+
+/// Called before Tauri starts, so every HTTPS client can use the Android trust store.
+#[jni::jni_mangle("com.marcdownhq.nightglass.MainActivity")]
+pub fn init_tls<'a>(
+    mut env: jni::EnvUnowned<'a>,
+    _activity: jni::objects::JObject<'a>,
+    context: jni::objects::JObject<'a>,
+) {
+    // On older TV kernels without getrandom(), AWS-LC can wait indefinitely for the
+    // kernel entropy counter. Use ring's system RNG, as for Android source storage.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    env.with_env(|env| rustls_platform_verifier::android::init_with_env(env, context))
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>();
+}
+
+/// Android supplies the CDM. Only the provider's license exchange needs the app.
+pub struct Widevine(pub RelayServer);
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct NativeDrm {
+    manifest: Manifest,
+    license: url::Url,
+}
+
+impl Widevine {
+    pub async fn prepare(&self, provider: std::sync::Arc<dyn Provider>, config: Config, url: url::Url, drm: Drm) -> nightglass_core::Result<NativeDrm> {
+        let license = self.0.license_url(provider, config, url, drm.context).await?;
+        Ok(NativeDrm { manifest: drm.manifest, license })
+    }
+}
 
 pub struct Player(PluginHandle<Wry>);
 
 impl Player {
     fn call(&self, command: &str, payload: Value) -> Result<(), String> {
         self.0.run_mobile_plugin::<Value>(command, payload).map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    pub fn plugin_inbox(&self) -> Result<Value, String> {
+        self.0
+            .run_mobile_plugin::<Value>("pluginInbox", json!({}))
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn document_name(&self, uri: &url::Url) -> Result<String, String> {
+        let r = self
+            .0
+            .run_mobile_plugin::<Value>("documentName", json!({ "url": uri }))
+            .map_err(|e| e.to_string())?;
+        r["name"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| "Missing document name".into())
     }
 
     /// To the picture shown at `ms` on the broadcaster's clock.
@@ -53,9 +101,13 @@ pub fn plugin() -> TauriPlugin<Wry> {
 }
 
 #[tauri::command(async)]
-pub fn mpv_play(player: State<'_, Player>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
+pub fn mpv_play(player: State<'_, Player>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>, drm: Option<NativeDrm>) -> Result<(), String> {
     opened.set(nightglass_sync::MAIN, &url);
-    player.call("play", json!({ "url": url, "headers": headers, "options": options.unwrap_or_default() }))
+    player.call("play", json!({
+        "url": url, "headers": headers, "options": options.unwrap_or_default(),
+        "licenseUrl": drm.as_ref().map(|d| &d.license),
+        "manifest": drm.as_ref().map(|d| d.manifest),
+    }))
 }
 
 #[tauri::command(async)]

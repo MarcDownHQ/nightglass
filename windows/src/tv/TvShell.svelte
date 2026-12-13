@@ -12,6 +12,7 @@
   import { options } from '../lib/options.svelte';
   import { player } from '../lib/player.svelte';
   import SourcesView from '../lib/SourcesView.svelte';
+  import { sync } from '../lib/sync.svelte';
   import { store } from '../lib/store.svelte';
   import { closes, foreignOnTop, goBack } from './back';
   import { focusOn, focusStart, startFocus } from './focus';
@@ -87,10 +88,8 @@
     } else if (e.key === 'MediaPlayPause' && player.current) player.togglePause();
     else if (e.key === 'MediaStop' && player.current) player.stop();
     else if (/^[0-9]$/.test(e.key) && !typing(e) && !editing && !foreignOnTop() && !tv.searching && !contextMenu.entries.length && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      dial.type(e.key, (n) => {
-        const found = store.byNumber(n);
-        if (found) tv.watch(found);
-      });
+      e.preventDefault();
+      dial.type(e.key, (n) => store.dialChannel(n, (item) => tv.watch(item)));
     }
   }
 
@@ -138,7 +137,7 @@
     await enter();
   }
   $effect(() => {
-    void [nav.section, tv.page, tv.searching, panels.settings, contextMenu.entries, player.expanded, editing];
+    void [nav.section, tv.page, tv.searching, panels.settings, contextMenu.entries, player.expanded, editing, sync.joinOpen];
     dial.cancel();
   });
   onDestroy(() => dial.cancel());
@@ -184,7 +183,12 @@
 <TvMenu />
 {#if editing}<TvKeyboard field={editing} close={() => (editing = null)} />{/if}
 
-{#if dial.digits}<div class="dial display mono">{dial.digits}</div>{/if}
+{#if dial.digits}
+  <div class="dial mono">
+    {#if store.sources.length > 1}<small>{store.sourceLabel}</small>{/if}
+    {dial.digits}
+  </div>
+{/if}
 
 <style>
   .tv {
@@ -281,7 +285,17 @@
     font-size: 16px;
     color: var(--muted);
   }
+  .dial small {
+    display: block;
+    font: 600 15px var(--title);
+    max-width: 290px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--accent);
+  }
   .dial {
+    text-align: right;
     position: fixed;
     top: var(--safe-y);
     right: var(--safe-x);

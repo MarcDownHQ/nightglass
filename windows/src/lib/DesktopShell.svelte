@@ -16,7 +16,7 @@
   import { multiview } from './tilesState.svelte';
   import MultiView from './MultiView.svelte';
   import { library } from './library.svelte';
-  import { nav, SECTIONS, typing } from './nav.svelte';
+  import { dial, nav, SECTIONS, typing } from './nav.svelte';
   import NeonText from './NeonText.svelte';
   import OrganizeDialog from './OrganizeDialog.svelte';
   import { player } from './player.svelte';
@@ -39,6 +39,7 @@
   const grid = new LiveTabs();
 
   async function onkeydown(e: KeyboardEvent) {
+    if (dial.choice) return;
     const n = Number(e.key);
     if (mod(e) && e.key === '.') player.stop();
     else if (mod(e) && n >= 1 && n <= SECTIONS.length) {

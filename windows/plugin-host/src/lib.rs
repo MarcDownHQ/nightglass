@@ -91,7 +91,21 @@ impl wit::Host for State {}
 impl wit_http::Host for State {
     async fn send(&mut self, request: wit_http::Request) -> std::result::Result<wit_http::Response, wit::Error> {
         let url = Url::parse(&request.url).map_err(|_| wit::Error::Network(format!("invalid URL {}", request.url)))?;
-        let response = self.http.send(nightglass_core::Request { method: request.method, url, headers: request.headers, body: request.body, browser: request.browser.map(convert::browser) }).await.map_err(convert::to_wit_error)?;
+        let request = nightglass_core::Request {
+            method: request.method, url, headers: request.headers, body: request.body, browser: request.browser.map(convert::browser),
+        };
+        #[cfg(not(target_os = "android"))]
+        let result = self.http.send(request).await;
+        // Android's certificate verifier attaches to the JVM, which requires the native thread stack.
+        // Leave the Wasmtime fiber first. Dropping the set cancels the request if the guest times out.
+        #[cfg(target_os = "android")]
+        let result = {
+            let http = self.http.clone();
+            let mut tasks = tokio::task::JoinSet::new();
+            tasks.spawn(async move { http.send(request).await });
+            tasks.join_next().await.expect("one request").map_err(|e| wit::Error::Network(e.to_string()))?
+        };
+        let response = result.map_err(convert::to_wit_error)?;
         Ok(wit_http::Response { status: response.status, headers: response.headers, body: response.body })
     }
 }

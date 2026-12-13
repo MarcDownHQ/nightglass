@@ -70,7 +70,20 @@ rust {
     rootDirRel = "../../../"
 }
 
+// The JVM verifier is called through JNI. Keep it in sync with the Rust dependency.
+repositories {
+    maven {
+        url = uri("https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/")
+        content { includeModule("org.rustls", "rustls-platform-verifier") }
+    }
+}
+val verifierVersion = providers.fileContents(layout.projectDirectory.file("../../../../Cargo.lock"))
+    .asText.get().lineSequence()
+    .dropWhile { it != "name = \"rustls-platform-verifier-android\"" }
+    .first { it.startsWith("version = ") }.substringAfter('"').substringBefore('"')
+
 dependencies {
+    implementation("org.rustls:rustls-platform-verifier:$verifierVersion")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")
@@ -78,6 +91,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")

@@ -1,4 +1,4 @@
-import type { SeriesItem } from './models';
+import type { LiveItem, SeriesItem } from './models';
 
 export type Section = 'home' | 'live' | 'guide' | 'movies' | 'series' | 'sources';
 
@@ -29,11 +29,13 @@ export const nav = new Nav();
 /** Typing a channel number shows big digits, then tunes after a pause. */
 class Dial {
   digits = $state('');
+  choice = $state.raw<{ number: number; tune: (item: LiveItem) => void } | null>(null);
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   cancel() {
     clearTimeout(this.timer);
     this.digits = '';
+    this.choice = null;
   }
 
   type(digit: string, tune: (n: number) => void) {

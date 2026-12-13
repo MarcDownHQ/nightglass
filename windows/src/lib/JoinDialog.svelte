@@ -1,9 +1,19 @@
 <script lang="ts">
   import { t } from './i18n.svelte';
+  import { device } from './device.svelte';
   import Modal from './Modal.svelte';
   import { sync } from './sync.svelte';
 
   let code = $state('');
+  let manual = $state(false);
+  const keypad = $derived(device.form === 'tv' && !manual);
+
+  $effect(() => {
+    if (!sync.joinOpen) {
+      manual = false;
+      code = '';
+    }
+  });
 
   function close() {
     if (sync.joining) sync.cancelJoin();
@@ -23,17 +33,23 @@
 </script>
 
 {#if sync.joinOpen}
-  <Modal title={t('Join')} {close} width={440}>
-    <div class="join">
-      <label for="sync-code">{t('Code given by the host')}</label>
-      <!-- svelte-ignore a11y_autofocus -->
-      <input id="sync-code" class="mono" bind:value={code} {onkeydown} placeholder="1234567 guitar revenge" autofocus spellcheck="false" autocomplete="off" disabled={sync.joining} />
-      {#if sync.joinError}<p class="error" role="alert">{sync.joinError}</p>{/if}
-      <div class="buttons">
-        <button onclick={close}>{t('Cancel')}</button>
-        <button class="ok" onclick={join} disabled={sync.joining || !code.trim()}>{sync.joining ? t('Connecting…') : t('Join')}</button>
+  <Modal title={t('Join a sync')} {close} width={keypad ? 570 : 440}>
+    {#if keypad}
+      {#await import('../tv/TvJoin.svelte') then { default: TvJoin }}
+        <TvJoin {close} manual={(prefix) => { code = prefix; manual = true; }} />
+      {/await}
+    {:else}
+      <div class="join">
+        <label for="sync-code">{t('Code given by the host')}</label>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input id="sync-code" class="mono" bind:value={code} {onkeydown} placeholder="1234567 guitarist revenge" autofocus spellcheck="false" autocomplete="off" disabled={sync.joining} />
+        {#if sync.joinError}<p class="error" role="alert">{sync.joinError}</p>{/if}
+        <div class="buttons">
+          <button onclick={close}>{t('Cancel')}</button>
+          <button class="ok" onclick={join} disabled={sync.joining || !code.trim()}>{sync.joining ? t('Connecting…') : t('Join')}</button>
+        </div>
       </div>
-    </div>
+    {/if}
   </Modal>
 {/if}
 

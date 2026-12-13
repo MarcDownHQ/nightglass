@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { qualityLabel, videoQualities, type Track } from './tracks';
+import { qualityLabel, trackName, videoQualities, type Track } from './tracks';
 
 const video = (id: number, extra: Partial<Track>): Track => ({ id, type: 'video', selected: false, ...extra });
+
+it('omits the internal Media3 cue type from subtitle names', () => {
+  expect(trackName({ id: 1, type: 'sub', lang: 'fr', title: 'Français', codec: 'x-media3-cues', selected: true })).toBe('FR · Français');
+});
 
 describe('quality', () => {
   it('labels a video track by its title, else its height, frame rate above 30 and codec', () => {

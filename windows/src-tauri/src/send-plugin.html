@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightglass · Send a plugin</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #0a0c11; color: #e9ecf2; font: 16px/1.5 system-ui,sans-serif; }
+  main { width: min(94%, 28rem); margin: 9vh auto; padding: 1.5rem }
+  b { color: #93a6ff; font-size: .9rem; letter-spacing: .04em }
+  h1 { font-size: 1.8rem; margin: 1.5rem 0 .4rem; line-height: 1.15 }
+  p { color: #b6bdcc; overflow-wrap: anywhere }
+  button, label { display: block; width: 100%; font: inherit; font-weight: 600; text-align: center; padding: 1rem; border-radius: .9rem; cursor: pointer }
+  input { position: absolute; width: 1px; height: 1px; opacity: 0 }
+  input:focus-visible + label { outline: 3px solid white }
+  label { background: #181d27; margin-top: 2rem; border: 1px dashed #717d99; overflow-wrap: anywhere }
+  button { border: none; background: #9dafff; color: #101222; margin-top: .75rem }
+  button:disabled { opacity: .45 }
+  [hidden] { display: none }
+</style>
+<main>
+  <b>NIGHTGLASS</b>
+  <h1>Send a plugin</h1>
+  <p id="hint">Choose a trusted .wasm file up to 16 MB. It goes directly to the other device over your local network.</p>
+  <form>
+    <input id="file" type="file" accept=".wasm,application/wasm,application/octet-stream">
+    <label for="file">Choose a file</label>
+    <button disabled>Send plugin</button>
+  </form>
+  <p role="status"></p>
+</main>
+<script>
+  const french = navigator.language.startsWith('fr');
+  const t = (en,fr) => french ? fr : en;
+  const form = document.querySelector('form'), file = document.querySelector('input'), label = document.querySelector('label');
+  const button = document.querySelector('button'), statusLine = document.querySelector('[role=status]');
+  document.documentElement.lang = french ? 'fr' : 'en';
+  document.querySelector('h1').textContent = t('Send a plugin','Envoyer un plugin');
+  if (french) document.querySelector('#hint').textContent = 'Choisissez un fichier .wasm de confiance de 16 Mo maximum. Il sera envoyé directement à l’autre appareil via le réseau local.';
+  label.textContent = t('Choose a file','Choisir un fichier');
+  button.textContent = t('Send plugin','Envoyer le plugin');
+  file.onchange = () => {
+    const f = file.files[0];
+    label.textContent = f?.name || t('Choose a file','Choisir un fichier');
+    button.disabled = !f || !f.name.endsWith('.wasm') || f.size > 16777216;
+    statusLine.textContent = f && button.disabled ? t('Choose a .wasm file up to 16 MB.','Choisissez un fichier .wasm de 16 Mo maximum.') : '';
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const f = file.files[0];
+    button.disabled = file.disabled = true;
+    statusLine.textContent = t('Sending…','Envoi…');
+    try {
+      const r = await fetch(location.pathname, {method:'POST', headers:{'X-Plugin-Name':encodeURIComponent(f.name)}, body:f});
+      if (!r.ok) throw Error();
+      form.hidden = document.querySelector('#hint').hidden = true;
+      statusLine.textContent = t('Sent. Confirm installation on the other device.','Envoi terminé. Confirmez l’installation sur l’autre appareil.');
+    } catch {
+      statusLine.textContent = t('Could not send this file. Check your network and scan a new code.','Échec de l’envoi. Vérifiez le réseau et scannez un nouveau code.');
+      button.disabled = file.disabled = false;
+    }
+  };
+</script>
+</html>

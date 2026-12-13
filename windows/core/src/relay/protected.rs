@@ -837,6 +837,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn native_license_requests_keep_their_own_provider_and_context() {
+        let relay = RelayServer::new(Http::new());
+        let provider = licensed(Ok("license"));
+        let refused = licensed(Err(IptvError::AuthFailed));
+        let url = Url::parse("https://media.test/live.mpd").unwrap();
+        let first = relay.license_url(provider.clone(), Config::new(), url.clone(), "private".into()).await.unwrap();
+        let second = relay.license_url(refused.clone(), Config::new(), url.clone(), "second".into()).await.unwrap();
+        assert_ne!(first, second);
+        assert_eq!(first.host_str(), Some("127.0.0.1"));
+        assert!(!first.as_str().contains("private"));
+        assert!(relay.pool(first.as_str()).is_none());
+        let client = reqwest::Client::new();
+        assert_eq!(client.get(first.clone()).send().await.unwrap().status(), 405);
+        assert_eq!(client.post(first.clone()).send().await.unwrap().status(), 400);
+        assert_eq!(client.post(first.join("wrong").unwrap()).body("test").send().await.unwrap().status(), 404);
+        assert_eq!(client.post(first.clone()).body(vec![0; (1 << 20) + 1]).send().await.unwrap().status(), 413);
+        for challenge in [vec![0, 255], vec![1, 0, 9]] {
+            let response = client.post(first.clone()).body(challenge.clone()).send().await.unwrap();
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            assert_eq!(response.bytes().await.unwrap().as_ref(), b"license");
+            let request = lock(&provider.asked).pop().unwrap();
+            assert_eq!(request.challenge, challenge);
+            assert_eq!(request.url, url);
+            assert_eq!(request.context, "private");
+        }
+        let failure = client.post(second).body("test").send().await.unwrap();
+        assert_eq!(failure.status(), 502);
+        assert!(failure.bytes().await.unwrap().is_empty());
+        assert_eq!(lock(&refused.asked)[0].context, "second");
+        assert!(lock(&provider.asked).is_empty());
+    }
+
+    #[tokio::test]
     async fn a_dash_stream_plays_clear_through_the_relay() {
         let server = MockServer::start().await;
         let mpd = r#"<MPD type="static"><Period><AdaptationSet><ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc" default_KID="05050505-0505-0505-0505-050505050505"/><SegmentTemplate initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/$Number$.m4s" duration="2" timescale="1"/><Representation id="v" bandwidth="1"/></AdaptationSet></Period></MPD>"#;

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ANDROID, dateLocale, plural, t } from './i18n.svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
+  import { device } from './device.svelte';
   import AddSource from './AddSource.svelte';
   import HudPanel from './HudPanel.svelte';
   import Plugins from './Plugins.svelte';
@@ -50,42 +51,45 @@
 </script>
 
 <div class="sources">
-  <HudPanel caption={t('Sources')} trailing={String(store.sources.length)}>
-    <div class="rows">
-      {#if removeError}<p class="empty unreadable" role="alert">{removeError}</p>{/if}
-      {#if store.sourcesError}
-        <p class="empty unreadable" title={store.sourcesError}>{t('Saved sources could not be read; changes are not saved until the next launch.')}</p>
-      {:else if !store.sources.length}<p class="empty">{t('No source yet.')}</p>{/if}
-      {#each store.sources as s (s.id)}
-        {@const kind = store.provider(s)?.name ?? s.provider}
-        {@const cat = store.catalogs[s.id]}
-        <div class="row" class:on={store.activeSource === s.id}>
-          <span class="kind"><Tag text={kind} color={neon(kind)} /></span>
-          <div class="text">
-            <button class="toggle" aria-pressed={store.activeSource === s.id} title={t('Click to show only this source')} onclick={() => toggle(s)}>{s.name}</button>
-            {#if store.prompts[s.id]}
-              <SignInPrompt prompt={store.prompts[s.id]} busy={store.loading.has(s.id)} retry={() => void store.refresh(s)} />
-            {:else if store.loading.has(s.id)}
-              <small class="busy">{t('Loading…')}</small>
-            {:else if store.errors[s.id]}
-              <small class="error" title={store.errors[s.id]}>{friendly(store.errors[s.id])}</small>
-              {#if cat}<small>{t('Showing the copy from the last launch.')}</small>{/if}
-            {:else}
-              <small>{plural(cat?.channels.length ?? 0, '{n} channel', '{n} channels')} · {plural(cat?.movies.length ?? 0, '{n} movie', '{n} movies')} · {plural(cat?.series.length ?? 0, '{n} series', '{n} series')}</small>
-            {/if}
-            {#if cat?.account}
-              {@const soon = cat.account.expires && cat.account.expires * 1000 - Date.now() < 14 * 86_400_000}
-              <small class="account" class:warn={soon || (cat.account.status && cat.account.status !== 'Active')}>{accountLine(cat.account)}</small>
-              {#if cat.account.message}<small class="message">{cat.account.message}</small>{/if}
-            {/if}
+  <div class="library" class:tv={device.form === 'tv'} data-focus-group data-focus-wall="up down">
+    <HudPanel caption={t('Sources')} trailing={String(store.sources.length)}>
+      <div class="rows">
+        {#if removeError}<p class="empty unreadable" role="alert">{removeError}</p>{/if}
+        {#if store.sourcesError}
+          <p class="empty unreadable" title={store.sourcesError}>{t('Saved sources could not be read; changes are not saved until the next launch.')}</p>
+        {:else if !store.sources.length}<p class="empty">{t('No source yet.')}</p>{/if}
+        {#each store.sources as s (s.id)}
+          {@const kind = store.provider(s)?.name ?? s.provider}
+          {@const cat = store.catalogs[s.id]}
+          <div class="row" class:on={store.activeSource === s.id}>
+            <span class="kind"><Tag text={kind} color={neon(kind)} /></span>
+            <div class="text">
+              <button class="toggle" aria-pressed={store.activeSource === s.id} title={t('Click to show only this source')} onclick={() => toggle(s)}>{s.name}</button>
+              {#if store.prompts[s.id]}
+                <SignInPrompt prompt={store.prompts[s.id]} busy={store.loading.has(s.id)} retry={() => void store.refresh(s)} />
+              {:else if store.loading.has(s.id)}
+                <small class="busy">{t('Loading…')}</small>
+              {:else if store.errors[s.id]}
+                <small class="error" title={store.errors[s.id]}>{friendly(store.errors[s.id])}</small>
+                {#if cat}<small>{t('Showing the copy from the last launch.')}</small>{/if}
+              {:else}
+                <small>{plural(cat?.channels.length ?? 0, '{n} channel', '{n} channels')} · {plural(cat?.movies.length ?? 0, '{n} movie', '{n} movies')} · {plural(cat?.series.length ?? 0, '{n} series', '{n} series')}</small>
+              {/if}
+              {#if cat?.account}
+                {@const soon = cat.account.expires && cat.account.expires * 1000 - Date.now() < 14 * 86_400_000}
+                <small class="account" class:warn={soon || (cat.account.status && cat.account.status !== 'Active')}>{accountLine(cat.account)}</small>
+                {#if cat.account.message}<small class="message">{cat.account.message}</small>{/if}
+              {/if}
+            </div>
+            <button class="icon" title={t('Refresh')} aria-label={t('Refresh')} onclick={() => void store.refresh(s)}>&#xE72C;</button>
+            <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} onclick={() => void remove(s)}>&#xE74D;</button>
           </div>
-          <button class="icon" title={t('Refresh')} aria-label={t('Refresh')} onclick={() => void store.refresh(s)}>&#xE72C;</button>
-          <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} onclick={() => void remove(s)}>&#xE74D;</button>
-        </div>
-      {/each}
-    </div>
-  </HudPanel>
-  <div class="side">
+        {/each}
+      </div>
+    </HudPanel>
+    {#if device.form === 'tv'}<Plugins />{/if}
+  </div>
+  <div class="side" data-focus-group data-focus-wall="up down">
     <AddSource />
     {#if ANDROID}
       <label class="reduced">
@@ -99,7 +103,7 @@
       >
       <button onclick={importSettings} title={t('From a file exported on this computer or another')}><span class="icon">&#xE8B5;</span> {t('Import settings…')}</button>
     </div>
-    <Plugins />
+    {#if device.form !== 'tv'}<Plugins />{/if}
   </div>
 </div>
 
@@ -113,6 +117,9 @@
     gap: 32px;
     padding: 16px 28px;
   }
+  .library { display: contents; }
+  .library.tv { display: flex; flex-direction: column; gap: 14px; max-height: 100%; overflow-y: auto; padding: 5px; scrollbar-width: none; }
+  .library.tv :global(.hud) { flex-shrink: 0; }
   .side {
     display: flex;
     flex-direction: column;
