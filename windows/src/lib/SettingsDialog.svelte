@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { i18n, MAC, t, type Language } from './i18n.svelte';
+  import { i18n, t, type Language } from './i18n.svelte';
   import { getVersion } from '@tauri-apps/api/app';
+  import { device, type FormChoice } from './device.svelte';
   import { organizer, panels } from './dialogs.svelte';
   import Modal from './Modal.svelte';
   import { options, type StartScreen } from './options.svelte';
   import { exportSettings, importSettings } from './settings';
+  import { multiview } from './tilesState.svelte';
   import { updater } from './updater.svelte';
   import { widevine } from './widevine.svelte';
 
@@ -16,6 +18,12 @@
     ['live', 'Live', 'The channel list'],
     ['last', 'Last channel', 'Live, playing the channel watched last'],
   ];
+  const FORMS: Record<FormChoice, string> = { auto: 'Automatic', desktop: 'Computer', phone: 'Phone', tv: 'Television' };
+
+  function setInterface(choice: FormChoice) {
+    if (choice === 'tv' && multiview.open) void multiview.close();
+    device.set(choice);
+  }
 </script>
 
 <Modal title={t('Settings')} close={() => (panels.settings = false)}>
@@ -88,11 +96,23 @@
       <h3 class="mono">{t('Language')}</h3>
       <label class="select">
         <select value={i18n.choice} onchange={(e) => i18n.set(e.currentTarget.value as Language)}>
-          <option value="auto">{t(MAC ? 'Same as macOS' : 'Same as Windows')}</option>
+          <option value="auto">{t('Same as the device')}</option>
           <option value="en">English</option>
           <option value="fr">Français</option>
         </select>
       </label>
+    </section>
+
+    <section>
+      <h3 class="mono">{t('Interface')}</h3>
+      <label class="select">
+        <select value={device.choice} onchange={(e) => setInterface(e.currentTarget.value as FormChoice)}>
+          {#each ['auto', ...device.forms] as const as f (f)}
+            <option value={f}>{t(FORMS[f])}</option>
+          {/each}
+        </select>
+      </label>
+      <small class="hint">{t('Television is drawn for a remote control or a gamepad, from the couch.')}</small>
     </section>
 
     <section>
@@ -197,14 +217,6 @@
     align-items: center;
     gap: 10px;
     font-size: 15px;
-  }
-  select {
-    padding: 5px 8px;
-    border-radius: 6px;
-    border: 1px solid rgb(233 236 242 / 0.2);
-    background: var(--night);
-    color: var(--text);
-    font: inherit;
   }
   .zoom {
     display: flex;

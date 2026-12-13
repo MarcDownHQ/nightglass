@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { untrack } from 'svelte';
-import { ANDROID, t } from './i18n.svelte';
+import { device } from './device.svelte';
+import { t } from './i18n.svelte';
 import type { LiveItem } from './models';
 import { nav } from './nav.svelte';
 import { options } from './options.svelte';
@@ -238,7 +239,7 @@ class Sync {
     const items = store.sources.flatMap((source) => (store.catalogs[source.id]?.channels ?? []).map((channel) => ({ id: source.id + channel.id, source, channel })));
     this.opening = true;
     try {
-      if (host.grid && !ANDROID) await this.openTiles(host, items, restreamed);
+      if (host.grid && device.form === 'desktop') await this.openTiles(host, items, restreamed);
       else await this.openMain(host, items, restreamed);
     } finally {
       this.opening = false;
@@ -280,6 +281,7 @@ class Sync {
     if (!player.expanded) nav.section = 'live';
     if (placed.via === 'host') player.play(await store.playable(item));
     else await store.tune(item);
+    if (device.form !== 'desktop' && !player.expanded) await player.expand();
   }
 
   private userActed() {
