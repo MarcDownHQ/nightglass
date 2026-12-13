@@ -9,6 +9,8 @@ export const FR: Record<string, string> = {
   Sources: 'Sources',
   Search: 'Rechercher',
   Settings: 'Réglages',
+  'Show labels': 'Afficher les libellés',
+  'Hide labels': 'Masquer les libellés',
   'Main navigation': 'Navigation principale',
   'Multi-view': 'Multi-vue',
   Source: 'Source',

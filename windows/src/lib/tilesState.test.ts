@@ -6,28 +6,72 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({}) }));
 
+import { LiveTabs } from './liveTabs.svelte';
 import { nav } from './nav.svelte';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
 import { multiview } from './tilesState.svelte';
 import { hole } from './video.svelte';
 
-describe('leaving multi-view', () => {
+describe('Live and Multi-view', () => {
   beforeEach(async () => {
     vi.stubGlobal('devicePixelRatio', 1);
     nav.section = 'live';
     store.sources = [{ id: 's', name: 'Test', provider: 'p', config: {} }];
-    store.catalogs = { s: { channels: ['France 3', 'CNews'].map((name, i) => ({ id: String(i), name, group: null, stream: 'test:' + i })) } as Catalog };
+    const channels = [
+      { id: 'fr3', name: 'France 3', group: 'National', number: 3, stream: 'test:0' },
+      { id: 'cnews', name: 'CNews', group: 'News', number: 14, stream: 'test:1' },
+    ];
+    store.catalogs = { s: { channels } as Catalog };
     await store.tune(store.lineup[0]);
     await multiview.show();
     invoke.mockClear();
   });
 
   afterEach(async () => {
-    if (multiview.open) await multiview.close(false);
+    if (multiview.open) await multiview.close('sync');
     player.stop();
+    invoke.mockReset();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('filters within a category by name or number, independently for each picker', () => {
+    const live = new LiveTabs();
+    const tiles = new LiveTabs();
+    live.tab = 'cat:national';
+    live.query = '  FrânCE ';
+    tiles.query = '14';
+    expect(live.filtered.map((c) => c.channel.name)).toEqual(['France 3']);
+    expect(tiles.filtered.map((c) => c.channel.name)).toEqual(['CNews']);
+    live.query = 'news';
+    expect(live.filtered).toEqual([]);
+    live.query = '';
+    expect(live.filtered).toHaveLength(1);
+  });
+
+  it('waits for a starting tile before closing and skips repeated positioning', async () => {
+    let finish!: () => void;
+    const starting = new Promise<void>((done) => (finish = done));
+    invoke.mockImplementation(async (name) => name === 'tile_play' ? starting : null);
+    const rect = { x: 10, y: 20, w: 400, h: 225, radius: 12 };
+    multiview.place(0, rect);
+    try {
+      await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('tile_play', expect.objectContaining({
+        load: expect.objectContaining({ volume: 100 }),
+      })));
+      multiview.place(0, { ...rect });
+      const closing = multiview.close();
+      await Promise.resolve();
+      const early = invoke.mock.calls.some(([name]) => name === 'tile_close');
+      finish();
+      await closing;
+      expect(early).toBe(false);
+      expect(invoke).toHaveBeenCalledWith('tile_close', { index: null });
+      expect(invoke.mock.calls.map(([name]) => name)).not.toContain('tile_rect');
+    } finally {
+      finish();
+    }
   });
 
   it('resumes the original Live channel even after changing the tile', async () => {
@@ -65,8 +109,8 @@ describe('leaving multi-view', () => {
     expect(player.current?.item?.id).toBe(store.lineup[1].id);
   });
 
-  it('does not resume Live when sync takes over', async () => {
-    await multiview.close(false);
+  it.each(['sync', 'replace'] as const)('does not resume Live when switching playback (%s)', async (reason) => {
+    await multiview.close(reason);
     expect(player.current).toBeNull();
   });
 });

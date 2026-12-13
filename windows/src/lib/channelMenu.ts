@@ -27,7 +27,7 @@ export function openChannelMenu(e: MouseEvent, item: LiveItem, listId?: string) 
   const groupHidden = !!key && library.hiddenGroups.has(key);
   const lists = library.favoriteLists;
   const entries: MenuEntry[] = [
-    { label: t('Play'), icon: '', action: () => void store.tune(item) },
+    { label: t('Play'), icon: '', action: () => void (multiview.open ? multiview.assign(multiview.active, item) : store.tune(item)) },
     {
       label: t('Show in the guide'),
       icon: '',
@@ -35,6 +35,7 @@ export function openChannelMenu(e: MouseEvent, item: LiveItem, listId?: string) 
         void player.collapse();
         nav.guideChannel = item.id;
         nav.section = 'guide';
+        if (multiview.open) void multiview.close();
       },
     },
     { label: t('Copy the stream URL'), icon: '', action: () => void copyUrl(item) },
@@ -83,13 +84,16 @@ export function openChannelMenu(e: MouseEvent, item: LiveItem, listId?: string) 
 
 /** The feeds of a merged channel: pick one. */
 export function openVariantMenu(e: MouseEvent, row: LiveItem) {
-  const playing = player.current?.item?.id;
+  const playing = multiview.open ? multiview.tiles[multiview.active].item?.id : player.current?.item?.id;
   contextMenu.open(e, [
     { heading: t('Feeds') },
     ...(row.variants ?? [row]).map((v) => ({
       label: `${v.channel.name} · ${v.source.name}`,
       checked: v.id === playing,
-      action: () => store.chooseFeed(v, row.variants),
+      action: () => {
+        if (multiview.open) void multiview.assign(multiview.active, { ...v, variants: row.variants });
+        else store.chooseFeed(v, row.variants);
+      },
     })),
   ]);
 }

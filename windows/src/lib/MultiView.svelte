@@ -1,24 +1,20 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { t } from './i18n.svelte';
-  import ChannelLogo from './ChannelLogo.svelte';
-  import HudPanel from './HudPanel.svelte';
+  import ChannelPicker from './ChannelPicker.svelte';
   import { friendly } from './errors';
-  import { fold } from './lineup';
-  import type { LiveItem } from './models';
+  import type { LiveTabs } from './liveTabs.svelte';
   import { multiview } from './tilesState.svelte';
   import { tileGrid } from './tileLayout';
   import { library } from './library.svelte';
   import { prefs } from './prefs';
-  import { store } from './store.svelte';
   import { sync } from './sync.svelte';
   import SubtitleMenu from './SubtitleMenu.svelte';
-  import { displayName, neon } from './theme';
-  import VirtualList from './VirtualList.svelte';
+  import { displayName } from './theme';
   import Volume from './Volume.svelte';
 
   /** Two or four channels side by side: pick a tile, then a channel on the left. */
-  let filter = $state('');
+  let { live }: { live: LiveTabs } = $props();
   /** The place whose tile goes where the next click lands. */
   let swapping = $state<number | null>(null);
   let collapsed = $state(prefs.json<boolean>('multiviewSideCollapsed', false));
@@ -27,11 +23,6 @@
     collapsed = on;
     prefs.setJson('multiviewSideCollapsed', on);
   }
-
-  const list = $derived.by(() => {
-    const q = fold(filter.trim());
-    return q ? store.lineup.filter((c) => fold(c.channel.name).includes(q)) : store.lineup;
-  });
 
   let grid: HTMLElement | undefined = $state();
   let box = $state({ width: 0, height: 0 });
@@ -133,10 +124,12 @@
           <button onclick={() => (sync.joinOpen = true)} title={t('Follow someone else with their code (J)')}>{t('Join')}</button>
         </div>
       {/if}
-      <input class="filter" placeholder={t('Filter channels')} bind:value={filter} spellcheck="false" />
-      <HudPanel caption={t('Into tile {n}', { n: multiview.slots.indexOf(multiview.active) + 1 })} trailing={String(list.length)} class="channels">
-        <VirtualList items={list} rowHeight={52} key={(c) => c.id} row={channelRow} />
-      </HudPanel>
+      <ChannelPicker
+        {live}
+        tile={multiview.slots.indexOf(multiview.active) + 1}
+        selected={multiview.tiles[multiview.active].item?.id}
+        onpick={(item) => void multiview.assign(multiview.active, item)}
+      />
     </div>
   {/if}
 
@@ -224,31 +217,25 @@
   </div>
 </div>
 
-{#snippet channelRow(item: LiveItem)}
-  {@const c = neon(item.channel.name)}
-  <button class="row" style:--c={c} onclick={() => multiview.assign(multiview.active, item)}>
-    <ChannelLogo channel={item.channel} color={c} size={32} />
-    <b>{displayName(item.channel.name)}</b>
-  </button>
-{/snippet}
-
 <style>
   .multiview {
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: 320px 1fr;
-    gap: 24px;
-    padding: 4px 28px 20px;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: clamp(282px, 26vw, 360px) minmax(0, 1fr);
+    gap: 12px;
+    padding: 8px 14px 14px 0;
   }
   .multiview.collapsed {
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-left: 8px;
   }
   .side {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 6px;
   }
   .rail {
     gap: 8px;
@@ -271,24 +258,26 @@
   .tools .fold {
     padding: 0 10px;
   }
-  .side :global(.channels) {
-    flex: 1;
-  }
   /* Its top on the tiles' top. */
   .tools {
     display: flex;
-    gap: 8px;
+    gap: 6px;
+    padding: 0 10px;
+    flex-wrap: wrap;
+  }
+  .tools :global(.volume input) {
+    width: clamp(64px, 7vw, 100px);
   }
   .tools button {
-    height: 33px;
+    height: 30px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 0 12px;
+    padding: 0 8px;
     border-radius: 999px;
     border: 1px solid rgb(233 236 242 / 0.15);
-    font-size: 15px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--dim);
   }
@@ -306,39 +295,8 @@
   .spacer {
     flex: 1;
   }
-  .filter {
-    padding: 8px 12px;
-    border-radius: 8px;
-    border: 1px solid rgb(233 236 242 / 0.15);
-    background: var(--night);
-    color: var(--text);
-    font: inherit;
-    font-size: 15px;
-  }
-  .filter:focus {
-    outline: none;
-    border-color: var(--cyan);
-  }
-  .row {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 0 14px;
-    text-align: left;
-  }
-  .row:hover {
-    background: rgb(233 236 242 / 0.05);
-  }
-  .row b {
-    font-size: 16px;
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   .grid {
+    min-width: 0;
     min-height: 0;
     display: grid;
     gap: 14px;

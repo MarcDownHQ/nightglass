@@ -435,7 +435,7 @@ class Player {
   }
 
   private async applyVolume() {
-    await invoke('mpv_set', { name: 'volume', value: String(library.volume) }).catch(() => {});
+    await invoke('mpv_set', { name: 'volume', value: String(library.outputVolume) }).catch(() => {});
     await invoke('mpv_set', { name: 'mute', value: library.muted ? 'yes' : 'no' }).catch(() => {});
   }
 

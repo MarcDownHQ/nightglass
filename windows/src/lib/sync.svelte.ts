@@ -263,7 +263,7 @@ class Sync {
   }
 
   private async openMain(host: Shown, items: LiveItem[], restreamed: string[]) {
-    if (multiview.open) await multiview.close(false);
+    if (multiview.open) await multiview.close('sync');
     const heard = heardView(host);
     const ref = heard?.stream;
     if (!heard || !ref) {

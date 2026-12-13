@@ -21,6 +21,14 @@ What changed for people using Nightglass. A release's section becomes its notes 
   Desktop menus and form controls use the same palette as the player.
 - Dates and times follow the language chosen in Settings.
 - Android now keeps the system icons legible against dark backgrounds and pauses playback when the app leaves the screen.
+- Live and Multi-view on desktop share a channel list with category and text filters. Each remembers its own filters.
+  Click the category name or press T in Live to show the categories. The arrow switches to logos only.
+- Desktop volume changes more evenly across the slider. Saved playback levels stay the same.
+
+### Fixed
+
+- Returning from Multi-view to Live restores the previous channel and repositions the video after closing the tiles.
+- The desktop player, programme details and controls fit smaller windows down to 760 × 500.
 
 ## [0.14.0] - 2026-12-12
 

@@ -185,4 +185,13 @@
     background: #c42b1c;
     color: #fff;
   }
+  @media (max-width: 960px) {
+    header { padding-left: 14px; gap: 6px; height: 50px; }
+    h1 { font-size: 17px; white-space: nowrap; }
+    .name { max-width: 104px; }
+    .controls { margin-left: 0; }
+    .controls button { width: 36px; }
+    .loading, kbd { display: none; }
+    .search { width: min(200px, 24vw); }
+  }
 </style>

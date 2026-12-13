@@ -1,7 +1,8 @@
 import { SvelteSet } from 'svelte/reactivity';
 import type { SortMode } from './lineup';
 import type { Episode } from './models';
-import { dateLocale, t } from './i18n.svelte';
+import { mpvVolume, volumePercent } from './volume';
+import { ANDROID, dateLocale, t } from './i18n.svelte';
 import { prefs } from './prefs';
 import type { SubtitlePrefs } from './subtitles';
 
@@ -81,7 +82,9 @@ class Library {
   /** The PIN was typed in this session: locked categories show until the app closes or is locked again. */
   unlocked = $state(false);
   progress = $state<Record<string, Progress>>(prefs.json('progress', {}));
-  volume = $state<number>(prefs.json('volume', 100));
+  // Keep the native level on disk so an upgrade does not make a quiet player louder.
+  outputVolume = $state<number>(prefs.json('volume', 100));
+  volume = $derived(ANDROID ? this.outputVolume : volumePercent(this.outputVolume));
   muted = $state<boolean>(prefs.json('muted', false));
   /** Language codes of the tracks last picked; mpv selects them by itself on the next file. */
   audioLang = $state<string | null>(prefs.json('audioLang', null));
@@ -257,9 +260,10 @@ class Library {
   }
 
   setVolume(volume: number, muted = this.muted) {
-    this.volume = Math.round(Math.min(130, Math.max(0, volume)));
+    const percent = Math.round(Math.min(130, Math.max(0, volume)));
+    if (percent !== this.volume) this.outputVolume = ANDROID ? percent : mpvVolume(percent);
     this.muted = muted;
-    prefs.setJson('volume', this.volume);
+    prefs.setJson('volume', this.outputVolume);
     prefs.setJson('muted', this.muted);
   }
 

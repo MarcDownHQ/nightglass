@@ -4,6 +4,7 @@
   import { fade } from 'svelte/transition';
   import ChannelLogo from './ChannelLogo.svelte';
   import { nav } from './nav.svelte';
+  import { multiview } from './tilesState.svelte';
   import { player } from './player.svelte';
   import { Searcher, type Hit, type Kind } from './searcher.svelte';
   import { store } from './store.svelte';
@@ -40,14 +41,22 @@
   $effect(() => input.focus());
 
   function watch(item: Extract<Hit, { kind: 'Live' }>['item']) {
+    if (multiview.open) {
+      void multiview.assign(multiview.active, item);
+      return;
+    }
     void player.collapse();
     nav.focusChannel = item.id;
     nav.section = 'live';
   }
 
-  function open(hit: Hit) {
+  async function open(hit: Hit) {
     if (hit.kind === 'More') return search.expand(hit.of);
     nav.searching = false;
+    if (multiview.open && (hit.kind === 'Movie' || hit.kind === 'Series' || (hit.kind === 'TV' && hit.programme.end <= store.now))) {
+      // A film or replay uses the main player, so bring its window back before playback.
+      await multiview.close('replace');
+    }
     switch (hit.kind) {
       case 'Live':
         watch(hit.item);

@@ -10,6 +10,7 @@
   import { panels } from './dialogs.svelte';
   import { options } from './options.svelte';
   import SettingsDialog from './SettingsDialog.svelte';
+  import { LiveTabs } from './liveTabs.svelte';
   import LiveView from './LiveView.svelte';
   import MoviesView from './MoviesView.svelte';
   import { multiview } from './tilesState.svelte';
@@ -33,6 +34,9 @@
   let { ready }: { ready: boolean } = $props();
 
   const win = getCurrentWindow();
+  // Browsing another category for a tile should not change the Live list on return.
+  const live = new LiveTabs();
+  const grid = new LiveTabs();
 
   async function onkeydown(e: KeyboardEvent) {
     const n = Number(e.key);
@@ -75,7 +79,7 @@
   <div class="main">
     <TitleBar />
     {#if multiview.open}
-      <MultiView />
+      <MultiView live={grid} />
     {:else if nav.section === 'sources'}
       <SourcesView />
     {:else if ready && !store.sources.length}
@@ -88,7 +92,7 @@
       {#if nav.section === 'home'}
         <HomeView />
       {:else if nav.section === 'live'}
-        <LiveView />
+        <LiveView {live} />
       {:else if nav.section === 'guide'}
         <GuideView />
       {:else if nav.section === 'movies'}

@@ -21,7 +21,7 @@
   const FORMS: Record<FormChoice, string> = { auto: 'Automatic', desktop: 'Computer', phone: 'Phone', tv: 'Television' };
 
   function setInterface(choice: FormChoice) {
-    if (choice === 'tv' && multiview.open) void multiview.close();
+    if (choice === 'tv' && multiview.open) void multiview.close('replace');
     device.set(choice);
   }
 </script>

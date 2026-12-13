@@ -76,7 +76,7 @@
 
 <style>
   .side {
-    width: 272px;
+    width: clamp(192px, 16vw, 238px);
     flex: none;
     display: flex;
     flex-direction: column;
@@ -95,6 +95,7 @@
     background: var(--surface);
     border: 1px solid var(--border);
   }
+  .filter:focus-within { border-color: var(--accent); }
   .filter .icon {
     font-size: 13px;
     color: var(--muted);

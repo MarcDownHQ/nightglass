@@ -1,6 +1,6 @@
 import { t } from './i18n.svelte';
 import { library, listLabel } from './library.svelte';
-import { categoryKey } from './lineup';
+import { categoryKey, fold } from './lineup';
 import type { LiveItem } from './models';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
@@ -78,6 +78,16 @@ export class LiveTabs {
     return store.lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key);
   });
 
+  /** The text filter narrows the current category without renumbering favourites or changing the zap order. */
+  query = $state('');
+  filtered = $derived.by(() => {
+    const query = fold(this.query.trim());
+    if (!query) return this.list;
+    return this.list.filter(({ channel }, i) =>
+      fold(channel.name).includes(query) || String((this.listId ? i + 1 : channel.number) ?? '') === query,
+    );
+  });
+
   caption = $derived(this.tabs.find((x) => x.id === this.tab)?.label ?? '');
 
   /** The list the star adds to: the one shown, else the first. */
@@ -90,8 +100,8 @@ export class LiveTabs {
   }
 
   /** The row of the channel playing: the channel itself, or the merged row holding its feed. */
-  isPlaying(row: LiveItem): boolean {
-    return row.id === this.playingId || !!row.variants?.some((v) => v.id === this.playingId);
+  isPlaying(row: LiveItem, id: string | null | undefined = this.playingId): boolean {
+    return row.id === id || !!row.variants?.some((v) => v.id === id);
   }
 
   starred(id: string): boolean {

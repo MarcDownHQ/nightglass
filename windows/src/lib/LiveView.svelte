@@ -1,204 +1,71 @@
 <script lang="ts">
-  import { ANDROID, t } from './i18n.svelte';
-  import CategorySidebar from './CategorySidebar.svelte';
-  import ChannelLogo from './ChannelLogo.svelte';
-  import { newList, openChannelMenu, openVariantMenu } from './channelMenu';
-  import { organizer } from './dialogs.svelte';
-  import { options } from './options.svelte';
+  import { t } from './i18n.svelte';
+  import ChannelPicker from './ChannelPicker.svelte';
   import { friendly } from './errors';
   import { library } from './library.svelte';
   import LiveDetails from './LiveDetails.svelte';
   import { multiview } from './tilesState.svelte';
-  import { categoryLabel, type SortMode } from './lineup';
-  import { LiveTabs, type SideEntry } from './liveTabs.svelte';
-  import { contextMenu, type MenuEntry } from './menuState.svelte';
-  import type { LiveItem } from './models';
+  import type { LiveTabs } from './liveTabs.svelte';
   import { dial, nav, typing } from './nav.svelte';
   import NeonText from './NeonText.svelte';
   import { player } from './player.svelte';
-  import ProgressLine from './ProgressLine.svelte';
   import StopButton from './StopButton.svelte';
   import { store } from './store.svelte';
-  import Tag from './Tag.svelte';
-  import { displayName, progress, qualityTag } from './theme';
+  import { displayName } from './theme';
   import { videoHole, wheelScroll } from './video.svelte';
-  import VirtualList from './VirtualList.svelte';
   import Volume from './Volume.svelte';
-  import { locked } from './widevine.svelte';
 
-  const live = new LiveTabs();
-  /** TV remote: the column the arrows act in. Up and Down move inside it, Right goes deeper, Left goes back toward the menu. */
-  let zone = $state<'categories' | 'channels'>('channels');
-  let listView: { reveal: (index: number) => void } | undefined = $state();
-  let dragged = $state<string | null>(null);
-
-  const byId = $derived(live.byId);
-  const lists = $derived(live.lists);
-  const categories = $derived(live.categories);
-  const pinned = $derived(live.pinned);
-  const hiddenEntry = $derived(live.hiddenEntry);
-  const tabs = $derived(live.tabs);
-  const listId = $derived(live.listId);
-  const list = $derived(live.list);
-  const caption = $derived(live.caption);
-  const starList = $derived(live.starList);
-  const isPlaying = (row: LiveItem) => live.isPlaying(row);
-  const starred = (id: string) => live.starred(id);
-  const toggleStar = (id: string) => live.toggleStar(id);
-  const shiftTab = (delta: number) => live.shift(delta);
-
-  $effect(() => live.settle());
-
-  // Keep the playing channel in view, whoever tuned it (keys, dial, search, zapping in fullscreen).
-  $effect(() => {
-    const i = list.findIndex(isPlaying);
-    if (i >= 0) listView?.reveal(i);
-  });
+  let { live }: { live: LiveTabs } = $props();
+  let picker: ChannelPicker;
 
   // A channel picked in the guide or the search: show it in All and tune it.
   $effect(() => {
     const id = nav.focusChannel;
-    const row = id && (byId.get(id) ?? store.channels.find((c) => c.id === id));
+    const row = id && (live.byId.get(id) ?? store.channels.find((c) => c.id === id));
     if (!row) return;
     nav.focusChannel = null;
     live.tab = 'all';
+    live.query = '';
     void store.tune(row);
   });
 
   function move(delta: number) {
+    const list = live.filtered;
     if (!list.length) return;
-    const i = list.findIndex(isPlaying);
+    const i = list.findIndex((row) => live.isPlaying(row));
     void store.tune(list[i < 0 ? 0 : (i + delta + list.length) % list.length]);
-  }
-
-  function sideMenu(e: MouseEvent, entry: SideEntry) {
-    const entries: MenuEntry[] = [];
-    if (entry.id.startsWith('cat:')) {
-      const key = entry.id.slice(4);
-      const isPinned = library.pinnedGroups.has(key);
-      entries.push(
-        { label: isPinned ? t('Unpin') : t('Pin to the top'), icon: '', action: () => library.toggleHidden(library.pinnedGroups, key) },
-        { label: t('Hide “{name}”', { name: entry.label }), icon: '', action: () => library.toggleHidden(library.hiddenGroups, key) },
-        { label: t('Organize categories…'), icon: '', action: () => (organizer.open = true) },
-      );
-    } else if (entry.id.startsWith('list:')) {
-      entries.push({ label: t('Organize lists…'), icon: '', action: () => (organizer.open = true) });
-    } else return;
-    contextMenu.open(e, entries);
-  }
-
-  /** Cinema mode has no sidebar: the list's title picks the tab instead. */
-  function tabMenu(e: MouseEvent) {
-    const entry = (x: SideEntry) => ({ label: x.label, checked: x.id === live.tab, action: () => (live.tab = x.id) });
-    contextMenu.open(e, [
-      ...lists.map(entry),
-      ...(categories.length ? [{ heading: t('Categories') }, ...categories.map(entry)] : []),
-      ...(hiddenEntry ? [entry(hiddenEntry)] : []),
-    ]);
-  }
-
-  const toggleCinema = () => options.set('cinema', !options.cinema);
-  const slim = $derived(options.cinema && options.slimList);
-
-  const SORTS: [SortMode, string][] = [
-    ['playlist', 'Playlist order'],
-    ['name', 'Name'],
-    ['number', 'Number'],
-    ['watched', 'Most watched'],
-  ];
-
-  function viewMenu(e: MouseEvent) {
-    const set = <K extends 'sort' | 'country' | 'mergeDuplicates'>(key: K, value: (typeof library)[K]) => {
-      library[key] = value;
-      library.persist(key);
-    };
-    contextMenu.open(e, [
-      { heading: t('Order') },
-      ...SORTS.map(([mode, label]) => ({ label: t(label), checked: library.sort === mode, action: () => set('sort', mode) })),
-      { heading: t('Feeds') },
-      { label: t('Merge HD, SD and backup feeds'), checked: library.mergeDuplicates, action: () => set('mergeDuplicates', !library.mergeDuplicates) },
-      ...(store.countries.length > 1
-        ? [
-            { heading: t('Country') },
-            { label: t('All countries'), checked: !library.country, action: () => set('country', null) },
-            ...store.countries.slice(0, 20).map((code) => ({ label: code, checked: library.country === code, action: () => set('country', code) })),
-          ]
-        : []),
-      { heading: t('Organize') },
-      { label: t('Categories and lists…'), icon: '', action: () => (organizer.open = true) },
-      { label: t('New favorites list…'), icon: '', action: () => void newList() },
-    ]);
-  }
-
-  /** Android TV: the columns side by side (menu, categories, channels) are walked with the D-pad. Returns true when it handled the key. */
-  function tvKey(e: KeyboardEvent): boolean {
-    switch (e.key) {
-      case 'ArrowLeft':
-        if (zone === 'channels' && !options.cinema) zone = 'categories';
-        else document.querySelector<HTMLElement>('nav .item.on')?.focus();
-        return true;
-      case 'ArrowRight':
-      case 'Enter':
-        if (zone === 'categories' && !options.cinema) {
-          zone = 'channels';
-          return true;
-        }
-        return e.key === 'ArrowRight';
-      case 'ArrowDown':
-      case 'ArrowUp':
-        if (zone === 'categories' && !options.cinema) {
-          shiftTab(e.key === 'ArrowDown' ? 1 : -1);
-          return true;
-        }
-        return false;
-      default:
-        return false;
-    }
   }
 
   function onkeydown(e: KeyboardEvent) {
     if (e.defaultPrevented || player.expanded || nav.searching || typing(e) || e.ctrlKey || e.metaKey) return;
-    if (ANDROID && !e.altKey) {
-      // In the menu the system moves the focus between its buttons; only Right leaves it, for the categories.
-      if (e.target instanceof Element && e.target.closest('nav')) {
-        if (e.key === 'ArrowRight') {
-          (document.activeElement as HTMLElement | null)?.blur();
-          zone = 'categories';
-          e.preventDefault();
-        }
-        return;
-      }
-      if (tvKey(e)) {
-        e.preventDefault();
-        return;
-      }
-    }
-    const playing = list.find(isPlaying);
+    const playing = live.filtered.find((row) => live.isPlaying(row));
+    const listId = live.listId;
     if (e.altKey) {
       if (!listId || !playing || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
       library.moveFavorite(listId, playing.id, e.key === 'ArrowUp' ? -1 : 1);
     } else if (e.key === 'ArrowDown') move(1);
     else if (e.key === 'ArrowUp') move(-1);
-    else if (e.key === 'ArrowRight') shiftTab(1);
-    else if (e.key === 'ArrowLeft') shiftTab(-1);
+    else if (e.key === 'ArrowRight') live.shift(1);
+    else if (e.key === 'ArrowLeft') live.shift(-1);
     else if (e.key === 'Enter' || e.key.toLowerCase() === 'f') void player.expand();
     else if (e.key === 'Escape') player.stop();
     else if (e.key === ' ') player.togglePause();
     else if (e.key.toLowerCase() === 's') {
-      if (player.current?.item) toggleStar(player.current.item.id);
+      if (player.current?.item) live.toggleStar(player.current.item.id);
     } else if (e.key.toLowerCase() === 'r' && player.current?.live) void player.toggleRecording();
     else if (e.key.toLowerCase() === 'p') void player.togglePip();
-    else if (e.key.toLowerCase() === 't') toggleCinema();
-    else if (e.key.toLowerCase() === 'v' && !ANDROID) void multiview.show();
+    else if (e.key.toLowerCase() === 't') picker.toggleCategories();
+    else if (e.key.toLowerCase() === 'v') void multiview.show();
     else if (/^[0-9]$/.test(e.key)) {
       // In a favourites list the numbers are the list's own: 1 is its first channel.
-      const rows = list;
+      const rows = live.list;
       const inList = !!listId;
       dial.type(e.key, (n) => {
         const item = inList ? rows[n - 1] : store.byNumber(n);
         if (!item) return;
         if (!inList) live.tab = 'all';
-        void store.tune(byId.get(item.id) ?? item);
+        live.query = '';
+        void store.tune(live.byId.get(item.id) ?? item);
       });
     } else return;
     e.preventDefault();
@@ -208,45 +75,12 @@
     e.preventDefault();
     player.setVolume(library.volume + (e.deltaY < 0 ? 5 : -5));
   }
-
-  function drop(target: LiveItem | null) {
-    if (listId && dragged && dragged !== target?.id) library.moveFavorite(listId, dragged, { before: target?.id ?? null });
-    dragged = null;
-  }
 </script>
 
 <svelte:window {onkeydown} />
 
-<div class="live" class:cinema={options.cinema} class:slim class:tv={ANDROID} class:zone-categories={ANDROID && zone === 'categories'} class:zone-channels={ANDROID && zone === 'channels'}>
-  {#if !options.cinema}
-    <CategorySidebar {lists} {pinned} {categories} hidden={hiddenEntry} selected={live.tab} onpick={(id) => (live.tab = id)} onmenu={sideMenu} onnewlist={() => void newList()} />
-  {/if}
-
-  <section class="channels" aria-label={caption}>
-    <header>
-      {#if slim}
-        <button class="icon tool" title={t('Show channel names')} aria-label={t('Show channel names')} onclick={() => options.set('slimList', false)}>&#xE76C;</button>
-      {:else}
-        {#if options.cinema}
-          <button class="pick" title={t('Lists and categories')} onclick={tabMenu}><h2>{caption}</h2><span class="icon">&#xE70D;</span></button>
-        {:else}
-          <h2>{caption}</h2>
-        {/if}
-        <span class="count mono">{list.length}</span>
-        <span class="spacer"></span>
-        <button class="icon tool" title={t('Order, feeds, countries, categories')} aria-label={t('Order, feeds, countries, categories')} onclick={viewMenu}>&#xE71C;</button>
-        {#if options.cinema}
-          <button class="icon tool" title={t('Logos only')} aria-label={t('Logos only')} onclick={() => options.set('slimList', true)}>&#xE76B;</button>
-        {/if}
-      {/if}
-    </header>
-    {#key live.tab}
-      <VirtualList items={list} rowHeight={68} key={(c) => c.id} row={channelRow} bind:this={listView} />
-    {/key}
-    {#if !list.length}
-      <p class="none">{listId ? t('Click the star of a channel to add it here.') : t('No channels here.')}</p>
-    {/if}
-  </section>
+<div class="live">
+  <ChannelPicker bind:this={picker} {live} selected={player.current?.item?.id} onpick={(item) => void store.tune(item)} onexpand={() => void player.expand()} />
 
   <section class="right" use:wheelScroll>
     {#if player.current && player.pip}
@@ -276,7 +110,7 @@
           <span class="spacer"></span>
           <button class="icon ctl" aria-label={t('Multi-view: 2 or 4 channels at once (V)')} title={t('Multi-view: 2 or 4 channels at once (V)')} onclick={() => multiview.show()}>&#xF0E2;</button>
           <button class="icon ctl" aria-label={t('Mini player above the other windows (P)')} title={t('Mini player above the other windows (P)')} onclick={() => player.togglePip()}>&#xE8A7;</button>
-          <button class="icon ctl" aria-pressed={options.cinema} aria-label={options.cinema ? t('Leave cinema mode (T)') : t('Cinema mode (T)')} title={options.cinema ? t('Leave cinema mode (T)') : t('Cinema mode (T)')} onclick={toggleCinema}>{options.cinema ? '' : ''}</button>
+          <button class="icon ctl" aria-label={t('Lists and categories')} title={t('Lists and categories') + ' (T)'} onclick={() => picker.toggleCategories()}>&#xE8FD;</button>
           <button class="icon ctl" aria-label={t('Fullscreen (F)')} title={t('Fullscreen (F)')} onclick={() => player.expand()}>&#xE740;</button>
         </div>
       </div>
@@ -286,253 +120,21 @@
         {#if dial.digits}<div class="dial"><NeonText text={dial.digits} size={90} /></div>{/if}
       </div>
     {/if}
-    <LiveDetails
-      item={player.current?.item}
-      favorite={!!player.current?.item && starred(player.current.item.id)}
-      ontogglefavorite={() => player.current?.item && toggleStar(player.current.item.id)}
-    />
+    {#key player.current?.item?.id}
+      <LiveDetails
+        item={player.current?.item}
+        favorite={!!player.current?.item && live.starred(player.current.item.id)}
+        ontogglefavorite={() => player.current?.item && live.toggleStar(player.current.item.id)}
+      />
+    {/key}
   </section>
 </div>
-
-{#snippet channelRow(item: LiveItem)}
-  {@const ch = item.channel}
-  {@const np = store.nowNext(ch)}
-  {@const variants = item.variants?.length ?? 0}
-  {@const quality = qualityTag(ch.name)}
-  {@const star = starred(item.id)}
-  <div
-    class="row"
-    class:on={isPlaying(item)}
-    class:dragging={dragged === item.id}
-    class:locked={locked(ch)}
-    role="listitem"
-    ondragover={(e) => listId && e.preventDefault()}
-    ondrop={(e) => {
-      e.preventDefault();
-      drop(item);
-    }}
-  >
-    <button
-      class="main"
-      title={slim ? `${ch.number ?? ''} ${displayName(ch.name)}`.trim() : undefined}
-      draggable={!!listId}
-      onclick={() => store.tune(item)}
-      ondblclick={() => player.expand()}
-      oncontextmenu={(e) => openChannelMenu(e, item, listId)}
-      ondragstart={(e) => {
-        dragged = item.id;
-        e.dataTransfer?.setData('text/plain', item.id);
-      }}
-      ondragend={() => (dragged = null)}
-    >
-      <span class="num mono">{listId ? list.indexOf(item) + 1 : (ch.number ?? '')}</span>
-      <ChannelLogo channel={ch} size={44} />
-      <span class="text">
-        <span class="name"><b>{displayName(ch.name)}</b>{#if quality && variants <= 1}<Tag text={quality} />{/if}</span>
-        <small>{np.now?.title ?? (ch.group ? categoryLabel(ch.group) : '')}</small>
-        <span class="progress"><ProgressLine value={np.now ? progress(np.now, store.now) : 0} /></span>
-      </span>
-    </button>
-    <span class="side">
-    {#if variants > 1}
-      <button class="feeds" title={t('{n} feeds of this channel', { n: variants })} onclick={(e) => openVariantMenu(e, item)}>
-        <Tag text={quality ? `${quality} · ${variants}` : t('{n} feeds', { n: variants })} />
-      </button>
-    {/if}
-    {#if starList}
-      <button class="star" class:fav={star} aria-pressed={star} title={star ? t('Remove from favorites') : t('Add to favorites')} aria-label={star ? t('Remove from favorites') : t('Add to favorites')} onclick={() => toggleStar(item.id)}>{star ? '' : ''}</button>
-    {/if}
-    </span>
-  </div>
-{/snippet}
 
 <style>
   .live {
     flex: 1;
     min-height: 0;
     display: flex;
-  }
-  /* TV: the column the arrows act in is outlined. */
-  .live.zone-categories :global(.side) {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
-  .live.zone-channels .channels {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
-  .channels {
-    width: 420px;
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    border-right: 1px solid var(--border);
-  }
-  .channels header {
-    flex: none;
-    height: 62px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 0 12px 0 20px;
-  }
-  h2 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .pick {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 36px;
-    margin-left: -10px;
-    padding: 0 10px;
-    border-radius: 9px;
-  }
-  .pick:hover {
-    background: var(--raised);
-  }
-  .pick .icon {
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .count {
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .spacer {
-    flex: 1;
-  }
-  .tool {
-    width: 36px;
-    height: 36px;
-    border-radius: 9px;
-    font-size: 15px;
-    color: var(--muted);
-  }
-  .tool:hover {
-    background: var(--raised);
-    color: var(--text);
-  }
-  .channels :global(.viewport) {
-    padding: 0 10px;
-  }
-  .none {
-    margin: 0 20px;
-    font-size: 14px;
-    line-height: 1.5;
-    color: var(--muted);
-  }
-  .row {
-    height: 64px;
-    margin: 2px 0;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding-right: 6px;
-    border-radius: 12px;
-  }
-  .row:hover {
-    background: #141821;
-  }
-  .row.on {
-    background: #1a1f2b;
-  }
-  .row.dragging {
-    opacity: 0.4;
-  }
-  .main {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding-left: 6px;
-    text-align: left;
-  }
-  .main[draggable='true'] {
-    cursor: grab;
-  }
-  .num {
-    flex: none;
-    width: 40px;
-    text-align: right;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .row.on .num {
-    color: var(--accent);
-  }
-  .text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .name {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  .name b {
-    min-width: 0;
-    font-size: 15px;
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  /* Kept when empty, so rows without a programme line up with the others. */
-  .text small {
-    min-height: 1lh;
-    font-size: 13px;
-    color: var(--muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  /* A fixed column for the feeds tag and the star, so every progress line ends at the same place. */
-  .side {
-    flex: none;
-    width: 112px;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 2px;
-  }
-  .feeds {
-    flex: none;
-    display: flex;
-    padding: 4px;
-    border-radius: 7px;
-  }
-  .feeds:hover {
-    background: var(--hover);
-  }
-  .star {
-    flex: none;
-    width: 36px;
-    height: 36px;
-    border-radius: 9px;
-    font-family: var(--icons);
-    font-size: 16px;
-    color: #5e6678;
-  }
-  .star:hover {
-    background: var(--hover);
-    color: var(--text);
-  }
-  .star.fav {
-    color: var(--fav);
   }
   .right {
     flex: 1;
@@ -541,46 +143,17 @@
     display: flex;
     flex-direction: column;
     gap: 20px;
-    padding: 20px 24px;
+    container-type: size;
+    padding: 14px clamp(12px, 1.4vw, 22px);
+    overflow-x: hidden;
   }
   .preview {
     position: relative;
     flex: none;
-    aspect-ratio: 16 / 9;
+    height: min(100cqh, calc(100cqw * 9 / 16));
     border-radius: 14px;
     outline: 1px solid var(--border);
-  }
-  /* Cinema: as wide as the column, unless the window's height runs out first; the details below it. */
-  /* Slim list: the logos alone, the name in the tooltip. */
-  .slim .channels {
-    width: 80px;
-  }
-  .slim .channels header {
-    justify-content: center;
-    padding: 0;
-  }
-  .slim .num,
-  .slim .text,
-  .slim .side,
-  .slim .none {
-    display: none;
-  }
-  .slim .row {
-    padding: 0;
-  }
-  /* The scrollbar would take its width on the right only: the logos would sit off-centre. The wheel still scrolls. */
-  .slim .channels :global(.viewport) {
-    scrollbar-width: none;
-  }
-  .slim .main {
-    justify-content: center;
-    padding: 0;
-  }
-  .cinema .right {
-    container-type: size;
-    padding: 16px 20px;
-  }
-  .cinema .preview {
+    min-width: 0;
     width: min(100%, calc(100cqh * 16 / 9));
     align-self: center;
   }
@@ -690,7 +263,14 @@
   .ctl:hover {
     background: rgb(255 255 255 / 0.12);
   }
-  .row.locked .main {
-    opacity: 0.4;
+  .spacer { flex: 1; }
+  @container (max-width: 515px) {
+    .controls { gap: 1px; padding-inline: 5px; }
+    .ctl { width: 31px; }
+    .controls :global(.volume input) { width: clamp(46px, 18cqw, 88px); }
+  }
+  @container (max-width: 332px) {
+    .controls :global(.volume input) { display: none; }
+    .ctl { width: 27px; }
   }
 </style>
