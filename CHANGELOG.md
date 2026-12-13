@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-13
+
 ### Added
 
 - Android phones and TVs use built-in Widevine for protected DASH and HLS streams. Sign in with your provider when prompted.
