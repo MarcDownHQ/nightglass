@@ -1,9 +1,20 @@
 <script lang="ts">
+  import { prefs } from './prefs';
+  import { MediaQuery } from 'svelte/reactivity';
   import { ANDROID, MAC, t } from './i18n.svelte';
   import { nav, type Section } from './nav.svelte';
   import { panels } from './dialogs.svelte';
   import { player } from './player.svelte';
   import { multiview } from './tilesState.svelte';
+
+  const compact = new MediaQuery('(max-width: 1120px), (max-height: 610px)');
+  let collapsed = $state(prefs.json('railCollapsed', false));
+  const iconsOnly = $derived(compact.current || collapsed);
+
+  function toggle() {
+    collapsed = !collapsed;
+    prefs.setJson('railCollapsed', collapsed);
+  }
 
   /** Segoe Fluent Icons glyph per screen. */
   const MAIN: { id: Section; title: string; glyph: string }[] = [
@@ -15,31 +26,36 @@
   ];
 
   function show(section: Section) {
-    if (multiview.open) void multiview.close();
     nav.section = section;
+    if (multiview.open) void multiview.close();
     void player.collapse();
   }
 </script>
 
 {#snippet item(id: Section, title: string, glyph: string)}
-  <button class="item" class:on={nav.section === id && !multiview.open} aria-current={nav.section === id ? 'page' : undefined} onclick={() => show(id)}>
-    <span class="icon">{glyph}</span>{t(title)}
+  <button class="item" title={t(title)} aria-label={t(title)} class:on={nav.section === id && !multiview.open} aria-current={nav.section === id && !multiview.open ? 'page' : undefined} onclick={() => show(id)}>
+    <span class="icon">{glyph}</span>{#if !iconsOnly}{t(title)}{/if}
   </button>
 {/snippet}
 
-<nav aria-label={t('Main navigation')} class:mac={MAC} data-tauri-drag-region>
+<nav aria-label={t('Main navigation')} class:mac={MAC} class:compact={iconsOnly} data-tauri-drag-region>
   <div class="brand" aria-hidden="true" data-tauri-drag-region>
     <svg width="22" height="22" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="var(--accent)" /></svg>
   </div>
   {#each MAIN as s (s.id)}{@render item(s.id, s.title, s.glyph)}{/each}
   {#if !ANDROID}
-    <button class="item" class:on={multiview.open} aria-current={multiview.open ? 'page' : undefined} title={t('Multi-view: 2 or 4 channels at once (V)')} onclick={() => void multiview.show()}>
-      <span class="icon">&#xF0E2;</span>{t('Multi-view')}
+    <button class="item" aria-label={t('Multi-view')} class:on={multiview.open} aria-current={multiview.open ? 'page' : undefined} title={t('Multi-view: 2 or 4 channels at once (V)')} onclick={() => void multiview.show()}>
+      <span class="icon">&#xF0E2;</span>{#if !iconsOnly}{t('Multi-view')}{/if}
     </button>
   {/if}
   <div class="spacer" data-tauri-drag-region></div>
+  {#if !compact.current}
+    <button class="item fold" title={collapsed ? t('Show labels') : t('Hide labels')} aria-label={collapsed ? t('Show labels') : t('Hide labels')} onclick={toggle}>
+      <span class="icon">{collapsed ? '' : ''}</span>
+    </button>
+  {/if}
   {@render item('sources', 'Sources', '')}
-  <button class="item" onclick={() => (panels.settings = true)}><span class="icon">&#xE713;</span>{t('Settings')}</button>
+  <button class="item" aria-label={t('Settings')} title={t('Settings')} onclick={() => (panels.settings = true)}><span class="icon">&#xE713;</span>{#if !iconsOnly}{t('Settings')}{/if}</button>
 </nav>
 
 <style>
@@ -96,5 +112,13 @@
   }
   .item.on .icon {
     color: var(--accent);
+  }
+  .fold .icon { font-size: 13px; }
+  .compact { width: 56px; padding-bottom: 8px; }
+  .compact .item { width: 40px; padding: 10px 0; }
+  .compact .brand { margin-bottom: 6px; }
+  @media (max-height: 610px) {
+    nav { padding-top: 8px; gap: 2px; }
+    .compact .item { padding: 8px 0; }
   }
 </style>

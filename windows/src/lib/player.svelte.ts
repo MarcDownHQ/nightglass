@@ -7,6 +7,7 @@ import { chapterAt, nextChapter, previousChapter } from './chapters';
 import type { Chapter, LiveItem } from './models';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
 import { videoQualities, type Track } from './tracks';
+import { playPrompt } from './playPrompt.svelte';
 import { hole } from './video.svelte';
 
 /** What the player is showing. */
@@ -51,6 +52,7 @@ class Player {
   buffering = $state(false);
   time = $state(0);
   duration = $state(0);
+  seekable = $state(!ANDROID);
   width = $state(0);
   height = $state(0);
   tracks = $state<Track[]>([]);
@@ -184,6 +186,7 @@ class Player {
     this.edgeLag = 0;
     this.atLive = true;
     this.duration = 0;
+    this.seekable = !ANDROID;
     // Per-file options: the start position and the subtitle choice must not carry over to the next file.
     const options = [p.start ? `start=${Math.floor(p.start)}` : '', 'vid=auto', 'aid=auto', `sid=${initialSid(library.subtitles)}`].filter(Boolean).join(',');
     invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options }).catch((e) => (this.error = String(e)));
@@ -196,6 +199,7 @@ class Player {
   }
 
   stop() {
+    playPrompt.cancel();
     this.cancelReconnect();
     this.report(true);
     void this.stopRecording();
@@ -433,7 +437,7 @@ class Player {
   }
 
   private async applyVolume() {
-    await invoke('mpv_set', { name: 'volume', value: String(library.volume) }).catch(() => {});
+    await invoke('mpv_set', { name: 'volume', value: String(library.outputVolume) }).catch(() => {});
     await invoke('mpv_set', { name: 'mute', value: library.muted ? 'yes' : 'no' }).catch(() => {});
   }
 
@@ -504,6 +508,9 @@ class Player {
         this.time = n;
         this.report(false);
         this.trackEdge();
+        break;
+      case 'seekable':
+        this.seekable = value === true;
         break;
       case 'duration':
         this.duration = n;

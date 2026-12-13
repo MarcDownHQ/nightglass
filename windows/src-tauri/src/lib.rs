@@ -208,7 +208,7 @@ async fn pip_close(app: AppHandle) -> Result<(), String> {
 }
 
 #[cfg(mobile)]
-use android::{mpv_command, mpv_play, mpv_seek_absolute, mpv_set, mpv_speed, pip_close, pip_open, video_place};
+use android::{device, immersive, mpv_command, mpv_play, mpv_seek_absolute, mpv_set, mpv_speed, pip_close, pip_open, video_place};
 
 /// Write-locked while the plugins load, so commands wait for them rather than miss them.
 struct Registry {
@@ -570,6 +570,19 @@ fn parse_location(input: String, files: bool) -> Result<Url, String> {
     }
 }
 
+/// A computer: neither a television nor a touch screen, and a window with no system bars over it.
+#[cfg(desktop)]
+#[tauri::command]
+fn device() -> serde_json::Value {
+    serde_json::json!({ "tv": false, "insets": null })
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn immersive(on: bool, landscape: bool) {
+    let _ = (on, landscape);
+}
+
 /// Debug-only test hooks, read from the environment (see `src/lib/automation.ts`).
 #[tauri::command]
 fn automation() -> HashMap<String, String> {
@@ -681,6 +694,8 @@ pub fn run() {
             video_place,
             pip_open,
             pip_close,
+            device,
+            immersive,
             providers,
             plugins,
             plugins_reload,

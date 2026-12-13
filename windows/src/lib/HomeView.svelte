@@ -2,43 +2,29 @@
   import { t } from './i18n.svelte';
   import { sync } from './sync.svelte';
   import ChannelLogo from './ChannelLogo.svelte';
-  import { episodeLine, library, listLabel } from './library.svelte';
-  import type { LiveItem } from './models';
+  import { HomeFeed } from './homeFeed.svelte';
+  import { library, listLabel } from './library.svelte';
+  import type { LiveItem, MovieItem, SeriesItem } from './models';
   import { nav } from './nav.svelte';
   import { player } from './player.svelte';
   import Poster from './Poster.svelte';
   import ProgressLine from './ProgressLine.svelte';
   import { store } from './store.svelte';
-  import { clock, displayName, hm, progress } from './theme';
+  import { displayName, hm, progress } from './theme';
+  import { locked } from './widevine.svelte';
   import { videoHole } from './video.svelte';
 
   /** Where the app opens: back to the last channel, what was left half-watched, the favourites, the recent ones, what is coming. */
-  const byId = $derived(new Map(store.lineup.flatMap((row) => [row, ...(row.variants ?? [])].map((c) => [c.id, row] as const))));
-  const recent = $derived([...new Set(library.recents.flatMap((id) => byId.get(id) ?? []))]);
-  const last = $derived(recent[0]);
-  const firstList = $derived(library.favoriteLists[0]);
-  const favorites = $derived([...new Set((firstList?.items ?? []).flatMap((id) => byId.get(id) ?? []))].slice(0, 10));
-  const movies = $derived(new Map(store.movies.map((m) => [m.id, m])));
-  const shows = $derived(new Map(store.series.map((s) => [s.id, s])));
-  const continuing = $derived(
-    library.continuing.slice(0, 10).flatMap(([id, p]) => {
-      const r = p.resume;
-      if (r.kind === 'movie') {
-        const m = movies.get(id);
-        return m ? [{ id, title: m.movie.name, subtitle: t('{time} left', { time: clock(p.duration - p.position) }), poster: m.movie.poster, progress: p.position / p.duration, play: () => void store.playMovie(m) }] : [];
-      }
-      const s = shows.get(r.series);
-      return s
-        ? [{ id, title: s.series.name, subtitle: episodeLine(r.episode), poster: s.series.poster, progress: p.position / p.duration, play: () => void store.playEpisode(s, r.episode) }]
-        : [];
-    }),
-  );
-  const upcoming = $derived(library.reminders.filter((r) => r.end > store.now).slice(0, 6));
-  const greeting = $derived.by(() => {
-    const h = new Date(store.now * 1000).getHours();
-    return h >= 5 && h < 18 ? t('Hello') : t('Good evening');
-  });
-  const today = $derived(new Date(store.now * 1000).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }));
+  const feed = new HomeFeed();
+  const last = $derived(feed.last);
+  const firstList = $derived(feed.firstList);
+  const favorites = $derived(feed.favorites.slice(0, 10));
+  const continuing = $derived(feed.continuing.slice(0, 10));
+  const upcoming = $derived(feed.upcoming);
+  const greeting = $derived(feed.greeting);
+  const nowRows = $derived(last && !continuing.length ? feed.onNow.filter(({ item }) => item.id !== last?.id).slice(0, 4) : []);
+  const recent = $derived(feed.recent.slice(1).filter((row) => !nowRows.some(({ item }) => item.id === row.id)).slice(0, 5));
+  const today = $derived(feed.today);
 
   /** The last channel is the one playing: its card shows the picture, not just the sound. */
   const playingId = $derived(player.current?.live && !player.expanded && !player.pip ? player.current.item?.id : undefined);
@@ -54,6 +40,14 @@
     return () => io.disconnect();
   });
 
+  function pick(item: MovieItem | SeriesItem) {
+    if ('movie' in item) void store.playMovie(item);
+    else {
+      nav.openSeries = item;
+      nav.section = 'series';
+    }
+  }
+
   /** In Live, with its preview: the channel plays there. */
   function watch(item: LiveItem) {
     nav.focusChannel = item.id;
@@ -61,9 +55,9 @@
   }
 
   function watchFullscreen(item: LiveItem) {
-    nav.focusChannel = item.id;
+    nav.focusChannel = null;
     nav.section = 'live';
-    void store.tune(item).then(() => player.expand());
+    void store.tune(item, { fullscreen: true });
   }
 </script>
 
@@ -82,9 +76,24 @@
   </div>
 {/snippet}
 
+{#snippet shelf(title: string, items: (MovieItem | SeriesItem)[], section: 'movies' | 'series')}
+  {#if items.length}
+    <section>
+      <h2><button class="more" onclick={() => { if (section === 'series') nav.openSeries = null; nav.section = section; }}>{title}<span class="icon">&#xE76C;</span></button></h2>
+      <div class="shelf">
+        {#each items as item (item.id)}
+          {@const about = 'movie' in item ? item.movie : item.series}
+          <Poster title={about.name} url={about.poster} rating={about.rating} saved={library.myList.has(item.id)}
+            dimmed={'movie' in item && locked(item.movie)} onclick={() => pick(item)} />
+        {/each}
+      </div>
+    </section>
+  {/if}
+{/snippet}
+
 <div class="home" bind:this={scroller}>
   <header>
-    <h1>{greeting}</h1>
+    <h1 class="display">{greeting}</h1>
     <span class="today">{today}</span>
     {#if !sync.status}<button class="join" onclick={() => (sync.joinOpen = true)} title={t('Follow someone else with their code (J)')}>{t('Join a sync')}</button>{/if}
   </header>
@@ -92,7 +101,7 @@
   {#if last || continuing.length}
     <section>
       <h2>{t('Pick up where you left off')}</h2>
-      <div class="resume" style:grid-template-columns={last && continuing.length ? 'minmax(0, 1.6fr) repeat(2, minmax(0, 0.55fr))' : last ? 'minmax(0, 760px)' : 'repeat(4, minmax(0, 1fr))'}>
+      <div class="resume" class:films={!last} class:alone={!!last && !continuing.length} class:withGuide={!!nowRows.length}>
         {#if last}
           {@const np = store.nowNext(last.channel)}
           <button class="hero" class:live={live && inView} onclick={() => watch(last)} ondblclick={() => watchFullscreen(last)} title={t('Watch')}>
@@ -113,6 +122,18 @@
               <span class="play"><span class="icon">&#xE768;</span>{t('Watch')}</span>
             </span>
           </button>
+        {/if}
+        {#if nowRows.length}
+          <div class="now">
+            <h2><button class="more" onclick={() => (nav.section = 'guide')}>{t('On now')}<span class="icon">&#xE76C;</span></button></h2>
+            {#each nowRows as { item, now } (item.id)}
+              <button class="airing" onclick={() => watch(item)}>
+                <ChannelLogo channel={item.channel} size={38} />
+                <span class="what"><b>{now.title}</b><small>{displayName(item.channel.name)}</small></span>
+                <span class="mono">{hm(now.start)} – {hm(now.end)}</span>
+              </button>
+            {/each}
+          </div>
         {/if}
         {#each continuing.slice(0, last ? 2 : 4) as c (c.id)}
           <div class="poster"><Poster title={c.title} subtitle={c.subtitle} url={c.poster} rating={null} progress={c.progress} onclick={c.play} /></div>
@@ -137,18 +158,18 @@
         {#each favorites as item (item.id)}{@render tile(item, true)}{/each}
       </div>
     </section>
-  {:else if firstList}
+  {:else if firstList && !store.movies.length && !store.series.length}
     <section>
       <h2>{listLabel(firstList)}</h2>
       <p class="hint">{t('No favorite channel yet. In Live, click the star of a channel to find it here.')}</p>
     </section>
   {/if}
 
-  {#if recent.length > 1}
+  {#if recent.length}
     <section>
       <h2>{t('Recent')}</h2>
       <div class="tiles">
-        {#each recent.slice(1, 6) as item (item.id)}{@render tile(item, false)}{/each}
+        {#each recent as item (item.id)}{@render tile(item, false)}{/each}
       </div>
     </section>
   {/if}
@@ -163,6 +184,9 @@
       </div>
     </section>
   {/if}
+
+  {@render shelf(t('Movies'), store.movies.slice(0, 6), 'movies')}
+  {@render shelf(t('Series'), store.series.slice(0, 6), 'series')}
 
   {#if upcoming.length}
     <section class="panel">
@@ -245,6 +269,70 @@
     align-items: stretch;
     /* Fullscreen on a big screen: the card stops growing instead of pushing the rest below the fold. */
     max-width: 1500px;
+  }
+  .resume.films {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .resume.alone {
+    grid-template-columns: minmax(0, 760px);
+  }
+  .resume.withGuide {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.1fr);
+  }
+  .now {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 10px 8px;
+    background: var(--surface);
+    border-radius: var(--r-l);
+  }
+  .now h2 {
+    margin: 0 10px 6px;
+  }
+  .airing {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 54px;
+    padding: 6px 10px;
+    text-align: left;
+    border-radius: var(--r-m);
+  }
+  .airing .what b,
+  .airing .what small {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .airing:hover {
+    background: var(--hover);
+  }
+  .airing .mono {
+    color: var(--muted);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .more {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .more .icon {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .more:hover, .more:hover .icon {
+    color: var(--accent);
+  }
+  .shelf {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    max-width: 1500px;
+    gap: 16px;
+    padding: 6px 4px 12px;
+    margin: -6px -4px -12px;
   }
   .hero {
     display: flex;
@@ -357,10 +445,11 @@
   }
   .tiles {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
     gap: 14px;
   }
   .tile {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -389,6 +478,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .tile-name::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
   .tile-name:hover {
     color: var(--accent);
   }
@@ -401,6 +495,7 @@
     text-overflow: ellipsis;
   }
   .star {
+    position: relative;
     flex: none;
     width: 30px;
     height: 30px;
@@ -482,5 +577,9 @@
     color: var(--bg);
     font-size: 14px;
     font-weight: 600;
+  }
+  @media (max-width: 1030px) {
+    .resume.withGuide { grid-template-columns: minmax(0, 1fr); }
+    .shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
 </style>

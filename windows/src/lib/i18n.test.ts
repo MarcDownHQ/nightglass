@@ -3,7 +3,7 @@ import { FR } from './fr';
 import { i18n, t } from './i18n.svelte';
 
 /** The interface's source files, as text. */
-const SOURCES = import.meta.glob(['./*.svelte', './*.ts', '../App.svelte', '!./*.test.ts'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const SOURCES = import.meta.glob(['./*.svelte', './*.ts', '../App.svelte', '../tv/*.svelte', '../tv/*.ts', '../phone/*.svelte', '../phone/*.ts', '!./*.test.ts', '!../*/*.test.ts'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 
 /** Every string the interface passes to t() as a literal. */
 function usedKeys(): Map<string, string> {

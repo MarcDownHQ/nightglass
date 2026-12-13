@@ -10,7 +10,9 @@ import { tilesToShare } from './sync';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
 import { DECODED, decodedHeight, type Arrangement } from './tileLayout';
 import type { Track } from './tracks';
-import type { HoleRect } from './video.svelte';
+import { dial, nav } from './nav.svelte';
+import { locked, widevine } from './widevine.svelte';
+import { hole, type HoleRect } from './video.svelte';
 
 export interface Tile {
   item: LiveItem | null;
@@ -80,17 +82,30 @@ class MultiView {
   /** The channels on screen when multi-view last closed, back in their tiles when it opens again. */
   private kept: { items: (LiveItem | null)[]; slots: number[]; active: number } | null = null;
 
+  /** Live and the grid keep separate selections, even if a tile is replaced or cleared. */
+  private returnChannel: string | undefined;
+  private closing: Promise<void> | null = null;
+
+  private opening: Promise<void> | null = null;
+
   async show(item?: LiveItem) {
+    if (this.closing) await this.closing;
     if (!this.open) {
-      const playing = player.current?.live ? player.current.item : undefined;
-      player.stop();
-      await invoke('tiles_mode', { on: true });
-      this.open = true;
-      this.restore();
-      // The channel on screen carries on in a tile.
-      if (playing && !this.has(playing)) this.add(playing);
+      this.opening ??= this.enter().finally(() => (this.opening = null));
+      await this.opening;
     }
     if (item && !this.has(item)) this.add(item);
+  }
+
+  private async enter() {
+    const playing = player.current?.live ? player.current.item : undefined;
+    this.returnChannel = playing?.id;
+    dial.cancel();
+    player.stop();
+    await invoke('tiles_mode', { on: true });
+    this.open = true;
+    this.restore();
+    if (playing && !this.has(playing)) this.add(playing);
   }
 
   private has(item: LiveItem) {
@@ -106,12 +121,26 @@ class MultiView {
     this.active = kept.active;
   }
 
-  async close(byUser = true) {
+  async close(reason: 'navigate' | 'replace' | 'sync' = 'navigate') {
+    if (this.opening) await this.opening;
+    if (!this.open) return;
+    if (this.closing) return this.closing;
+    this.closing = this.leave(reason !== 'sync').finally(() => (this.closing = null));
+    await this.closing;
+    const id = this.returnChannel;
+    this.returnChannel = undefined;
+    if (reason !== 'navigate' || !id || nav.section !== 'live' || nav.focusChannel || player.current) return;
+    // Resolve against the current source, including a manually chosen feed in a merged row.
+    const row = store.lineup.find((c) => c.id === id || c.variants?.some((v) => v.id === id)) ?? store.channels.find((c) => c.id === id);
+    const feed = row?.variants?.find((v) => v.id === id);
+    if (row) await store.tune(feed ? { ...feed, variants: row.variants } : row);
+  }
+
+  private async leave(byUser: boolean) {
     if (byUser) this.onUser?.();
     this.kept = this.tiles.some((t) => t.item)
       ? { items: this.tiles.map((t) => $state.snapshot(t.item) as LiveItem | null), slots: [...this.slots], active: this.active }
       : null;
-    this.open = false;
     for (let i = 0; i < 4; i++) {
       this.loads[i]++;
       clearTimeout(this.retryTimers[i]);
@@ -120,8 +149,18 @@ class MultiView {
     this.slots = [0, 1, 2, 3];
     this.rects = [null, null, null, null];
     this.pending.clear();
-    await invoke('tile_close', { index: null });
+    // The preview may have exactly the same bounds as before. Re-place it after showing its native window.
+    try {
+      await Promise.allSettled(this.starting.values());
+      await invoke('tile_close', { index: null });
+    } catch (e) {
+      console.warn('tile_close', e);
+    }
     await invoke('tiles_mode', { on: false });
+    hole.forget();
+    // LiveView consumes the focus request as soon as it mounts.
+    if (nav.focusChannel) this.returnChannel = undefined;
+    this.open = false;
   }
 
   /** The tiles on screen, in the grid's order. */
@@ -137,8 +176,12 @@ class MultiView {
 
   /** Tiles with a channel whose window is not playing yet: waiting for the tile to be laid out. */
   private pending = new Set<number>();
+  // A native tile_play already dispatched may otherwise create a window after tile_close.
+  private starting = new Map<number, Promise<void>>();
 
   async assign(index: number, item: LiveItem) {
+    if (!this.open || this.closing) return;
+    if (locked(item.channel)) return widevine.blocked(item.channel.name, () => void this.assign(index, item));
     this.onUser?.();
     await this.load(index, item);
   }
@@ -172,13 +215,21 @@ class MultiView {
     const load = this.loads[index];
     try {
       const p = await store.playable(item, asked[3]);
+      await this.starting.get(index)?.catch(() => {});
       if (load !== this.loads[index]) return;
       // The tile may have moved while the stream was being found: its window opens where it is now.
       const rect = this.physical(index) ?? asked;
       const prefs = library.subtitles;
       const options = [`sid=${initialSid(prefs)}`, prefs.lang ? `slang=${prefs.lang}` : ''].filter(Boolean).join(',');
-      await invoke('tile_play', { index, load: { url: p.url, headers: p.headers ?? {}, options }, rect, muted: this.silent(index) });
-      await invoke('tile_set', { index, name: 'volume', value: String(library.volume) });
+      const play = invoke<void>('tile_play', {
+        index, load: { url: p.url, headers: p.headers ?? {}, options, volume: library.outputVolume }, rect, muted: this.silent(index),
+      });
+      this.starting.set(index, play);
+      try {
+        await play;
+      } finally {
+        this.starting.delete(index);
+      }
       if (load !== this.loads[index]) return;
       this.tiles[index].decoded = p.url.startsWith(DECODED) ? decodedHeight(asked[3]) : null;
       this.tiles[index].shared = p.shared ?? null;
@@ -231,6 +282,7 @@ class MultiView {
     clearTimeout(this.retryTimers[index]);
     this.pending.delete(index);
     this.tiles[index] = empty();
+    await this.starting.get(index)?.catch(() => {});
     await invoke('tile_close', { index });
   }
 
@@ -261,7 +313,7 @@ class MultiView {
     await Promise.all(
       this.tiles.map((t, i) =>
         t.item
-          ? Promise.all([invoke('tile_set', { index: i, name: 'volume', value: String(library.volume) }), invoke('tile_mute', { index: i, muted: this.silent(i) })])
+          ? Promise.all([invoke('tile_set', { index: i, name: 'volume', value: String(library.outputVolume) }), invoke('tile_mute', { index: i, muted: this.silent(i) })])
           : null,
       ),
     );
@@ -333,13 +385,19 @@ class MultiView {
     for (const i of tilesToShare(this.tiles, this.shown)) void this.load(i, $state.snapshot(this.tiles[i].item) as LiveItem);
   }
 
+  private scales: number[] = [];
+
   /** A tile's element moved or resized: its window follows. */
   place(index: number, rect: HoleRect | null) {
+    if (this.closing) return;
+    const old = this.rects[index];
+    if (this.scales[index] === devicePixelRatio && old?.x === rect?.x && old?.y === rect?.y && old?.w === rect?.w && old?.h === rect?.h) return;
+    this.scales[index] = devicePixelRatio;
     this.rects[index] = rect;
     const physical = this.physical(index);
     if (!physical || !this.tiles[index].item) return;
     if (this.pending.has(index)) void this.start(index);
-    else this.follow(index, physical);
+    else if (!this.starting.has(index)) this.follow(index, physical);
   }
 
   /** The tile's window goes to `physical`, and a protected channel decoded for another size opens again. */

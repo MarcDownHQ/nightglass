@@ -7,7 +7,7 @@
   let { title, close, width = 640, children }: { title: string; close: () => void; width?: number; children: Snippet } = $props();
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !document.querySelector('[data-tv-keyboard]')) {
       e.preventDefault();
       e.stopPropagation();
       close();
@@ -20,7 +20,7 @@
 <div class="scrim" role="presentation" onmousedown={(e) => e.target === e.currentTarget && close()}>
   <div class="dialog" role="dialog" aria-label={title} use:dialogFocus style:width="min({width}px, calc(100vw - 80px))">
     <header>
-      <h2>{title}</h2>
+      <h2 class="display">{title}</h2>
       <button class="icon close" title={t('Close (Esc)')} onclick={close}>&#xE8BB;</button>
     </header>
     <div class="body">{@render children()}</div>
@@ -38,6 +38,12 @@
     padding-top: round(down, 50vh, 1px);
     background: rgb(10 12 17 / 0.6);
   }
+  /* Older Android WebViews ignore both round() declarations. */
+  @supports not (padding-top: round(down, 50vh, 1px)) {
+    .scrim {
+      place-items: center;
+    }
+  }
   .dialog {
     translate: 0 round(down, -50%, 1px);
     max-height: calc(100vh - 100px);
@@ -48,6 +54,23 @@
     border-radius: 14px;
     background: var(--ink);
     border: 1px solid rgb(233 236 242 / 0.1);
+  }
+  :global(.form-phone) .scrim {
+    padding: calc(var(--inset-top) + 12px) 12px calc(max(var(--inset-bottom), var(--inset-keyboard)) + 12px);
+    place-items: center;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  :global(.form-phone) .dialog {
+    translate: none;
+    box-sizing: border-box;
+    width: 100% !important;
+    max-width: 520px;
+    max-height: 100%;
+    padding: 12px 16px 16px;
+  }
+  :global(.form-phone) .dialog :global(button) {
+    min-height: 44px;
+    min-width: 44px;
   }
   header {
     display: flex;
@@ -62,6 +85,11 @@
     padding: 8px;
     font-size: 12px;
     color: var(--dim);
+  }
+  :global(.form-tv) .body {
+    /* Keep the remote focus ring inside the scrollable area. */
+    padding: 6px;
+    margin: -6px;
   }
   .body {
     min-height: 0;

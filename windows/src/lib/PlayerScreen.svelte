@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { MAC, t } from './i18n.svelte';
   import ChannelLogo from './ChannelLogo.svelte';
   import { dial, nav } from './nav.svelte';
@@ -137,6 +138,7 @@
     const chapter = player.chapters[chapterAt(player.chapters, at * player.duration)];
     hovered = chapter && player.duration > 0 ? { at: at * 100, title: chapter.title } : null;
   }
+  onDestroy(() => dial.cancel());
 </script>
 
 <svelte:window {onkeydown} />
@@ -174,7 +176,7 @@
             <span>{player.current.subtitle}</span>
           {/if}
         </div>
-        <h1>{item ? (np.now?.title ?? displayName(item.channel.name)) : displayName(player.current?.title ?? '')}</h1>
+        <h1 class="display">{item ? (np.now?.title ?? displayName(item.channel.name)) : displayName(player.current?.title ?? '')}</h1>
         {#if !item && player.chapters[player.chapter]}
           <p class="chapter">{player.chapters[player.chapter].title}</p>
         {/if}

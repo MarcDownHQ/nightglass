@@ -1,0 +1,295 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import { getCurrentWebview } from '@tauri-apps/api/webview';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { onMount, tick } from 'svelte';
+  import { device } from '../lib/device.svelte';
+  import { contextMenu } from '../lib/menuState.svelte';
+  import { panels } from '../lib/dialogs.svelte';
+  import { friendly } from '../lib/errors';
+  import { ANDROID, t } from '../lib/i18n.svelte';
+  import { dial, nav, typing } from '../lib/nav.svelte';
+  import { options } from '../lib/options.svelte';
+  import { player } from '../lib/player.svelte';
+  import SourcesView from '../lib/SourcesView.svelte';
+  import { store } from '../lib/store.svelte';
+  import { closes, foreignOnTop, goBack } from './back';
+  import { focusOn, focusStart, startFocus } from './focus';
+  import { tv } from './state.svelte';
+  import './tv.css';
+  import TvBrowse from './TvBrowse.svelte';
+  import TvGuide from './TvGuide.svelte';
+  import TvHome from './TvHome.svelte';
+  import TvKeyboard from './TvKeyboard.svelte';
+  import TvLive from './TvLive.svelte';
+  import TvMenu from './TvMenu.svelte';
+  import TvMoviePage from './TvMoviePage.svelte';
+  import TvPlayer from './TvPlayer.svelte';
+  import TvRail from './TvRail.svelte';
+  import TvSearch from './TvSearch.svelte';
+  import TvSeriesPage from './TvSeriesPage.svelte';
+  import TvSettings from './TvSettings.svelte';
+
+  /** The interface of a television: read from the sofa, driven with the arrows, OK and Back of a remote. */
+  let { ready }: { ready: boolean } = $props();
+
+  let rail = $state<HTMLElement>();
+  /** The text field being typed into with the remote. */
+  let editing = $state.raw<HTMLInputElement | HTMLTextAreaElement | null>(null);
+
+  function onedit(e: Event) {
+    if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
+    e.preventDefault();
+    editing = e.target;
+  }
+
+  /** The drawing is made for 960 px across: a computer's window is zoomed to it. */
+  async function fit() {
+    if (ANDROID) return;
+    try {
+      const win = getCurrentWindow();
+      const [size, scale] = await Promise.all([win.innerSize(), win.scaleFactor()]);
+      await getCurrentWebview().setZoom(Math.max(1, size.width / scale / 960));
+    } catch (e) {
+      console.warn(`tv zoom: ${e}`);
+    }
+  }
+
+  /** Back on a screen: to the menu first, then to Home, then out of the app. */
+  function leave(): boolean {
+    if (!rail?.contains(document.activeElement)) return focusOn(rail?.querySelector<HTMLElement>('[aria-current=page]'));
+    if (nav.section === 'home' && !panels.settings) return false;
+    panels.settings = false;
+    nav.section = 'home';
+    void tick().then(() => focusOn(rail?.querySelector<HTMLElement>('[aria-current=page]')));
+    return true;
+  }
+
+  /** Into the screen shown, once it has laid out what it measures before drawing (a wall of posters). */
+  async function enter() {
+    await tick();
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    focusStart();
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (e.defaultPrevented) return;
+    if (e.key === 'F11' && !ANDROID) {
+      e.preventDefault();
+      const win = getCurrentWindow();
+      void win.isFullscreen().then((on) => win.setFullscreen(!on));
+      return;
+    }
+    if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
+      if (foreignOnTop()) return;
+      e.preventDefault();
+      goBack();
+    } else if (e.key === 'MediaPlayPause' && player.current) player.togglePause();
+    else if (e.key === 'MediaStop' && player.current) player.stop();
+    else if (/^[0-9]$/.test(e.key) && !typing(e) && !editing && !foreignOnTop() && !tv.searching && !contextMenu.entries.length && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      dial.type(e.key, (n) => {
+        const found = store.byNumber(n);
+        if (found) tv.watch(found);
+      });
+    }
+  }
+
+  onMount(() => {
+    if (ANDROID) device.immersive(true);
+    const stop = startFocus(ANDROID);
+    device.onBack = goBack;
+    addEventListener('keydown', onkeydown);
+    addEventListener('tv-edit', onedit);
+    void fit();
+    const unlisten = ANDROID ? null : getCurrentWindow().onResized(() => void fit());
+    return () => {
+      stop();
+      device.onBack = null;
+      removeEventListener('keydown', onkeydown);
+      removeEventListener('tv-edit', onedit);
+      void unlisten?.then((off) => off());
+      if (ANDROID) device.immersive(false);
+      else void options.applyZoom();
+    };
+  });
+
+  $effect(() => {
+    if (ready) void enter();
+  });
+
+  // A channel asked for from elsewhere: a reminder, the last one watched at launch.
+  $effect(() => {
+    const id = nav.focusChannel;
+    if (!id || !ready) return;
+    const item = store.lineup.find((c) => c.id === id || c.variants?.some((v) => v.id === id));
+    if (!item && store.loading.size) return;
+    nav.focusChannel = null;
+    if (item) tv.watch(item);
+  });
+
+  // Nothing came to the screen to say so: a stream that failed before the player opened.
+  $effect(() => {
+    if (player.error && !player.expanded) player.notify(friendly(player.error), 5000);
+  });
+
+  async function go(section: typeof nav.section) {
+    nav.focusChannel = null;
+    nav.section = section;
+    await enter();
+  }
+  $effect(() => {
+    void [nav.section, tv.page, tv.searching, panels.settings, contextMenu.entries, player.expanded, editing];
+    dial.cancel();
+  });
+  onDestroy(() => dial.cancel());
+</script>
+
+<div class="tv" class:hidden={player.expanded} use:closes={leave}>
+  <TvRail bind:element={rail} onpick={() => { nav.focusChannel = null; void enter(); }} />
+  <main data-focus-group data-focus-default>
+    {#if panels.settings}
+      <TvSettings />
+    {:else if nav.section === 'sources'}
+      <div class="shared"><SourcesView /></div>
+    {:else if !ready}
+      <p class="starting">{t('Loading…')}</p>
+    {:else if !store.sources.length}
+      <div class="empty">
+        <h1 class="display">{t('No source yet')}</h1>
+        <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
+        <button class="tv-pill" data-focus-default onclick={() => void go('sources')}>{t('Add a source')}</button>
+      </div>
+    {:else if nav.section === 'home'}
+      <TvHome />
+    {:else if nav.section === 'live'}
+      <TvLive />
+    {:else if nav.section === 'guide'}
+      <TvGuide />
+    {:else if nav.section === 'movies'}
+      <TvBrowse kind="movies" />
+    {:else}
+      <TvBrowse kind="series" />
+    {/if}
+  </main>
+
+  {#if tv.searching}<TvSearch />{/if}
+  {#if tv.page?.kind === 'movie'}
+    {#key tv.page.item.id}<TvMoviePage item={tv.page.item} />{/key}
+  {:else if tv.page?.kind === 'series'}
+    {#key tv.page.item.id}<TvSeriesPage item={tv.page.item} />{/key}
+  {/if}
+</div>
+
+{#if player.expanded}<TvPlayer />{/if}
+<TvMenu />
+{#if editing}<TvKeyboard field={editing} close={() => (editing = null)} />{/if}
+
+{#if dial.digits}<div class="dial display mono">{dial.digits}</div>{/if}
+
+<style>
+  .tv {
+    position: relative;
+    height: 100vh;
+    display: flex;
+    overflow: hidden;
+  }
+  .tv.hidden {
+    visibility: hidden;
+  }
+  main {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .shared {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: var(--safe-y) var(--safe-x) 0 4px;
+  }
+  .shared :global(.sources) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 18px;
+    padding: 6px 6px var(--safe-y);
+  }
+  .shared :global(.sources > .hud) {
+    max-height: 100%;
+  }
+  .shared :global(.sources > .side) {
+    max-height: 100%;
+    overflow-y: auto;
+    scrollbar-width: none;
+    scroll-padding: 42px 0;
+    padding: 5px;
+  }
+  .shared :global(.side > *) {
+    flex-shrink: 0;
+  }
+  .shared :global(.rows .row) {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 6px;
+    padding: 12px 16px;
+    border-radius: var(--r-m);
+  }
+  .shared :global(.rows .text) {
+    grid-area: 2 / 1 / 3 / -1;
+    overflow-wrap: anywhere;
+  }
+  .shared :global(.toggle) {
+    width: fit-content;
+    max-width: calc(100% - 88px);
+  }
+  .shared :global(.row > button) {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--raised);
+    color: var(--soft);
+  }
+  .shared :global(.sources :is(button, input, a):focus) {
+    outline: 3px solid var(--lit);
+    outline-offset: 2px;
+  }
+  .shared :global(.sources .kinds) {
+    flex-wrap: wrap;
+  }
+  .starting {
+    margin: auto;
+    font-size: 16px;
+    color: var(--muted);
+  }
+  .empty {
+    margin: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding-bottom: 40px;
+    text-align: center;
+  }
+  .empty h1 {
+    margin: 0;
+    font-size: 34px;
+  }
+  .empty p {
+    margin: 0 0 10px;
+    font-size: 16px;
+    color: var(--muted);
+  }
+  .dial {
+    position: fixed;
+    top: var(--safe-y);
+    right: var(--safe-x);
+    z-index: 80;
+    padding: 6px 18px;
+    border-radius: var(--r-m);
+    background: rgb(9 11 16 / 0.85);
+    font-size: 44px;
+    pointer-events: none;
+  }
+</style>

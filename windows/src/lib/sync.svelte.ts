@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { untrack } from 'svelte';
-import { ANDROID, t } from './i18n.svelte';
+import { device } from './device.svelte';
+import { t } from './i18n.svelte';
 import type { LiveItem } from './models';
 import { nav } from './nav.svelte';
 import { options } from './options.svelte';
@@ -233,20 +234,23 @@ class Sync {
 
   /** Opening what the host shows: the players change, not by the user. */
   private opening = false;
+  private followRequest = 0;
 
   private async open(host: Shown, restreamed: string[]) {
     const items = store.sources.flatMap((source) => (store.catalogs[source.id]?.channels ?? []).map((channel) => ({ id: source.id + channel.id, source, channel })));
+    const request = ++this.followRequest;
+    const wanted = () => request === this.followRequest && this.following && this.status?.state !== 'desynced' && this.status?.state !== 'ended';
     this.opening = true;
     try {
-      if (host.grid && !ANDROID) await this.openTiles(host, items, restreamed);
-      else await this.openMain(host, items, restreamed);
+      if (host.grid && device.form === 'desktop') await this.openTiles(host, items, restreamed, wanted);
+      else await this.openMain(host, items, restreamed, wanted);
     } finally {
-      this.opening = false;
+      if (request === this.followRequest) this.opening = false;
     }
     this.report();
   }
 
-  private async openTiles(host: Shown, items: LiveItem[], restreamed: string[]) {
+  private async openTiles(host: Shown, items: LiveItem[], restreamed: string[], wanted: () => boolean) {
     const placed = await Promise.all(
       placedTiles(host).map(async ({ index, stream }) => {
         const view = tileId(index);
@@ -255,14 +259,16 @@ class Sync {
         return { index, ...place(view, stream, own, passed) };
       }),
     );
+    if (!wanted()) return;
     this.placed = placed;
     this.opened = new Map(placed.flatMap((p) => (p.item && p.stream ? [[p.item.id, p.stream] as const] : [])));
     const grid = host.grid!;
     await multiview.mirror(grid.count, grid.arrangement, placed, tileIndex(host.main));
   }
 
-  private async openMain(host: Shown, items: LiveItem[], restreamed: string[]) {
-    if (multiview.open) await multiview.close(false);
+  private async openMain(host: Shown, items: LiveItem[], restreamed: string[], wanted: () => boolean) {
+    if (multiview.open) await multiview.close('sync');
+    if (!wanted()) return;
     const heard = heardView(host);
     const ref = heard?.stream;
     if (!heard || !ref) {
@@ -272,14 +278,19 @@ class Sync {
     const current = player.current?.live ? player.current.item : undefined;
     const own = current && !isViaHost(current) && sameRef(streamRef(current), ref) ? current : findChannel(ref, items);
     const placed = place(heard.id, ref, own, own ? null : await this.passed(heard.id, ref, restreamed));
+    if (!wanted()) return;
     this.placed = [placed];
     const item = placed.item;
     if (!item) return;
     this.opened = new Map([[item.id, ref]]);
     if (current && item.id === current.id) return;
     if (!player.expanded) nav.section = 'live';
-    if (placed.via === 'host') player.play(await store.playable(item));
-    else await store.tune(item);
+    const fullscreen = device.form !== 'desktop';
+    if (placed.via !== 'host') return store.tune(item, { fullscreen, wanted });
+    const playable = await store.playable(item);
+    if (!wanted()) return;
+    player.play(playable);
+    if (fullscreen && !player.expanded) await player.expand();
   }
 
   private userActed() {
@@ -362,6 +373,8 @@ class Sync {
   }
 
   private reset() {
+    this.followRequest++;
+    this.opening = false;
     this.opened = new Map();
     this.tried = null;
     this.placed = [];

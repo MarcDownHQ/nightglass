@@ -31,6 +31,11 @@ class Dial {
   digits = $state('');
   private timer: ReturnType<typeof setTimeout> | undefined;
 
+  cancel() {
+    clearTimeout(this.timer);
+    this.digits = '';
+  }
+
   type(digit: string, tune: (n: number) => void) {
     this.digits = (this.digits + digit).slice(-4);
     clearTimeout(this.timer);

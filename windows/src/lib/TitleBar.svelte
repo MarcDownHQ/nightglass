@@ -33,7 +33,7 @@
 </script>
 
 <header class:mac={MAC} data-tauri-drag-region>
-  <h1 data-tauri-drag-region>{title}</h1>
+  <h1 class="display" data-tauri-drag-region>{title}</h1>
   {#if store.loading.size}<span class="loading">{t('Loading…')}</span>{/if}
   <div class="spacer" data-tauri-drag-region></div>
   {#if updater.available}
@@ -134,7 +134,8 @@
     color: var(--accent);
   }
   .search {
-    width: 340px;
+    width: min(390px, 36vw);
+    min-width: 0;
     color: var(--muted);
   }
   .search .hint {
@@ -183,5 +184,14 @@
   .controls .close:hover {
     background: #c42b1c;
     color: #fff;
+  }
+  @media (max-width: 960px) {
+    header { padding-left: 14px; gap: 6px; height: 50px; }
+    h1 { font-size: 17px; white-space: nowrap; }
+    .name { max-width: 104px; }
+    .controls { margin-left: 0; }
+    .controls button { width: 36px; }
+    .loading, kbd { display: none; }
+    .search { width: min(200px, 24vw); }
   }
 </style>

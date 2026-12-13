@@ -1,0 +1,138 @@
+/* The television interface: drawn for 960 x 540 CSS px (a 1080p set), read from the sofa, driven by a remote.
+   What holds the focus is lit: rows and buttons turn moon white, pictures get a ring and come forward. */
+:root.form-tv {
+  /* Sets cut the edges of the picture off. */
+  --safe-x: 40px;
+  --safe-y: 26px;
+  --rail: 76px;
+  /* Its glyphs are not all in Segoe Fluent Icons: on Windows too, the bundled ones. */
+  --icons: 'NG Icons';
+}
+
+:where(:root.form-tv) :is(button, a, input, select, textarea, [tabindex]:not([tabindex='-1'])):focus {
+  outline: 3px solid var(--lit);
+  outline-offset: 2px;
+}
+
+:root.form-tv .tv-row,
+:root.form-tv .tv-pill,
+:root.form-tv .tv-key {
+  outline: none;
+  transition:
+    background-color 90ms,
+    color 90ms;
+}
+
+:root.form-tv .tv-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border-radius: var(--r-m);
+  text-align: left;
+  color: var(--soft);
+}
+
+:root.form-tv .tv-row[aria-current='true'] {
+  background: var(--accent-wash);
+  color: var(--text);
+}
+
+:root.form-tv .tv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex: none;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 20px;
+  background: var(--raised);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+:root.form-tv .tv-pill.round {
+  width: 40px;
+  padding: 0;
+  justify-content: center;
+}
+
+:root.form-tv .tv-pill[aria-pressed='true'],
+:root.form-tv .tv-pill[aria-current='true'] {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+/* Lit: the tokens turn with the background, so what a row holds stays readable without knowing about it. */
+:root.form-tv .tv-row:focus,
+:root.form-tv .tv-pill:focus,
+:root.form-tv .tv-key:focus {
+  background: var(--lit);
+  color: var(--lit-ink);
+  --text: var(--lit-ink);
+  --soft: #262c3b;
+  --muted: #434b5d;
+  --faint: #596174;
+  --accent: #2a45b0;
+  --fav: #8a6400;
+  --live: #c22a20;
+  --border: rgb(11 14 21 / 0.16);
+  --raised: rgb(11 14 21 / 0.1);
+}
+
+/* A picture: the ring goes around its art, which comes forward. */
+:root.form-tv .tv-card {
+  outline: none;
+}
+
+:root.form-tv .tv-card .art {
+  transition:
+    transform 130ms cubic-bezier(0.2, 0.8, 0.3, 1),
+    box-shadow 130ms;
+}
+
+:root.form-tv .tv-card:focus .art {
+  transform: scale(1.06);
+  box-shadow:
+    0 0 0 3px var(--lit),
+    0 14px 34px rgb(0 0 0 / 0.6);
+}
+
+:root.form-tv .tv-screen-title {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.15;
+}
+
+:root.form-tv .tv-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+:root.form-tv .tv-progress {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  overflow: hidden;
+}
+
+:root.form-tv .tv-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+:root.form-tv .tv-progress.live > span {
+  background: var(--live);
+}
+
+/* The screens shared with the other interfaces (Sources, Settings, the dialogs): larger from the sofa. */
+:root.form-tv [role='dialog'] {
+  font-size: 15px;
+}

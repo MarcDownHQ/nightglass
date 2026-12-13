@@ -69,6 +69,8 @@ export function videoHole(node: HTMLElement, radius = 0) {
   followers.add(update);
   const observer = new ResizeObserver(update);
   observer.observe(node);
+  // A height-limited preview can move sideways without resizing when a sidebar folds.
+  if (node.parentElement) observer.observe(node.parentElement);
   addEventListener('resize', update);
   // Capture: a scrolling page (Home) moves the element without resizing it.
   addEventListener('scroll', update, true);

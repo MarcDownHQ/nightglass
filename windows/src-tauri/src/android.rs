@@ -1,4 +1,4 @@
-//! Android TV: the video is played by Media3 (ExoPlayer) in `PlayerPlugin.kt`, in a surface under the transparent
+//! Android: the video is played by Media3 (ExoPlayer) in `PlayerPlugin.kt`, in a surface under the transparent
 //! webview. The page keeps talking to "mpv": these commands take the same arguments as on the desktop and hand them
 //! to the plugin, which answers with the same `mpv` events (see `PlayerPlugin.kt`). They run off the main thread
 //! (`async`) because a call into Kotlin waits for its answer.
@@ -90,9 +90,21 @@ pub fn open_url(player: State<'_, Player>, url: String) -> Result<(), String> {
     player.call("openUrl", json!({ "url": url }))
 }
 
+/// What the page lays itself out for: `tv` (a remote) or a touch screen, and the `insets` of the system bars.
+#[tauri::command(async)]
+pub fn device(player: State<'_, Player>) -> Result<Value, String> {
+    player.0.run_mobile_plugin::<Value>("device", json!({})).map_err(|e| e.to_string())
+}
+
+/// The phone's full-screen player: system bars hidden and, with `landscape`, the screen turned.
+#[tauri::command(async)]
+pub fn immersive(player: State<'_, Player>, on: bool, landscape: bool) -> Result<(), String> {
+    player.call("immersive", json!({ "on": on, "landscape": landscape }))
+}
+
 #[tauri::command]
 pub async fn pip_open() -> Result<(), String> {
-    Err("Picture in picture is not available on Android TV.".into())
+    Err("Picture in picture is not available on Android.".into())
 }
 
 #[tauri::command]

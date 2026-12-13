@@ -16,7 +16,9 @@ class PlayPrompt {
 
   /** `key` is being started: a prompt for something else is dropped. What `wanted` checks once the answer is in. */
   starting(key: string): number {
-    if (this.key !== null && this.key !== key) this.cancel();
+    // A new selection supersedes pending lookups even before a prompt appears. A prompt retry keeps its token.
+    if (!this.prompt || this.key !== key) this.cancel();
+    this.key = key;
     return this.generation;
   }
 

@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { i18n, MAC, t, type Language } from './i18n.svelte';
+  import { i18n, t, type Language } from './i18n.svelte';
   import { getVersion } from '@tauri-apps/api/app';
+  import { device, type FormChoice } from './device.svelte';
   import { organizer, panels } from './dialogs.svelte';
+  import { errorText } from './errors';
   import Modal from './Modal.svelte';
   import { options, type StartScreen } from './options.svelte';
   import { exportSettings, importSettings } from './settings';
+  import { multiview } from './tilesState.svelte';
   import { updater } from './updater.svelte';
   import { widevine } from './widevine.svelte';
 
@@ -16,6 +19,25 @@
     ['live', 'Live', 'The channel list'],
     ['last', 'Last channel', 'Live, playing the channel watched last'],
   ];
+  const FORMS: Record<FormChoice, string> = { auto: 'Automatic', desktop: 'Computer', phone: 'Phone', tv: 'Television' };
+
+  let switching = $state(false);
+  let switchError = $state('');
+
+  async function setInterface(select: HTMLSelectElement) {
+    const choice = select.value as FormChoice;
+    switching = true;
+    switchError = '';
+    try {
+      if (choice === 'tv' && multiview.open) await multiview.close('replace');
+      device.set(choice);
+    } catch (e) {
+      select.value = device.choice;
+      switchError = errorText(e);
+    } finally {
+      switching = false;
+    }
+  }
 </script>
 
 <Modal title={t('Settings')} close={() => (panels.settings = false)}>
@@ -88,11 +110,24 @@
       <h3 class="mono">{t('Language')}</h3>
       <label class="select">
         <select value={i18n.choice} onchange={(e) => i18n.set(e.currentTarget.value as Language)}>
-          <option value="auto">{t(MAC ? 'Same as macOS' : 'Same as Windows')}</option>
+          <option value="auto">{t('Same as the device')}</option>
           <option value="en">English</option>
           <option value="fr">Français</option>
         </select>
       </label>
+    </section>
+
+    <section>
+      <h3 class="mono">{t('Interface')}</h3>
+      <label class="select">
+        <select value={device.choice} disabled={switching} onchange={(e) => setInterface(e.currentTarget)}>
+          {#each ['auto', ...device.forms] as const as f (f)}
+            <option value={f}>{t(FORMS[f])}</option>
+          {/each}
+        </select>
+      </label>
+      {#if switchError}<small role="alert">{switchError}</small>{/if}
+      <small class="hint">{t('Television is drawn for a remote control or a gamepad, from the couch.')}</small>
     </section>
 
     <section>
@@ -197,14 +232,6 @@
     align-items: center;
     gap: 10px;
     font-size: 15px;
-  }
-  select {
-    padding: 5px 8px;
-    border-radius: 6px;
-    border: 1px solid rgb(233 236 242 / 0.2);
-    background: var(--night);
-    color: var(--text);
-    font: inherit;
   }
   .zoom {
     display: flex;

@@ -31,7 +31,7 @@
         ['Alt ↑ ↓', 'Move in the favourites list'],
         ['R', 'Record'],
         ['P', 'Mini player'],
-        ['T', 'Cinema mode'],
+        ['T', 'Lists and categories'],
         ['Esc', 'Stop'],
       ],
     ],

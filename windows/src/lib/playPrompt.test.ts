@@ -97,6 +97,20 @@ describe('a plugin waiting for the user at play time', () => {
     expect(played).toEqual(['W9']);
   });
 
+  it('keeps the user’s pending tune when the old feed fails over', async () => {
+    const first = channel('M6');
+    invoke.mockResolvedValueOnce(answer);
+    const previous = await store.playable({ ...first, variants: [first, channel('M6 SD')] });
+    let resolve!: (value: unknown) => void;
+    invoke.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+    const tuning = store.tune(channel('W9'));
+    previous.fallback!();
+    resolve(answer);
+    await tuning;
+    expect(played).toEqual(['W9']);
+    expect(asked('stream_url')).toBe(2);
+  });
+
   it('closes on another error, which shows as before', async () => {
     invoke.mockRejectedValueOnce(waiting);
     await store.tune(channel('M6'));
@@ -104,6 +118,48 @@ describe('a plugin waiting for the user at play time', () => {
     await playPrompt.retry();
     expect(playPrompt.prompt).toBeNull();
     expect(player.error).toBe('The server answered 403.');
+  });
+
+  it('expands only after a successful tune, including a sign-in retry', async () => {
+    invoke.mockRejectedValueOnce('Unavailable');
+    await store.tune(channel('M6'), { fullscreen: true });
+    invoke.mockRejectedValueOnce(waiting);
+    await store.tune(channel('W9'), { fullscreen: true });
+    expect(player.expand).not.toHaveBeenCalled();
+    invoke.mockResolvedValueOnce(answer);
+    await playPrompt.retry();
+    expect(played).toEqual(['W9']);
+    expect(player.expand).toHaveBeenCalledOnce();
+  });
+
+  it('drops a pending follow request after the viewer leaves sync', async () => {
+    let following = true;
+    invoke.mockResolvedValueOnce(answer);
+    const pending = store.tune(channel('M6'), { fullscreen: true, wanted: () => following });
+    following = false;
+    await pending;
+    expect(played).toEqual([]);
+    expect(player.expand).not.toHaveBeenCalled();
+    expect(playPrompt.key).toBeNull();
+  });
+
+  it('keeps the phone player open across competing requests and sign-in', async () => {
+    const { phone } = await import('../phone/state.svelte');
+    let first!: (value: unknown) => void;
+    let second!: (value: unknown) => void;
+    invoke.mockReturnValueOnce(new Promise((done) => (first = done)));
+    invoke.mockReturnValueOnce(new Promise((_, reject) => (second = reject)));
+    phone.watch(channel('M6'));
+    phone.watch(channel('W9'));
+    first(answer);
+    await new Promise((done) => setTimeout(done));
+    expect(phone.tuning).toBe(true);
+    second(waiting);
+    await vi.waitFor(() => expect(playPrompt.prompt).toEqual(prompt));
+    expect(phone.tuning).toBe(true);
+    playPrompt.cancel();
+    expect(phone.tuning).toBe(false);
+    expect(played).toEqual([]);
   });
 
   it('does the same for a movie', async () => {

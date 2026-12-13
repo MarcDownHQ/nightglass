@@ -37,6 +37,7 @@ pub struct TileLoad {
     url: String,
     headers: HashMap<String, String>,
     options: String,
+    volume: f64,
 }
 
 /// Plays `load` in tile `index`, made on first use, at `rect` (x, y, width, height in physical pixels).
@@ -52,7 +53,7 @@ pub fn tile_play(
     rect: [i32; 4],
     muted: bool,
 ) -> Result<(), String> {
-    let TileLoad { url, headers, options } = load;
+    let TileLoad { url, headers, options, volume } = load;
     if index >= MAX {
         return Err(format!("Tile {index} out of range"));
     }
@@ -79,6 +80,7 @@ pub fn tile_play(
     tile.mpv.headers(&headers)?;
     tile.mpv.set_clock(app.state::<nightglass_core::RelayServer>().new_load(&url));
     app.state::<crate::Opened>().set(&nightglass_sync::tile(index), &url);
+    tile.mpv.set("volume", &volume.to_string())?;
     tile.mpv.set("mute", if muted { "yes" } else { "no" })?;
     let options = mpv::with_decoded_options(&url, &options, true);
     if options.is_empty() {

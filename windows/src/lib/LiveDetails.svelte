@@ -40,7 +40,7 @@
           {#if player.height > 0}<span>·</span><span class="mono">{player.height}p</span>{/if}
           <span>·</span><span class="source">{item.source.name}</span>
         </div>
-        <h2>{np.now?.title ?? displayName(item.channel.name)}</h2>
+        <h2 class="display">{np.now?.title ?? displayName(item.channel.name)}</h2>
         {#if np.now}
           <div class="when">
             <span class="mono">{hm(np.now.start)} – {hm(np.now.end)}</span>
@@ -99,6 +99,8 @@
 
 <style>
   .details {
+    container-type: inline-size;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -149,6 +151,7 @@
     font-size: 13px;
     color: var(--muted);
   }
+  .when span { white-space: nowrap; }
   .when .mono {
     color: var(--soft);
   }
@@ -177,7 +180,7 @@
     overflow: hidden;
   }
   .actions {
-    flex: none;
+    flex-wrap: wrap;
     display: flex;
     gap: 8px;
   }
@@ -260,7 +263,8 @@
   }
   .time {
     flex: none;
-    width: 48px;
+    min-width: 48px;
+    white-space: nowrap;
     font-size: 13px;
     color: var(--muted);
   }
@@ -279,6 +283,7 @@
     color: var(--muted);
   }
   footer {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -287,5 +292,21 @@
   }
   .spacer {
     flex: 1;
+  }
+  @container (max-width: 800px) {
+    .head { flex-direction: column; gap: 12px; }
+    .info { width: 100%; }
+    h2 { font-size: clamp(18px, 4cqw, 23px); overflow-wrap: anywhere; }
+    .when { margin-top: 8px; gap: 8px; flex-wrap: wrap; }
+    .bar { min-width: 32px; }
+    .meta { flex-wrap: wrap; row-gap: 4px; white-space: normal; }
+    .meta b { overflow-wrap: anywhere; }
+    .actions { gap: 6px; }
+    .chip { padding-inline: 9px; }
+  }
+  @container (max-width: 475px) {
+    .prog { gap: 8px; padding-inline: 5px; }
+    .chip.small { padding-inline: 7px; }
+    .next header { padding-inline: 5px; gap: 6px; }
   }
 </style>

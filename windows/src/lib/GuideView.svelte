@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ANDROID, t } from './i18n.svelte';
+  import { ANDROID, dateLocale, t } from './i18n.svelte';
   import ChannelLogo from './ChannelLogo.svelte';
   import { openChannelMenu } from './channelMenu';
   import { library } from './library.svelte';
@@ -30,7 +30,7 @@
   const end = $derived(start + WINDOW);
   const perSecond = $derived(Math.max(0, width - LABEL) / WINDOW);
   const rows = $derived(store.lineup.filter((c) => store.programmes(c.channel).length && (!favoritesOnly || library.isFavorite(c.id))));
-  const day = $derived(new Date(start * 1000).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }));
+  const day = $derived(new Date(start * 1000).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' }));
 
   let listView: { reveal: (index: number) => void } | undefined = $state();
   /** The channel asked for from a right-click elsewhere, marked for a moment. */

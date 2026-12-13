@@ -13,8 +13,8 @@ class Options {
   /** Hours between two automatic reloads of the catalogs and guides while the app runs; 0: at launch only. */
   refreshHours = $state<number>(prefs.json('refreshHours', 12));
   /** Live: the picture as large as the window allows, the channel list still beside it. */
-  cinema = $state<boolean>(prefs.json('cinema', false));
-  /** Cinema mode: the channel list down to its logos. */
+  cinema = $state<boolean>(prefs.json('cinema', true));
+  /** The channel list down to its logos, independently of the categories. */
   slimList = $state<boolean>(prefs.json('slimList', false));
   /** Watching together: what this app hosts is passed on to the viewers who cannot open it. Live channels then play
    * through the app, which keeps their last minute. */
