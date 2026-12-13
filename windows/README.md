@@ -1,12 +1,13 @@
-# Nightglass pour Windows, macOS et Linux
+# Nightglass pour Windows, macOS, Linux et Android
 
 **Tauri 2** (Rust) pour l'app, **Svelte 5** pour l'interface, **libmpv** pour la lecture (FFmpeg, décodage GPU d3d11va sous Windows, VideoToolbox sous macOS, VA-API sous Linux). Le dossier s'appelle `windows/` pour des raisons historiques : la même app tourne sous macOS et Linux (voir [macOS](#macos), [Linux](#linux)).
 
 ## État
 
-Les deux plateformes ont les mêmes fonctions :
+Sur ordinateur, Nightglass propose les fonctions suivantes. Pour les téléphones et téléviseurs, voir [Android](#android--téléphone-et-tv).
 
 - sources M3U (URL ou fichier local), Xtream Codes et Stalker, chiffrées sur le disque, et d'autres types par des plugins WebAssembly ;
+- **Accueil** avec la dernière chaîne, les programmes en cours, les films et les séries
 - écrans **Live** (liste, aperçu, now / next), **Guide** (grille sur 3 h, paginée), **Movies** et **Series** (affiches, saisons, épisodes), **Search** (Ctrl+K) et **Sources** ;
 - lecteur plein écran : pistes audio et sous-titres, qualité quand le flux a plusieurs pistes vidéo, chapitres, avance / retour pour les films, zapping en direct ;
 - installeur NSIS avec les licences de libmpv, FFmpeg et des crates Rust ;
@@ -20,6 +21,7 @@ En plus de la version macOS :
 - **clic droit** sur une chaîne : favori, voir dans le guide, copier l'URL du flux, masquer la chaîne ou sa catégorie (clic droit sur un onglet pour masquer une catégorie) ;
 - films et épisodes **repris là où on s'était arrêté**, marqués vus (à la main ou à 92 %), rangée **Continue watching**, **épisode suivant** dans le lecteur et enchaîné à la fin ;
 - **volume**, langues audio / sous-titres et hauteur de l'image choisies mémorisés d'une lecture à l'autre ;
+- **liste des chaînes** commune au direct et à la multi-vue. Chaque écran garde sa catégorie et son filtre par nom ou numéro. Dans le direct, cliquer sur le nom de la catégorie ou appuyer sur `T` pour voir les catégories. La flèche à droite réduit la liste aux logos. En revenant de la multi-vue, le direct reprend sur la chaîne précédente.
 - **classement des chaînes** (bouton entonnoir à droite des onglets) : ordre de la playlist, par nom, par numéro ou les plus regardées ; filtre par pays ou langue d'après les préfixes `FR |`, `|FR|`, `[FR]`… ;
 - **doublons regroupés** : « TF1 », « TF1 HD » et « FR | TF1 FHD » font une seule ligne, sur le meilleur flux ; l'étiquette de qualité ouvre la liste des flux, et si un flux tombe, le suivant prend le relais ;
 - **catégories fusionnées** entre sources et préfixes (« FR | Sport » et « Sport » ne font qu'un onglet), noms de chaînes et de catégories affichés sans préfixe ;
@@ -53,7 +55,7 @@ En plus de la version macOS :
 Un port pour Android : le même cœur Rust, la lecture passe par **Media3 (ExoPlayer)** (`PlayerPlugin.kt`) au lieu de libmpv. Le même APK choisit l’interface selon l’appareil. Sur téléphone, le réglage « Interface » permet aussi de passer en mode télévision.
 
 - **Téléphone** (`src/phone`) : onglets en bas (Accueil, Direct, Guide, Films, Séries), lecteur en page avec la liste des chaînes dessous, plein écran en paysage, mini-lecteur, appui long pour les actions d'une chaîne ou d'un épisode, recherche, sources et réglages dans des pages.
-- **Télévision** (`src/tv`, Android TV / Google TV) : tout à la télécommande. Flèches, OK, OK maintenu pour le menu, Retour ; dans le lecteur, haut et bas zappent, gauche ouvre la liste des chaînes ; les chiffres composent un numéro ; un clavier à l'écran pour les champs. La même interface se choisit aussi sur un ordinateur branché sur une télé (clavier ou manette).
+- **Télévision** (`src/tv`, Android TV / Google TV) : tout à la télécommande. Flèches, OK, OK maintenu pour le menu, Retour ; dans le lecteur, haut et bas zappent, gauche ouvre la liste des chaînes ; les chiffres composent un numéro ; un clavier à l'écran pour les champs. Sur un ordinateur branché sur une télé, cette interface accepte aussi le clavier et la manette (A pour sélectionner, B pour revenir, Y pour ouvrir le menu de l’élément sélectionné).
 
 Les films et séries ont une fiche (synopsis, distribution, bande-annonce ouverte dans l'app YouTube). La version TV a été testée sur une Google TV Streamer en 32 bits (`armeabi-v7a`) avant sa refonte ; depuis, les deux interfaces n'ont été essayées que sur émulateurs (téléphone `x86_64`, Android TV `x86`), pas encore sur un appareil. Android 7 (API 24) minimum, pas de picture-in-picture, pas de mise à jour intégrée. Le principe des trois interfaces est décrit dans [DESIGN.md](../DESIGN.md#trois-interfaces).
 
@@ -305,7 +307,7 @@ En debug, l'app lit les mêmes variables de test que la version macOS : `NG_SEED
 
 ## Clavier
 
-`↑↓` chaîne · `←→` catégorie (en plein écran : ±10 s pour un film) · `Entrée` plein écran · `0–9` numéro de chaîne · `S` favori · `Ctrl+1…6` Home, Live, Guide, Movies, Series, Sources · `Ctrl+K` recherche · flèches dans le Guide : de programme en programme, `Page ↑/↓` 1 h plus tôt / plus tard · `Espace` lecture / pause · `Échap` quitter le plein écran (dans Live : arrêter) · `Ctrl+.` arrêter · `F11` plein écran de la fenêtre · `+` / `−` / molette sur l'image : volume · `M` muet · `N` épisode suivant · `Page ↑/↓` chapitre précédent / suivant en plein écran · `Alt+↑/↓` déplacer la chaîne dans sa liste de favoris · `R` enregistrer · `P` mini-lecteur · `L` revenir au direct · `Y` regarder ensemble (partager la chaîne, ou arrêter) · `J` rejoindre avec un code, ou resynchroniser · `Alt+1…4` tuile entendue en multi-vue.
+`↑↓` chaîne · `T` afficher les catégories du direct · `V` multi-vue · `←→` catégorie (en plein écran : ±10 s pour un film) · `Entrée` plein écran · `0–9` numéro de chaîne · `S` favori · `Ctrl+1…6` Home, Live, Guide, Movies, Series, Sources · `Ctrl+K` recherche · flèches dans le Guide : de programme en programme, `Page ↑/↓` 1 h plus tôt / plus tard · `Espace` lecture / pause · `Échap` quitter le plein écran (dans Live : arrêter) · `Ctrl+.` arrêter · `F11` plein écran de la fenêtre · `+` / `−` / molette sur l'image : volume · `M` muet · `N` épisode suivant · `Page ↑/↓` chapitre précédent / suivant en plein écran · `Alt+↑/↓` déplacer la chaîne dans sa liste de favoris · `R` enregistrer · `P` mini-lecteur · `L` revenir au direct · `Y` regarder ensemble (partager la chaîne, ou arrêter) · `J` rejoindre avec un code, ou resynchroniser · `Alt+1…4` tuile entendue en multi-vue.
 
 ## Traduire
 

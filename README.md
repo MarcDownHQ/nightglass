@@ -2,7 +2,7 @@
 
 <img src="windows/src-tauri/icons/128x128@2x.png" width="128" alt="Icône Nightglass">
 
-Lecteur IPTV pour Windows, macOS et Linux : une seule app, **Tauri 2** (Rust) + **Svelte 5** + **libmpv**, dans [windows/](windows/README.md) (compiler, lancer, publier une version).
+Lecteur IPTV pour Windows, macOS, Linux, les téléphones Android et Android TV. Nightglass utilise **Tauri 2** et **Svelte 5** avec **libmpv** sur ordinateur et **Media3** sur Android. Le [guide de l’application](windows/README.md) explique comment l’installer, la compiler et publier une version.
 
 ## Sources supportées
 
