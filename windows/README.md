@@ -56,7 +56,7 @@ En plus de la version macOS :
 2. Comparez les six chiffres et choisissez **Associer** de chaque côté uniquement si les codes sont identiques. Les deux appareils se reconnaissent ensuite automatiquement.
 3. Depuis l’accueil de l’appareil libre, sélectionnez **Reprendre depuis…**, ou choisissez **Transférer vers…** sur l’écran qui lit la vidéo (sur TV, **OK → Plus**). Confirmez sur l’écran de destination.
 
-Le nouvel appareil doit disposer de la source, du plugin et des droits nécessaires. Si la chaîne ou le titre est introuvable ou ambigu, vérifiez le filtre de source et la connexion au fournisseur. Terminez tout enregistrement, toute multi-vue ou séance partagée avant le transfert.
+Le nouvel appareil doit disposer de la source, du plugin et des droits nécessaires. Si la chaîne ou le titre est introuvable ou ambigu, vérifiez les sources configurées et la connexion au fournisseur. Terminez tout enregistrement, toute multi-vue ou séance partagée avant le transfert. Sur ordinateur, les flux décodés dans un processus séparé par le module de déchiffrement ne peuvent pas être transférés, car le lecteur ne peut pas confirmer l’arrêt de ce décodeur.
 
 L’appareil de départ enregistre la position et arrête le lecteur. Il doit confirmer cet arrêt avant que l’autre appareil ne demande le flux. Le **Délai de reconnexion** est de trois secondes par défaut. Réglez-le pour chaque source sur l’appareil de départ si le fournisseur met plus de temps à libérer une connexion. Seul le fournisseur sait quand une place est réellement libérée. Si la demande échoue, vérifiez les deux écrans avant de réessayer.
 

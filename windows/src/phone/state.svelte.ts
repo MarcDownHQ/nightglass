@@ -80,7 +80,6 @@ class Phone {
     const item = player.current?.live ? player.current.item : undefined;
     void player.minimize();
     if (!item) {
-      this.pages = [];
       this.watching = false;
       return;
     }
@@ -106,10 +105,12 @@ class Phone {
       const list = [...new Set(this.origin.list.flatMap((row) => this.tabs.byId.get(row.id) ?? []))];
       if (list.some((row) => same(row, item))) return { title: this.origin.title, list };
     }
+    // A handoff can be outside the active source or country filter.
+    const lineup = item && !this.tabs.byId.has(item.id) ? store.channelsFrom([item.source]) : store.lineup;
     const group = item?.channel.group;
     const key = group ? categoryKey(group) : null;
-    const list = key ? store.lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
-    return list.length > 1 && group ? { title: categoryLabel(group), list } : { title: t('All channels'), list: store.lineup };
+    const list = key ? lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
+    return list.length > 1 && group ? { title: categoryLabel(group), list } : { title: t('All channels'), list: lineup };
   });
 
   /** A long press on a channel. */

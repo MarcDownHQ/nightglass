@@ -99,7 +99,9 @@ class MultiView {
   }
 
   async watchAlone(item: LiveItem) {
+    const section = nav.section;
     await this.close('replace');
+    if (nav.section !== section || nav.focusChannel || this.open) return;
     nav.section = 'live';
     await store.tune(item);
   }

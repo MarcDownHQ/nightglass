@@ -22,7 +22,20 @@
   const feed=new HomeFeed();
   let selected=$state<'origin'|'favorites'|'recent'|'schedule'>('origin');
   const zap = $derived(selected==='favorites'?{title:t('Favorites'),list:feed.favorites}:selected==='recent'?{title:t('Recent'),list:feed.recent}:phone.zap);
-  let startY=0;
+  const sameList = (rows: typeof feed.recent) =>
+    rows.length === phone.zap.list.length && rows.every((row, i) => row.id === phone.zap.list[i].id);
+
+  let swipe: { id: number; y: number } | undefined;
+  function startSwipe(e: PointerEvent) {
+    if (!e.isPrimary || (e.target as Element).closest('button')) return;
+    swipe = { id: e.pointerId, y: e.clientY };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function endSwipe(e: PointerEvent) {
+    if (swipe?.id !== e.pointerId) return;
+    if (e.type === 'pointerup' && e.clientY - swipe.y > 72) phone.watching = false;
+    swipe = undefined;
+  }
   /** The picture on screen is this page's channel: not the one before it, still playing while the next is asked for. */
   const tuned = $derived(!!item && !!player.current?.item && same(item, player.current.item));
   const waiting = $derived(phone.tuning || !tuned || player.loading);
@@ -53,7 +66,7 @@
 
 <section class="watch" aria-label={t('Player')}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="stage" onpointerdown={e=>startY=e.clientY} onpointerup={e=>{if(e.clientY-startY>72)phone.watching=false}}>
+  <div class="stage" onpointerdown={startSwipe} onpointerup={endSwipe} onpointercancel={endSwipe}>
     {#if !player.expanded}<PhoneVideo />{/if}
     {#if player.error}
       <div class="cover">
@@ -129,14 +142,20 @@
 
   <div class="tabs">
     <button class:on={selected==='origin'} onclick={()=>selected='origin'}>{phone.zap.title}</button>
-    {#if phone.zap.title!==t('Favorites') && feed.favorites.length}<button class:on={selected==='favorites'} onclick={()=>selected='favorites'}>{t('Favorites')}</button>{/if}
-    {#if phone.zap.title!==t('Recent')}<button class:on={selected==='recent'} onclick={()=>selected='recent'}>{t('Recent')}</button>{/if}
+    {#if feed.favorites.length && (selected==='favorites' || !sameList(feed.favorites))}<button class:on={selected==='favorites'} onclick={()=>selected='favorites'}>{t('Favorites')}</button>{/if}
+    {#if feed.recent.length && (selected==='recent' || !sameList(feed.recent))}<button class:on={selected==='recent'} onclick={()=>selected='recent'}>{t('Recent')}</button>{/if}
     <button class:on={selected==='schedule'} onclick={()=>selected='schedule'}>{t('Schedule')}</button>
   </div>
   {#if selected==='schedule' && item}
     <div class="schedule">
       {#each store.programmes(item.channel).filter(p=>p.end>store.now).slice(0,24) as p}
-        <button onclick={()=>actOnProgramme(item,p,()=>void player.expand())}>
+        <button
+          disabled={p.start <= store.now && phone.tuning}
+          onclick={() => actOnProgramme(item, p, () => {
+            if (tuned && !player.error) void player.expand();
+            else if (!phone.tuning) retry();
+          })}
+        >
           <time>{hm(p.start)}</time><span>{p.title}</span>
           {#if p.start>store.now}<small>{library.hasReminder(item.id,p.start)?t('Cancel'):t('Remind me')}</small>{/if}
         </button>

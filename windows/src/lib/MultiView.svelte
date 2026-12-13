@@ -110,7 +110,7 @@
         <button class:on={multiview.layout === 2} onclick={() => multiview.setLayout(2)} title={t('Two channels')}><span class="icon">&#xE745;</span> 2</button>
         <button class:on={multiview.layout === 4} onclick={() => multiview.setLayout(4)} title={t('Four channels')}><span class="icon">&#xF0E2;</span> 4</button>
         <span class="spacer"></span>
-        <button class="close" onclick={() => multiview.close()} title={t('Close multi-view (Esc)')}>{t('Back to Live')}</button>
+        <button class="close" onclick={() => multiview.close()} title={t('Close multi-view (Esc)')}>{t('Close')}</button>
       </div>
       <div class="tools">
         <button class:on={multiview.arrangement === 'equal'} onclick={() => multiview.setArrangement('equal')} title={t('All tiles the same size')}>{t('Equal')}</button>

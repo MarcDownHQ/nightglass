@@ -117,6 +117,14 @@ class Player {
 
   private resumeTracks: MoveSettings | undefined;
   private resumeDelay = 0;
+  private moveTimer?: ReturnType<typeof setTimeout>;
+
+  private clearMove() {
+    clearTimeout(this.moveTimer);
+    this.moveTimer = undefined;
+    this.resumeDelay = 0;
+    this.resumeTracks = undefined;
+  }
 
   moveSettings(): MoveSettings {
     const selected = (type:string) => this.tracks.find(track => track.type === type && track.selected);
@@ -132,22 +140,24 @@ class Player {
   }
 
   private applyMove() {
-    if (this.resumeDelay) {
-      const delay = this.resumeDelay;
-      this.resumeDelay = 0;
-      if (this.seekable && this.liveEdge - this.cacheStart >= delay) this.seekTo(this.liveEdge - delay);
-      else this.notify(t('Live buffer unavailable. Joined live.'), 4000);
+    if (!this.resumeTracks && !this.resumeDelay) return;
+    this.moveTimer ??= setTimeout(() => {
+      if (this.resumeDelay) this.notify(t('Live buffer unavailable. Joined live.'), 4000);
+      this.clearMove();
+    }, 4000);
+    if (this.resumeDelay && this.seekable && this.liveEdge - this.cacheStart >= this.resumeDelay) {
+      this.seekTo(this.liveEdge - this.resumeDelay);
     }
     const settings = this.resumeTracks;
     if (!settings || !this.tracks.length) return;
-    this.resumeTracks = undefined;
     for (const [type, lang] of [['audio', settings.audio], ['sub', settings.subtitles]] as const) {
       if (!lang) continue;
       const track = this.tracks.find(tr => tr.type === type && trackLanguage(tr.lang) === lang);
       const value = type === 'sub' && lang === 'off' ? 'no' : track?.id;
       if (value === undefined) continue;
       if (type === 'sub') this.subtitleChosen = true;
-      void invoke('mpv_set', { name: type === 'sub' ? 'sid' : 'aid', value: String(value) });
+      settings[type === 'sub' ? 'subtitles' : 'audio'] = undefined;
+      void invoke('mpv_set', { name: type === 'sub' ? 'sid' : 'aid', value: String(value) }).catch(() => {});
     }
   }
 
@@ -233,8 +243,7 @@ class Player {
 
   private load(p: Playable) {
     this.generation++;
-    this.resumeTracks = undefined;
-    this.resumeDelay = 0;
+    this.clearMove();
     this.tracks = [];
     this.error = null;
     this.loading = true;
@@ -264,6 +273,7 @@ class Player {
   async releaseForMove() {
     const current = this.current;
     if (!current || this.moving || this.recording || this.loading || this.error || playPrompt.key) throw Error('Busy');
+    this.clearMove();
     this.moving = true;
     if (current.live) prefs.set('movedAway', '1');
     this.cancelReconnect();
@@ -282,8 +292,8 @@ class Player {
       throw e;
     } finally {
       try {
-        if (this.pip) await invoke('pip_close');
-        await this.leaveFullscreen();
+        if (this.pip) await invoke('pip_close').catch(() => {});
+        await this.leaveFullscreen().catch(() => {});
       } finally {
         this.moving = false;
       }
@@ -291,6 +301,7 @@ class Player {
   }
 
   stop() {
+    this.clearMove();
     playPrompt.cancel();
     this.cancelReconnect();
     this.report(true);
@@ -386,6 +397,7 @@ class Player {
 
   /** Films: anywhere. Live TV: within what the cache holds, never past the live edge. */
   seek(by: number) {
+    this.resumeDelay = 0;
     if (!this.current) return;
     this.onUser?.();
     // Without `exact`, mpv lands on the next keyframe, which can be 10 s further.
@@ -464,6 +476,7 @@ class Player {
 
   /** Films: anywhere. Live TV: within the cache; near the live edge is back to live. */
   seekTo(seconds: number) {
+    this.resumeDelay = 0;
     this.onUser?.();
     if (this.current?.live) {
       if (seconds >= this.liveEdge - 3) return this.goLive();
@@ -550,6 +563,11 @@ class Player {
     switch (e.event) {
       case 'playback-restart':
         this.loading = false;
+        if (!this.started && this.current) {
+          if (this.current.item && this.current.live) library.tuned(this.current.item.id);
+          if (this.current.onprogress) library.resumed(this.current.id);
+          this.current.transferred = false;
+        }
         this.started = true;
         this.applyMove();
         // Playing again: the next drop gets the whole series of attempts.
@@ -631,9 +649,9 @@ class Player {
         this.tracks = Array.isArray(value) ? (value as Track[]) : [];
         this.applyQuality();
         this.applyCaptions();
-        if (this.started) this.applyMove();
         break;
     }
+    if (this.started && (this.resumeDelay || name === 'track-list')) this.applyMove();
   }
 }
 

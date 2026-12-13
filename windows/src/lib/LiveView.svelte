@@ -23,9 +23,11 @@
   // Keep the current filters when the requested channel is already in the list.
   $effect(() => {
     const id = nav.focusChannel;
-    const row = id && (live.byId.get(id) ?? store.channels.find((c) => c.id === id));
-    if (!row) return;
+    if (!id) return;
+    const row = live.byId.get(id) ?? store.channelsFrom(store.sources).find(c => c.id === id);
+    if (!row && store.loading.size) return;
     nav.focusChannel = null;
+    if (!row) return;
     if (!live.filtered.some((item) => item.id === row.id || item.variants?.some((v) => v.id === row.id))) {
       live.tab = 'all';
       live.query = '';

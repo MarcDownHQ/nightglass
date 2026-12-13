@@ -109,6 +109,47 @@ describe('a plugin waiting for the user at play time', () => {
     expect(played).toEqual(['W9']);
   });
 
+  it('keeps the active browsing filter while zapping a received channel from another source', async () => {
+    const { phone } = await import('../phone/state.svelte');
+    const remote = channel('France 3');
+    const other = channel('France 2');
+    const local = { ...channel('W9'), id: 'local:W9' };
+    const filtered = vi.spyOn(store, 'lineup', 'get').mockReturnValue([local]);
+    const available = vi.spyOn(store, 'channelsFrom').mockReturnValue([remote, other]);
+    try {
+      phone.item = remote;
+      expect(phone.zap.list.map(c => c.id)).toEqual([remote.id, other.id]);
+      expect(available).toHaveBeenCalledWith([remote.source]);
+      expect(store.lineup).toEqual([local]);
+    } finally {
+      phone.item = null;
+      available.mockRestore();
+      filtered.mockRestore();
+    }
+  });
+
+  it('does not open a stale episode after a newer channel selection', async () => {
+    let finish!: () => void;
+    vi.spyOn(store, 'episodes').mockReturnValueOnce(new Promise(resolve => (finish = () => resolve([]))));
+    const pending = store.playEpisode({ id: 'series', source, series: { name: 'S' } } as import('./models').SeriesItem,
+      { id: 'e', title: 'E' } as import('./models').Episode);
+    invoke.mockResolvedValueOnce(answer);
+    await store.tune(channel('W9'));
+    finish();
+    await pending;
+    expect(played).toEqual(['W9']);
+    expect(asked('episode_url')).toBe(0);
+  });
+
+  it('never retries a sign-in prompt with a consumed transfer permission', async () => {
+    invoke.mockRejectedValueOnce(waiting);
+    await store.tune(channel('W9'), { transferred: true });
+    await playPrompt.retry();
+    expect(asked('stream_url')).toBe(1);
+    expect(playPrompt.key).toBeNull();
+    player.error = null;
+  });
+
   it('keeps the user’s pending tune when the old feed fails over', async () => {
     const first = channel('M6');
     invoke.mockResolvedValueOnce(answer);

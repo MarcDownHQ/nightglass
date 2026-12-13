@@ -18,21 +18,23 @@
         <p>{deviceName(peer)}</p>
         <h3 class="display">{offer.name}</h3>
         <p>{offer.kind === 'live' ? t('Live') : clock(offer.position)} · {offer.provider}</p>
-        {#if !nearby.retry}<p>{t('The other player will stop before this device starts.')}</p>{/if}
+        <p>{t('The other player will stop before this device starts.')}</p>
         <div class="actions">
           <button
             class="primary"
             data-focus-default
             disabled={nearby.busy || !nearby.idle}
-            onclick={() => (nearby.retry ? nearby.retry() : nearby.confirm(nearby.suggestion!))}
+            onclick={() => nearby.confirm(nearby.suggestion!)}
           >
-            {nearby.busy ? t('Moving playback…') : nearby.retry ? t('Retry') : t('Continue here')}
+            {nearby.busy ? t('Moving playback…') : t('Continue here')}
           </button>
-          <button onclick={() => nearby.close()}>{t('Not now')}</button>
+          <button disabled={nearby.busy} onclick={() => nearby.close()}>{t('Not now')}</button>
         </div>
       {:else if nearby.panel === 'move'}
         <p>{t('Confirm on the other screen. Playback will stop here first.')}</p>
-        {#if !nearby.transferable}
+        {#if nearby.decoded}
+          <p>{t('This device cannot confirm that the decoder has stopped. Handoff is unavailable for this stream.')}</p>
+        {:else if !nearby.transferable}
           <p>{t('Finish recording, Multi-view or Watch Together before moving playback.')}</p>
         {:else}
           {#each nearby.peers.filter((p) => p.ready) as peer (peer.id)}

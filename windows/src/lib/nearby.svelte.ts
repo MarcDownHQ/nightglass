@@ -89,7 +89,8 @@ class Nearby {
   private generation = -1;
   private target = '';
   private until = 0;
-  retry = $state.raw<(() => Promise<void>) | null>(null);
+  private listening = false;
+  private lookup?: number;
   private timeout?: ReturnType<typeof setTimeout>;
   private timer?: ReturnType<typeof setInterval>;
   private polling?: Promise<void>;
@@ -100,14 +101,17 @@ class Nearby {
     return !player.current && !player.moving && !player.recording && !multiview.open && !store.together && !playPrompt.key && !nav.focusChannel;
   }
 
+  get decoded() {
+    return !!player.current?.url?.includes('nightglass-cdm://');
+  }
+
   get transferable() {
-    return !player.loading && !player.error && !player.recording && !player.moving && !multiview.open && !store.together && !playPrompt.key
+    return !this.decoded && !player.loading && !player.error && !player.recording && !player.moving && !multiview.open && !store.together && !playPrompt.key
       ? player.current?.media
       : undefined;
   }
 
   async init() {
-    await listen<Message>('nearby-message', ({ payload }) => void this.receive(payload));
     if (prefs.get('nearby') === '1') await this.enable(true);
   }
 
@@ -122,8 +126,12 @@ class Nearby {
     this.sent = null;
     this.sender.token = null;
     this.target = '';
-    if (this.panel === 'receive') this.close();
+    if (this.panel === 'receive') { this.cancel(); this.close(); }
     try {
+      if (on && !this.listening) {
+        await listen<Message>('nearby-message', ({ payload }) => void this.receive(payload));
+        this.listening = true;
+      }
       await invoke('nearby_enable', { name: on ? device.form : null });
       this.enabled = on;
       prefs.set('nearby', on ? '1' : null);
@@ -182,7 +190,7 @@ class Nearby {
       this.peers = peers;
       const connected = (s: Suggestion) => peers.some((p) => p.ready && p.session === s.peer.session);
       this.offers = this.offers.filter(connected);
-      if (this.suggestion && !connected(this.suggestion) && this.panel === 'receive' && !this.retry) this.fail();
+      if (this.suggestion && !connected(this.suggestion) && this.panel === 'receive') this.fail();
       const media = this.transferable;
       const generation = player.generation;
       if (this.target && (Date.now() >= this.until || !peers.some((p) => p.ready && p.session === this.target))) this.target = '';
@@ -265,7 +273,7 @@ class Nearby {
       this.offers = this.offers.filter((s) => s.peer.id !== peer.id);
       if (!validOffer(data.offer) || this.dismissed.has(data.offer.token)) return;
       const suggestion = { peer, offer: data.offer };
-      this.offers = [suggestion, ...this.offers];
+      this.offers = [...this.offers, suggestion].sort((a, b) => a.peer.id.localeCompare(b.peer.id));
       if (data.offer.requested && this.idle && !this.panel && !document.hidden && !document.querySelector('[role=dialog]')) this.ask(suggestion);
     } else if (data.type === 'decline' && this.target === session && this.sent?.token === data.token) {
       this.target = '';
@@ -291,27 +299,26 @@ class Nearby {
         !this.peers.some((p) => p.ready && p.session === session)
       )
         return this.fail();
-      const attempt = async () => {
-        if (this.busy || !this.idle || this.localGeneration !== player.generation) return;
-        this.busy = true;
-        this.error = '';
-        player.error = null;
-        try {
-          await ready(data.position);
-          if (player.current) player.restoreMove(data.settings, data.position);
-          if (!player.current && !playPrompt.key) {
-            this.error = t('Playback failed. Retry manually.');
-            this.retry = attempt;
-            return;
-          }
-          this.close();
-        } finally {
-          this.busy = false;
+      player.error = null;
+      const playback = ready(data.position);
+      const request = playPrompt.request;
+      this.lookup = request;
+      try {
+        await playback;
+        if (start !== this.finish || !playPrompt.wanted(request)) return;
+        if (player.current && player.generation === this.localGeneration + 1) {
+          player.restoreMove(data.settings, data.position);
+        } else if (!player.current) {
+          player.notify(t('Playback failed. Start a new handoff from the other device.'), 5000);
         }
-      };
-      this.finish = undefined;
-      this.busy = false;
-      await attempt();
+      } catch {
+        player.notify(t('Could not confirm the handoff.'), 5000);
+      } finally {
+        if (start === this.finish) {
+          this.cancel();
+          this.close();
+        }
+      }
     }
   }
 
@@ -336,6 +343,8 @@ class Nearby {
     if (
       !this.idle ||
       this.localGeneration !== player.generation ||
+      document.hidden ||
+      !this.enabled ||
       !s.peer.session ||
       !this.offers.some((x) => x.offer.token === s.offer.token && x.peer.session === s.peer.session)
     )
@@ -357,6 +366,8 @@ class Nearby {
   }
 
   private cancel() {
+    if (this.lookup !== undefined && playPrompt.wanted(this.lookup) && playPrompt.key) playPrompt.cancel();
+    this.lookup = undefined;
     clearTimeout(this.timeout);
     this.receiver.pending = null;
     this.finish = undefined;
@@ -364,15 +375,15 @@ class Nearby {
   }
 
   close() {
+    if (this.busy) return;
     if (this.suggestion) {
       const token = this.suggestion.offer.token;
-      if (!this.busy && !this.retry && this.suggestion.offer.requested)
+      if (this.suggestion.offer.requested)
         void this.send(this.suggestion.peer, { type: 'decline', token }).catch(() => {});
       this.dismissed.add(token);
       if (this.dismissed.size > 128) this.dismissed.delete(this.dismissed.values().next().value!);
       this.offers = this.offers.filter((s) => s.offer.token !== token);
     }
-    this.retry = null;
     this.suggestion = null;
     this.panel = null;
     this.cancel();

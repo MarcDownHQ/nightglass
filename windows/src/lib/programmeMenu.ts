@@ -25,6 +25,7 @@ export function programmeMenu(e: MouseEvent, item: LiveItem, p: Programme, open:
     label: t('Show in the guide'),
     icon: '',
     action: () => {
+      nav.guideStart = p.start;
       nav.guideChannel = item.id;
       nav.section = 'guide';
     },

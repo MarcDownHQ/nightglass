@@ -97,20 +97,25 @@ impl Devices {
     fn change(&mut self, id: String, session: &str, trust: bool) -> Result<(), String> {
         let old = self.identity.known.clone();
         let link = self.links.get(&id);
-        if trust {
+        // Reserve capacity before persisting a pairing. Revocation always takes
+        // effect locally, even if the departing peer cannot be notified.
+        let permit = if trust {
             let link = link
                 .filter(|p| p.session == session)
                 .ok_or("Connection changed")?;
+            let permit = link.sender.try_reserve().map_err(err)?;
             self.identity.known.insert(id, link.name.clone());
+            Some(permit)
         } else {
             self.identity.known.remove(&id);
-        }
+            link.and_then(|link| link.sender.try_reserve().ok())
+        };
         if let Err(e) = self.save() {
             self.identity.known = old;
             return Err(e);
         }
-        if let Some(link) = link {
-            link.sender.try_send(Packet::Trust(trust)).map_err(err)?;
+        if let Some(permit) = permit {
+            permit.send(Packet::Trust(trust));
         }
         Ok(())
     }

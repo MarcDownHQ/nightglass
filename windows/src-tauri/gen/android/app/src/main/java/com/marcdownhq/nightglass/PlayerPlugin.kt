@@ -204,8 +204,28 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Out of sight (Home, another app, the screen off), nothing keeps playing: there is no notification to stop it from. */
     override fun onStop(activity: AppCompatActivity) {
+        foreground = false
+        updateMulticast()
         view?.keepScreenOn = false
         player?.playWhenReady = false
+    }
+
+    private var discovering = false
+    private var foreground = true
+
+    override fun onResume(activity: AppCompatActivity) {
+        foreground = true
+        updateMulticast()
+    }
+
+    private fun updateMulticast() {
+        if (!discovering || !foreground) {
+            multicast?.release()
+            multicast = null
+        } else if (multicast == null) {
+            val wifi = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+            multicast = wifi?.createMulticastLock("Nightglass")?.apply { acquire() }
+        }
     }
 
     private var multicast: android.net.wifi.WifiManager.MulticastLock? = null
@@ -449,13 +469,9 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         onMain(invoke) {
             val p = player
             when (args.firstOrNull()) {
-                "discover" -> if (multicast == null) {
-                    val wifi = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
-                    multicast = wifi?.createMulticastLock("Nightglass")?.apply { acquire() }
-                }
-                "undiscover" -> {
-                    multicast?.release()
-                    multicast = null
+                "discover", "undiscover" -> {
+                    discovering = args.first() == "discover"
+                    updateMulticast()
                 }
                 "release" -> {
                     checkNotNull(p)

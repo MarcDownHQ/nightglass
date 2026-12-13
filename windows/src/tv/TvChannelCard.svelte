@@ -13,7 +13,7 @@
   const playing = $derived(player.current?.item?.id === item.id || !!item.variants?.some((v) => v.id === player.current?.item?.id));
 </script>
 
-<button class="tv-card card" {onfocus} onclick={() => tv.watch(item,from)} oncontextmenu={(e) => tv.channelMenu(e, item)}>
+<button class="tv-card card" {onfocus} onclick={() => tv.watch(item,from)} oncontextmenu={(e) => tv.channelMenu(e, item, from)}>
   <span class="art">
     <ChannelLogo channel={item.channel} size={54} />
     {#if playing}<span class="on"></span>{/if}

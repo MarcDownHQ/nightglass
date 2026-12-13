@@ -101,7 +101,11 @@ async fn stop_for_move(
     let matches = || opened.get(nightglass_sync::MAIN).as_ref() == Some(&url);
     if !matches() { return Err("Playback changed".into()); }
     #[cfg(desktop)]
-    app.state::<Mpv>().stop_for_move()?;
+    {
+        // Closing mpv's decoded pipe does not confirm that its provider worker has exited.
+        if url.contains("nightglass-cdm://") { return Err("Cannot verify decoded stream shutdown".into()); }
+        tauri::async_runtime::spawn_blocking(move || app.state::<Mpv>().stop_for_move()).await.map_err(|e| e.to_string())??;
+    }
     #[cfg(mobile)]
     app.state::<android::Player>().stop_for_move()?;
     if !relay.retire(&url).await || !matches() { return Err("Playback changed or still active".into()); }

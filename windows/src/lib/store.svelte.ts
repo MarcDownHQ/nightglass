@@ -428,7 +428,8 @@ class Store {
       });
       void player.expand();
     } catch (e) {
-      if (playPrompt.wanted(token)) this.unavailable(e, (error) => t('Replay unavailable: {error}', { error }), id, p.title, again);
+      if (position !== undefined && playPrompt.wanted(token)) playPrompt.done(id);
+      else if (playPrompt.wanted(token)) this.unavailable(e, (error) => t('Replay unavailable: {error}', { error }), id, p.title, again);
     }
   }
 
@@ -447,7 +448,7 @@ class Store {
   }
 
   /** A movie's or an episode's playback, from its provider (which checks a stored link); null once said why not, or when overtaken. */
-  private async vod(ask: () => Promise<Playback>, key: string, title: string, again: () => Promise<void>): Promise<Playback | null> {
+  private async vod(ask: () => Promise<Playback>, key: string, title: string, again?: () => Promise<void>): Promise<Playback | null> {
     if (player.moving) return null;
     const request = ++this.vodRequest;
     const playing = player.current;
@@ -464,7 +465,9 @@ class Store {
       playPrompt.done(key);
       return playback;
     } catch (e) {
-      if (wanted()) this.unavailable(e, (error) => t('Playback unavailable: {error}', { error }), key, title, again);
+      if (!wanted()) return null;
+      if (!again) playPrompt.done(key);
+      else this.unavailable(e, (error) => t('Playback unavailable: {error}', { error }), key, title, again);
       return null;
     }
   }
@@ -487,7 +490,7 @@ class Store {
     const { id, source, movie } = item;
     const again = () => this.playMovie(item, fromStart, position);
     if (locked(movie)) return widevine.blocked(movie.name, again);
-    const playback = await this.vod(() => invoke<Playback>('movie_url', { source, movie }), id, movie.name, again);
+    const playback = await this.vod(() => invoke<Playback>('movie_url', { source, movie }), id, movie.name, position === undefined ? again : undefined);
     if (!playback) return;
     const resume = { kind: 'movie' as const, id };
     player.play({
@@ -511,20 +514,23 @@ class Store {
     if (player.moving) return;
     const again = () => this.playEpisode(item, e, list, fromStart, position);
     if (locked(e)) return widevine.blocked(e.title, again);
+    const id = episodeKey(item.id, e);
     let episodes = list;
     if (!episodes) {
+      const token = playPrompt.starting(id);
       try {
         episodes = await this.episodes(item);
       } catch (err) {
         console.warn(`episodes ${item.series.name}: ${errorText(err)}`);
       }
+      if (!playPrompt.wanted(token)) return;
+      playPrompt.done(id);
     }
-    const id = episodeKey(item.id, e);
     const resume = { kind: 'episode' as const, series: item.id, episode: e };
     const i = episodes?.findIndex((x) => x.id === e.id) ?? -1;
     const next = i >= 0 ? episodes?.[i + 1] : undefined;
     const { source, series } = item;
-    const playback = await this.vod(() => invoke<Playback>('episode_url', { source, series, episode: e }), id, e.title, again);
+    const playback = await this.vod(() => invoke<Playback>('episode_url', { source, series, episode: e }), id, e.title, position === undefined ? again : undefined);
     if (!playback) return;
     player.play({
       id,
@@ -632,7 +638,7 @@ class Store {
     const id = library.recents.find(id => id !== current && this.channels.some(c=>c.id===id));
     const row = this.lineup.find(c=>c.id===id||c.variants?.some(v=>v.id===id));
     const feed = row?.variants?.find(v=>v.id===id);
-    return feed ? {...feed,variants:row?.variants} : row;
+    return feed ? {...feed,variants:row?.variants} : row ?? this.channels.find(c => c.id === id);
   });
 
   private tunedAt = 0;
@@ -644,7 +650,6 @@ class Store {
     const previous = player.current?.item;
     if (previous && this.tunedAt) library.watched(previous.id, (Date.now() - this.tunedAt) / 1000);
     this.tunedAt = Date.now();
-    library.tuned(item.id);
     await this.startLive(item, options);
   }
 
@@ -665,6 +670,11 @@ class Store {
       if (options.fullscreen && !player.expanded) void player.expand();
     } catch (e) {
       if (!wanted()) return;
+      if (options.transferred) {
+        playPrompt.done(item.id);
+        player.error = String(e);
+        return;
+      }
       const prompt = promptOf(e);
       if (prompt) return playPrompt.show(item.id, item.channel.name, prompt, () => this.startLive(item, options));
       playPrompt.done(item.id);

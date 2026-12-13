@@ -31,7 +31,7 @@
   const docked = $derived(!drawer && !tile && wide.current && !options.cinema);
   const compact = new MediaQuery('(max-width: 930px)');
   let expanded = $state(false);
-  const slim = $derived(!drawer && !tile && (options.slimList || (compact.current && !expanded && !live.query)));
+  const slim = $derived(!drawer && !tile && !live.query && (options.slimList || (compact.current && !expanded)));
   let popup = $state(false);
   let trigger: HTMLButtonElement | undefined = $state();
   let panel: HTMLElement | undefined = $state();
@@ -180,7 +180,7 @@
       <span class="spacer"></span>
       <button class="icon tool" title={t('Order, feeds, countries, categories')} aria-label={t('Order, feeds, countries, categories')} onclick={viewMenu}>&#xE71C;</button>
       {#if !tile && !drawer}
-        <button class="icon tool" title={t('Logos only')} aria-label={t('Logos only')} onclick={() => { expanded=false; options.set('slimList', true); }}>&#xE76B;</button>
+        <button class="icon tool" title={t('Logos only')} aria-label={t('Logos only')} onclick={() => { live.query=''; expanded=false; options.set('slimList', true); }}>&#xE76B;</button>
       {/if}
     {/if}
   </header>
@@ -198,7 +198,7 @@
   {/if}
   {#if tile}<div class="target">{t('Into tile {n}', { n: tile })}</div>{/if}
   {#key live.scrollKey}
-    <VirtualList remember={{offsets:live.offsets,key:live.scrollKey}} items={list} rowHeight={68} key={(c) => c.id} row={channelRow} bind:this={listView} />
+    <VirtualList remember={{offsets:live.offsets,key:live.scrollKey,selected}} items={list} rowHeight={68} key={(c) => c.id} row={channelRow} bind:this={listView} />
   {/key}
   {#if !list.length}
     <p class="none">{live.query.trim() ? t('Nothing matches.') : listId ? t('Click the star of a channel to add it here.') : t('No channels here.')}</p>

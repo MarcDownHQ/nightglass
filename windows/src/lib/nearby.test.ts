@@ -8,7 +8,6 @@ vi.mock('@tauri-apps/api/event', () => ({ listen }));
 vi.mock('./device.svelte', () => ({ device: { form: 'desktop' } }));
 vi.mock('./nav.svelte', () => ({ nav: {} }));
 vi.mock('./widevine.svelte', () => ({ locked: () => false }));
-vi.mock('./playPrompt.svelte', () => ({ playPrompt: {} }));
 vi.mock('./tilesState.svelte', () => ({ multiview: { open: false } }));
 vi.mock('./player.svelte', () => ({
   player: {
@@ -107,12 +106,15 @@ describe('Nearby playback', () => {
   });
   it('requires a fresh stop confirmation even when the provider needs a delay', async () => {
     vi.mocked(store.tune).mockImplementationOnce(async () => {
+      player.generation++;
       player.current = current;
     });
     const ticket = await request();
     expect(ticket.token).toBe(offer.token);
     message({ ...ticket, type: 'waiting', delay: 20 });
     await vi.advanceTimersByTimeAsync(20000);
+    nearby.close();
+    expect(nearby.panel).toBe('receive');
     expect(nearby.busy).toBe(true);
     expect(store.tune).not.toHaveBeenCalled();
     message({ ...ticket, type: 'stopped', position: 0 });
@@ -139,6 +141,7 @@ describe('Nearby playback', () => {
       offer = (await offerFor(media))!;
       const play = media.kind === 'movie' ? store.playMovie : media.kind === 'episode' ? store.playEpisode : store.playReplay;
       vi.mocked(play).mockImplementationOnce(async () => {
+        player.generation++;
         player.current = current;
       });
       const ticket = await request();
@@ -146,18 +149,42 @@ describe('Nearby playback', () => {
       message({ ...ticket, type: 'stopped', position: 153 });
       await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1));
       expect(vi.mocked(play).mock.calls[0].at(-1)).toBe(153);
+      expect(player.restoreMove).toHaveBeenLastCalledWith(undefined, 153);
       player.current = null;
     }
   });
 
-  it('provides a manual retry if the provider refuses to open a stream', async () => {
+  it('consumes the permission even if the provider refuses the stream', async () => {
     const ticket = await request();
     message({ ...ticket, type: 'stopped', position: 0 });
-    await vi.waitFor(() => expect(nearby.retry).toBeTruthy());
+    await vi.waitFor(() => expect(nearby.panel).toBeNull());
     await vi.advanceTimersByTimeAsync(30000);
     expect(store.tune).toHaveBeenCalledTimes(1);
-    await nearby.retry?.();
-    expect(store.tune).toHaveBeenCalledTimes(2);
+    message({ ...ticket, type: 'stopped', position: 0 });
+    expect(store.tune).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not request a stop when the receiver goes into the background', async () => {
+    const pending = request();
+    vi.stubGlobal('document', { hidden: true, querySelector: () => null });
+    expect(await pending).toBeUndefined();
+    expect(nearby.busy).toBe(false);
+  });
+
+  it('does not claim to release a stream with an independent decoder', () => {
+    player.current = { ...current, url: 'nightglass-cdm://example' };
+    expect(nearby.transferable).toBeUndefined();
+  });
+
+  it('does not restore tracks or timing to a superseding selection', async () => {
+    vi.mocked(store.tune).mockImplementationOnce(async () => {
+      player.generation += 2;
+      player.current = current;
+    });
+    const ticket = await request();
+    message({ ...ticket, type: 'stopped', position: 15 });
+    await vi.waitFor(() => expect(nearby.panel).toBeNull());
+    expect(player.restoreMove).not.toHaveBeenCalled();
   });
 
   it('ignores a late confirmation after timeout', async () => {

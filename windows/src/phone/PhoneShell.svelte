@@ -22,7 +22,7 @@
   import PhoneSheet from './PhoneSheet.svelte';
   import PhoneSources from './PhoneSources.svelte';
   import PhoneWatch from './PhoneWatch.svelte';
-  import { phone, type Tab } from './state.svelte';
+  import { phone, same, type Tab } from './state.svelte';
 
   /** The interface of a phone: one hand, one thumb. */
   let { ready }: { ready: boolean } = $props();
@@ -117,7 +117,12 @@
   });
   // Nothing on screen says so: a stream that failed while another screen was shown.
   $effect(() => {
-    if (player.error && !player.expanded && !phone.watching) player.notify(friendly(player.error), 5000);
+    if (player.error && !player.expanded && !phone.watching) {
+      player.notify(friendly(player.error), 5000);
+      // A failed tune can leave the previous channel playing normally.
+      const current = player.current?.item;
+      if (current && phone.item && !same(phone.item, current)) player.error = null;
+    }
   });
 </script>
 
@@ -158,7 +163,7 @@
       {/each}
       {#if phone.watching}<PhoneWatch />{/if}
     </div>
-    {#if mini}<PhoneMini item={player.current?.item} />{/if}
+    {#if mini && !phone.page}<PhoneMini item={player.current?.item} />{/if}
     <nav aria-label={t('Screens')}>
       {#each TABS as s (s.id)}
         {@const on = s.id === tab && !phone.watching}
@@ -171,6 +176,8 @@
   {/if}
 
   </div>
+  {#if phone.page}
+  <div class="pages" class:withMini={mini}>
   {#each phone.pages as page, i (page)}
     <div class="layer" inert={i < phone.pages.length - 1}>
       {#if page.kind === 'movie'}
@@ -190,6 +197,9 @@
       {/if}
     </div>
   {/each}
+  </div>
+  {#if mini}<div class="pageMini"><PhoneMini item={player.current?.item} /></div>{/if}
+  {/if}
 </div>
 
 {#if player.expanded}<PhoneFullscreen />{/if}
@@ -286,6 +296,14 @@
   nav button.on .icon {
     color: var(--accent);
   }
+  .pages, .pageMini {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    background: var(--bg);
+  }
+  .pages.withMini { bottom: calc(66px + var(--inset-bottom)); }
+  .pageMini { top: auto; padding-bottom: var(--inset-bottom); }
   .layer {
     display: contents;
   }

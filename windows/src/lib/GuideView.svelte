@@ -29,7 +29,14 @@
   const start = $derived((Math.floor((store.now - HALF) / HALF) + shift) * HALF);
   const end = $derived(start + WINDOW);
   const perSecond = $derived(Math.max(0, width - LABEL) / WINDOW);
-  const rows = $derived(store.lineup.filter((c) => store.programmes(c.channel).length && (!favoritesOnly || library.isFavorite(c.id))));
+  let extra = $state<string | null>(null);
+  const lineup = $derived.by(() => {
+    const id = extra;
+    if (!id || store.lineup.some(c => c.id === id || c.variants?.some(v => v.id === id))) return store.lineup;
+    const channel = store.channelsFrom(store.sources).find(c => c.id === id);
+    return channel ? [channel, ...store.lineup] : store.lineup;
+  });
+  const rows = $derived(lineup.filter((c) => store.programmes(c.channel).length && (!favoritesOnly || library.isFavorite(c.id))));
   const day = $derived(new Date(start * 1000).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' }));
 
   let listView: { reveal: (index: number) => void } | undefined = $state();
@@ -40,15 +47,23 @@
 
   $effect(() => {
     const id = nav.guideChannel;
-    if (!id || !listView) return;
-    nav.guideChannel = null;
+    if (!id) return;
     favoritesOnly = false;
+    extra = id;
+    if (rows.length && !listView) return;
+    const time = nav.guideStart;
+    nav.guideStart = null;
+    nav.guideChannel = null;
     const i = rows.findIndex((c) => c.id === id || c.variants?.some((v) => v.id === id));
     if (i < 0) return player.notify(t('No programme guide for this channel'));
-    shift = 0;
-    listView.reveal(i);
-    marked = id;
-    setTimeout(() => marked === id && (marked = null), 2500);
+    const item = rows[i];
+    const p = store.programmes(item.channel).find(p => p.start === time);
+    shift = time === null ? 0 : Math.floor(time / HALF) - Math.floor(store.now / HALF);
+    chosen = p ? { item, p } : null;
+    keyboard = false;
+    listView?.reveal(i);
+    marked = item.id;
+    setTimeout(() => marked === item.id && (marked = null), 2500);
   });
 
   function open(item: LiveItem) {

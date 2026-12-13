@@ -36,6 +36,8 @@ export async function describe(media: Media): Promise<Offer | null> {
   const source = media.item.source;
   const entry = media.kind === 'movie' ? media.item.movie : media.kind === 'episode' ? media.item.series : media.item.channel;
   if (!safeLabel(entry.name) || !safeLabel(source.provider)) return null;
+  // Untitled M3U entries fall back to a possibly secret URL path component.
+  if (source.provider === 'm3u' && entry.id.split(/[?#]/, 1)[0].split('/').at(-1) === entry.name) return null;
   const digest = await fingerprint(source, entry.id);
   const base = { token: crypto.randomUUID(), kind: media.kind, provider: source.provider, name: entry.name, digest, position: 0, requested: false };
   if (media.kind === 'episode') return { ...base, episode: await fingerprint(source, entry.id, media.episode.id) };

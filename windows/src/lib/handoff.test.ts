@@ -8,6 +8,10 @@ const row = {
 } as unknown as LiveItem;
 
 suite('Handoff', () => {
+  it('does not advertise a name taken from the playlist URL', async () => {
+    const channel = { ...row.channel, id: 'https://test/private?key=x#2', name: 'private' };
+    expect(await describe({ kind: 'live', item: { ...row, channel } })).toBeNull();
+  });
   it('only matches an unambiguous local channel and never exchanges raw IDs or settings', async () => {
     const offer = (await describe({ kind: 'live', item: row }))!;
     expect(validOffer(offer)).toBe(true);

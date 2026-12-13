@@ -21,7 +21,7 @@
   const last = $derived(feed.last);
   const lastNow = $derived(last ? store.nowNext(last.channel).now : undefined);
   const favorites = $derived(feed.favorites.slice(0, 16));
-  const recent = $derived(feed.recent.slice(1, 15));
+  const recent = $derived(feed.recent.slice(libraryOnly ? 0 : 1, 15));
   const continuing = $derived(feed.continuing);
   const saved = $derived(feed.saved.slice(0, 20));
   const films = $derived(store.movies.slice(0, 12));

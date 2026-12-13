@@ -39,7 +39,7 @@
   const feeds = $derived(item ? (item.variants ?? store.lineup.find(isRow)?.variants ?? []) : []);
   const firstList = $derived(library.favoriteLists[0]);
   const favorite = $derived(!!item && !!firstList?.items.includes(item.id));
-  const zapList = $derived(live.filtered.some(isRow) ? live.filtered : store.lineup);
+  const zapList = $derived(drawer || live.filtered.some(isRow) ? live.filtered : store.lineup);
 
   function poke() {
     idle = false;
@@ -55,7 +55,9 @@
 
   function zap(delta: number) {
     const i = zapList.findIndex(isRow);
-    if (i >= 0) void store.tune(zapList[(i + delta + zapList.length) % zapList.length]);
+    if (!zapList.length) return;
+    const index = i < 0 ? (delta < 0 ? zapList.length - 1 : 0) : (i + delta + zapList.length) % zapList.length;
+    void store.tune(zapList[index]);
   }
 
   /** Back to the window: live TV comes back in the Live preview, whichever screen started it. */

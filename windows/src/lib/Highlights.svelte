@@ -2,7 +2,8 @@
   import { invoke } from '@tauri-apps/api/core';
   import ChannelLogo from './ChannelLogo.svelte';
   import { device } from './device.svelte';
-  import { actOnProgramme } from './guideActions';
+  import { playPrompt } from './playPrompt.svelte';
+  import { toggleReminder } from './guideActions';
   import type { HomeFeed } from './homeFeed.svelte';
   import { ANDROID, t } from './i18n.svelte';
   import { library } from './library.svelte';
@@ -35,7 +36,7 @@
             class:tv-row={device.form === 'tv'}
             onfocus={() => onfocus?.(item, p)}
             oncontextmenu={(e) => device.form === 'desktop' && programmeMenu(e, item, p, (row) => void store.tune(row, { fullscreen: true }))}
-            onclick={() => actOnProgramme(item, p, (row) => void store.tune(row, { fullscreen: true }))}
+            onclick={() => i ? store.playReplay(item, p) : toggleReminder(item, p)}
           >
             <span class="station">
               <ChannelLogo channel={item.channel} size={27} /><span>{displayName(item.channel.name)}</span><time>{hm(p.start)}</time>
@@ -56,6 +57,7 @@
           class:tv-row={device.form === 'tv'}
           disabled={url === player.recording}
           onclick={() => {
+            playPrompt.cancel();
             player.play({ url, id: url, title: title(url), live: false, subtitle: t('Recordings') });
             void player.expand();
           }}

@@ -50,11 +50,11 @@
   // A snapshot of the order at selection prevents Recently watched from moving under the remote.
   const origin = $derived.by(() => {
     if (!tv.origin) return [];
-    const rows = new Map(store.lineup.map(c=>[c.id,c]));
-    return tv.origin.ids.flatMap(id=>rows.get(id)??[]);
+    const rows = new Map(store.lineup.flatMap(row => [row, ...(row.variants ?? [])].map(c => [c.id, row] as const)));
+    return [...new Set(tv.origin.ids.flatMap(id => rows.get(id) ?? []))];
   });
   const zapList = $derived.by(() => {
-    if (origin.some(isRow)) return origin;
+    if (origin.length > 1 && origin.some(isRow)) return origin;
     const key = item?.channel.group ? categoryKey(item.channel.group) : null;
     const same = key ? store.lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
     return same.length > 1 ? same : store.lineup;
@@ -92,7 +92,7 @@
     const pending = playPrompt.key;
     const target = pending ? zapList.findIndex((row) => row.id === pending || row.variants?.some((v) => v.id === pending)) : -1;
     const i = target >= 0 ? target : zapList.findIndex(isRow);
-    if (i >= 0) void store.tune(zapList[(i + delta + zapList.length) % zapList.length]);
+    if (i >= 0 && zapList.length > 1) void store.tune(zapList[(i + delta + zapList.length) % zapList.length]);
     show('banner');
   }
 
@@ -124,7 +124,7 @@
     act();
     const from = panel;
     panel = null;
-    void controls(from);
+    void controls(from === 'feeds' ? 'more' : from);
   }
 
   /** Back: live TV goes on in the Live screen's preview; anywhere else, and for a film, it stops. */
@@ -133,6 +133,7 @@
       const from = panel;
       panel = null;
       if (from === 'channels') hud = 'hidden';
+      else if (from === 'feeds') void open('more').then(() => focusOn(root.querySelector<HTMLElement>('[data-opens=feeds]')));
       else void controls(from);
     } else if (hud === 'controls' && !player.error) hud = 'hidden';
     else if (live && nav.section === 'live') void player.collapse();

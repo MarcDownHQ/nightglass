@@ -18,7 +18,7 @@
     /** Scrolls with the rows, above them. */
     header?: Snippet;
     headerHeight?: number;
-    remember?: { offsets: Map<string,number>; key:string };
+    remember?: { offsets: Map<string,{top:number; selected?:string}>; key:string; selected?:string };
   } = $props();
 
   let viewport: HTMLElement;
@@ -39,9 +39,9 @@
   // The key changes by remounting the list. Keep the last few browsing positions.
   export function restore() {
     if (!remember) return false;
-    const top = remember.offsets.get(remember.key);
-    if (top === undefined) return false;
-    viewport.scrollTop = top;
+    const saved = remember.offsets.get(remember.key);
+    if (!saved || saved.selected !== remember.selected) return false;
+    viewport.scrollTop = saved.top;
     scrollTop = viewport.scrollTop;
     return true;
   }
@@ -52,7 +52,7 @@
     const {offsets,key}=remember;
     offsets.delete(key);
     if (offsets.size>=40) offsets.delete(offsets.keys().next().value!);
-    offsets.set(key,scrollTop);
+    offsets.set(key, {top:scrollTop, selected:remember.selected});
   }
 
   /** Scrolls just enough to show the row. */

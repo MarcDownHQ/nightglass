@@ -9,5 +9,7 @@ it('removing a title from Continue watching preserves its progress until it is p
   expect(library.continuing).toEqual([]);
   expect(library.startAt('m')).toBe(180);
   library.record('m', film, 210, 600, true);
+  expect(library.continuing).toEqual([]);
+  library.resumed('m');
   expect(library.continuing).toHaveLength(1);
 });

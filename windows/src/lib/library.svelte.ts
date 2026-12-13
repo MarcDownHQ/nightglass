@@ -220,7 +220,7 @@ class Library {
     // State and storage change every few seconds, not on every frame: the screens under the player derive from it.
     if (!force && !(watched && !previous?.watched) && Math.abs(position - this.lastSaved) < 5) return;
     this.lastSaved = position;
-    this.progress[id] = { position: watched ? 0 : position, duration, updated: Date.now(), watched: watched || (previous?.watched ?? false), resume };
+    this.progress[id] = { position: watched ? 0 : position, duration, updated: Date.now(), watched: watched || (previous?.watched ?? false), dismissed: previous?.dismissed, resume };
     this.save();
   }
 
@@ -243,6 +243,13 @@ class Library {
   startAt(id: string): number {
     const p = this.progress[id];
     return p && !p.watched && p.position > 30 ? p.position : 0;
+  }
+
+  resumed(id: string) {
+    if (this.progress[id]?.dismissed) {
+      delete this.progress[id].dismissed;
+      this.save();
+    }
   }
 
   dismiss(id: string) {

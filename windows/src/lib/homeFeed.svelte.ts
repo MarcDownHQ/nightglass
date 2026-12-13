@@ -81,8 +81,15 @@ export class HomeFeed {
     [...new Set([...this.favorites, ...this.recent])]
       .slice(0, 100)
       .flatMap((item) => {
-        const p = [...store.programmes(item.channel)].reverse().find((p) => p.end <= store.now && store.canReplay(item, p));
-        return p ? [{ item, p }] : [];
+        const window = item.channel.catchupWindow;
+        if (!window) return [];
+        const programmes = store.programmes(item.channel);
+        for (let i = programmes.length - 1; i >= 0; i--) {
+          const p = programmes[i];
+          if (p.start <= store.now - window) break;
+          if (p.end <= store.now && store.canReplay(item, p)) return [{ item, p }];
+        }
+        return [];
       })
       .sort((a, b) => b.p.end - a.p.end)
       .slice(0, 12),
@@ -107,7 +114,7 @@ export class HomeFeed {
     return out;
   });
 
-  upcoming = $derived(library.reminders.filter((r) => r.end > store.now).slice(0, 6));
+  upcoming = $derived(library.reminders.filter((r) => r.end > store.now && this.byId.has(r.channel)).slice(0, 6));
 
   greeting = $derived.by(() => {
     const h = new Date(store.now * 1000).getHours();

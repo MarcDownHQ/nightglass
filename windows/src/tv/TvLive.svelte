@@ -105,7 +105,7 @@
       aria-current={live.isPlaying(item) ? 'true' : undefined}
       onfocus={() => (focused = item)}
       onclick={() => tv.watch(item,{title:live.caption,list:live.filtered})}
-      oncontextmenu={(e) => tv.channelMenu(e, item)}
+      oncontextmenu={(e) => tv.channelMenu(e, item, {title:live.caption,list:live.filtered})}
     >
       <span class="mono number">{item.channel.number ?? ''}</span>
       <ChannelLogo channel={item.channel} size={38} />
@@ -118,16 +118,16 @@
   {/snippet}
 
   <aside class="details">
-    {#if shown}
-      {#if preview}
+    {#if preview}
         <div class="picture" use:videoHole={12}>
           <span class="watching">{t('Playing')} · {displayName(player.current?.title??'')}</span>
         </div>
-      {:else}
+    {:else if shown}
         <div class="picture still">
           <ChannelLogo channel={shown.channel} size={72} />
         </div>
-      {/if}
+    {/if}
+    {#if shown}
       <p class="line">
         <span>{displayName(shown.channel.name)}</span>
         {#if qualityTag(shown.channel.name)}<span class="mono tag">{qualityTag(shown.channel.name)}</span>{/if}

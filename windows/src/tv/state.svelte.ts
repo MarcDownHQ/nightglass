@@ -37,11 +37,11 @@ class Tv {
   }
 
   /** OK held on a channel. */
-  channelMenu(e: MouseEvent, item: LiveItem) {
+  channelMenu(e: MouseEvent, item: LiveItem, from?: {title:string; list:LiveItem[]}) {
     const variants = item.variants ?? [];
     const playing = player.current?.item?.id;
     const entries: MenuEntry[] = [
-      { label: t('Play'), icon: '', action: () => this.watch(item) },
+      { label: t('Play'), icon: '', action: () => this.watch(item, from) },
       {
         label: t('Show in the guide'),
         icon: '',
@@ -70,7 +70,7 @@ class Tv {
           label: `${v.channel.name} · ${v.source.name}`,
           checked: v.id === (playing && variants.some((x) => x.id === playing) ? playing : item.id),
           action: () => {
-            this.watch(store.preferFeed(v, variants));
+            this.watch(store.preferFeed(v, variants), from);
           },
         })),
       );
