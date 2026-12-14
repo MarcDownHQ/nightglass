@@ -203,6 +203,32 @@ mod keychain {
         }
     }
 
+    #[cfg(all(target_os = "linux", test))]
+    #[test]
+    #[ignore = "run with scripts/test-keyring.sh"]
+    fn isolated_secret_service() {
+        for (name, value) in [
+            ("HOME", "/tmp/nightglass/home"),
+            ("XDG_DATA_HOME", "/tmp/nightglass/data"),
+            ("XDG_CONFIG_HOME", "/tmp/nightglass/config"),
+            ("XDG_CACHE_HOME", "/tmp/nightglass/cache"),
+            ("XDG_STATE_HOME", "/tmp/nightglass/state"),
+            ("XDG_RUNTIME_DIR", "/tmp/nightglass/run"),
+            ("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/tmp/nightglass/run/no-system"),
+            ("GNOME_KEYRING_CONTROL", "/tmp/nightglass/run/keyring"),
+        ] {
+            assert!(std::env::var(name).as_deref() == Ok(value), "Expected sandbox {name}");
+        }
+        let address = std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap();
+        assert!(address.split(',').next() == Some("unix:path=/tmp/nightglass/run/bus") && !address.contains(';'));
+        assert!(!std::path::Path::new("/home").exists());
+        assert!(!std::path::Path::new("/run/user").exists());
+        assert!(std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none());
+        let first = secret_service_key().unwrap();
+        assert_eq!(first.len(), 32);
+        assert!(first == secret_service_key().unwrap());
+    }
+
     /// Android: the key in a file of the app's private storage, made on first use.
     #[cfg(target_os = "android")]
     fn stored_key() -> Result<Vec<u8>, String> {
