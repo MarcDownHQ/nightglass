@@ -34,3 +34,9 @@ La vidéo que le module Widevine ne rend que décodée passe par `windows/core/s
       autour d'un appel) laisserait une trame tronquée dans le tube et perdrait l'assistant. Aucun appelant ne le fait
       aujourd'hui. Confier les trames entières à une tâche d'écriture par un canal, et retirer l'attente de `pending`
       quand l'appelant s'en va. Quelques heures.
+
+## Tests
+
+- [ ] Mesurer la couverture des lignes sur l’ensemble du projet, en excluant uniquement l’infrastructure de test.
+      Compléter les tests pour atteindre 98 % et faire respecter ce seuil en CI. Les [vérifications actuelles](brain/architecture/testing.md)
+      ne mesurent pas encore cette couverture.

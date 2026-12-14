@@ -98,7 +98,7 @@ cdm-helper/      # binaire nightglass-cdm : héberge le module Widevine de Googl
 plugin-host/     # crate nightglass-plugin-host : fournisseurs en plugins WebAssembly (wasmtime)
 sync/            # crate nightglass-sync : regarder ensemble, messages, suivi de la position de l'hôte, sessions sur wyrmyon-link
 plugin-example/  # un plugin d'exemple, compilé à part pour wasm32-wasip2
-wit/             # provider.wit : le contrat d'un plugin
+../contract/wit/ # provider.wit : le contrat d'un plugin
 src-tauri/       # app Tauri : lecteur mpv, sources chiffrées (DPAPI), commandes appelées par l'interface
 src/             # interface Svelte
 ```

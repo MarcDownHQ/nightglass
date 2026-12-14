@@ -1,0 +1,64 @@
+# Testing
+
+Run `python3 scripts/check-docs.py` from the repository root for documentation and skills.
+Docs CI runs on every PR, including code-only moves that could break source links.
+It checks file destinations of local Markdown links and the final Sources section of each brain
+article. Verify heading fragments and claims against the implementation during review.
+
+## App
+
+Use Node 24 and stable Rust with Clippy. See the [app guide](../../windows/README.md) for native
+prerequisites. On Linux, check WebKitGTK 4.1, libmpv, CMake, libclang and an unlocked Secret Service.
+Use rustup's Cargo and Rust compiler together. The plugin-host tests invoke Cargo again to compile
+the example for Wasm, so a distribution Cargo earlier on PATH can break an otherwise native test run.
+
+From `windows/`, run the checks for the area being changed. Start with `npm ci` in a clean checkout
+or after a lockfile change. With Worktrunk, the [post-start hook](../../.config/wt.toml) can reuse
+the main checkout's [npm directories](../../.worktreeinclude) once that checkout has the allowlist.
+
+```sh
+npm run check
+npm test
+rustup target add wasm32-wasip2
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 -- -D warnings
+cargo clippy --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 --no-default-features -- -D warnings
+cargo test --workspace
+```
+
+For a faster loop use `npm test -- src/tv/focus.test.ts`, `cargo test -p nightglass-core` or
+`cargo test -p nightglass-sync`. The [Linux job](../../.github/workflows/linux.yml) shows how
+to start a disposable keyring under D-Bus for the full suite. On Android,
+`sh scripts/android.sh check` checks prerequisites. CI builds both ARM variants.
+
+Use synthetic data for routine tests. The [integration test](../../windows/core/tests/integration.rs)
+takes optional provider settings from the environment. The [mock Xtream service](../../windows/scripts/mock-xtream.py)
+covers movies and episodes. For a debug smoke test, use a separate `NG_KEYCHAIN_ACCOUNT` for the source file
+and the [automation hooks](../../windows/src/lib/automation.ts) to seed and tune a channel.
+This account alone does not isolate the WebView, plugins or caches.
+
+## Contract and site
+
+From `contract/`, check the feature sets used by Contract CI. CI also builds the WIT package with `wkg`.
+
+```sh
+for features in "" filter license sharing filter,license,sharing; do
+  cargo clippy --target wasm32-wasip2 --features "$features" -- -D warnings || exit 1
+done
+```
+
+From `site/`, run `npm ci && npm run build`. Astro checks the types and builds both languages.
+
+## Coverage
+
+The project target is 98% line coverage, excluding only test infrastructure. The existing jobs run
+tests without collecting project-wide line coverage. [TODO](../../TODO.md) tracks measurement and
+enforcement. Include regression tests and report the checks actually run.
+
+## Sources
+
+- [Docs check](../../scripts/check-docs.py), [Docs CI](../../.github/workflows/docs.yml)
+- [App scripts](../../windows/package.json), [plugin integration test](../../windows/plugin-host/tests/example.rs),
+  [Android build](../../windows/scripts/android.sh)
+- [Linux](../../.github/workflows/linux.yml), [Android](../../.github/workflows/android.yml),
+  [Contract](../../.github/workflows/contract.yml), [Site](../../.github/workflows/site.yml)

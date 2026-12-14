@@ -1,0 +1,39 @@
+# Distribution
+
+| Change | Trigger | Result |
+| --- | --- | --- |
+| App | `vX.Y.Z` | One GitHub draft for all platforms. Publishing makes the update and downloads visible. |
+| Plugin contract | `contract-vX.Y.Z` | WIT package on GHCR. Rust plugins depend on the git tag. |
+| Website | Changes under `site/` or to its workflow on `master` | Static site deployed with Wrangler. |
+
+## App
+
+`scripts/release.sh bump` dates the English Unreleased section and updates the Tauri, Cargo and
+npm versions and lockfiles. Review the diff on a release branch. The Release workflow also runs
+on PRs touching packaging or workflows. It can assemble a preview when signing keys are available.
+Only a tag creates the draft. After merge, `scripts/release.sh tag` requires a clean `master` level
+with `origin/master` and checks the version and notes before pushing the tag.
+
+The four platform jobs feed one assembly step. One `latest.json` contains the Windows installer,
+both Mac architectures pointing to the universal archive, and the Linux deb, rpm and AppImage
+update entries. The Mac disk image, Arch package and Android APKs are separate downloads.
+The updater uses Tauri signatures. The release key signs the checksum list and the Arch package.
+
+The [release skill](../../.claude/skills/release/SKILL.md) covers verification and publication.
+The [site](../../site/README.md) reads the latest published release from GitHub at page load.
+A normal app release needs no site deployment.
+
+## Contract
+
+The contract workflow checks that the tag, crate and WIT package versions agree. Review
+[compatibility](plugins.md) before publishing. The registry configuration lives in
+`contract/registries.toml`, and the crate comes from this repository at the contract tag.
+
+## Sources
+
+- [Version script](../../scripts/release.sh), [assembly](../../.github/workflows/release.yml),
+  [updater](../../windows/src/lib/updater.svelte.ts), [public key](../../nightglass-release-key.asc)
+- [Windows](../../.github/workflows/windows.yml), [macOS](../../.github/workflows/macos.yml),
+  [Linux](../../.github/workflows/linux.yml), [Android](../../.github/workflows/android.yml)
+- [Contract](../../.github/workflows/contract.yml), [registry](../../contract/registries.toml),
+  [site](../../.github/workflows/site.yml), [download table](../../site/src/scripts/downloads.ts)

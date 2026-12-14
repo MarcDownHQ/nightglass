@@ -1,0 +1,38 @@
+# Sources and guide
+
+The provider describes the form and implements the requests. A source saves one configuration for
+that provider. Built-in M3U, Xtream and Stalker clients and [plugins](../architecture/plugins.md) all
+return the same models. If an account needs sign-in, the store can keep the source with a pending prompt
+until the viewer completes it. A refresh first replaces the catalogue, then fetches any external guide.
+
+## Why a channel appears or disappears
+
+- The active source limits which catalogues contribute channels. On Android the reduced Xtream catalogue
+  is on by default to limit memory use on small devices. Check that setting before looking for a UI filter.
+- A live item combines the source and channel IDs. A channel with no assigned number gets its one-based
+  position within its own source. A favourites list supplies its own order and numbers.
+- The store removes hidden channels and hidden or locked groups from normal browsing. `lineup.ts` handles
+  country prefixes and groups variants by a normalized name. A display group can contain several actual
+  streams. A viewer can choose one, or the player can fall back to another when a feed fails.
+
+## Why a programme is missing
+
+The catalogue can include programmes directly. For XMLTV the store asks for the channels' EPG IDs,
+substituting any manual matches. Both sides lowercase the ID before the first `@`. Rust downloads the
+file to disk and parses it off the async runtime, including gzip input. The guide command keeps three
+days of history and 24 hours ahead. It also caches the channel list used for manual matching.
+
+The store merges incoming programmes into the existing guide by normalized ID. Earlier starts win
+when entries overlap by more than a minute. Check the ID, time window and overlap rule before changing
+the grid. Choosing a future programme toggles a reminder. A past programme also needs to fall within
+the channel's catch-up window for replay. The app asks the provider for a fresh link with start and end times.
+
+## Sources
+
+- [Provider](../../windows/core/src/provider.rs), [built-ins](../../windows/core/src/builtin.rs),
+  [Xtream filters](../../windows/core/src/xtream.rs)
+- [Store](../../windows/src/lib/store.svelte.ts), [lineup](../../windows/src/lib/lineup.ts),
+  [library](../../windows/src/lib/library.svelte.ts)
+- [Guide command](../../windows/src-tauri/src/lib.rs), [XMLTV](../../windows/core/src/xmltv.rs),
+  [UI models](../../windows/src/lib/models.ts), [overlaps](../../windows/src/lib/epg.ts),
+  [programme actions](../../windows/src/lib/guideActions.ts)

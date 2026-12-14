@@ -1,0 +1,32 @@
+# Desktop, phone and TV
+
+The selected interface and the native platform are separate choices. A computer in TV mode still
+plays with libmpv. A phone in TV mode still uses Media3. `device.init` asks Android about the device
+and screen insets before first paint, then validates the saved preference. `App.svelte` imports only
+the selected shell. The store, player, language and common dialogs survive a shell switch.
+
+| Device | Available interfaces | Input to check |
+| --- | --- | --- |
+| Computer | Desktop, TV | Mouse, keyboard and gamepad |
+| Android phone | Phone, TV | Touch, long press, rotation, system Back |
+| Android TV | TV | Direction pad, OK, held OK, Back and number keys |
+
+The phone shell keeps tabs underneath detail pages. Check returning from a movie or episode page,
+the mini player and landscape full screen. On TV, use focusable controls. The top visible layer owns
+focus, and `data-focus-group` remembers the last control inside a row or column. Set a sensible
+`data-focus-default` for a new panel. Check that arrows can also leave it. Held OK opens a menu.
+The TV Back stack tries the last registered closer first. Shared dialogs handle Escape, and the on-screen
+keyboard takes precedence over the underlying dialog.
+
+Use `t` with the English string as the key. Keep named placeholders in the French translation.
+Check translated text at TV size and in phone portrait. The [design guide](../../DESIGN.md) covers
+the shared style and how each interface uses it.
+
+## Sources
+
+- [Device selection](../../windows/src/lib/device.svelte.ts), [shell loader](../../windows/src/App.svelte),
+  [desktop](../../windows/src/lib/DesktopShell.svelte), [gamepad](../../windows/src/lib/gamepad.ts)
+- [Phone shell](../../windows/src/phone/PhoneShell.svelte), [phone state](../../windows/src/phone/state.svelte.ts)
+- [TV shell](../../windows/src/tv/TvShell.svelte), [focus](../../windows/src/tv/focus.ts), [Back](../../windows/src/tv/back.ts)
+- [Translation](../../windows/src/lib/i18n.svelte.ts), [French](../../windows/src/lib/fr.ts),
+  [translation tests](../../windows/src/lib/i18n.test.ts)

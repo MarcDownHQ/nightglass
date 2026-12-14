@@ -22,6 +22,12 @@ Voir [DESIGN.md](DESIGN.md) : le style « nuit ».
 
 La page produit, [nightglass.marcdown.dev](https://nightglass.marcdown.dev), est dans [site/](site/README.md).
 
+## Développement
+
+Le [guide du code](brain/BRAIN.md) permet de retrouver une fonctionnalité, les décisions techniques et les fichiers qui les implémentent.
+Les [vérifications locales](brain/architecture/testing.md) couvrent l’application, le [contrat des plugins](contract/README.md) et le site.
+Consultez la [feuille de route](ROADMAP.md) pour les travaux prévus, les [tâches en attente](TODO.md) pour les points précis et le [journal des versions](CHANGELOG.md) pour les nouveautés.
+
 ## Sources de test
 
 - M3U : playlists publiques de [iptv-org/iptv](https://github.com/iptv-org/iptv), par exemple `https://iptv-org.github.io/iptv/countries/fr.m3u` (France).
