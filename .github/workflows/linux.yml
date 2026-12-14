@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libdbus-1-dev pkg-config gnome-keyring dbus libglib2.0-bin bubblewrap cmake libclang-dev libmpv2
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libdbus-1-dev pkg-config gnome-keyring dbus libglib2.0-bin bubblewrap apparmor cmake libclang-dev libmpv2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -47,7 +47,22 @@ jobs:
       - run: cargo clippy --locked --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 -- -D warnings
       - run: cargo clippy --locked --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 --no-default-features -- -D warnings
       - run: cargo test --locked --workspace
-      - run: bash scripts/test-keyring.sh
+      - name: Test Secret Service in private namespaces
+        run: |
+          # Ubuntu 24.04 restricts capabilities inside user namespaces. Allow only this copy of bwrap.
+          sandbox=$(sudo mktemp -d /usr/local/nightglass-ci.XXXXXXXX)
+          profile="$RUNNER_TEMP/nightglass-bwrap"
+          sudo install -m 0755 /usr/bin/bwrap "$sandbox/bwrap"
+          sudo chmod 0755 "$sandbox"
+          cat > "$profile" <<EOF
+          abi <abi/4.0>,
+          $sandbox/bwrap flags=(unconfined) {
+            userns,
+          }
+          EOF
+          sudo apparmor_parser -a "$profile"
+          trap 'sudo apparmor_parser -R "$profile"; sudo rm "$sandbox/bwrap"; sudo rmdir "$sandbox"' EXIT
+          PATH="$sandbox:$PATH" bash scripts/test-keyring.sh
       # With the update key (not on forks), the packages are also signed for the in-app updater (.sig).
       - name: Build
         env:
