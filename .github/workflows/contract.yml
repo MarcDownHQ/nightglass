@@ -4,12 +4,16 @@ name: Contract
 
 on:
   pull_request:
-    paths: ['contract/**', '.github/workflows/contract.yml']
+    paths: ['contract/**', '!contract/**/*.md', '.github/workflows/contract.yml']
   push:
     branches: [master]
-    paths: ['contract/**', '.github/workflows/contract.yml']
+    paths: ['contract/**', '!contract/**/*.md', '.github/workflows/contract.yml']
     tags: ['contract-v*']
   workflow_dispatch:
+
+concurrency:
+  group: contract-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

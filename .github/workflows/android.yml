@@ -4,12 +4,8 @@
 # request, with a throwaway debug key, which a tag refuses.
 name: Android
 
+# Release calls all platforms together for app PRs, master pushes and tags.
 on:
-  pull_request:
-    paths: ['windows/**', 'contract/**', '.github/workflows/android.yml']
-  push:
-    branches: [master]
-    paths: ['windows/**', 'contract/**', '.github/workflows/android.yml']
   workflow_dispatch:
   workflow_call:
 
@@ -51,8 +47,9 @@ jobs:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
           key: android-${{ matrix.abi }}
       - run: npm ci
-      - run: npm run check
-      - run: npm test
+      - name: Check the UI on standalone builds
+        if: github.event_name == 'workflow_dispatch' && github.workflow != 'Release'
+        run: npm run check && npm test
       - name: Release key
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}

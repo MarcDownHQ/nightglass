@@ -2,12 +2,8 @@
 # Releases (a `v*` tag) run it from release.yml.
 name: macOS
 
+# Release calls all platforms together for app PRs, master pushes and tags.
 on:
-  pull_request:
-    paths: ['windows/**', 'contract/**', '.github/workflows/macos.yml']
-  push:
-    branches: [master]
-    paths: ['windows/**', 'contract/**', '.github/workflows/macos.yml']
   workflow_dispatch:
   workflow_call:
 
@@ -43,8 +39,9 @@ jobs:
       - run: npm ci
       # libmpv and its libraries: dev builds and the bundle both load them (see src-tauri/build.rs).
       - run: npm run fetch-libmpv:mac
-      - run: npm run check
-      - run: npm test
+      - name: Check the UI on standalone builds
+        if: github.event_name == 'workflow_dispatch' && github.workflow != 'Release'
+        run: npm run check && npm test
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
       # With the update key (not on forks), the app is also packed and signed for the in-app updater (.app.tar.gz and .sig).

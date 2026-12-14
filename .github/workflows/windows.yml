@@ -1,12 +1,8 @@
 # Checks and builds the Windows app. Releases (a `v*` tag) run it from release.yml.
 name: Windows
 
+# Release calls all platforms together for app PRs, master pushes and tags.
 on:
-  pull_request:
-    paths: ['windows/**', 'contract/**', '.github/workflows/windows.yml']
-  push:
-    branches: [master]
-    paths: ['windows/**', 'contract/**', '.github/workflows/windows.yml']
   workflow_dispatch:
   workflow_call:
 
@@ -44,8 +40,9 @@ jobs:
       - run: npm run fetch-libmpv
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: npm run check
-      - run: npm test
+      - name: Check the UI on standalone builds
+        if: github.event_name == 'workflow_dispatch' && github.workflow != 'Release'
+        run: npm run check && npm test
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo clippy --locked --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 -- -D warnings
       - run: cargo clippy --locked --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 --no-default-features -- -D warnings
