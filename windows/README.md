@@ -394,8 +394,8 @@ server. Tests cover via-host playback and peers repairing different losses for o
 A plugin adds a source type through a WebAssembly component implementing the `provider` world in
 [provider.wit](../contract/wit/provider.wit). Its `describe` function returns an ID, name, form fields
 and presets. It implements the same operations as built-in providers (`load-catalog`, `stream-url`,
-`catchup-url`, `episodes`, `movie-url` and `episode-url`). Contract 0.6.1 has three optional interfaces,
-`filter`, `license` and `sharing`. The host checks exports at load time. Plugins built for 0.5.0 with
+`catchup-url`, `episodes`, `movie-url` and `episode-url`). Contract 0.6.2 supports the optional
+`filter`, `license`, `sharing` and `progressive` interfaces. The host checks exports at load time. Plugins built for 0.5.0 with
 `filter` and `license` in their world still load. Older plugins are unsupported.
 See [contract compatibility](../contract/README.md#contract-evolution).
 
@@ -416,8 +416,12 @@ Stored plugin data stays under `plugin-data` and becomes available again on rein
 are rejected, so a plugin cannot replace a built-in provider.
 
 On Android, open **Sources → Plugins**. On a phone without sources you can also choose **Plugins**
-on Home. After installation, select the new provider in **Add source**. Account credentials stay
-on the original device.
+on Home. Account credentials stay on the original device.
+
+Installing a plugin through Nightglass adds its source automatically when there are no settings or
+presets to choose. Otherwise select the provider in **Add a source**. Providers that support progressive
+loading make live channels available while movies and series load. **Sources** shows which service
+is loading and how many have finished.
 
 - **From a file** opens the Android document picker. On TVs without one, open the screen once,
   copy the file to the displayed folder, then open **From a file** again. For example, use

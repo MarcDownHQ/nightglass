@@ -13,7 +13,7 @@ The same files provide two ways to build a plugin.
 
 ```toml
 [dependencies]
-nightglass-plugin = { git = "https://github.com/MarcDownHQ/nightglass", tag = "contract-v0.6.1", features = ["license"] }
+nightglass-plugin = { git = "https://github.com/MarcDownHQ/nightglass", tag = "contract-v0.6.2", features = ["license"] }
 ```
 
 ```rust
@@ -34,15 +34,31 @@ impl nightglass_plugin::license::Guest for MyPlugin {
 nightglass_plugin::export!(MyPlugin, license);
 ```
 
-Each optional interface has a Cargo feature (`filter`, `license` or `sharing`) that enables its bindings.
+Each optional interface has a Cargo feature (`filter`, `license`, `sharing` or `progressive`) that enables its bindings.
 Only the interfaces listed in `export!` become exports, even if another crate enables additional features
 in the same build. Generated code refers to `nightglass_plugin` by name. Keep the dependency name in
 `Cargo.toml` and pass a simple type name to `export!`. Build for `wasm32-wasip2`.
-The [example plugin](../windows/plugin-example) uses all three interfaces.
+The [example plugin](../windows/plugin-example) uses all four interfaces.
 
 Since 0.6.1, a provider can use `sharing` to withhold particular channels from watch party guests.
 `shareable` decides per channel. When the interface is absent, eligible clear channels may be shared.
 Encrypted channels are always excluded.
+
+## Source setup and progressive loading
+
+Nightglass can create a source when a newly installed provider declares no fields and either no
+presets or a single preset with empty configuration. A channel can still require sign-in at play time.
+
+Contract 0.6.2 adds the optional `progressive` interface. Enable its Cargo feature, implement
+`nightglass_plugin::progressive::Guest` and include `progressive` in `export!`.
+
+1. Return the initial catalogue and an ordered list of service names from `load-live`. Return up
+   to 32 names, each nonempty and at most 128 UTF-8 bytes. An empty list means the catalogue is complete.
+2. The host shows the initial channels and guide, then calls `load-batch` once per name, in order.
+   Each call receives the same settings and a zero-based index. It returns the movies and series to
+   append for that service. Each call runs in a fresh instance with its own five-minute timeout.
+3. Keep `load-catalog` returning the combined result for hosts without this interface. A host that
+   finds no `progressive` export continues to use `load-catalog`.
 
 ## Other languages
 
@@ -52,8 +68,8 @@ Include the contract world and export the optional interfaces you use.
 package example:my-plugin;
 
 world plugin {
-    include nightglass:provider/provider@0.6.1;
-    export nightglass:provider/license@0.6.1;
+    include nightglass:provider/provider@0.6.2;
+    export nightglass:provider/license@0.6.2;
 }
 ```
 
@@ -74,7 +90,7 @@ The core `provider` world stays compatible between rebases.
 
 - **New capabilities are optional interfaces.** The app checks exports at load time. Adding a field to
   a core record would break compiled plugins. An interface using existing types can ship in the next
-  patch of `nightglass:provider`. The app and Wasmtime treat 0.6.0 and 0.6.1 as compatible in both
+  patch of `nightglass:provider`. The app and Wasmtime treat 0.6.0 and 0.6.2 as compatible in both
   directions. If the interface needs new types, use a separate `nightglass:<name>@0.1.0` package until
   the next rebase.
 - **Rebase at a major app release.** This is when proven optional interfaces can join the core,

@@ -6,6 +6,12 @@ one-use transfer with a five-minute lifetime. The receiver confirms the file. Th
 the filename, size (16 MiB maximum) and Wasm header. The host still has to load the component and run
 `describe` before the registry can offer its source form.
 
+An in-app installation reports the installed provider IDs. For a new provider with no fields and
+either no presets or a single empty preset, the store adds one source and starts its initial refresh.
+The store skips this step if the saved list was unreadable or the provider already has a source.
+Updates and folder scans preserve the viewer's choice to remove a source. The form remains available
+for providers with settings and for restoring an unused provider.
+
 ## Runtime
 
 Each call gets a fresh Wasmtime instance. The guest has no ambient filesystem, socket or environment access.
@@ -21,6 +27,7 @@ fixtures intact when extending the current contract.
 
 | Optional export | When it matters |
 | --- | --- |
+| `progressive` | The provider can return live channels and a list of replay services before fetching those services in order. |
 | `filter` | A relayed response needs a provider-specific transformation. Segments can take this path too. |
 | `license` | A protected playback needs the provider to handle a license exchange. |
 | `sharing` | A provider may veto sharing a live channel. An absent export permits the normal eligibility checks. A failed call denies sharing. |

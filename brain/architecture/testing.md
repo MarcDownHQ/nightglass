@@ -42,7 +42,7 @@ This account alone does not isolate the WebView, plugins or caches.
 From `contract/`, check the feature sets used by Contract CI. CI also builds the WIT package with `wkg`.
 
 ```sh
-for features in "" filter license sharing filter,license,sharing; do
+for features in "" filter license sharing progressive filter,license,sharing,progressive; do
   cargo clippy --target wasm32-wasip2 --features "$features" -- -D warnings || exit 1
 done
 ```
