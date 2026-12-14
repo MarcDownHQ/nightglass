@@ -20,10 +20,10 @@ the main checkout's [npm directories](../../.worktreeinclude) once that checkout
 npm run check
 npm test
 rustup target add wasm32-wasip2
-cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 -- -D warnings
-cargo clippy --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 --no-default-features -- -D warnings
-cargo test --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo clippy --locked --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 -- -D warnings
+cargo clippy --locked --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 --no-default-features -- -D warnings
+cargo test --locked --workspace
 ```
 
 For a faster loop use `npm test -- src/tv/focus.test.ts`, `cargo test -p nightglass-core` or
@@ -48,6 +48,24 @@ done
 ```
 
 From `site/`, run `npm ci && npm run build`. Astro checks the types and builds both languages.
+
+## CI builds and caches
+
+[Release](../../.github/workflows/release.yml) is the entry point for app and contract changes,
+including PRs and pushes to `master`. Markdown-only edits skip native builds. The frontend job
+runs Svelte checks and Vitest once on Node 24. The four reusable platform workflows build in
+parallel, including both Android ABIs. A standalone platform dispatch also runs its own UI checks.
+The desktop jobs retain native Clippy, tests, packaging and install checks.
+
+On a PR, the frontend job compares the merge commit with its first parent to decide whether
+the packaging inputs changed. A release preview uses the same packages that passed installation.
+New commits cancel superseded PR runs. Tags build fresh packages and wait for every platform
+and the frontend before publication can start.
+
+Only pushes to `master` save Rust caches. PRs, tags and manual builds can restore those dependencies.
+Android uses separate keys per ABI. To reproduce the smaller CI builds locally, set
+`CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0` for the Cargo commands above.
+This removes debug symbols from development builds in CI and leaves local defaults alone.
 
 ## Coverage
 

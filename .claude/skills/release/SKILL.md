@@ -48,8 +48,8 @@ git diff --stat
 git commit -am "[release-$version] Version $version"
 ```
 
-Open the PR titled `[release-<x.y.z>] Version <x.y.z>` with the changelog section as its body. The
-Windows, macOS, Linux and Android workflows run on it, and so does the Release dry run.
+Open the PR titled `[release-<x.y.z>] Version <x.y.z>` with the changelog section as its body. The Release
+workflow runs the frontend checks, Windows, macOS, Linux and Android builds and a packaging dry run.
 Wait for all checks to pass, then merge.
 
 ## 4. Tag

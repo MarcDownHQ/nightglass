@@ -48,8 +48,9 @@ The coverage target is 98% of lines. Report any available measurement and enforc
 measurement is in place. Passing tests alone give no coverage figure.
 
 For a landing request, push the branch to `origin` (GitHub, `MarcDownHQ/nightglass`), open or
-update its PR, and check the jobs triggered by the actual paths. A workflow change also triggers
-the Release dry run. Resolve blocking review findings and failures before merging the reviewed head.
+update its PR, and check the jobs triggered by the actual paths. App and contract changes run under
+Release. Packaging changes also exercise release assembly when signing keys are available.
+Resolve blocking review findings and failures before merging the reviewed head.
 Preserve commit layers with a merge commit. Verify the merge on `origin/master` before removing
 the finished branch's clean worktree with `wt remove`. Leave unrelated worktrees alone.
 

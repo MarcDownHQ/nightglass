@@ -33,7 +33,7 @@ and [Astro site](site/README.md) build separately. Read [DESIGN.md](DESIGN.md) f
 Run `python3 scripts/check-docs.py` at the root. The [testing guide](brain/architecture/testing.md)
 lists the full commands, including Wasm, native prerequisites and the 98% coverage target.
 From `windows/` use `npm run check` and `npm test` for the UI, and
-`cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` for Rust.
+`cargo clippy --locked --workspace --all-targets -- -D warnings` and `cargo test --locked --workspace` for Rust.
 From `site/` use `npm run build`. Run `npm ci` in each relevant npm project on first use.
 
 Use [feature-treatment](.claude/skills/feature-treatment/SKILL.md) to review and land a finished

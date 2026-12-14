@@ -13,8 +13,8 @@ npm run build     # Check types and write dist/
 ## Deployment
 
 The [Site workflow](../.github/workflows/site.yml) checks and builds PRs that change `site/` or
-the workflow itself. On `master` it deploys those changes after a successful build. To redeploy,
-run the workflow manually on `master`.
+the workflow itself. Markdown-only edits skip the build and deployment. On `master` the workflow
+deploys after a successful build. To redeploy, run the workflow manually on `master`.
 
 Only the deployment step receives the repository's `CLOUDFLARE_API_TOKEN` secret.
 [wrangler.jsonc](wrangler.jsonc) configures the Cloudflare account and the domain serving `dist/`.

@@ -4,14 +4,15 @@
 | --- | --- | --- |
 | App | `vX.Y.Z` | One GitHub draft for all platforms. Publishing makes the update and downloads visible. |
 | Plugin contract | `contract-vX.Y.Z` | WIT package on GHCR. Rust plugins depend on the git tag. |
-| Website | Changes under `site/` or to its workflow on `master` | Static site deployed with Wrangler. |
+| Website | Non-Markdown site changes or a Site workflow change on `master` | Static site deployed with Wrangler. |
 
 ## App
 
 `scripts/release.sh bump` dates the English Unreleased section and updates the Tauri, Cargo and
-npm versions and lockfiles. Review the diff on a release branch. The Release workflow also runs
-on PRs touching packaging or workflows. It can assemble a preview when signing keys are available.
-Only a tag creates the draft. After merge, `scripts/release.sh tag` requires a clean `master` level
+npm versions and lockfiles. Review the diff on a release branch. The Release workflow runs the
+[app checks](testing.md#ci-builds-and-caches) on PRs and pushes to `master`. A packaging PR or
+manual run can assemble a signed preview from the same platform artifacts. Only an app tag creates
+the draft. After merge, `scripts/release.sh tag` requires a clean `master` level
 with `origin/master` and checks the version and notes before pushing the tag.
 
 The four platform jobs feed one assembly step. One `latest.json` contains the Windows installer,
