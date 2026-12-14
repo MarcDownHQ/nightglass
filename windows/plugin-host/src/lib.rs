@@ -600,3 +600,11 @@ impl Provider for WasmProvider {
         })
     }
 }
+
+#[test]
+fn catalogue_budget_is_shared_across_batches() {
+    let mut budget = CatalogBudget(10);
+    budget.include(&["abc"]).unwrap();
+    budget.include(&[0]).unwrap();
+    assert!(budget.include(&[1]).is_err());
+}

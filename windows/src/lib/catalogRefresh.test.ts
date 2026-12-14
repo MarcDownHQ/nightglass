@@ -165,9 +165,22 @@ describe('installing and loading a provider', () => {
     expect(store.availableProviders).toEqual([provider]);
   });
 
+  it('uses a default stream list once and still offers the form for custom lists', async () => {
+    const list = 'https://test.invalid/list';
+    const configured = { ...provider, fields: [{ key: 'list', kind: 'url', required: false, default: list }] };
+    invoke.mockImplementation(async (cmd) => cmd === 'providers' ? [configured] : cmd === 'catalog' ? catalog() : null);
+    await store.pluginsChanged(ids, ids);
+    await store.pluginsChanged(ids, ids);
+    expect(store.sources).toMatchObject([{ provider: 'p', config: { list } }]);
+    expect(store.availableProviders).toEqual([configured]);
+    await vi.waitFor(() => expect(store.loading.size).toBe(0));
+  });
+
   it('requires explicit choices and never overwrites an unreadable source list', async () => {
     for (const p of [
       { ...provider, fields: [{ key: 'name', required: false }] },
+      { ...provider, fields: [{ key: 'name', required: true, default: 'unknown' }] },
+      { ...provider, fields: [{ key: 'token', kind: 'secret', required: false, default: 'unknown' }] },
       { ...provider, presets: [...provider.presets, { name: 'B', config: {} }] },
       { ...provider, presets: [{ name: 'B', config: { key: 'x' } }] },
       provider,
@@ -177,7 +190,7 @@ describe('installing and loading a provider', () => {
       await store.pluginsChanged(ids, ids);
       expect(store.sources).toEqual([]);
     }
-    expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(Array(4).fill('providers'));
+    expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(Array(6).fill('providers'));
   });
 
   it('releases the add form on the first batch and retains channels after a later error', async () => {
@@ -213,6 +226,7 @@ describe('installing and loading a provider', () => {
     load.send({ ...event, live: catalog() });
     load.finish(catalog());
     expect(await abandoned).toBeUndefined();
+    expect(invoke).toHaveBeenCalledWith('cache_drop', { id: source.id });
     invoke.mockRejectedValueOnce(Error('wrong password'));
     await expect(store.connect(source)).rejects.toThrow('wrong password');
     expect(store.sources).toEqual([]);

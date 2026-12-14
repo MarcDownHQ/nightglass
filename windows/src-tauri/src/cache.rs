@@ -80,3 +80,32 @@ pub fn drop(app: &AppHandle, id: &str) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_current_refresh_can_publish_until_removal() {
+        let id = "test-cache";
+        let mut old = Refresh::start(id.into(), "catalog");
+        let mut guide = Refresh::start(id.into(), "guide");
+        let mut new = Refresh::start(id.into(), "catalog");
+        let mut other = Refresh::start("other".into(), "catalog");
+        let mut published = Vec::new();
+        let mut publish = |refresh: &mut Refresh, label| {
+            refresh.commit(|| {
+                published.push(label);
+                Ok(())
+            }).unwrap();
+        };
+        publish(&mut new, "new");
+        publish(&mut old, "stale");
+        publish(&mut guide, "guide");
+        invalidate(id, || {});
+        publish(&mut new, "removed");
+        publish(&mut guide, "removed guide");
+        publish(&mut other, "other");
+        assert_eq!(published, ["new", "guide", "other"]);
+    }
+}
