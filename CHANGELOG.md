@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-15
+
 ### Changed
 
 - On TV, phone and desktop, installing a plugin through Nightglass now adds its source automatically when no setup choices are needed. You can still add a custom stream list under **Sources**.
