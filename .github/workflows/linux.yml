@@ -3,7 +3,6 @@
 # Releases (a `v*` tag) run it from release.yml.
 name: Linux
 
-# Release calls all platforms together for app PRs, master pushes and tags.
 on:
   workflow_dispatch:
   workflow_call:

@@ -2,10 +2,10 @@ name: Site
 
 on:
   pull_request:
-    paths: ['site/**', '.github/workflows/site.yml']
+    paths: ['site/**', '!site/**/*.md', '.github/workflows/site.yml']
   push:
     branches: [master]
-    paths: ['site/**', '.github/workflows/site.yml']
+    paths: ['site/**', '!site/**/*.md', '.github/workflows/site.yml']
   workflow_dispatch:
 
 permissions:
@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: site-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

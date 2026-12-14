@@ -4,7 +4,6 @@
 # request, with a throwaway debug key, which a tag refuses.
 name: Android
 
-# Release calls all platforms together for app PRs, master pushes and tags.
 on:
   workflow_dispatch:
   workflow_call:
