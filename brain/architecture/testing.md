@@ -30,7 +30,9 @@ For a faster loop use `npm test -- src/tv/focus.test.ts`, `cargo test -p nightgl
 `cargo test -p nightglass-sync`. Linux unit tests encrypt with a random process-local key.
 After the workspace build, run [`bash scripts/test-keyring.sh`](../../windows/scripts/test-keyring.sh)
 to exercise Secret Service. It requires Bubblewrap, GNOME Keyring, D-Bus, gdbus and Python 3.
-It runs the encryption test first with no bus, then starts a private bus without service activation
+On Ubuntu 24.04 the Linux job loads a temporary AppArmor profile for a job-specific copy of
+Bubblewrap so it can configure its own network namespace. The job unloads the profile when the test exits.
+The harness runs the encryption test first with no bus, then starts a private bus without service activation
 and a keyring inside a fresh memory-backed filesystem. The sandbox has no host home, runtime
 sockets, display or network access. If the sandbox fails, stop. Never start a test keyring
 in the desktop session. On Android,
