@@ -13,7 +13,7 @@ use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
 };
 
-/// UI tests pass their own account so they start empty and never touch the user's sources.
+/// NG_KEYCHAIN_ACCOUNT selects the source filename only.
 pub fn file(app: &AppHandle) -> Result<PathBuf, String> {
     let account = std::env::var("NG_KEYCHAIN_ACCOUNT").unwrap_or_else(|_| "sources".into());
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -176,10 +176,15 @@ mod keychain {
         Ok(bytes)
     }
 
+    #[cfg(target_os = "linux")]
+    fn stored_key() -> Result<Vec<u8>, String> {
+        secret_service_key()
+    }
+
     /// The user's data key in the desktop's keyring (Secret Service: GNOME Keyring, KWallet…), made on first use.
     /// Any other error (no keyring running, access denied…) fails rather than replace it.
     #[cfg(target_os = "linux")]
-    fn stored_key() -> Result<Vec<u8>, String> {
+    fn secret_service_key() -> Result<Vec<u8>, String> {
         let account = if cfg!(debug_assertions) { "dev-data-key" } else { "data-key" };
         let entry = keyring::Entry::new(SERVICE, account).map_err(|e| format!("Keyring: {e}"))?;
         match entry.get_secret() {
