@@ -26,6 +26,7 @@ Nightglass plays the viewer's own IPTV sources. The app for every platform lives
 | Can an old plugin load? How do I add an optional capability? | [Plugin host and contract](architecture/plugins.md) |
 | Why can the TV show a menu but the remote cannot reach it? | [Desktop, phone and TV](features/interfaces.md) |
 | Why is the video cropped, black or in the wrong tile? | [Playback](features/playback.md) |
+| Why must the first player stop before a second device can start? | [Playback handoff](features/playback.md#moving-playback-between-devices) |
 | How does a guest find the same channel? When can peers exchange media? | [Watch together](features/sync.md) |
 | Which tests need a real provider, a keyring or a Wasm target? | [Testing](architecture/testing.md) |
 | Which tag publishes a plugin contract? What updates the download page? | [Distribution](architecture/distribution.md) |

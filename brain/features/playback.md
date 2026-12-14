@@ -15,6 +15,21 @@
    Protected content uses the desktop helper or Android MediaDrm. It never enters a shared
    [segment pool](sync.md).
 
+## Moving playback between devices
+
+[Pair both devices](../../windows/README.md#move-playback-between-devices) on the local network.
+Rust handles mDNS discovery and the authenticated QUIC connection. Paired devices exchange a title
+and fingerprints for matching. Each device uses its own credentials and stream URL.
+
+1. The receiver confirms the move and checks for a unique local match before asking the sender
+   to stop. If the match fails, playback continues on the sender.
+2. Only one receiver can claim an offer. `player.releaseForMove` cancels reconnects, reports progress
+   and waits for `stop_for_move` to confirm native shutdown. The sender waits out the source's
+   reconnect delay (three seconds by default) and checks that playback has not changed.
+3. Only a `stopped` reply matching the session, offer token and request can trigger playback.
+   Resolving a stream URL earlier could consume a second provider connection. Test stale replies,
+   competing receivers and shutdown failures when changing either side.
+
 ## When video and controls disagree
 
 Native video sits behind the WebView. The `videoHole` action measures an element. It sends its full
@@ -29,6 +44,9 @@ reconnect state. Verify which tile is audible after a swap, a reconnect and a re
 
 ## Sources
 
+- [Discovery and pairing](../../windows/src-tauri/src/nearby.rs), [handoff](../../windows/src/lib/nearby.svelte.ts),
+  [matching and claims](../../windows/src/lib/handoff.ts), [transfer tests](../../windows/src/lib/nearby.test.ts),
+  [matching tests](../../windows/src/lib/handoff.test.ts)
 - [Tuning and VOD](../../windows/src/lib/store.svelte.ts), [prompts](../../windows/src/lib/playPrompt.svelte.ts),
   [player](../../windows/src/lib/player.svelte.ts), [progress](../../windows/src/lib/library.svelte.ts)
 - [Native commands](../../windows/src-tauri/src/lib.rs), [relay](../../windows/core/src/relay.rs),
