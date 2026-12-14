@@ -7,6 +7,21 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+
+def prose_lines(text):
+    fence = None
+    for line in text.splitlines():
+        if fence:
+            if re.fullmatch(r" {0,3}" + fence + fence[0] + r"*\s*", line):
+                fence = None
+            yield ""
+        elif match := re.match(r" {0,3}(`{3,}|~{3,})", line):
+            fence = match[1]
+            yield ""
+        else:
+            yield re.sub(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", " ", line)
+
+
 root = Path(__file__).resolve().parents[1]
 files = subprocess.check_output(
     ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"],
@@ -18,7 +33,7 @@ for name in filter(None, files.split("\0")):
     path = root / name
     if not path.exists():  # An unstaged deletion.
         continue
-    text = path.read_text(encoding="utf-8")
+    text = "\n".join(prose_lines(path.read_text(encoding="utf-8")))
     if name.startswith("brain/") and path.name not in {"BRAIN.md", "index.md"}:
         sources = text.rsplit("\n## Sources\n", 1)
         if len(sources) != 2 or "](" not in sources[1] or "\n## " in sources[1]:
