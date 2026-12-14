@@ -2,16 +2,15 @@
 name: Windows
 
 on:
-  pull_request:
-    paths: ['windows/**', 'contract/**', '.github/workflows/windows.yml']
-  push:
-    branches: [master]
-    paths: ['windows/**', 'contract/**', '.github/workflows/windows.yml']
   workflow_dispatch:
   workflow_call:
 
 permissions:
   contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   build:
@@ -34,17 +33,19 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: windows
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - run: npm ci
       # Tauri's build script checks the bundled resources exist, so libmpv comes before any cargo command.
       - run: npm run fetch-libmpv
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: npm run check
-      - run: npm test
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo clippy --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 -- -D warnings
-      - run: cargo clippy --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 --no-default-features -- -D warnings
-      - run: cargo test --workspace
+      - name: Check the UI on standalone builds
+        if: github.event_name == 'workflow_dispatch' && github.workflow != 'Release'
+        run: npm run check && npm test
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 -- -D warnings
+      - run: cargo clippy --locked --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 --no-default-features -- -D warnings
+      - run: cargo test --locked --workspace
       # With the update key (not on forks), the installer is also signed for the in-app updater (.sig next to it).
       - name: Build
         env:

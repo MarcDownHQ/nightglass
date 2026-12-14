@@ -1,36 +1,42 @@
-# À faire
+# Open tasks
 
-Petits chantiers connus, pas encore commencés.
+Known work that has yet to start.
 
-## Lecture protégée : voie décodeur, HLS
+## Protected playback with the HLS decoder
 
-La vidéo que le module Widevine ne rend que décodée passe par `windows/core/src/relay/` ; pour le HLS, il reste :
+Video that Widevine only returns as decoded frames passes through `windows/core/src/relay/`.
+The following issues remain for HLS.
 
-- [ ] **Trou dans le son avant une coupure.** Broadpeak raccourcit parfois le dernier segment audio avant une
-      `EXT-X-DISCONTINUITY` (5,55 s au lieu de 5,76 s sur RMC Découverte le 30/11) : le son a un trou de 213 ms que
-      l'image n'a pas. Les horodatages restent justes, mais mpv saute le trou (« Invalid audio PTS ») et l'écart
-      image-son monte à 200 ms puis retombe sous 10 ms en 3 s. Combler le trou par des trames AAC muettes, propres à
-      chaque configuration du son. Environ une demi-journée.
-- [ ] **Débit adaptatif.** Le relais choisit une seule variante, sous le plafond de hauteur, et s'y tient : sur une
-      connexion faible, la lecture cale au lieu de baisser de qualité. Changer de variante change la taille des images,
-      donc réinitialise le décodeur et relance le flux que lit mpv (courte coupure). Version simple : descendre d'une
-      variante après plusieurs attentes de suite, environ une demi-journée. Version complète, avec mesure du débit :
-      1 à 2 jours.
-- [ ] **HLS basse latence.** Segments partiels (`EXT-X-PART`, `EXT-X-PRELOAD-HINT`) et rechargement bloquant de la
-      playlist. Aucune chaîne connue ne le sert au desktop : à faire quand une chaîne en aura besoin. 1 à 2 jours.
+- [ ] **Audio gap before a discontinuity.** Broadpeak sometimes shortens the last audio segment before
+  `EXT-X-DISCONTINUITY`. On November 30, RMC Découverte sent 5.55 s instead of 5.76 s, leaving a 213 ms
+  gap in the audio alone. Timestamps remain correct, but mpv skips the gap (“Invalid audio PTS”).
+  The audio drifts by 200 ms and recovers to within 10 ms in three seconds. Fill the gap with silent
+  AAC frames for the stream's audio configuration. About half a day.
+- [ ] **Adaptive bitrate.** The relay sticks to one variant under the height limit. On a slow connection
+  playback stalls. A size change resets the decoder and restarts the stream in mpv, causing a brief
+  interruption. Dropping one variant after several consecutive stalls would take about half a day.
+  A full implementation with throughput measurement would take one to two days.
+- [ ] **Low-latency HLS.** Support partial segments (`EXT-X-PART`, `EXT-X-PRELOAD-HINT`) and blocking
+  playlist reloads once a channel needs them on desktop. One to two days.
 
-## Lecture protégée : relais et assistant
+## Protected playback in the relay and helper
 
-- [ ] **Adresses absolues d'une `SegmentList`.** `windows/core/src/relay/dash.rs` ne réécrit les adresses absolues que
-      dans un `SegmentTemplate`. Un `SegmentURL@media` ou un `Initialization@sourceURL` absolu reste tel quel : le
-      lecteur va chercher le segment chiffré sur le CDN sans passer par le relais, et la lecture échoue. Les nommer
-      chacun par une ressource du relais, comme les segments d'un `sidx`. Environ une demi-journée.
-- [ ] **Clé perdue en cours de lecture, au déchiffrement seul.** Le relais ne retire une représentation qu'à
-      l'ouverture : quand une rotation de clés ou un renouvellement de licence retire plus tard la clé de celle que mpv
-      lit, ses segments répondent 502 et mpv s'arrête. Retirer la représentation du manifeste servi (direct) ou
-      répondre par la représentation inférieure, comme le fait la voie décodeur. Environ une demi-journée.
-- [ ] **Appels à l'assistant annulables.** `Helper::call` (`windows/drm/src/client.rs`) écrit sa trame en trois fois
-      sous le verrou de stdin, dans le futur de l'appelant : un futur abandonné au milieu (un `timeout` ou un `select!`
-      autour d'un appel) laisserait une trame tronquée dans le tube et perdrait l'assistant. Aucun appelant ne le fait
-      aujourd'hui. Confier les trames entières à une tâche d'écriture par un canal, et retirer l'attente de `pending`
-      quand l'appelant s'en va. Quelques heures.
+- [ ] **Absolute URLs in a `SegmentList`.** `windows/core/src/relay/dash.rs` rewrites absolute URLs only
+  in a `SegmentTemplate`. An absolute `SegmentURL@media` or `Initialization@sourceURL` sends the player
+  directly to the CDN for an encrypted segment and playback fails. Give each a relay resource as for
+  `sidx` segments. About half a day.
+- [ ] **Key loss during decrypt-only playback.** The relay removes representations only at startup.
+  If key rotation or license renewal later removes the key for the current representation, segment
+  requests return 502 and mpv stops. Remove that representation from the live manifest or serve a
+  lower one as the decoder path does. About half a day.
+- [ ] **Cancelable helper calls.** `Helper::call` in `windows/drm/src/client.rs` writes each frame in three
+  parts under the stdin lock in the caller's future. Dropping that future midway through a `timeout` or
+  `select!` would truncate the frame and lose the helper. No current caller does this. Send complete
+  frames over a channel to a writer task and remove the entry from `pending` when the caller leaves.
+  A few hours.
+
+## Testing
+
+- [ ] Measure line coverage across the project, excluding only test infrastructure. Add tests to reach
+  98% and enforce that floor in CI. The [current checks](brain/architecture/testing.md) do not yet
+  measure project-wide coverage.

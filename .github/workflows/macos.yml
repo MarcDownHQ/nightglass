@@ -3,16 +3,15 @@
 name: macOS
 
 on:
-  pull_request:
-    paths: ['windows/**', 'contract/**', '.github/workflows/macos.yml']
-  push:
-    branches: [master]
-    paths: ['windows/**', 'contract/**', '.github/workflows/macos.yml']
   workflow_dispatch:
   workflow_call:
 
 permissions:
   contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   build:
@@ -35,13 +34,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: windows
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - run: npm ci
       # libmpv and its libraries: dev builds and the bundle both load them (see src-tauri/build.rs).
       - run: npm run fetch-libmpv:mac
-      - run: npm run check
-      - run: npm test
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - name: Check the UI on standalone builds
+        if: github.event_name == 'workflow_dispatch' && github.workflow != 'Release'
+        run: npm run check && npm test
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
       # With the update key (not on forks), the app is also packed and signed for the in-app updater (.app.tar.gz and .sig).
       # With a Developer ID certificate, the app is signed with it under the hardened runtime instead of ad hoc, and
       # with an App Store Connect API key, notarized (Tauri staples the app, the step below the .dmg).

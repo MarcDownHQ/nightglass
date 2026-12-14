@@ -1,51 +1,65 @@
-# Le site de Nightglass
+# Nightglass website
 
-La page produit, en anglais (`/`) et en français (`/fr/`) : [nightglass.marcdown.dev](https://nightglass.marcdown.dev). Astro, sortie statique, sans adaptateur ni framework.
+[The product site](https://nightglass.marcdown.dev) serves English at `/` and French at `/fr/`.
+Astro generates static pages without a server adapter or client framework.
 
 ```sh
 cd site
-npm install
+npm ci
 npm run dev       # http://localhost:4321
-npm run build     # vérifie les types puis écrit dist/
+npm run build     # Check types and write dist/
 ```
 
-## Mettre en ligne
+## Deployment
 
-Le workflow [Site](../.github/workflows/site.yml) vérifie et compile les changements de `site/` et du workflow sur les pull requests. Sur `master`, il publie automatiquement ces changements après compilation. Pour republier le site, lancez le workflow manuellement sur `master`.
+The [Site workflow](../.github/workflows/site.yml) checks and builds PRs that change `site/` or
+the workflow itself. Markdown-only edits skip the build and deployment. On `master` the workflow
+deploys after a successful build. To redeploy, run the workflow manually on `master`.
 
-Seule l’étape de publication reçoit le secret GitHub `CLOUDFLARE_API_TOKEN` du dépôt. [wrangler.jsonc](wrangler.jsonc) configure le compte Cloudflare et le domaine `nightglass.marcdown.dev` qui sert `dist/`.
+Only the deployment step receives the repository's `CLOUDFLARE_API_TOKEN` secret.
+[wrangler.jsonc](wrangler.jsonc) configures the Cloudflare account and the domain serving `dist/`.
 
-Pour publier depuis `site/` en local, avec un compte Cloudflare connecté (`npx wrangler login`) :
+To deploy locally from `site/`, sign in with `npx wrangler login` and run the following command.
 
 ```sh
 npm run build && npx wrangler deploy
 ```
 
-## Versions de l’application
+## App releases
 
-À chaque ouverture, le navigateur demande à GitHub la [dernière version publiée](https://api.github.com/repos/MarcDownHQ/nightglass/releases/latest). La date, les liens des paquets, leurs tailles et les sommes de contrôle correspondent à la même version. Sans JavaScript ou si GitHub ne répond pas, le tableau renvoie à la page permanente de la dernière version. Publier une version ne demande aucune modification du site ni de déploiement.
+On page load, the browser queries GitHub for the [latest published release](https://api.github.com/repos/MarcDownHQ/nightglass/releases/latest).
+The date, download links, sizes and checksums all come from that release. If JavaScript is disabled
+or GitHub is unavailable, the table links to the permanent latest-release page. A new app release
+requires no website edit or deployment.
 
-Les deux pages Astro partagent les mêmes composants. Le changement de langue remplace uniquement les fragments et attributs marqués `data-i18n`. Les lecteurs, les rappels et la session en cours restent en place.
+Both languages use the same Astro components. Switching languages replaces only the fragments
+and attributes marked `data-i18n`. Players, reminders and the current session stay active.
 
-## Structure
+## Layout
 
+```text
+src/copy.ts              English and French copy with matching types
+src/scripts/downloads.ts GitHub release version and assets
+src/pages/               index.astro and fr/index.astro
+src/components/          One file per section, assembled by Page.astro
+src/styles/global.css    Night theme tokens from DESIGN.md and styles by section
+src/tv/                  Channel schedules, scenes, screens and player
+src/scripts/             Live TV, guide, multi-view and watch parties
 ```
-src/copy.ts            tous les textes, en et fr, du même type
-src/scripts/downloads.ts  version et fichiers publiés sur GitHub
-src/pages/             index.astro (en), fr/index.astro
-src/components/        une section par fichier ; Page.astro les assemble
-src/styles/global.css  les jetons du style « nuit » de DESIGN.md, puis chaque section
-src/tv/                les cinq chaînes : grille (schedule), dessin (scenes), écrans (screen), lecteur (player)
-src/scripts/           ce que la page branche dessus : direct, guide, multi-vue, regarder ensemble
-```
 
-## Le design
+## Demo channels
 
-La page est une télé qui marche. Nightglass n'a pas de contenu à montrer (il lit les sources de l'utilisateur), donc la page dessine le sien : cinq chaînes inventées, peintes dans des `<canvas>` par `src/tv/scenes.ts`, avec une grille des programmes qui boucle sur 24 h à l'heure du visiteur (`schedule.ts`). Aucun flux vidéo externe.
+Nightglass plays the viewer's own sources. The site illustrates playback with five fictional channels
+drawn on `<canvas>` elements by `src/tv/scenes.ts`. Their schedule repeats every 24 hours in the
+visitor's local time (`schedule.ts`). The demo uses no external video streams.
 
-Pour **Lune**, `scripts/sea.cpp` simule les vagues et le reflet de la lune. La boucle de huit secondes ne couvre que la mer. `lune.ts` conserve le ciel et les rochers de chaque cadrage, aligne le reflet sous la lune et anime le phare. Chaque écran lit la vidéo locale à son propre rythme, y compris en replay et dans la mini-fenêtre.
+For **Lune**, `scripts/sea.cpp` simulates the waves and the moon's reflection. Only the water loops
+every eight seconds. `lune.ts` preserves the sky and rocks in each shot, aligns the reflection with the
+moon and animates the lighthouse. Each screen plays the local video at its own pace, including
+replay and the mini player.
 
-Le site sert directement les fichiers de `public/`. Pour refaire le rendu de la mer depuis `site/`, il faut g++, OpenMP, FFTW en simple précision et FFmpeg avec libx264.
+The site serves files directly from `public/`. To render the sea again, install g++, OpenMP,
+single-precision FFTW and FFmpeg with libx264, then run this from `site/`.
 
 ```sh
 bash scripts/render-sea.sh

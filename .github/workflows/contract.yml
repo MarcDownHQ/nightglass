@@ -4,17 +4,23 @@ name: Contract
 
 on:
   pull_request:
-    paths: ['contract/**', '.github/workflows/contract.yml']
+    paths: ['contract/**', '!contract/**/*.md', '.github/workflows/contract.yml']
   push:
     branches: [master]
-    paths: ['contract/**', '.github/workflows/contract.yml']
+    paths: ['contract/**', '!contract/**/*.md', '.github/workflows/contract.yml']
     tags: ['contract-v*']
   workflow_dispatch:
+
+concurrency:
+  group: contract-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
   WKG_VERSION: v0.16.3
 
 jobs:
@@ -32,6 +38,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: contract
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - name: Every feature combination builds
         run: |
           for features in "" filter license sharing filter,license,sharing; do

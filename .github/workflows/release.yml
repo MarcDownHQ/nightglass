@@ -6,16 +6,21 @@ name: Release
 
 on:
   push:
+    branches: [master]
     tags: ['v*']
-  pull_request:
-    paths:
-      - '.github/workflows/**'
-      - 'windows/scripts/**'
-      - 'windows/src-tauri/tauri*.json'
-      - 'windows/src-tauri/Cargo.toml'
-      - 'windows/package.json'
+    paths: &app
+      - 'windows/**'
+      - 'contract/**'
+      - '!**/*.md'
+      - '.github/workflows/windows.yml'
+      - '.github/workflows/macos.yml'
+      - '.github/workflows/linux.yml'
+      - '.github/workflows/android.yml'
+      - '.github/workflows/release.yml'
       - 'scripts/release.sh'
       - 'nightglass-release-key.asc'
+  pull_request:
+    paths: *app
   workflow_dispatch:
 
 concurrency:
@@ -23,12 +28,37 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   SIGNING_KEY: 2EFE96614E8CCABBBDD9390FBB8BBD54360048DB
 
 jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    outputs:
+      preview: ${{ steps.scope.outputs.preview }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # The first parent of the PR merge commit is the base the jobs are testing against.
+      - id: scope
+        if: github.event_name == 'pull_request'
+        run: |
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD -- .github/workflows/{windows,macos,linux,android,release}.yml windows/scripts \
+            'windows/src-tauri/tauri*.json' windows/src-tauri/Cargo.toml windows/package.json \
+            scripts/release.sh nightglass-release-key.asc)
+          if [ -n "$files" ]; then echo "preview=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - run: npm ci && npm run check && npm test
+        working-directory: windows
+
   windows:
     uses: ./.github/workflows/windows.yml
     secrets: inherit
@@ -42,7 +72,10 @@ jobs:
     uses: ./.github/workflows/android.yml
     secrets: inherit
   publish:
-    needs: [windows, macos, linux, android]
+    needs: [frontend, windows, macos, linux, android]
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || needs.frontend.outputs.preview == 'true'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.ref_type == 'tag' }}
