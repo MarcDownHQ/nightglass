@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-14
+
 ### Added
 
 - Move a live channel, film, episode or replay between paired devices on your local network. Confirm on the receiving screen. Nightglass waits for the original player to stop before requesting playback. The default three-second delay gives providers time to release the connection. You can adjust it per source. Desktop streams that use a separate decryption decoder cannot be sent because Nightglass cannot verify when that decoder stops.
