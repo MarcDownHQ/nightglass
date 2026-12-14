@@ -4,7 +4,7 @@
   import { dialogFocus } from './dialogs.svelte';
 
   /** A window over the app: Esc or a click outside closes it. */
-  let { title, close, width = 640, children }: { title: string; close: () => void; width?: number; children: Snippet } = $props();
+  let { title, close, width = 640, feature = false, children }: { title: string; close: () => void; width?: number; feature?: boolean; children: Snippet } = $props();
 
   let dialog: HTMLElement;
 
@@ -20,11 +20,11 @@
 <svelte:window onkeydowncapture={onkeydown} />
 
 <div class="scrim" role="presentation" onmousedown={(e) => e.target === e.currentTarget && close()}>
-  <div class="dialog" bind:this={dialog} role="dialog" aria-label={title} use:dialogFocus style:width="min({width}px, calc(100vw - 80px))">
-    <header>
+  <div class="dialog" class:feature bind:this={dialog} role="dialog" aria-label={title} use:dialogFocus style:width="min({width}px, calc(100vw - 80px))">
+    {#if !feature}<header>
       <h2 class="display">{title}</h2>
       <button class="icon close" title={t('Close (Esc)')} onclick={close}>&#xE8BB;</button>
-    </header>
+    </header>{/if}
     <div class="body">{@render children()}</div>
   </div>
 </div>
@@ -57,6 +57,7 @@
     background: var(--ink);
     border: 1px solid rgb(233 236 242 / 0.1);
   }
+  .dialog.feature { padding: 0; overflow: hidden; }
   :global(.form-phone) .scrim {
     padding: calc(var(--inset-top) + 12px) 12px calc(max(var(--inset-bottom), var(--inset-keyboard)) + 12px);
     place-items: center;

@@ -4,9 +4,15 @@
   import { store } from './store.svelte';
   import { clock } from './theme';
   import Modal from './Modal.svelte';
+  import { device } from './device.svelte';
+  import TvHandoff from '../tv/TvHandoff.svelte';
 </script>
 
-{#if nearby.panel}
+{#if nearby.panel === 'receive' && nearby.suggestion && device.form === 'tv'}
+  <Modal feature title={t('Continue here?')} close={() => nearby.close()} width={780}>
+    <TvHandoff suggestion={nearby.suggestion} />
+  </Modal>
+{:else if nearby.panel}
   <Modal
     title={nearby.panel === 'devices' ? t('Nearby devices') : nearby.panel === 'move' ? t('Move playback') : t('Continue here?')}
     close={() => nearby.close()}

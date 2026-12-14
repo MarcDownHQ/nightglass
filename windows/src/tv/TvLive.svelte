@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { focusOn, layer } from './focus';
+  import TvStation from './TvStation.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { programmeLength } from '../lib/guideActions';
   import { t } from '../lib/i18n.svelte';
@@ -16,6 +17,7 @@
 
   /** Live: the lists and categories, the channels of the one the focus is on, and the channel in full. */
   const live = new LiveTabs();
+  let failed = $state('');
   let focused = $state.raw<LiveItem | null>(null);
   let list = $state<ReturnType<typeof VirtualList<LiveItem>>>();
 
@@ -92,14 +94,13 @@
 
   <div class="channels" data-focus-group data-focus-nearest data-focus-default>
     {#if live.list.length}
-      <VirtualList bind:this={list} items={live.list} rowHeight={58} key={(c) => c.id} row={channelRow} />
+      <VirtualList bind:this={list} items={live.list} rowHeight={72} key={(c) => c.id} row={channelRow} />
     {:else}
       <p class="none">{t('No channel in this list yet.')}</p>
     {/if}
   </div>
 
   {#snippet channelRow(item: LiveItem)}
-    {@const now = store.nowNext(item.channel).now}
     <button
       class="tv-row channel"
       aria-current={live.isPlaying(item) ? 'true' : undefined}
@@ -107,12 +108,7 @@
       onclick={() => tv.watch(item,{title:live.caption,list:live.filtered})}
       oncontextmenu={(e) => tv.channelMenu(e, item, {title:live.caption,list:live.filtered})}
     >
-      <span class="mono number">{item.channel.number ?? ''}</span>
-      <ChannelLogo channel={item.channel} size={38} />
-      <span class="text">
-        <b>{displayName(item.channel.name)}</b>
-        <small>{#if store.visibleSources.length > 1}{item.source.name}{now?.title ? ' · ' : ''}{/if}{now?.title ?? ''}</small>
-      </span>
+      <TvStation row={item} playing={live.isPlaying(item)} sources={store.visibleSources.length > 1} />
       {#if library.isFavorite(item.id)}<span class="icon star">&#xE735;</span>{/if}
     </button>
   {/snippet}
@@ -124,7 +120,12 @@
         </div>
     {:else if shown}
         <div class="picture still">
-          <ChannelLogo channel={shown.channel} size={72} />
+          {#if np.now?.artwork && failed !== np.now.artwork}
+            {@const url = np.now.artwork}
+            {#key url}<img src={url} alt="" referrerpolicy="no-referrer" onerror={() => failed = url} />{/key}
+          {:else}
+            <ChannelLogo channel={shown.channel} size={72} />
+          {/if}
         </div>
     {/if}
     {#if shown}
@@ -233,46 +234,14 @@
   }
   .channels :global(.viewport) {
     scrollbar-width: none;
-    scroll-padding: 58px 0;
+    scroll-padding: 72px 0;
   }
   .none {
     margin: 60px 14px;
     font-size: 15px;
     color: var(--muted);
   }
-  .channel {
-    height: 54px;
-    padding: 0 12px 0 6px;
-    gap: 10px;
-  }
-  .number {
-    flex: none;
-    width: 30px;
-    font-size: 13px;
-    text-align: right;
-    color: var(--faint);
-  }
-  .text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .text b,
-  .text small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .text b {
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .text small {
-    font-size: 12.5px;
-    color: var(--muted);
-  }
+  .channel { height: 66px; padding: 0 12px; }
   .star {
     flex: none;
     font-size: 13px;
@@ -294,10 +263,11 @@
     border-radius: var(--r-m);
     margin-bottom: 6px;
   }
+  .still img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
   .picture.still {
     display: grid;
     place-items: center;
-    background: var(--surface);
+    background: radial-gradient(ellipse at center, #253455, var(--surface));
   }
   .line {
     display: flex;

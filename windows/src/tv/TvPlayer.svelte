@@ -1,6 +1,7 @@
 <script lang="ts">
   import { nearby } from '../lib/nearby.svelte';
   import { onMount, tick, untrack } from 'svelte';
+  import TvStation from './TvStation.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { friendly } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
@@ -53,13 +54,26 @@
     const rows = new Map(store.lineup.flatMap(row => [row, ...(row.variants ?? [])].map(c => [c.id, row] as const)));
     return [...new Set(tv.origin.ids.flatMap(id => rows.get(id) ?? []))];
   });
+  // A handoff can start on a channel hidden by the current country or
+  // source filter. Stay in its source even after zapping into the filtered list.
+  let outside = $state<string>();
+  $effect(() => {
+    if (!item || tv.origin) outside = undefined;
+    else if (!store.lineup.some(isRow)) outside = item.source.id;
+    else if (item.source.id !== outside) outside = undefined;
+  });
+  const available = $derived.by(() => {
+    if (!outside) return store.lineup;
+    const source = store.sources.find(s => s.id === outside);
+    return source ? store.orderedChannels(store.channelsFrom([source])) : store.lineup;
+  });
   const zapList = $derived.by(() => {
     if (origin.length > 1 && origin.some(isRow)) return origin;
     const key = item?.channel.group ? categoryKey(item.channel.group) : null;
-    const same = key ? store.lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
-    return same.length > 1 ? same : store.lineup;
+    const same = key ? available.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
+    return same.length > 1 ? same : available;
   });
-  const zapTitle = $derived(zapList === origin && tv.origin ? tv.origin.title : zapList === store.lineup || !item?.channel.group ? t('All channels') : categoryLabel(item.channel.group));
+  const zapTitle = $derived(zapList === origin && tv.origin ? tv.origin.title : zapList === available || !item?.channel.group ? t('All channels') : categoryLabel(item.channel.group));
   const firstList = $derived(library.favoriteLists[0]);
   const favorite = $derived(!!item && !!firstList?.items.includes(item.id));
   const audio = $derived(player.audioTracks.map((tr) => ({ id: tr.id, name: trackName(tr) || t('Track {n}', { n: tr.id }), selected: !!tr.selected })));
@@ -92,6 +106,7 @@
     const pending = playPrompt.key;
     const target = pending ? zapList.findIndex((row) => row.id === pending || row.variants?.some((v) => v.id === pending)) : -1;
     const i = target >= 0 ? target : zapList.findIndex(isRow);
+    if (panel) panel = null;
     if (i >= 0 && zapList.length > 1) void store.tune(zapList[(i + delta + zapList.length) % zapList.length]);
     show('banner');
   }
@@ -204,12 +219,20 @@
   });
 
   $effect(() => {
-    if (player.error) untrack(() => void controls());
+    if (player.error && !panel) untrack(() => void controls());
   });
 </script>
 
 <div class="screen" bind:this={root} data-layer use:closes={leave}>
-  <div class="picture" class:browse={panel==='channels'} use:videoHole={0}></div>
+  {#if panel === 'channels'}
+    <div class="picture browse" use:videoHole={12}>
+      {#if item && !player.error}
+        <span class="station"><i></i>{displayName(item.channel.name)}</span>
+      {/if}
+    </div>
+  {:else}
+    <div class="picture" use:videoHole={0}></div>
+  {/if}
   {#if hud==='banner' && !learned && item && !panel}
     <span class="coach">{t('← Channels   ↑ ↓ Switch   OK Controls')}</span>
   {/if}
@@ -223,7 +246,7 @@
     </div>
   {/if}
 
-  {#if hud !== 'hidden'}
+  {#if hud !== 'hidden' && !panel}
     <div class="hud">
       <span class="clock mono">{hm(store.now)}</span>
       <div class="info">
@@ -335,17 +358,28 @@
   {:else if panel === 'channels'}
     {#if showing}
       <div class="browsing">
-        {#if !player.error}<p>{t('Playing')} · {displayName(item?.channel.name??'')}</p>{/if}
-        <div class="line"><b>{displayName(showing.channel.name)}</b> · {showing.source.name}
-          {#if previewGuide.now}<span>{t('{n} min left',{n:Math.ceil((previewGuide.now.end-store.now)/60)})}</span>{/if}
+        <div class="context">
+          <b>{isRow(showing) ? t('Watching {name}', { name: displayName(showing.channel.name) }) : displayName(showing.channel.name)}</b>
+          {#if previewGuide.now}<span>{t('{n} min left', { n: Math.ceil((previewGuide.now.end - store.now) / 60) })}</span>{/if}
         </div>
         <h2 class="display">{previewGuide.now?.title ?? t('No programme information')}</h2>
-        {#if previewGuide.next}<small>{hm(previewGuide.next.start)}　{previewGuide.next.title}</small>{/if}
+        <div class="following">
+          {#if previewGuide.next}
+            <span>{t('Next')}</span><time class="mono">{hm(previewGuide.next.start)}</time><b>{previewGuide.next.title}</b>
+          {:else}
+            <span>{showing.source.name}</span>
+          {/if}
+        </div>
       </div>
     {/if}
     <div class="panel left" role="menu" data-tv-back aria-label={t('Change channel')} data-focus-group data-focus-wall="up down left right">
-      <h2 class="display">{zapTitle}</h2>
-      <VirtualList bind:this={list} items={zapList} rowHeight={58} key={(c) => c.id} row={zapRow} />
+      <div class="listTitle">
+        {#if firstList && zapList === origin && origin.every(c => firstList.items.includes(c.id))}
+          <span class="icon">&#xE735;</span>
+        {/if}
+        <h2 class="display">{zapTitle}</h2><time class="mono">{hm(store.now)}</time>
+      </div>
+      <VirtualList bind:this={list} items={zapList} rowHeight={72} key={(c) => c.id} row={zapRow} />
     </div>
   {:else if panel}
     {@const rows =
@@ -369,7 +403,6 @@
 </div>
 
 {#snippet zapRow(row: LiveItem)}
-  {@const now = store.nowNext(row.channel).now}
   <button
     class="tv-row channel"
     role="menuitem"
@@ -381,28 +414,56 @@
       show('banner');
     }}
   >
-    <span class="mono number">{row.channel.number ?? ''}</span>
-    <ChannelLogo channel={row.channel} size={38} />
-    <span class="text">
-      <b>{displayName(row.channel.name)}</b>
-      <small>{now?.title ?? ''}</small>
-      {#if now}<span class="tv-progress"><span style:width="{progress(now,store.now)*100}%"></span></span>{/if}
-    </span>
+    <TvStation {row} playing={isRow(row)} />
   </button>
 {/snippet}
 
 <style>
-  .picture{position:absolute;inset:0}
-  .picture.browse{inset:var(--safe-y) var(--safe-x) auto 410px;aspect-ratio:16/9}
-  .browsing{position:absolute;inset:auto var(--safe-x) var(--safe-y) 410px;min-width:0}
-  .browsing p{color:var(--soft);font-size:14px;margin-bottom:12px}
-  .browsing .line{color:var(--accent);font-size:15px}
-  .browsing .line span{margin-left:auto}
-  .browsing h2,.browsing small,.browsing p{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .browsing h2{font-size:24px;margin:5px 0}
-  .browsing small{font-size:15px;color:var(--muted)}
+  .screen {
+    --split: clamp(334px, 40vw, 580px);
+    --preview-width: min(calc(100vw - var(--split) - var(--safe-x)), calc((100vh - 2 * var(--safe-y) - 142px) * 16 / 9));
+  }
+  .picture { position: absolute; inset: 0; }
+  .picture.browse, .status.inset {
+    inset: var(--safe-y) auto auto var(--split);
+    width: var(--preview-width);
+    aspect-ratio: 16 / 9;
+    box-sizing: border-box;
+  }
+  .station {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    max-width: 85%;
+    padding: 6px 11px;
+    border-radius: 7px;
+    background: rgb(9 11 16 / .78);
+    font-weight: 650;
+    font-size: 15px;
+  }
+  .station i { width: 8px; height: 8px; border-radius: 50%; background: var(--live); }
+  .browsing {
+    position: absolute;
+    left: var(--split);
+    top: calc(var(--safe-y) + var(--preview-width) * 9 / 16 + 18px);
+    width: var(--preview-width);
+    min-width: 0;
+  }
+  .context, .following, .listTitle { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 16px; }
+  .context b { color: var(--accent); font-weight: 550; }
+  .context span, .listTitle time { margin-left: auto; flex: none; }
+  .listTitle h2, .browsing b, .browsing h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .browsing h2 { font-size: clamp(24px, 3vw, 40px); margin: 4px 0 14px; }
+  .following { padding-top: 12px; border-top: 1px solid var(--border-strong); }
+  .following b { color: var(--soft); font-weight: 500; }
+  .listTitle { margin: 4px 10px 6px; gap: 8px; }
+  .listTitle .icon { color: var(--fav); font-size: 18px; }
+  .panel .listTitle h2 { margin: 0; color: var(--text); font-size: 23px; }
+  .listTitle time { font-size: 15px; }
   .coach{position:absolute;left:var(--safe-x);top:var(--safe-y);padding:8px 14px;background:#090b10cc;border-radius:10px;font-size:15px;z-index:1}
-  .channel .tv-progress{width:85%;height:2px;display:block;margin-top:3px}
   .screen {
     position: fixed;
     inset: 0;
@@ -418,8 +479,6 @@
     text-align: center;
   }
   .status.inset {
-    inset: var(--safe-y) var(--safe-x) auto 410px;
-    aspect-ratio: 16 / 9;
     padding: 18px;
   }
   .status p {
@@ -566,7 +625,9 @@
   .panel.left {
     left: 0;
     padding-left: var(--safe-x);
-    width: 392px;
+    padding-right: 28px;
+    width: var(--split);
+    background: transparent;
   }
   .panel.right {
     right: 0;
@@ -578,7 +639,7 @@
   }
   .panel :global(.viewport) {
     scrollbar-width: none;
-    scroll-padding: 58px 0;
+    scroll-padding: 72px 0;
   }
   .rows {
     flex: 1;
@@ -602,37 +663,5 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .channel {
-    height: 54px;
-    padding: 0 12px 0 6px;
-    gap: 10px;
-  }
-  .number {
-    flex: none;
-    width: 30px;
-    font-size: 13px;
-    text-align: right;
-    color: var(--faint);
-  }
-  .channel .text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .channel b,
-  .channel small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .channel b {
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .channel small {
-    font-size: 12.5px;
-    color: var(--muted);
-  }
+  .channel { height: 66px; padding: 0 12px; }
 </style>

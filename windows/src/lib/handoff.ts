@@ -16,6 +16,7 @@ export interface Offer {
   name: string;
   episode?: string;
   start?: number;
+  duration?: number;
   position: number;
   requested: boolean;
 }
@@ -60,6 +61,7 @@ export function validOffer(v: unknown): v is Offer {
     /^[a-f0-9]{64}$/.test(o.digest) &&
     (o.kind !== 'episode' || (typeof o.episode === 'string' && /^[a-f0-9]{64}$/.test(o.episode))) &&
     (o.kind !== 'replay' || Number.isSafeInteger(o.start)) &&
+    (o.duration === undefined || validTime(o.duration)) &&
     validTime(o.position) &&
     typeof o.requested === 'boolean'
   );

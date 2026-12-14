@@ -262,6 +262,9 @@ pub struct Programme {
     pub end: i64,
     pub title: String,
     pub desc: Option<String>,
+    /// Artwork supplied by the programme guide, distinct from the channel logo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

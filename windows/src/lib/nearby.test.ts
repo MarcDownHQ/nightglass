@@ -123,6 +123,18 @@ describe('Nearby playback', () => {
     message({ ...ticket, type: 'stopped', position: 0 });
     expect(store.tune).toHaveBeenCalledTimes(1);
   });
+  it('resolves artwork from the receiver without requesting playback', async () => {
+    const { resolveOffer } = await import('./nearby.svelte');
+    const movie = { source: item.source, movie: { id: 'm', name: 'Movie', poster: 'https://local.test/movie.jpg' } } as MovieItem;
+    vi.mocked(store.moviesFrom).mockReturnValue([movie]);
+    const preview = (await offerFor({ kind: 'movie', item: movie }))!;
+    expect(JSON.stringify(preview)).not.toContain('local.test');
+    const resolved = await resolveOffer(preview);
+    expect(resolved?.media).toEqual({ kind: 'movie', item: movie });
+    expect(store.playMovie).not.toHaveBeenCalled();
+    expect(packets().some(data => data.type === 'take')).toBe(false);
+  });
+
   it('resumes movies, episodes and replay at the final position, never the older preview position', async () => {
     const movie = { source: item.source, movie: { id: 'm', name: 'Movie' } } as MovieItem;
     const series = { source: item.source, series: { id: 's', name: 'Series' } } as SeriesItem;

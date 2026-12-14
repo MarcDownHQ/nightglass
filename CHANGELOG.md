@@ -11,7 +11,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Changed
 
-- On TV, browse other channels while the current picture keeps playing. Channel changes follow the list you started from. Jump back to the previous channel, or open More for handoff, Watch together and feed selection.
+- On TV, Home and handoff show artwork when available. Press Left during live playback to browse the schedule alongside the current picture. The list marks the playing and previous channels. Channel changes follow the list you started from. Jump back to the previous channel, or open More for handoff, Watch together and feed selection.
 - On phones, Search and My library are on the bottom bar. Movies and Series are on Home. Minimize live or on-demand playback, double-tap to seek, or lock the fullscreen controls.
 - On desktop, Live, fullscreen and Multi-view share channel filters and scroll positions. Return to the original live channel or watch a single tile. Press B to switch back to the previous channel.
 

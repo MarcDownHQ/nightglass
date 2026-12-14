@@ -93,6 +93,7 @@ export interface Episode {
 
 /** Times are Unix seconds. */
 export interface Programme {
+  artwork?: string | null;
   channel: string;
   start: number;
   end: number;

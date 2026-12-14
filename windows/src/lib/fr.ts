@@ -689,6 +689,9 @@ export const FR: Record<string, string> = {
   'With {names}': 'Avec {names}',
   'Television is drawn for a remote control or a gamepad, from the couch.': 'Télévision est dessinée pour une télécommande ou une manette, depuis le canapé.',
   'Live buffer unavailable. Joined live.': 'Différé indisponible. Reprise en direct.',
+  'Continue on TV': 'Reprendre sur la TV',
+  'Watching {name}': 'En cours · {name}',
+  'Previous': 'Précédente',
   // Watching and moving between screens
   'Continue from {name}': 'Reprendre depuis {name}',
   'You might have missed': 'À voir en replay',

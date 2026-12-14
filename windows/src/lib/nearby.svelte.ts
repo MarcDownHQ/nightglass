@@ -26,7 +26,7 @@ interface Message {
   session: string;
   data: { type: string; offer?: Offer; token: string; request: string; position: number; delay: number; settings?: MoveSettings };
 }
-interface Suggestion {
+export interface Suggestion {
   peer: Peer;
   offer: Offer;
 }
@@ -42,7 +42,7 @@ function unavailable(id: string) {
   return store.loading.has(id) || store.errors[id] || store.prompts[id] || !store.sources.some((s) => s.id === id);
 }
 
-async function prepare(o: Offer) {
+export async function resolveOffer(o: Offer): Promise<{ media: Media; start: (position: number) => Promise<void> } | undefined> {
   // A browsing filter on the receiver shouldn't hide a configured provider.
   // Use the same channel visibility and PIN checks without changing the filter.
   const sources = store.sources.filter((s) => s.provider === o.provider);
@@ -50,16 +50,19 @@ async function prepare(o: Offer) {
     const row = await match(o, store.channelsFrom(sources), (r) => r.channel);
     if (!row || locked(row.channel) || unavailable(row.source.id)) return;
     if (o.kind === 'live')
-      return async () => {
-        nav.section = 'live';
-        await store.tune(row, { fullscreen: true, transferred: true });
+      return {
+        media: { kind: 'live', item: row },
+        start: async () => {
+          nav.section = 'live';
+          await store.tune(row, { fullscreen: true, transferred: true });
+        },
       };
     const programme = store.programmes(row.channel).find((p) => p.start === o.start);
-    if (programme && store.canReplay(row, programme)) return (position: number) => store.playReplay(row, programme, position);
+    if (programme && store.canReplay(row, programme)) return { media: { kind: 'replay', item: row, programme }, start: position => store.playReplay(row, programme, position) };
   } else if (o.kind === 'movie') {
     const row = await match(o, store.moviesFrom(sources), (r) => r.movie);
     if (row && !locked(row.movie) && !unavailable(row.source.id) && (!row.movie.availableUntil || row.movie.availableUntil > store.now))
-      return (position: number) => store.playMovie(row, false, position);
+      return { media: { kind: 'movie', item: row }, start: position => store.playMovie(row, false, position) };
   } else {
     const row = await match(o, store.seriesFrom(sources), (r) => r.series);
     if (!row || unavailable(row.source.id)) return;
@@ -67,9 +70,13 @@ async function prepare(o: Offer) {
     for (const e of episodes) {
       if ((await fingerprint(row.source, row.series.id, e.id)) !== o.episode) continue;
       if (!locked(e) && (!e.availableUntil || e.availableUntil > store.now))
-        return (position: number) => store.playEpisode(row, e, episodes, false, position);
+        return { media: { kind: 'episode', item: row, episode: e }, start: position => store.playEpisode(row, e, episodes, false, position) };
     }
   }
+}
+
+async function prepare(o: Offer) {
+  return (await resolveOffer(o))?.start;
 }
 
 class Nearby {
@@ -96,6 +103,7 @@ class Nearby {
   private polling?: Promise<void>;
   private finish?: (position: number) => Promise<void>;
   private localGeneration = -1;
+  preflight?: ReturnType<typeof resolveOffer>;
 
   get idle() {
     return !player.current && !player.moving && !player.recording && !multiview.open && !store.together && !playPrompt.key && !nav.focusChannel;
@@ -209,7 +217,12 @@ class Nearby {
       for (const peer of peers.filter((p) => p.ready)) {
         const offer =
           this.sent && (!this.target || peer.session === this.target)
-            ? { ...this.sent, position: player.livePosition, requested: !!this.target }
+            ? {
+                ...this.sent,
+                position: player.livePosition,
+                duration: this.sent.kind !== 'live' && validTime(player.duration) ? player.duration : undefined,
+                requested: !!this.target,
+              }
             : null;
         await this.send(peer, { type: 'offer', offer }).catch(() => {});
       }
@@ -333,9 +346,11 @@ class Nearby {
     this.localGeneration = player.generation;
     this.busy = true;
     this.error = '';
-    const start = await prepare(s.offer).catch(() => undefined);
+    this.preflight = resolveOffer(s.offer);
+    const start = (await this.preflight.catch(() => undefined))?.start;
     if (this.suggestion !== s || !this.busy) return;
     if (!start) {
+      this.preflight = undefined;
       this.busy = false;
       this.error = t('Check the source, sign-in and access on this device. The other player is unchanged.');
       return;
@@ -368,6 +383,7 @@ class Nearby {
   private cancel() {
     if (this.lookup !== undefined && playPrompt.wanted(this.lookup) && playPrompt.key) playPrompt.cancel();
     this.lookup = undefined;
+    this.preflight = undefined;
     clearTimeout(this.timeout);
     this.receiver.pending = null;
     this.finish = undefined;

@@ -21,6 +21,8 @@ suite('Handoff', () => {
     expect(await match(offer, [remote, row], (r) => r.channel)).toBeNull();
     expect(await match(offer, [{ ...remote, channel: { ...row.channel, id: 'another' } }], (r) => r.channel)).toBeNull();
     expect(validOffer({ ...offer, position: -5 })).toBe(false);
+    expect(validOffer({ ...offer, duration: 2700 })).toBe(true);
+    expect(validOffer({ ...offer, duration: Infinity })).toBe(false);
     expect(validOffer({ ...offer, name: row.channel.id })).toBe(false);
   });
   it('scopes matching numeric channel IDs to the configured server', async () => {

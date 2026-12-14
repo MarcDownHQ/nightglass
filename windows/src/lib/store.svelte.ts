@@ -135,6 +135,11 @@ class Store {
     let list = this.channels;
     const country = library.country;
     if (country && this.countries.includes(country)) list = list.filter((c) => countryOf(c) === country);
+    return this.orderedChannels(list);
+  });
+
+  /** Keep the chosen order and feed grouping when playing outside the browsing filter. */
+  orderedChannels(list: LiveItem[]): LiveItem[] {
     if (library.mergeDuplicates) list = this.mergeFeeds(list);
     switch (library.sort) {
       case 'name':
@@ -148,7 +153,7 @@ class Store {
       default:
         return list;
     }
-  });
+  }
 
   /** Categories as the tabs show them: one per name across sources and prefixes, in the order set. */
   categories = $derived(categoriesOf(this.lineup));
