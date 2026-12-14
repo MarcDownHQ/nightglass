@@ -38,8 +38,8 @@ export function deviceName(peer: Peer) {
 
 /** Only consult the local catalogue and episode metadata here. Asking for a playable
  * URL can itself acquire a subscription slot, so that must wait for "stopped". */
-function unavailable(id: string) {
-  return store.loading.has(id) || store.errors[id] || store.prompts[id] || !store.sources.some((s) => s.id === id);
+function unavailable(id: string, live = false) {
+  return (store.loading.has(id) && !(live && store.progress[id])) || store.errors[id] || store.prompts[id] || !store.sources.some((s) => s.id === id);
 }
 
 export async function resolveOffer(o: Offer): Promise<{ media: Media; start: (position: number) => Promise<void> } | undefined> {
@@ -48,7 +48,7 @@ export async function resolveOffer(o: Offer): Promise<{ media: Media; start: (po
   const sources = store.sources.filter((s) => s.provider === o.provider);
   if (o.kind === 'live' || o.kind === 'replay') {
     const row = await match(o, store.channelsFrom(sources), (r) => r.channel);
-    if (!row || locked(row.channel) || unavailable(row.source.id)) return;
+    if (!row || locked(row.channel) || unavailable(row.source.id, true)) return;
     if (o.kind === 'live')
       return {
         media: { kind: 'live', item: row },

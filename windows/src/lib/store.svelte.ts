@@ -1,11 +1,12 @@
-import { t } from './i18n.svelte';
-import { invoke } from '@tauri-apps/api/core';
+import { plural, t } from './i18n.svelte';
+import { Channel as IpcChannel, invoke } from '@tauri-apps/api/core';
 import { SvelteSet } from 'svelte/reactivity';
 import { episodeKey, episodeLabel, episodeLine, library } from './library.svelte';
 import { categoryKey, categoryLabel, channelKey, fold, groupDuplicates, splitCountry } from './lineup';
 import {
   epgKey,
   type Catalog,
+  type CatalogProgress,
   type Channel,
   type Episode,
   type Info,
@@ -34,11 +35,17 @@ interface TuneOptions {
   wanted?: () => boolean;
 }
 
+function noSetup(p: ProviderInfo) {
+  return p.fields.length === 0 && (p.presets.length === 0 || (p.presets.length === 1 && !Object.keys(p.presets[0].config).length));
+}
+
 class Store {
   providers = $state.raw<ProviderInfo[]>([]);
   sources = $state.raw<Source[]>([]);
   catalogs = $state.raw<Record<string, Catalog>>({});
   loading = new SvelteSet<string>();
+  progress = $state<Record<string, Omit<CatalogProgress, 'live'>>>({});
+  availableProviders = $derived(this.providers.filter((p) => !noSetup(p) || !this.sources.some((s) => s.provider === p.id)));
   errors = $state<Record<string, string>>({});
   /** Sources whose plugin waits for the user (a sign-in on another device), by id. */
   prompts = $state<Record<string, Prompt>>({});
@@ -233,30 +240,75 @@ class Store {
   private refreshes = new Map<string, symbol>();
   private guides = new Map<string, symbol>();
 
-  async refresh(source: Source) {
+  connect(source: Source, active: () => boolean = () => true): Promise<Catalog | undefined> {
+    return new Promise((resolve, reject) => {
+      void this.load(source, { active, resolve, reject });
+    });
+  }
+
+  refresh(source: Source) {
+    return this.load(source);
+  }
+
+  private async load(source: Source, pending?: {
+    active: () => boolean;
+    resolve: (catalog?: Catalog) => void;
+    reject: (error: unknown) => void;
+  }) {
+    const id = source.id;
     const request = Symbol();
-    this.refreshes.set(source.id, request);
-    const current = () => this.refreshes.get(source.id) === request;
-    this.loading.add(source.id);
-    delete this.errors[source.id];
+    this.refreshes.set(id, request);
+    const current = () => this.refreshes.get(id) === request;
+    this.loading.add(id);
+    delete this.progress[id];
+    delete this.errors[id];
+    const accept = (catalog: Catalog) => {
+      if (!current() || (pending && !pending.active())) return false;
+      delete this.prompts[id];
+      if (pending) {
+        this.add(source, catalog);
+        pending.resolve(catalog);
+        pending = undefined;
+      } else {
+        this.setCatalog(source, catalog);
+      }
+      return true;
+    };
     try {
-      const catalog = await invoke<Catalog>('catalog', { source, reduced: this.reducedArg });
+      const progress = new IpcChannel<CatalogProgress>();
+      progress.onmessage = ({ live, ...status }) => {
+        if (!current() || (pending && !pending.active())) return;
+        if (live) {
+          const previous = this.catalogs[id];
+          if (!accept(previous ? { ...live, movies: previous.movies, series: previous.series } : live)) return;
+        }
+        this.progress[id] = status;
+      };
+      const catalog = await invoke<Catalog>('catalog', { source, reduced: this.reducedArg, progress });
       if (!current()) return;
-      delete this.prompts[source.id];
-      this.setCatalog(source, catalog);
-      this.refreshed[source.id] = Date.now();
+      if (this.progress[id] && !pending) {
+        this.catalogs = { ...this.catalogs, [id]: catalog };
+      } else if (!accept(catalog)) return;
+      this.refreshed[id] = Date.now();
     } catch (e) {
       if (!current()) return;
+      if (pending) {
+        pending.reject(e);
+        pending = undefined;
+        return;
+      }
       const prompt = promptOf(e);
-      if (prompt && this.sources.some((s) => s.id === source.id)) this.prompts[source.id] = prompt;
+      if (prompt && this.sources.some((s) => s.id === id)) this.prompts[id] = prompt;
       else if (!prompt) {
-        delete this.prompts[source.id];
-        this.errors[source.id] = String(e);
+        delete this.prompts[id];
+        this.errors[id] = String(e);
       }
     } finally {
+      pending?.resolve();
       if (current()) {
-        this.refreshes.delete(source.id);
-        this.loading.delete(source.id);
+        this.refreshes.delete(id);
+        this.loading.delete(id);
+        delete this.progress[id];
       }
     }
   }
@@ -304,7 +356,14 @@ class Store {
     this.guide = merged;
   }
 
-  add(source: Source, catalog: Catalog) {
+  addedMessage(id: string, catalog: Catalog) {
+    if (this.progress[id]) return plural(catalog.channels.length, '{n} channel ready', '{n} channels ready');
+    return t('Added · {channels} channels, {movies} movies, {series} series', {
+      channels: catalog.channels.length, movies: catalog.movies.length, series: catalog.series.length,
+    });
+  }
+
+  private add(source: Source, catalog: Catalog) {
     this.sources = [...this.sources, source];
     void this.save();
     this.setCatalog(source, catalog);
@@ -328,6 +387,7 @@ class Store {
     this.refreshes.delete(source.id);
     this.guides.delete(source.id);
     this.loading.delete(source.id);
+    delete this.progress[source.id];
     delete this.errors[source.id];
     this.sources = this.sources.filter((s) => s.id !== source.id);
     const { [source.id]: _, ...rest } = this.catalogs;
@@ -371,8 +431,17 @@ class Store {
   }
 
   /** After plugins were added, removed or reloaded: the source types again, and the catalogs of the sources of `ids`. */
-  async pluginsChanged(ids: Set<string>) {
+  async pluginsChanged(ids: Set<string>, installed = new Set<string>()) {
     this.providers = await invoke<ProviderInfo[]>('providers');
+    if (!this.sourcesError) {
+      const added = this.availableProviders
+        .filter((p) => installed.has(p.id) && noSetup(p))
+        .map((p) => ({ id: crypto.randomUUID(), name: p.presets[0]?.name || p.name, provider: p.id, config: {} }));
+      if (added.length) {
+        this.sources = [...this.sources, ...added];
+        void this.save();
+      }
+    }
     for (const s of this.sources) if (ids.has(s.provider)) void this.refresh(s);
   }
 

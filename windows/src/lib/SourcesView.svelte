@@ -4,6 +4,7 @@
   import { device } from './device.svelte';
   import AddSource from './AddSource.svelte';
   import HudPanel from './HudPanel.svelte';
+  import CatalogProgress from './CatalogProgress.svelte';
   import Plugins from './Plugins.svelte';
   import SignInPrompt from './SignInPrompt.svelte';
   import type { Account, Source } from './models';
@@ -68,10 +69,10 @@
               {#if store.prompts[s.id]}
                 <SignInPrompt prompt={store.prompts[s.id]} busy={store.loading.has(s.id)} retry={() => void store.refresh(s)} />
               {:else if store.loading.has(s.id)}
-                <small class="busy">{t('Loading…')}</small>
+                <CatalogProgress id={s.id} />
               {:else if store.errors[s.id]}
                 <small class="error" title={store.errors[s.id]}>{friendly(store.errors[s.id])}</small>
-                {#if cat}<small>{t('Showing the copy from the last launch.')}</small>{/if}
+                {#if cat}<small>{t('Previously loaded content remains available.')}</small>{/if}
               {:else}
                 <small>{plural(cat?.channels.length ?? 0, '{n} channel', '{n} channels')} · {plural(cat?.movies.length ?? 0, '{n} movie', '{n} movies')} · {plural(cat?.series.length ?? 0, '{n} series', '{n} series')}</small>
               {/if}
@@ -225,9 +226,6 @@
   .text small {
     font-size: 14px;
     color: var(--dim);
-  }
-  .text .busy {
-    color: var(--acid);
   }
   .text .error {
     color: var(--live);

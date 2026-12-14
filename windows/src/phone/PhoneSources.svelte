@@ -2,6 +2,7 @@
   import { friendly } from '../lib/errors';
   import { dateLocale, plural, t } from '../lib/i18n.svelte';
   import type { Account, Source } from '../lib/models';
+  import CatalogProgress from '../lib/CatalogProgress.svelte';
   import Plugins from '../lib/Plugins.svelte';
   import SignInPrompt from '../lib/SignInPrompt.svelte';
   import { store } from '../lib/store.svelte';
@@ -61,10 +62,10 @@
         {#if store.prompts[s.id]}
           <SignInPrompt prompt={store.prompts[s.id]} busy={store.loading.has(s.id)} retry={() => void store.refresh(s)} />
         {:else if store.loading.has(s.id)}
-          <p class="busy"><span class="ph-spinner"></span>{t('Loading…')}</p>
+          <CatalogProgress id={s.id} />
         {:else if store.errors[s.id]}
           <p class="error">{friendly(store.errors[s.id])}</p>
-          {#if cat}<p>{t('Showing the copy from the last launch.')}</p>{/if}
+          {#if cat}<p>{t('Previously loaded content remains available.')}</p>{/if}
         {:else}
           <ul class="counts mono">
             <li>{plural(cat?.channels.length ?? 0, '{n} channel', '{n} channels')}</li>
@@ -156,17 +157,6 @@
     list-style: none;
     font-size: 14px;
     color: var(--soft);
-  }
-  .source .busy {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 10px;
-  }
-  .busy .ph-spinner {
-    width: 14px;
-    height: 14px;
-    border-width: 2px;
   }
   .source .error {
     margin-top: 10px;

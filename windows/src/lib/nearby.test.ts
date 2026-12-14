@@ -27,6 +27,7 @@ vi.mock('./store.svelte', () => ({
     moviesFrom: vi.fn(),
     seriesFrom: vi.fn(),
     loading: new Set(),
+    progress: {},
     errors: {},
     prompts: {},
     tune: vi.fn(),

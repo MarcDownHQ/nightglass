@@ -273,7 +273,7 @@ impl Registry {
     async fn reload(&self) -> Plugins {
         let mut loaded = self.loaded.write().await;
         *loaded = Loaded::scan(self.host.as_deref().ok(), &self.dir, &self.http).await;
-        Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone() }
+        Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone(), installed: vec![] }
     }
 }
 
@@ -282,11 +282,12 @@ impl Registry {
 struct Plugins {
     dir: std::path::PathBuf,
     plugins: Vec<PluginStatus>,
+    installed: Vec<String>,
 }
 
 #[tauri::command]
 async fn plugins(registry: State<'_, Registry>) -> Result<Plugins, String> {
-    Ok(Plugins { dir: registry.dir.clone(), plugins: registry.loaded.read().await.plugins.clone() })
+    Ok(Plugins { dir: registry.dir.clone(), plugins: registry.loaded.read().await.plugins.clone(), installed: vec![] })
 }
 
 #[tauri::command]
@@ -340,9 +341,9 @@ impl Registry {
         nightglass_plugin_host::install(path, &self.dir).map_err(|e| e.to_string())?;
         loaded.providers = providers;
         loaded.plugins.retain(|p| p.file != file);
-        loaded.plugins.push(PluginStatus { file, id: Some(info.id), provider: Some(info.name), error: None });
+        loaded.plugins.push(PluginStatus { file, id: Some(info.id.clone()), provider: Some(info.name), error: None });
         loaded.plugins.sort_by(|a, b| a.file.cmp(&b.file));
-        Ok(Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone() })
+        Ok(Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone(), installed: vec![info.id] })
     }
 }
 
@@ -398,12 +399,15 @@ impl From<IptvError> for Failure {
 #[tauri::command]
 /// `reduced` turns the small catalog (known platforms, US/FR/ES) on or off; only Xtream filters, and it is on by
 /// default on Android.
-async fn catalog(app: AppHandle, registry: State<'_, Registry>, source: Source, reduced: Option<bool>) -> Result<Catalog, Failure> {
+async fn catalog(app: AppHandle, registry: State<'_, Registry>, source: Source, reduced: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Catalog, Failure> {
     let mut config = source.config.clone();
     if let Some(on) = reduced {
         config.insert(nightglass_core::REDUCED.into(), on.to_string());
     }
-    let catalog = registry.get(&source.provider).await?.catalog(&config).await?;
+    let provider = registry.get(&source.provider).await?;
+    let catalog = provider.catalog_with_progress(&config, &|update| {
+        let _ = progress.send(update);
+    }).await?;
     let (id, copy) = (source.id.to_string(), catalog.clone());
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = cache::write(&app, "catalog", &id, &copy) {

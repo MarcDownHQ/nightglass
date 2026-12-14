@@ -3,7 +3,7 @@
   import { friendly, promptOf } from './errors';
   import { invoke } from '@tauri-apps/api/core';
   import HudPanel from './HudPanel.svelte';
-  import type { Catalog, Field, Preset, ProviderInfo, Source } from './models';
+  import type { Field, Preset, ProviderInfo, Source } from './models';
   import NeonTab from './NeonTab.svelte';
   import { store } from './store.svelte';
 
@@ -14,7 +14,7 @@
     : null;
 
   let chosen = $state<string | null>(localXtream ? 'xtream' : null);
-  const provider = $derived(store.providers.find((p) => p.id === chosen) ?? store.providers[0]);
+  const provider = $derived(store.availableProviders.find((p) => p.id === chosen) ?? store.availableProviders[0]);
   let name = $state(localXtream ? ((env.VITE_XTREAM_NAME as string) ?? '') : '');
   /** What was typed, per provider and field. */
   let typed = $state<Record<string, Record<string, string>>>(localXtream ? { xtream: localXtream } : {});
@@ -64,12 +64,9 @@
       const address = p.fields.find((f) => (f.kind === 'url' || f.kind === 'location') && config[f.key]);
       const host = address ? new URL(config[address.key]).host : '';
       source = { id: crypto.randomUUID(), name: name.trim() || host || p.name, provider: p.id, config };
-      const catalog = await invoke<Catalog>('catalog', { source, reduced: store.reducedArg });
-      store.add(source, catalog);
-      message = {
-        text: t('Added · {channels} channels, {movies} movies, {series} series', { channels: catalog.channels.length, movies: catalog.movies.length, series: catalog.series.length }),
-        error: false,
-      };
+      const catalog = await store.connect(source);
+      if (!catalog) return;
+      message = { text: store.addedMessage(source.id, catalog), error: false };
       name = '';
       typed[p.id] = {};
     } catch (e) {
@@ -94,7 +91,7 @@
     }}
   >
     <div class="kinds">
-      {#each store.providers as p (p.id)}
+      {#each store.availableProviders as p (p.id)}
         <NeonTab title={p.name} selected={p.id === provider?.id} onclick={() => choose(p)} />
       {/each}
     </div>
