@@ -6,8 +6,13 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Changed
 
-- Installing a plugin that needs no setup adds its source automatically on TV, phone and desktop.
-- Compatible plugins can make live channels available while movies and series load. Sources shows the current service, progress and title counts.
+- On TV, phone and desktop, installing a plugin through Nightglass now adds its source automatically when no setup choices are needed. You can still add a custom stream list under **Sources**.
+- With compatible plugins, start watching live TV while movies and series load in the background. **Sources** shows which service is loading, how many have finished and how many titles are available.
+
+### Fixed
+
+- Leaving the source setup form before it connects no longer adds the source later.
+- A slow refresh can no longer overwrite a newer catalogue or restore cached data after you remove a source.
 
 ## [0.17.0] - 2026-12-14
 
