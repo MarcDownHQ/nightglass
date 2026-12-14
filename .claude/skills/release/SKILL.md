@@ -1,16 +1,17 @@
 ---
 name: release
-description: Cut a Nightglass release end to end - changelog and docs check, the version bump on a release branch and its PR, then the tag, the Release workflow and the draft GitHub release to review. Use when the user says "cut a release", "release", "tag vX.Y.Z", "ship a version", or "/release".
+description: Cut a Nightglass app release through the version PR, tag, signed asset verification and GitHub publication. Use for an app release, a version tag or an explicit draft request.
 ---
 
 # Release
 
-Everything between "the work is on master" and "the draft release is ready to publish". Pushing the tag
-builds the release; a bad tag is never moved or reused, the fix ships as the next patch version.
+An app release request includes publishing the verified draft. Respect a request to stop at a PR,
+tag or draft. For a plugin contract release follow the [contract guide](../../../contract/README.md).
+Pushing an app tag builds the release. Never move or reuse a bad tag. Ship the fix as the next patch.
 
 ## 0. What a release publishes
 
-One draft GitHub release for every platform (`.github/workflows/release.yml`): the Windows installer, the
+One [draft release](../../../.github/workflows/release.yml) covers all platforms. It includes the Windows installer, the
 `.dmg` and the Mac update archive, the `.deb`, `.rpm`, Arch package (and its `.sig`) and AppImage, both Android APKs,
 `latest.json` (what installed copies read to update), and `SHA256SUMS` with its signature `SHA256SUMS.asc`
 and the public key. The notes are the version's `CHANGELOG.md` section plus a fixed Downloads paragraph.
@@ -18,64 +19,88 @@ Publishing the draft is what makes installed copies offer the update.
 
 ## 1. Pre-flight
 
-- `master` checked out in the main checkout, clean, level with `origin/master`.
-- Anything still on an open PR is not in this release: merge it first or leave it out on purpose.
-- Last version: `git describe --tags --abbrev=0 --match 'v*'`. Next one: minor for a feature or visible
-  change, patch for fixes only. A plugin contract change follows `contract/`'s own versioning, not this.
+- Run `git fetch origin --tags`. Review `origin/master` and use a separate release worktree. Leave active worktrees intact.
+- Check which changes reached master. Leave open PRs out unless their merge is also requested.
+- Find the last app tag with `git describe --tags --abbrev=0 --match 'v*' origin/master`. Use a minor
+  bump for a feature or visible change and a patch for fixes only.
 
-## 2. Changelog and docs (against `git log v<last>..master`)
+## 2. Changelog and docs
 
-- `CHANGELOG.md` `[Unreleased]` covers every user-visible change since the last tag: compare it with
-  `git log --merges --format=%s v<last>..master`. Entries are for people using the app, in English, under
+- `CHANGELOG.md` `[Unreleased]` should cover every user-visible change. Compare it with
+  `git log --format=%s v<last>..origin/master`. Entries are for people using the app, in English, under
   Added / Changed / Fixed / Removed. Anything a user must do by hand (uninstall first, re-enter a key) goes
   in bold at the top of its entry.
-- `README.md` and `windows/README.md` still describe what ships.
+- Check both READMEs and the [brain](../brain/SKILL.md) against what ships. Run `python3 scripts/check-docs.py`.
 - Fixes go in their own PR, or in the release PR below when they are only docs.
 
 ## 3. The release PR
 
+Set `version` to the chosen X.Y.Z without a leading v. Create the worktree and change into the
+directory printed by Worktrunk before running the version script.
+
 ```sh
-wt switch --create release-<x.y.z>          # its own worktree, from master
-scripts/release.sh bump <x.y.z>             # dates [Unreleased], sets the version in the 5 files
-git commit -am "[release-<x.y.z>] Version <x.y.z>"
+wt switch --create "release-${version:?set the app version}" --base origin/master --no-cd
+```
+
+```sh
+scripts/release.sh bump "$version"
+git diff --stat
+git commit -am "[release-$version] Version $version"
 ```
 
 Open the PR titled `[release-<x.y.z>] Version <x.y.z>` with the changelog section as its body. The
-Windows, macOS, Linux and Android workflows run on it, and so does Release (everything but publishing):
-wait for all of them, then merge.
+Windows, macOS, Linux and Android workflows run on it, and so does the Release dry run.
+Wait for all checks to pass, then merge.
 
 ## 4. Tag
 
-```sh
-git switch master && git pull --ff-only
-scripts/release.sh tag                      # checks the version and the changelog, tags v<x.y.z>, pushes it
-```
+Use `wt switch master --no-cd` to locate or create a clean master worktree. There, run
+`git pull --ff-only origin master` and confirm HEAD is the intended release commit.
+Run `scripts/release.sh tag` to check the version and changelog, create the app tag and push it.
 
 ## 5. Watch the Release workflow
 
 ```sh
-run=$(gh run list --workflow Release --event push --branch v<x.y.z> --limit 1 --json databaseId --jq '.[0].databaseId')
-gh run watch "$run" --exit-status
-gh release view v<x.y.z> --json isDraft,assets --jq '.isDraft, .assets[].name'
+tag="v${version:?set the app version}"
+run=$(gh run list --workflow Release --event push --branch "$tag" --limit 1 --json databaseId --jq '.[0].databaseId')
+gh run watch "${run:?no Release run found for this tag}" --exit-status
+gh release view "$tag" --json isDraft,assets --jq '.isDraft, .assets[].name'
 ```
 
-A failing job: `gh run view "$run" --log-failed`. `gh run rerun "$run" --failed` only helps with a transient
-failure (a runner, the network), since it runs the code at the tag. Anything else is fixed on `master` and
-released as the next patch; the dead tag stays, its draft (if any) is deleted.
+Inspect failed jobs before retrying. Rerun a failed job only for a transient failure.
+For a code change, fix master and use a new patch version. Leave a failed release unpublished.
 
-## 6. Hand the draft over
+## 6. Verify and publish
 
-The draft stays private. Check its notes and assets, verify the checksums once:
+Check the notes, the full asset list above and the version and platform URLs in `latest.json`.
+Verify the downloaded files against the repository's key from the release commit.
+Run this from that checkout with `tag` set to the app tag.
 
 ```sh
-d=$(mktemp -d) && gh release download v<x.y.z> -D "$d" -p 'SHA256SUMS*' -p '*.asc' -p '*.AppImage'
-GNUPGHOME=$(mktemp -d) sh -c "gpg -q --import $d/nightglass-release-key.asc && gpg --verify $d/SHA256SUMS.asc $d/SHA256SUMS"
-(cd "$d" && sha256sum --check --ignore-missing SHA256SUMS)
+(
+  set -eu
+  d=$(mktemp -d)
+  trap 'rm -rf "$d"' EXIT
+  gh release download "${tag:?set the app tag}" -D "$d"
+  cmp nightglass-release-key.asc "$d/nightglass-release-key.asc"
+  export GNUPGHOME="$d/gnupg"
+  mkdir -m 700 "$GNUPGHOME"
+  gpg --batch --import nightglass-release-key.asc
+  cd "$d"
+  gpg --batch --verify SHA256SUMS.asc SHA256SUMS
+  sha256sum --check SHA256SUMS
+  gpg --batch --verify ./*.pkg.tar.zst.sig ./*.pkg.tar.zst
+)
 ```
 
-Then give the user the draft's URL. Publishing it is theirs to do, as is declaring the Windows installer to
-Microsoft afterwards (`windows/README.md`, "Faux positif Defender").
+If any check fails, keep the draft private and report the failure. For a draft-only request return
+the draft URL. For a full release, confirm the verified draft still belongs to the intended tag and
+that no newer release has overtaken it. Then publish and verify the public release.
 
-## Done when
+```sh
+gh release edit "$tag" --draft=false --latest
+gh release view "$tag" --json isDraft,url,assets
+```
 
-The tag is pushed, the draft release has every asset, the checksums verify, and the user has its URL.
+Return the published URL. The Windows Defender submission remains a separate manual step
+([app guide](../../../windows/README.md#faux-positif-defender-à-faire-à-chaque-version)).
