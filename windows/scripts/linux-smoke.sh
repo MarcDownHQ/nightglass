@@ -5,6 +5,15 @@
 # among them, and the AppImage must carry it.
 set -eu
 package=$(realpath "$1")
+work=$(mktemp -d /tmp/nightglass-smoke.XXXXXXXX)
+unset DISPLAY WAYLAND_DISPLAY XAUTHORITY SSH_AUTH_SOCK GNOME_KEYRING_PID DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE
+export HOME="$work/home" XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config"
+export XDG_CACHE_HOME="$work/cache" XDG_STATE_HOME="$work/state" XDG_RUNTIME_DIR="$work/run"
+export GNOME_KEYRING_CONTROL="$work/run/keyring" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/run/bus"
+export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/run/no-system" TMPDIR="$work/tmp"
+mkdir -m 700 "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" \
+  "$XDG_RUNTIME_DIR" "$GNOME_KEYRING_CONTROL" "$TMPDIR"
+
 . /etc/os-release
 case "$ID" in
   ubuntu | debian)
@@ -17,7 +26,6 @@ case "$ID" in
 esac
 if ldconfig -p | grep -q 'libmpv\.so\.2 '; then echo "libmpv is installed before the package: this proves nothing"; exit 1; fi
 
-work=$(mktemp -d)
 cd "$work"
 case "$package" in
   *.deb)
@@ -49,8 +57,7 @@ unset LD_LIBRARY_PATH
 case "$package" in *.AppImage) ;; *) ldconfig -p | grep -q 'libmpv\.so\.2 ' || { echo "the package did not bring libmpv"; exit 1; } ;; esac
 
 Xvfb :99 -screen 0 1280x720x24 >/dev/null 2>&1 &
-export DISPLAY=:99 GDK_BACKEND=x11 HOME="$work/home" WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
-mkdir -p "$HOME"
+export DISPLAY=:99 GDK_BACKEND=x11 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
 sleep 2
 "$run" >app.log 2>&1 &
 pid=$!

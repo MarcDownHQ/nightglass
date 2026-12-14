@@ -176,7 +176,12 @@ mod keychain {
         Ok(bytes)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", test))]
+    fn stored_key() -> Result<Vec<u8>, String> {
+        new_key()
+    }
+
+    #[cfg(all(target_os = "linux", not(test)))]
     fn stored_key() -> Result<Vec<u8>, String> {
         secret_service_key()
     }
