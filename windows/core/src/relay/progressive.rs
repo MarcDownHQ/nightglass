@@ -445,7 +445,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_stream_carried_on_from_the_pool_is_in_use() {
-        let whole = stream(PTS, 9);
+        let whole = stream(PTS, 11);
         let chunks = chunks_of(&whole);
         let cut = found_in(&whole, &chunks[1].1);
         let sent = cut + 5_000 + 57;
@@ -481,7 +481,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_chunk_missing_is_asked_for_rather_than_skipped_for_one_kept_past_it() {
-        let whole = stream(PTS, 9);
+        let whole = stream(PTS, 11);
         let chunks = chunks_of(&whole);
         let sent = found_in(&whole, &chunks[1].1) + 5_000 + 57;
         let relay = RelayServer::new(Http::new());
