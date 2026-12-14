@@ -6,8 +6,9 @@ one-use transfer with a five-minute lifetime. The receiver confirms the file. Th
 the filename, size (16 MiB maximum) and Wasm header. The host still has to load the component and run
 `describe` before the registry can offer its source form.
 
-An in-app installation reports the installed provider IDs. For a new provider with no fields and
-either no presets or a single empty preset, the store adds one source and starts its initial refresh.
+An in-app installation reports the installed provider IDs. The store adds a source and starts its
+initial refresh when a new provider has no fields or only optional, non-secret fields with defaults.
+It must have no presets or one empty preset. Providers with fields remain available for custom sources.
 The store skips this step if the saved list was unreadable or the provider already has a source.
 Updates and folder scans preserve the viewer's choice to remove a source. The form remains available
 for providers with settings and for restoring an unused provider.
@@ -17,7 +18,8 @@ for providers with settings and for restoring an unused provider.
 Each call gets a fresh Wasmtime instance. The guest has no ambient filesystem, socket or environment access.
 HTTP goes through the host. Storage becomes available under the provider ID after identification. Keep
 state needed across calls there, with an expiry where appropriate. The host limits memory to 256 MiB.
-`describe` and `sharing` have ten seconds, `filter` and `license` thirty, general calls five minutes.
+`describe` and `sharing` have ten seconds, `filter` and `license` thirty, general calls five minutes. Progressive
+catalogues have a combined 64 MiB JSON budget across the initial result and up to 32 batches.
 
 ## Compatibility
 

@@ -418,8 +418,9 @@ are rejected, so a plugin cannot replace a built-in provider.
 On Android, open **Sources → Plugins**. On a phone without sources you can also choose **Plugins**
 on Home. Account credentials stay on the original device.
 
-Installing a plugin through Nightglass adds its source automatically when there are no settings or
-presets to choose. Otherwise select the provider in **Add a source**. Providers that support progressive
+Installing a plugin through Nightglass adds its source automatically when no choices are needed.
+Optional settings such as a stream list URL can use their defaults. For a custom list or a provider
+that needs setup, select the provider in **Add a source**. Providers that support progressive
 loading make live channels available while movies and series load. **Sources** shows which service
 is loading and how many have finished.
 

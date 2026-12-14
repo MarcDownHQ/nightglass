@@ -12,7 +12,10 @@ per-request channel contains the live catalogue. The store starts the guide and 
 playable immediately. Further messages report the current service, completed and total batches, and
 movie and series counts. The previous on-demand titles stay available until the complete catalogue
 arrives. Only the complete response replaces the encrypted catalogue cache. A late response from a
-superseded request or removed source cannot update the screen. Other providers return one catalogue.
+superseded request or removed source cannot update the screen. The native cache tracks catalogue and
+guide requests separately, cancels superseded catalogue loads and checks ownership before publishing
+each encrypted file. Removal invalidates both requests and clears the guide channel index too.
+Other providers return one catalogue.
 
 ## Why a channel appears or disappears
 

@@ -46,8 +46,10 @@ Encrypted channels are always excluded.
 
 ## Source setup and progressive loading
 
-Nightglass can create a source when a newly installed provider declares no fields and either no
-presets or a single preset with empty configuration. A channel can still require sign-in at play time.
+Nightglass can create a source on installation if the provider declares no fields or only optional,
+non-secret fields with nonempty defaults. It also needs either no presets or a single preset with
+empty configuration. The form stays available for custom settings. Individual channels can still
+require sign-in at play time.
 
 Contract 0.6.2 adds the optional `progressive` interface. Enable its Cargo feature, implement
 `nightglass_plugin::progressive::Guest` and include `progressive` in `export!`.
@@ -57,6 +59,7 @@ Contract 0.6.2 adds the optional `progressive` interface. Enable its Cargo featu
 2. The host shows the initial channels and guide, then calls `load-batch` once per name, in order.
    Each call receives the same settings and a zero-based index. It returns the movies and series to
    append for that service. Each call runs in a fresh instance with its own five-minute timeout.
+   The host allows 64 MiB total for the JSON representation of the initial catalogue and all batches.
 3. Keep `load-catalog` returning the combined result for hosts without this interface. A host that
    finds no `progressive` export continues to use `load-catalog`.
 
