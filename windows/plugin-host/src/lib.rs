@@ -435,6 +435,25 @@ fn plugin_failed(e: wasmtime::Error) -> IptvError {
     IptvError::Plugin(format!("{e:#}"))
 }
 
+struct CatalogBudget(usize);
+
+impl std::io::Write for CatalogBudget {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.checked_sub(buf.len()).ok_or_else(|| std::io::Error::other("catalogue too large"))?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl CatalogBudget {
+    fn include(&mut self, value: &impl Serialize) -> Result<()> {
+        serde_json::to_writer(self, value).map_err(|e| IptvError::Plugin(e.to_string()))
+    }
+}
+
 struct WasmProvider {
     info: ProviderInfo,
     runner: Runner,
@@ -486,6 +505,8 @@ impl Provider for WasmProvider {
                 return Err(IptvError::Plugin("invalid catalogue batch list".into()));
             }
             let mut catalog = convert::catalog(live, resolves);
+            let mut budget = CatalogBudget(64 << 20);
+            budget.include(&catalog)?;
             for (completed, service) in services.into_iter().enumerate() {
                 report(CatalogProgress {
                     live: (completed == 0).then(|| catalog.clone()),
@@ -495,8 +516,11 @@ impl Provider for WasmProvider {
                     let Guest::Current { progressive: Some(api), .. } = guest else { unreachable!() };
                     api.call_load_batch(store, &config, completed as u32).await
                 }, Ok).await?;
-                catalog.movies.extend(movies.into_iter().filter_map(|m| convert::movie(m, resolves)));
-                catalog.series.extend(series.into_iter().map(convert::series));
+                let movies: Vec<_> = movies.into_iter().filter_map(|m| convert::movie(m, resolves)).collect();
+                let series: Vec<_> = series.into_iter().map(convert::series).collect();
+                budget.include(&(&movies, &series))?;
+                catalog.movies.extend(movies);
+                catalog.series.extend(series);
             }
             Ok(catalog)
         })
