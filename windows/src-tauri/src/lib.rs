@@ -400,17 +400,22 @@ impl From<IptvError> for Failure {
 /// `reduced` turns the small catalog (known platforms, US/FR/ES) on or off; only Xtream filters, and it is on by
 /// default on Android.
 async fn catalog(app: AppHandle, registry: State<'_, Registry>, source: Source, reduced: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Catalog, Failure> {
+    let mut refresh = cache::Refresh::start(source.id.to_string(), "catalog");
     let mut config = source.config.clone();
     if let Some(on) = reduced {
         config.insert(nightglass_core::REDUCED.into(), on.to_string());
     }
     let provider = registry.get(&source.provider).await?;
-    let catalog = provider.catalog_with_progress(&config, &|update| {
+    let report = |update| {
         let _ = progress.send(update);
-    }).await?;
-    let (id, copy) = (source.id.to_string(), catalog.clone());
+    };
+    let catalog = tokio::select! {
+        result = provider.catalog_with_progress(&config, &report) => result?,
+        _ = &mut refresh.cancelled => return Err(Failure::Message("Catalog refresh cancelled".into())),
+    };
+    let copy = catalog.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(e) = cache::write(&app, "catalog", &id, &copy) {
+        if let Err(e) = refresh.write(&app, "catalog", &copy) {
             log::warn!("catalog cache: {e}");
         }
     });
@@ -559,6 +564,7 @@ fn open_url(url: Url) -> Result<(), String> {
 /// `cache` is the source id to keep the guide under for the next launch.
 #[tauri::command]
 async fn guide(app: AppHandle, http: State<'_, Http>, url: Url, keys: Vec<String>, cache: Option<String>) -> Result<Guide, String> {
+    let refresh = cache.map(|id| cache::Refresh::start(id, "guide"));
     // Guides run to hundreds of MB: written to disk as they download, then read from there.
     let file = http.to_disk(&url).await.map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -575,12 +581,12 @@ async fn guide(app: AppHandle, http: State<'_, Http>, url: Url, keys: Vec<String
         for list in out.values_mut() {
             list.sort_by_key(|p| p.start);
         }
-        if let Some(id) = cache {
-            if let Err(e) = cache::write(&app, "guide", &id, &out) {
+        if let Some(mut refresh) = refresh {
+            if let Err(e) = refresh.write(&app, "guide", &out) {
                 log::warn!("guide cache: {e}");
             }
             // The guide's own channel list, to match a channel by hand.
-            if let Err(e) = xmltv::channels_file(&file.path).map_err(|e| e.to_string()).and_then(|c| cache::write(&app, "epgchannels", &id, &c)) {
+            if let Err(e) = xmltv::channels_file(&file.path).map_err(|e| e.to_string()).and_then(|c| refresh.write(&app, "epgchannels", &c)) {
                 log::warn!("guide channels cache: {e}");
             }
         }
