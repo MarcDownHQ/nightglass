@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Catalog, Programme } from './models';
+import type { Catalog, CatalogProgress, Programme, ProviderInfo } from './models';
 
 const invoke = vi.hoisted(() => vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => null));
-vi.mock('@tauri-apps/api/core', () => ({ invoke }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {} }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({}) }));
 
@@ -103,5 +103,132 @@ describe('catalogue and guide changes', () => {
     expect(search.hits).toHaveLength(400);
     expect(search.hits.at(-1)?.kind).toBe('Live');
     search.close();
+  });
+});
+
+describe('installing and loading a provider', () => {
+  const provider: ProviderInfo = { id: 'p', name: 'TV', fields: [], presets: [{ label: 'Live', name: 'TV', config: {} }], resolvesStreams: true };
+  const event = { completed: 0, total: 2, service: 'First', movies: 0, series: 0 };
+  const ids = new Set(['p']);
+
+  function delayed() {
+    let report!: (update: CatalogProgress) => void;
+    let finish!: (result: Catalog) => void;
+    let fail!: (e: Error) => void;
+    const result = new Promise<Catalog>((resolve, reject) => {
+      finish = resolve;
+      fail = reject;
+    });
+    invoke.mockImplementation(async (cmd, args) => {
+      if (cmd === 'providers') return [provider];
+      if (cmd !== 'catalog') return null;
+      report = (args as { progress: { onmessage: typeof report } }).progress.onmessage;
+      return result;
+    });
+    return { send: (msg: CatalogProgress) => report(msg), finish, fail };
+  }
+
+  beforeEach(() => {
+    store.sources = [];
+    store.catalogs = {};
+    store.providers = [];
+    store.errors = {};
+    store.sourcesError = null;
+  });
+
+  afterEach(() => {
+    invoke.mockReset();
+    store.sourcesError = null;
+  });
+
+  it('saves one source on install, with channels available while replay services load', async () => {
+    const load = delayed();
+    await store.pluginsChanged(ids, ids);
+    expect(store.sources).toHaveLength(1);
+    const saved = store.sources[0];
+    expect(saved).toMatchObject({ provider: 'p', name: 'TV', config: {} });
+    expect(invoke).toHaveBeenCalledWith('sources_save', { sources: [saved] });
+    expect(store.availableProviders).toEqual([]);
+    load.send({ ...event, live: catalog(2) });
+    expect(store.channels).toHaveLength(2);
+    load.send({ ...event, live: null, completed: 1, service: 'Second', movies: 3 });
+    expect(store.progress[saved.id]).toMatchObject({ completed: 1, service: 'Second', movies: 3 });
+    expect(store.loading.has(saved.id)).toBe(true);
+    load.finish(catalog(2));
+    await vi.waitFor(() => expect(store.loading.size).toBe(0));
+    expect(store.progress[saved.id]).toBeUndefined();
+    await store.pluginsChanged(ids, ids);
+    expect(store.sources).toEqual([saved]);
+    store.remove(saved);
+    await store.pluginsChanged(ids);
+    expect(store.sources).toEqual([]);
+    expect(store.availableProviders).toEqual([provider]);
+  });
+
+  it('uses a default stream list once and still offers the form for custom lists', async () => {
+    const list = 'https://test.invalid/list';
+    const configured = { ...provider, fields: [{ key: 'list', kind: 'url', required: false, default: list }] };
+    invoke.mockImplementation(async (cmd) => cmd === 'providers' ? [configured] : cmd === 'catalog' ? catalog() : null);
+    await store.pluginsChanged(ids, ids);
+    await store.pluginsChanged(ids, ids);
+    expect(store.sources).toMatchObject([{ provider: 'p', config: { list } }]);
+    expect(store.availableProviders).toEqual([configured]);
+    await vi.waitFor(() => expect(store.loading.size).toBe(0));
+  });
+
+  it('requires explicit choices and never overwrites an unreadable source list', async () => {
+    for (const p of [
+      { ...provider, fields: [{ key: 'name', required: false }] },
+      { ...provider, fields: [{ key: 'name', required: true, default: 'unknown' }] },
+      { ...provider, fields: [{ key: 'token', kind: 'secret', required: false, default: 'unknown' }] },
+      { ...provider, presets: [...provider.presets, { name: 'B', config: {} }] },
+      { ...provider, presets: [{ name: 'B', config: { key: 'x' } }] },
+      provider,
+    ]) {
+      store.sourcesError = p === provider ? 'locked' : null;
+      invoke.mockResolvedValueOnce([p]);
+      await store.pluginsChanged(ids, ids);
+      expect(store.sources).toEqual([]);
+    }
+    expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(Array(6).fill('providers'));
+  });
+
+  it('releases the add form on the first batch and retains channels after a later error', async () => {
+    const load = delayed();
+    const connected = store.connect(source);
+    load.send({ ...event, live: catalog(2) });
+    expect((await connected)?.channels).toHaveLength(2);
+    load.fail(Error('failed batch'));
+    await vi.waitFor(() => expect(store.loading.size).toBe(0));
+    expect(store.channels).toHaveLength(2);
+    expect(store.errors.s).toContain('failed batch');
+    expect(store.progress.s).toBeUndefined();
+  });
+
+  it('does not replace cached titles during refresh or revive a removed source', async () => {
+    const load = delayed();
+    store.sources = [source];
+    store.catalogs = { s: { ...catalog(), movies: [{ id: 'saved' } as Catalog['movies'][number]] } };
+    const refreshing = store.refresh(source);
+    load.send({ ...event, live: catalog(2) });
+    expect(store.catalogs.s.movies[0].id).toBe('saved');
+    store.remove(source);
+    load.send({ ...event, live: catalog() });
+    load.finish(catalog());
+    await refreshing;
+    expect(store.catalogs.s).toBeUndefined();
+    expect(store.progress.s).toBeUndefined();
+  });
+
+  it('keeps abandoned or rejected forms out of the saved sources', async () => {
+    const load = delayed();
+    const abandoned = store.connect(source, () => false);
+    load.send({ ...event, live: catalog() });
+    load.finish(catalog());
+    expect(await abandoned).toBeUndefined();
+    expect(invoke).toHaveBeenCalledWith('cache_drop', { id: source.id });
+    invoke.mockRejectedValueOnce(Error('wrong password'));
+    await expect(store.connect(source)).rejects.toThrow('wrong password');
+    expect(store.sources).toEqual([]);
   });
 });

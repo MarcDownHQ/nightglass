@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use nightglass_core::{BoxFuture, Catalog, Channel, Config, Episode, Http, IptvError, LicenseRequest, Media, Movie, Playback, Provider, ProviderInfo, Providers, Result, Series};
+use nightglass_core::{BoxFuture, Catalog, CatalogProgress, Channel, Config, Episode, Http, IptvError, LicenseRequest, Media, Movie, Playback, Provider, ProviderInfo, Providers, Result, Series};
 use serde::Serialize;
 use url::Url;
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
@@ -32,9 +32,10 @@ mod optional {
         inline: "
             package nightglass:host;
             world optional {
-                export nightglass:provider/filter@0.6.1;
-                export nightglass:provider/license@0.6.1;
-                export nightglass:provider/sharing@0.6.1;
+                export nightglass:provider/filter@0.6.2;
+                export nightglass:provider/license@0.6.2;
+                export nightglass:provider/sharing@0.6.2;
+                export nightglass:provider/progressive@0.6.2;
             }
         ",
         world: "nightglass:host/optional",
@@ -55,7 +56,7 @@ mod v0_5 {
 }
 
 use bindings::nightglass::provider::{http as wit_http, log as wit_log, storage as wit_storage, types as wit};
-use optional::exports::nightglass::provider::{filter as wit_filter, license as wit_license, sharing as wit_sharing};
+use optional::exports::nightglass::provider::{filter as wit_filter, license as wit_license, progressive as wit_progressive, sharing as wit_sharing};
 use v0_5::nightglass::provider::{http as old_http, log as old_log, storage as old_storage};
 use storage::Storage;
 
@@ -261,6 +262,7 @@ impl Host {
                 core: bindings::ProviderIndices::new(&pre).map_err(|e| format!("{e:#}"))?,
                 filter: if exported(FILTER) { Some(wit_filter::GuestIndices::new(&pre).map_err(|e| format!("{e:#}"))?) } else { None },
                 license: if exported(LICENSE) { Some(wit_license::GuestIndices::new(&pre).map_err(|e| format!("{e:#}"))?) } else { None },
+                progressive: if exported(PROGRESSIVE) { Some(wit_progressive::GuestIndices::new(&pre).map_err(|e| format!("{e:#}"))?) } else { None },
                 sharing: if exported(SHARING) { Some(wit_sharing::GuestIndices::new(&pre).map_err(|e| format!("{e:#}"))?) } else { None },
             }
         };
@@ -297,14 +299,15 @@ pub fn uninstall(dir: &Path, file: &str) -> std::io::Result<()> {
 
 const NO_FILTER: &str = "the plugin has no filter interface";
 const NO_LICENSE: &str = "the plugin has no license interface";
-const FILTER: &str = "nightglass:provider/filter@0.6.1";
-const LICENSE: &str = "nightglass:provider/license@0.6.1";
-const SHARING: &str = "nightglass:provider/sharing@0.6.1";
+const FILTER: &str = "nightglass:provider/filter@0.6.2";
+const LICENSE: &str = "nightglass:provider/license@0.6.2";
+const PROGRESSIVE: &str = "nightglass:provider/progressive@0.6.2";
+const SHARING: &str = "nightglass:provider/sharing@0.6.2";
 
 /// Where a plugin's exports are, by the contract it was built for. A 0.5.0 plugin exports `filter` and `license` from
 /// its world, which no later one does.
 enum Exports {
-    Current { core: bindings::ProviderIndices, filter: Option<wit_filter::GuestIndices>, license: Option<wit_license::GuestIndices>, sharing: Option<wit_sharing::GuestIndices> },
+    Current { core: bindings::ProviderIndices, filter: Option<wit_filter::GuestIndices>, license: Option<wit_license::GuestIndices>, progressive: Option<wit_progressive::GuestIndices>, sharing: Option<wit_sharing::GuestIndices> },
     V0_5(v0_5::ProviderIndices),
 }
 
@@ -324,7 +327,7 @@ impl Exports {
 
 /// One instance of a plugin.
 enum Guest {
-    Current { core: bindings::Provider, filter: Option<wit_filter::Guest>, license: Option<wit_license::Guest>, sharing: Option<wit_sharing::Guest> },
+    Current { core: bindings::Provider, filter: Option<wit_filter::Guest>, license: Option<wit_license::Guest>, progressive: Option<wit_progressive::Guest>, sharing: Option<wit_sharing::Guest> },
     V0_5(v0_5::Provider),
 }
 
@@ -405,10 +408,11 @@ impl Runner {
         store.epoch_deadline_async_yield_and_update(1);
         let instance = self.pre.instantiate_async(&mut store).await?;
         let guest = match &self.exports {
-            Exports::Current { core, filter, license, sharing } => Guest::Current {
+            Exports::Current { core, filter, license, progressive, sharing } => Guest::Current {
                 core: core.load(&mut store, &instance)?,
                 filter: filter.as_ref().map(|f| f.load(&mut store, &instance)).transpose()?,
                 license: license.as_ref().map(|l| l.load(&mut store, &instance)).transpose()?,
+                progressive: progressive.as_ref().map(|p| p.load(&mut store, &instance)).transpose()?,
                 sharing: sharing.as_ref().map(|s| s.load(&mut store, &instance)).transpose()?,
             },
             Exports::V0_5(old) => Guest::V0_5(old.load(&mut store, &instance)?),
@@ -429,6 +433,25 @@ async fn finish<R, T>(limit: Duration, call: impl Future<Output = wasmtime::Resu
 
 fn plugin_failed(e: wasmtime::Error) -> IptvError {
     IptvError::Plugin(format!("{e:#}"))
+}
+
+struct CatalogBudget(usize);
+
+impl std::io::Write for CatalogBudget {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.checked_sub(buf.len()).ok_or_else(|| std::io::Error::other("catalogue too large"))?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl CatalogBudget {
+    fn include(&mut self, value: &impl Serialize) -> Result<()> {
+        serde_json::to_writer(self, value).map_err(|e| IptvError::Plugin(e.to_string()))
+    }
 }
 
 struct WasmProvider {
@@ -463,6 +486,43 @@ impl Provider for WasmProvider {
     fn catalog<'a>(&'a self, config: &'a Config) -> BoxFuture<'a, Result<Catalog>> {
         Box::pin(async move {
             self.call(async |store, guest| guest.call_load_catalog(store, &convert::config(config)).await, |c| Ok(convert::catalog(c, self.info.resolves_streams))).await
+        })
+    }
+
+    fn catalog_with_progress<'a>(&'a self, config: &'a Config, report: &'a (dyn Fn(CatalogProgress) + Sync)) -> BoxFuture<'a, Result<Catalog>> {
+        if !matches!(self.runner.exports, Exports::Current { progressive: Some(_), .. }) {
+            return self.catalog(config);
+        }
+        Box::pin(async move {
+            let config = convert::config(config);
+            let resolves = self.info.resolves_streams;
+            let (live, services) = self.call(async |store, guest| {
+                let Guest::Current { progressive: Some(api), .. } = guest else { unreachable!() };
+                api.call_load_live(store, &config).await
+            }, Ok).await?;
+            let total = services.len();
+            if total > 32 || services.iter().any(|name| name.trim().is_empty() || name.len() > 128) {
+                return Err(IptvError::Plugin("invalid catalogue batch list".into()));
+            }
+            let mut catalog = convert::catalog(live, resolves);
+            let mut budget = CatalogBudget(64 << 20);
+            budget.include(&catalog)?;
+            for (completed, service) in services.into_iter().enumerate() {
+                report(CatalogProgress {
+                    live: (completed == 0).then(|| catalog.clone()),
+                    service, completed, total, movies: catalog.movies.len(), series: catalog.series.len(),
+                });
+                let (movies, series) = self.call(async |store, guest| {
+                    let Guest::Current { progressive: Some(api), .. } = guest else { unreachable!() };
+                    api.call_load_batch(store, &config, completed as u32).await
+                }, Ok).await?;
+                let movies: Vec<_> = movies.into_iter().filter_map(|m| convert::movie(m, resolves)).collect();
+                let series: Vec<_> = series.into_iter().map(convert::series).collect();
+                budget.include(&(&movies, &series))?;
+                catalog.movies.extend(movies);
+                catalog.series.extend(series);
+            }
+            Ok(catalog)
         })
     }
 
@@ -539,4 +599,12 @@ impl Provider for WasmProvider {
             })
         })
     }
+}
+
+#[test]
+fn catalogue_budget_is_shared_across_batches() {
+    let mut budget = CatalogBudget(10);
+    budget.include(&["abc"]).unwrap();
+    budget.include(&[0]).unwrap();
+    assert!(budget.include(&[1]).is_err());
 }

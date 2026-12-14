@@ -4,6 +4,11 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Changed
+
+- Installing a plugin that needs no setup adds its source automatically on TV, phone and desktop.
+- Compatible plugins can make live channels available while movies and series load. Sources shows the current service, progress and title counts.
+
 ## [0.17.0] - 2026-12-14
 
 ### Added

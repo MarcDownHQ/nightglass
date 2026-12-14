@@ -30,6 +30,13 @@ and [Astro site](site/README.md) build separately. Read [DESIGN.md](DESIGN.md) f
 
 ## Checks and skills
 
+Never use the desktop keyring for tests or start a keyring daemon in the host session. Linux
+unit tests use an in-memory key. Run Secret Service tests only through
+`bash scripts/test-keyring.sh` from `windows/`. Keep native Linux UI smoke tests inside
+a disposable container with private home, XDG directories, display, D-Bus and keyring sockets
+before starting any daemon. Stop if isolation is unavailable. Neither `dbus-run-session`
+alone nor `NG_KEYCHAIN_ACCOUNT` isolates credentials.
+
 Run `python3 scripts/check-docs.py` at the root. The [testing guide](brain/architecture/testing.md)
 lists the full commands, including Wasm, native prerequisites and the 98% coverage target.
 From `windows/` use `npm run check` and `npm test` for the UI, and

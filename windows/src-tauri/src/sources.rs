@@ -13,7 +13,7 @@ use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
 };
 
-/// UI tests pass their own account so they start empty and never touch the user's sources.
+/// NG_KEYCHAIN_ACCOUNT selects the source filename only.
 pub fn file(app: &AppHandle) -> Result<PathBuf, String> {
     let account = std::env::var("NG_KEYCHAIN_ACCOUNT").unwrap_or_else(|_| "sources".into());
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -176,10 +176,20 @@ mod keychain {
         Ok(bytes)
     }
 
+    #[cfg(all(target_os = "linux", test))]
+    fn stored_key() -> Result<Vec<u8>, String> {
+        new_key()
+    }
+
+    #[cfg(all(target_os = "linux", not(test)))]
+    fn stored_key() -> Result<Vec<u8>, String> {
+        secret_service_key()
+    }
+
     /// The user's data key in the desktop's keyring (Secret Service: GNOME Keyring, KWallet…), made on first use.
     /// Any other error (no keyring running, access denied…) fails rather than replace it.
     #[cfg(target_os = "linux")]
-    fn stored_key() -> Result<Vec<u8>, String> {
+    fn secret_service_key() -> Result<Vec<u8>, String> {
         let account = if cfg!(debug_assertions) { "dev-data-key" } else { "data-key" };
         let entry = keyring::Entry::new(SERVICE, account).map_err(|e| format!("Keyring: {e}"))?;
         match entry.get_secret() {
@@ -191,6 +201,32 @@ mod keychain {
             }
             Err(e) => Err(format!("Keyring: {e}")),
         }
+    }
+
+    #[cfg(all(target_os = "linux", test))]
+    #[test]
+    #[ignore = "run with scripts/test-keyring.sh"]
+    fn isolated_secret_service() {
+        for (name, value) in [
+            ("HOME", "/tmp/nightglass/home"),
+            ("XDG_DATA_HOME", "/tmp/nightglass/data"),
+            ("XDG_CONFIG_HOME", "/tmp/nightglass/config"),
+            ("XDG_CACHE_HOME", "/tmp/nightglass/cache"),
+            ("XDG_STATE_HOME", "/tmp/nightglass/state"),
+            ("XDG_RUNTIME_DIR", "/tmp/nightglass/run"),
+            ("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/tmp/nightglass/run/no-system"),
+            ("GNOME_KEYRING_CONTROL", "/tmp/nightglass/run/keyring"),
+        ] {
+            assert!(std::env::var(name).as_deref() == Ok(value), "Expected sandbox {name}");
+        }
+        let address = std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap();
+        assert!(address.split(',').next() == Some("unix:path=/tmp/nightglass/run/bus") && !address.contains(';'));
+        assert!(!std::path::Path::new("/home").exists());
+        assert!(!std::path::Path::new("/run/user").exists());
+        assert!(std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none());
+        let first = secret_service_key().unwrap();
+        assert_eq!(first.len(), 32);
+        assert!(first == secret_service_key().unwrap());
     }
 
     /// Android: the key in a file of the app's private storage, made on first use.

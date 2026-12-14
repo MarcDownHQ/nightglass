@@ -67,10 +67,24 @@ pub struct Preset {
     pub config: Config,
 }
 
+#[derive(Serialize)]
+pub struct CatalogProgress {
+    pub live: Option<Catalog>,
+    pub service: String,
+    pub completed: usize,
+    pub total: usize,
+    pub movies: usize,
+    pub series: usize,
+}
+
 pub trait Provider: Send + Sync {
     fn info(&self) -> &ProviderInfo;
 
     fn catalog<'a>(&'a self, config: &'a Config) -> BoxFuture<'a, Result<Catalog>>;
+
+    fn catalog_with_progress<'a>(&'a self, config: &'a Config, _report: &'a (dyn Fn(CatalogProgress) + Sync)) -> BoxFuture<'a, Result<Catalog>> {
+        self.catalog(config)
+    }
 
     fn stream_url<'a>(&'a self, _config: &'a Config, channel: &'a Channel) -> BoxFuture<'a, Result<Playback>> {
         Box::pin(async move { Ok(channel.stream.clone().into()) })

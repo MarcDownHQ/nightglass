@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { t } from './i18n.svelte';
   import { friendly, promptOf } from './errors';
   import { invoke } from '@tauri-apps/api/core';
   import HudPanel from './HudPanel.svelte';
-  import type { Catalog, Field, Preset, ProviderInfo, Source } from './models';
+  import type { Field, Preset, ProviderInfo, Source } from './models';
   import NeonTab from './NeonTab.svelte';
   import { store } from './store.svelte';
 
@@ -14,12 +15,14 @@
     : null;
 
   let chosen = $state<string | null>(localXtream ? 'xtream' : null);
-  const provider = $derived(store.providers.find((p) => p.id === chosen) ?? store.providers[0]);
+  const provider = $derived(store.availableProviders.find((p) => p.id === chosen) ?? store.availableProviders[0]);
   let name = $state(localXtream ? ((env.VITE_XTREAM_NAME as string) ?? '') : '');
   /** What was typed, per provider and field. */
   let typed = $state<Record<string, Record<string, string>>>(localXtream ? { xtream: localXtream } : {});
   let message = $state<{ text: string; error: boolean } | null>(null);
   let busy = $state(false);
+  let generation = 0;
+  onDestroy(() => { generation++; });
 
   const value = (p: ProviderInfo, f: Field) => typed[p.id]?.[f.key] ?? f.default ?? '';
   const missing = $derived(!provider || provider.fields.some((f) => f.required && !value(provider, f).trim()));
@@ -29,6 +32,8 @@
   }
 
   function choose(p: ProviderInfo) {
+    generation++;
+    busy = false;
     chosen = p.id;
     message = null;
   }
@@ -55,24 +60,26 @@
   }
 
   async function connect() {
+    if (busy) return;
     const p = provider;
+    const request = ++generation;
+    const active = () => generation === request;
     busy = true;
     message = null;
     let source: Source | undefined;
     try {
       const config = await settings(p);
+      if (!active()) return;
       const address = p.fields.find((f) => (f.kind === 'url' || f.kind === 'location') && config[f.key]);
       const host = address ? new URL(config[address.key]).host : '';
       source = { id: crypto.randomUUID(), name: name.trim() || host || p.name, provider: p.id, config };
-      const catalog = await invoke<Catalog>('catalog', { source, reduced: store.reducedArg });
-      store.add(source, catalog);
-      message = {
-        text: t('Added · {channels} channels, {movies} movies, {series} series', { channels: catalog.channels.length, movies: catalog.movies.length, series: catalog.series.length }),
-        error: false,
-      };
+      const catalog = await store.connect(source, active);
+      if (!active() || !catalog) return;
+      message = { text: store.addedMessage(source.id, catalog), error: false };
       name = '';
       typed[p.id] = {};
     } catch (e) {
+      if (!active()) return;
       const prompt = promptOf(e);
       if (prompt && source) {
         store.addWaiting(source, prompt);
@@ -81,7 +88,7 @@
         typed[p.id] = {};
       } else message = { text: friendly(String(e)), error: true };
     } finally {
-      busy = false;
+      if (active()) busy = false;
     }
   }
 </script>
@@ -94,7 +101,7 @@
     }}
   >
     <div class="kinds">
-      {#each store.providers as p (p.id)}
+      {#each store.availableProviders as p (p.id)}
         <NeonTab title={p.name} selected={p.id === provider?.id} onclick={() => choose(p)} />
       {/each}
     </div>

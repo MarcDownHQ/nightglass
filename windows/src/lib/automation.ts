@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { errorText, promptOf } from './errors';
-import type { Catalog, Source } from './models';
+import type { Source } from './models';
 import { nav, type Section } from './nav.svelte';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
@@ -22,7 +22,7 @@ export async function runAutomation() {
       if (store.sources.some((s) => s.name === seed.name)) continue;
       const source = { id: crypto.randomUUID(), ...seed } as Source;
       try {
-        store.add(source, await invoke<Catalog>('catalog', { source, reduced: store.reducedArg }));
+        await store.connect(source);
         log(`seeded ${source.name}`);
       } catch (e) {
         const prompt = promptOf(e);

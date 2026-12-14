@@ -3,7 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { friendly, promptOf } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
-  import type { Catalog, Field, Preset, ProviderInfo, Source } from '../lib/models';
+  import type { Field, Preset, ProviderInfo, Source } from '../lib/models';
   import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
   import PhoneChips from './PhoneChips.svelte';
@@ -12,7 +12,7 @@
 
   /** A new source: its kind, what that kind asks for, and Connect; the fields stay above the keyboard. */
   let chosen = $state<string | null>(null);
-  const provider = $derived(store.providers.find((p) => p.id === chosen) ?? store.providers[0]);
+  const provider = $derived(store.availableProviders.find((p) => p.id === chosen) ?? store.availableProviders[0]);
   let name = $state('');
   /** What was typed, per provider and field. */
   let typed = $state<Record<string, Record<string, string>>>({});
@@ -59,10 +59,10 @@
       const address = p.fields.find((f) => (f.kind === 'url' || f.kind === 'location') && config[f.key]);
       const host = address ? new URL(config[address.key]).host : '';
       source = { id: crypto.randomUUID(), name: label || host || p.name, provider: p.id, config };
-      const catalog = await invoke<Catalog>('catalog', { source, reduced: store.reducedArg });
+      const catalog = await store.connect(source, active);
       if (!active()) return;
-      store.add(source, catalog);
-      player.notify(t('Added · {channels} channels, {movies} movies, {series} series', { channels: catalog.channels.length, movies: catalog.movies.length, series: catalog.series.length }), 4000);
+      if (!catalog) return;
+      player.notify(store.addedMessage(source.id, catalog), 4000);
       phone.pop();
     } catch (e) {
       if (!active()) return;
@@ -94,7 +94,7 @@
   >
     <fieldset disabled={busy}>
     <div class="kinds">
-      <PhoneChips label={t('Kind of source')} entries={store.providers.map((p) => ({ id: p.id, label: p.name }))} selected={provider?.id ?? ''} onpick={(id) => ((chosen = id), (error = null))} />
+      <PhoneChips label={t('Kind of source')} entries={store.availableProviders.map((p) => ({ id: p.id, label: p.name }))} selected={provider?.id ?? ''} onpick={(id) => ((chosen = id), (error = null))} />
     </div>
 
     <label>

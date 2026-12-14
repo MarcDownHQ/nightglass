@@ -8,7 +8,7 @@ article. Verify heading fragments and claims against the implementation during r
 ## App
 
 Use Node 24 and stable Rust with Clippy. See the [app guide](../../windows/README.md) for native
-prerequisites. On Linux, check WebKitGTK 4.1, libmpv, CMake, libclang and an unlocked Secret Service.
+prerequisites. On Linux, check WebKitGTK 4.1, libmpv, CMake and libclang.
 Use rustup's Cargo and Rust compiler together. The plugin-host tests invoke Cargo again to compile
 the example for Wasm, so a distribution Cargo earlier on PATH can break an otherwise native test run.
 
@@ -27,22 +27,33 @@ cargo test --locked --workspace
 ```
 
 For a faster loop use `npm test -- src/tv/focus.test.ts`, `cargo test -p nightglass-core` or
-`cargo test -p nightglass-sync`. The [Linux job](../../.github/workflows/linux.yml) shows how
-to start a disposable keyring under D-Bus for the full suite. On Android,
+`cargo test -p nightglass-sync`. Linux unit tests encrypt with a random process-local key.
+After the workspace build, run [`bash scripts/test-keyring.sh`](../../windows/scripts/test-keyring.sh)
+to exercise Secret Service. It requires Bubblewrap, GNOME Keyring, D-Bus, gdbus and Python 3.
+On Ubuntu 24.04 the Linux job loads a temporary AppArmor profile for a job-specific copy of
+Bubblewrap so it can configure its own network namespace. The job unloads the profile when the test exits.
+The harness runs the encryption test first with no bus, then starts a private bus without service activation
+and a keyring inside a fresh memory-backed filesystem. The sandbox has no host home, runtime
+sockets, display or network access. If the sandbox fails, stop. Never start a test keyring
+in the desktop session. On Android,
 `sh scripts/android.sh check` checks prerequisites. CI builds both ARM variants.
 
 Use synthetic data for routine tests. The [integration test](../../windows/core/tests/integration.rs)
 takes optional provider settings from the environment. The [mock Xtream service](../../windows/scripts/mock-xtream.py)
 covers movies and episodes. For a debug smoke test, use a separate `NG_KEYCHAIN_ACCOUNT` for the source file
 and the [automation hooks](../../windows/src/lib/automation.ts) to seed and tune a channel.
-This account alone does not isolate the WebView, plugins or caches.
+This selects only the source filename. The encryption key, WebView, plugins and caches remain shared.
+Use a disposable container for Linux UI smoke tests, with a private home, XDG directories, display,
+D-Bus and keyring sockets set up before starting any daemon. The
+[package smoke test](../../windows/scripts/linux-smoke.sh) uses private, disconnected bus addresses.
+A separate session bus alone still leaves the desktop keyring files and control socket exposed.
 
 ## Contract and site
 
 From `contract/`, check the feature sets used by Contract CI. CI also builds the WIT package with `wkg`.
 
 ```sh
-for features in "" filter license sharing filter,license,sharing; do
+for features in "" filter license sharing progressive filter,license,sharing,progressive; do
   cargo clippy --target wasm32-wasip2 --features "$features" -- -D warnings || exit 1
 done
 ```
@@ -78,5 +89,7 @@ enforcement. Include regression tests and report the checks actually run.
 - [Docs check](../../scripts/check-docs.py), [Docs CI](../../.github/workflows/docs.yml)
 - [App scripts](../../windows/package.json), [plugin integration test](../../windows/plugin-host/tests/example.rs),
   [Android build](../../windows/scripts/android.sh)
+- [Key storage](../../windows/src-tauri/src/sources.rs), [keyring test](../../windows/scripts/test-keyring.sh),
+  [package smoke test](../../windows/scripts/linux-smoke.sh)
 - [Linux](../../.github/workflows/linux.yml), [Android](../../.github/workflows/android.yml),
   [Contract](../../.github/workflows/contract.yml), [Site](../../.github/workflows/site.yml)

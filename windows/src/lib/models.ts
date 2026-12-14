@@ -101,6 +101,15 @@ export interface Programme {
   desc: string | null;
 }
 
+export interface CatalogProgress {
+  live: Catalog | null;
+  service: string;
+  completed: number;
+  total: number;
+  movies: number;
+  series: number;
+}
+
 export interface Catalog {
   channels: Channel[];
   movies: Movie[];

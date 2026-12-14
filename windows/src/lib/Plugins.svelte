@@ -9,7 +9,7 @@
   import type { PluginStatus } from './models';
   import { store } from './store.svelte';
 
-  type Plugins = { dir: string; plugins: PluginStatus[] };
+  type Plugins = { dir: string; plugins: PluginStatus[]; installed: string[] };
 
   let dir = $state('');
   let plugins = $state<PluginStatus[]>([]);
@@ -81,12 +81,14 @@
     if (busy) return;
     busy = true;
     error = '';
-    const before = ids(plugins);
+    const beforePluginIds = ids(plugins);
+    const before = new Set([...beforePluginIds, ...store.providers.map((p) => p.id)]);
     try {
       const r = await run();
       if (r) {
         ({ dir, plugins } = r);
-        await store.pluginsChanged(new Set([...before, ...ids(plugins)]));
+        const affected = r.installed.length ? r.installed : [...beforePluginIds, ...ids(plugins)];
+        await store.pluginsChanged(new Set(affected), new Set(r.installed.filter((id) => !before.has(id))));
       }
     } catch (e) {
       error = t(String(e));
@@ -118,15 +120,17 @@
       if (panel === 'file' && !local) close();
       const picked = local ? [local] : await open({ multiple: true, directory: false, filters: ANDROID ? [] : [{ name: t('Nightglass plugin'), extensions: ['wasm'] }] });
       let r: Plugins | undefined;
+      const installed: string[] = [];
       for (const path of picked ?? []) {
         try {
           r = await invoke<Plugins>('plugin_add', { path });
+          installed.push(...r.installed);
         } catch (e) {
           error = t('{file} was not added: {error}', { file: ANDROID ? t('Nightglass plugin') : path.split(/[\\/]/).pop() ?? path, error: t(String(e)) });
         }
       }
       if (local && r) close();
-      return r;
+      return r && { ...r, installed };
     });
   }
 

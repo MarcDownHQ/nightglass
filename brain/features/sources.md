@@ -5,6 +5,18 @@ that provider. Built-in M3U, Xtream and Stalker clients and [plugins](../archite
 return the same models. If an account needs sign-in, the store can keep the source with a pending prompt
 until the viewer completes it. A refresh first replaces the catalogue, then fetches any external guide.
 
+## When live channels appear
+
+For a [progressive plugin](../architecture/plugins.md), the first message on the catalogue command's
+per-request channel contains the live catalogue. The store starts the guide and makes the channels
+playable immediately. Further messages report the current service, completed and total batches, and
+movie and series counts. The previous on-demand titles stay available until the complete catalogue
+arrives. Only the complete response replaces the encrypted catalogue cache. A late response from a
+superseded request or removed source cannot update the screen. The native cache tracks catalogue and
+guide requests separately, cancels superseded catalogue loads and checks ownership before publishing
+each encrypted file. Removal invalidates both requests and clears the guide channel index too.
+Other providers return one catalogue.
+
 ## Why a channel appears or disappears
 
 - The active source limits which catalogues contribute channels. On Android the reduced Xtream catalogue

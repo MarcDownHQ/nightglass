@@ -1,6 +1,6 @@
 [package]
 name = "nightglass-plugin"
-version = "0.6.1"
+version = "0.6.2"
 description = "The Nightglass plugin contract (WIT) and its Rust bindings, for source providers built as WebAssembly components"
 edition = "2024"
 license = "MIT"
@@ -14,6 +14,7 @@ include = ["wit/**", "src/**", "README.md"]
 filter = []
 license = []
 sharing = []
+progressive = []
 
 [dependencies]
 wit-bindgen = "0.63.0"

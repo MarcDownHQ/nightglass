@@ -394,8 +394,8 @@ server. Tests cover via-host playback and peers repairing different losses for o
 A plugin adds a source type through a WebAssembly component implementing the `provider` world in
 [provider.wit](../contract/wit/provider.wit). Its `describe` function returns an ID, name, form fields
 and presets. It implements the same operations as built-in providers (`load-catalog`, `stream-url`,
-`catchup-url`, `episodes`, `movie-url` and `episode-url`). Contract 0.6.1 has three optional interfaces,
-`filter`, `license` and `sharing`. The host checks exports at load time. Plugins built for 0.5.0 with
+`catchup-url`, `episodes`, `movie-url` and `episode-url`). Contract 0.6.2 supports the optional
+`filter`, `license`, `sharing` and `progressive` interfaces. The host checks exports at load time. Plugins built for 0.5.0 with
 `filter` and `license` in their world still load. Older plugins are unsupported.
 See [contract compatibility](../contract/README.md#contract-evolution).
 
@@ -416,8 +416,13 @@ Stored plugin data stays under `plugin-data` and becomes available again on rein
 are rejected, so a plugin cannot replace a built-in provider.
 
 On Android, open **Sources → Plugins**. On a phone without sources you can also choose **Plugins**
-on Home. After installation, select the new provider in **Add source**. Account credentials stay
-on the original device.
+on Home. Account credentials stay on the original device.
+
+Installing a plugin through Nightglass adds its source automatically when no choices are needed.
+Optional settings such as a stream list URL can use their defaults. For a custom list or a provider
+that needs setup, select the provider in **Add a source**. Providers that support progressive
+loading make live channels available while movies and series load. **Sources** shows which service
+is loading and how many have finished.
 
 - **From a file** opens the Android document picker. On TVs without one, open the screen once,
   copy the file to the displayed folder, then open **From a file** again. For example, use
@@ -722,8 +727,15 @@ Set `NG_XTREAM`, `NG_XTREAM_USER` and `NG_XTREAM_PASS` to target an Xtream serve
   untouched, so the test needs no keys. Set `NIGHTGLASS_FFPROBE=1` to inspect the rewritten manifest
   with ffprobe.
 
+Linux unit tests use an in-memory key. After building the workspace tests, run
+[`bash scripts/test-keyring.sh`](scripts/test-keyring.sh) for the real Secret Service round trip.
+It uses Bubblewrap, GNOME Keyring, D-Bus, gdbus and Python 3. Never run a test daemon in a
+desktop session. A separate D-Bus session still inherits keyring storage and sockets.
+
 Debug builds support `NG_SEED` (JSON sources), `NG_SECTION`, `NG_ACTIVE`, `NG_PLAY`, `NG_EXPAND`
 and `NG_KEYCHAIN_ACCOUNT` for a separate source file. See [automation.ts](src/lib/automation.ts).
+The filename setting leaves the encryption key shared. Run Linux UI tests in a disposable container
+with a private home, XDG directories, display, D-Bus and keyring sockets.
 Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` for developer tools.
 If an installed copy is running, give the test build its own `WEBVIEW2_USER_DATA_FOLDER`.
 
