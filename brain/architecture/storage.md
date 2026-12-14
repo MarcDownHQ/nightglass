@@ -9,9 +9,10 @@
 | Manual JSON export | Can include plaintext passwords. Never use a real export as a test fixture. |
 
 On Windows the app uses DPAPI. Other platforms use a data key with platform-specific storage.
-On Linux a locked or missing Secret Service can block startup. Check key availability before diagnosing
-a corrupt file. A key readiness failure leaves the source file in place. If decryption or parsing fails
-after that check, the loader tries to move the file aside with an `unreadable-…` suffix.
+On Linux, if Secret Service is locked or unavailable, the app can start with an empty source list.
+Check key availability before diagnosing a corrupt file. A key readiness failure leaves the source
+file in place. If decryption or parsing fails after that check, the loader tries to move the file
+aside with an `unreadable-…` suffix.
 
 A missing or unreadable cache entry is a miss. `store.init` restores the available snapshots, then starts
 refreshes in the background. The store tracks the current catalogue and guide requests separately per
