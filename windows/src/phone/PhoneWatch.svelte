@@ -16,7 +16,26 @@
   const item = $derived(phone.item);
   const np = $derived(item ? store.nowNext(item.channel) : {});
   const quality = $derived(item ? qualityTag(item.channel.name) : null);
-  const zap = $derived(phone.zap);
+  import { HomeFeed } from '../lib/homeFeed.svelte';
+  import { actOnProgramme } from '../lib/guideActions';
+  import { nearby } from '../lib/nearby.svelte';
+  const feed=new HomeFeed();
+  let selected=$state<'origin'|'favorites'|'recent'|'schedule'>('origin');
+  const zap = $derived(selected==='favorites'?{title:t('Favorites'),list:feed.favorites}:selected==='recent'?{title:t('Recent'),list:feed.recent}:phone.zap);
+  const sameList = (rows: typeof feed.recent) =>
+    rows.length === phone.zap.list.length && rows.every((row, i) => row.id === phone.zap.list[i].id);
+
+  let swipe: { id: number; y: number } | undefined;
+  function startSwipe(e: PointerEvent) {
+    if (!e.isPrimary || (e.target as Element).closest('button')) return;
+    swipe = { id: e.pointerId, y: e.clientY };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function endSwipe(e: PointerEvent) {
+    if (swipe?.id !== e.pointerId) return;
+    if (e.type === 'pointerup' && e.clientY - swipe.y > 72) phone.watching = false;
+    swipe = undefined;
+  }
   /** The picture on screen is this page's channel: not the one before it, still playing while the next is asked for. */
   const tuned = $derived(!!item && !!player.current?.item && same(item, player.current.item));
   const waiting = $derived(phone.tuning || !tuned || player.loading);
@@ -46,7 +65,8 @@
 </script>
 
 <section class="watch" aria-label={t('Player')}>
-  <div class="stage">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="stage" onpointerdown={startSwipe} onpointerup={endSwipe} onpointercancel={endSwipe}>
     {#if !player.expanded}<PhoneVideo />{/if}
     {#if player.error}
       <div class="cover">
@@ -110,7 +130,9 @@
           <span class="edge"><i></i>{t('Live')}</span>
         {/if}
         <span class="next">{#if np.next}{t('Next: {title}', { title: np.next.title })}{/if}</span>
+        {#if store.previous}<button class="ph-icon" aria-label={t('Return to {name}', {name:displayName(store.previous.channel.name)})} onclick={() => store.previous && phone.watch(store.previous)}>&#xE81C;</button>{/if}
         {#if np.next}<span class="mono when">{hm(np.next.start)}</span>{/if}
+        {#if nearby.enabled}<button class="ph-icon" aria-label={t('Move playback')} onclick={()=>nearby.open('move')}>&#xE8AB;</button>{/if}
         {#if tuned && hasTracks()}
           <button class="ph-icon" aria-label={t('Audio and subtitles')} onclick={tracksSheet}>&#xE7F0;</button>
         {/if}
@@ -118,16 +140,38 @@
     </div>
   {/if}
 
-  <h2>{zap.title}<span class="mono">{zap.list.length}</span></h2>
+  <div class="tabs">
+    <button class:on={selected==='origin'} onclick={()=>selected='origin'}>{phone.zap.title}</button>
+    {#if feed.favorites.length && (selected==='favorites' || !sameList(feed.favorites))}<button class:on={selected==='favorites'} onclick={()=>selected='favorites'}>{t('Favorites')}</button>{/if}
+    {#if feed.recent.length && (selected==='recent' || !sameList(feed.recent))}<button class:on={selected==='recent'} onclick={()=>selected='recent'}>{t('Recent')}</button>{/if}
+    <button class:on={selected==='schedule'} onclick={()=>selected='schedule'}>{t('Schedule')}</button>
+  </div>
+  {#if selected==='schedule' && item}
+    <div class="schedule">
+      {#each store.programmes(item.channel).filter(p=>p.end>store.now).slice(0,24) as p}
+        <button
+          disabled={p.start <= store.now && phone.tuning}
+          onclick={() => actOnProgramme(item, p, () => {
+            if (tuned && !player.error) void player.expand();
+            else if (!phone.tuning) retry();
+          })}
+        >
+          <time>{hm(p.start)}</time><span>{p.title}</span>
+          {#if p.start>store.now}<small>{library.hasReminder(item.id,p.start)?t('Cancel'):t('Remind me')}</small>{/if}
+        </button>
+      {:else}<p class="ph-note">{t('No programme information')}</p>{/each}
+    </div>
+  {:else}
   <div class="list" bind:this={list}>
     {#key zap.list}
       <VirtualList items={zap.list} rowHeight={68} key={(c) => c.id}>
         {#snippet row(c)}
-          <PhoneChannelRow item={c} playing={!!item && same(c, item)} onpick={() => phone.watch(c)} />
+          <PhoneChannelRow item={c} playing={!!item && same(c, item)} onpick={() => {phone.watch(c,zap);selected='origin'}} />
         {/snippet}
       </VirtualList>
     {/key}
   </div>
+  {/if}
 </section>
 
 <style>
@@ -140,7 +184,15 @@
     padding-top: var(--inset-top);
     animation: ph-fade-in 0.18s ease-out;
   }
+  .tabs{display:flex;gap:18px;overflow-x:auto;scrollbar-width:none;flex:none;padding-inline:var(--gutter)}
+  .tabs button{white-space:nowrap;min-height:46px;color:var(--muted);font-weight:600;border-bottom:2px solid transparent}
+  .tabs .on{color:var(--text);border-color:var(--accent)}
+  .schedule{overflow:auto;min-height:0}
+  .schedule button{width:100%;display:flex;align-items:center;gap:12px;padding:14px var(--gutter);text-align:left;border-bottom:1px solid var(--border)}
+  .schedule span{flex:1}
+  .schedule small{color:var(--accent)}
   .stage {
+    touch-action:none;
     position: relative;
     flex: none;
     width: 100%;
@@ -355,21 +407,6 @@
     margin-left: -8px;
   }
 
-  h2 {
-    flex: none;
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    padding: 10px var(--gutter) 6px;
-    border-top: 1px solid var(--border);
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--muted);
-  }
-  h2 .mono {
-    font-weight: 500;
-    color: var(--faint);
-  }
   .list {
     flex: 1;
     min-height: 0;
@@ -381,7 +418,7 @@
     .watch {
       display: grid;
       grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-rows: auto auto minmax(0, 1fr);
       padding-inline: var(--inset-left) var(--inset-right);
     }
     .stage {
@@ -389,9 +426,6 @@
       height: 100%;
       max-height: none;
       aspect-ratio: auto;
-    }
-    h2 {
-      display: none;
     }
   }
   @media (max-height: 700px) {

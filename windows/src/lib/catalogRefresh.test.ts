@@ -6,6 +6,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({}) }));
 
+import { library } from './library.svelte';
 import { Searcher } from './searcher.svelte';
 import { store } from './store.svelte';
 
@@ -29,6 +30,21 @@ describe('catalogue and guide changes', () => {
   afterEach(() => {
     invoke.mockReset();
     vi.useRealTimers();
+  });
+
+  it('keeps hidden channels out of handoff results even outside the browsing filter', () => {
+    const other = { ...source, id: 'other' };
+    store.sources = [source, other];
+    store.activeSource = other.id;
+    store.catalogs = { s: catalog(2) };
+    library.hiddenChannels.add('s0');
+    try {
+      expect(store.channels).toEqual([]);
+      expect(store.channelsFrom([source]).map((row) => row.id)).toEqual(['s1']);
+    } finally {
+      library.hiddenChannels.delete('s0');
+      store.activeSource = null;
+    }
   });
 
   it('discards an old catalogue that finishes after the latest request', async () => {

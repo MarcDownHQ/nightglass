@@ -260,11 +260,32 @@ impl RelayServer {
         all.insert(token, served);
     }
 
-    /// The token of `player`, an address this relay gave.
     /// The token the relay serves `player`, an address `open` gave, under.
     pub fn token_of<'a>(&self, player: &'a str) -> Option<&'a str> {
         let prefix = format!("http://{}/", SocketAddr::from((Ipv4Addr::LOCALHOST, *self.0.port.get()?)));
         player.split_once(&prefix)?.1.split('/').next()
+    }
+
+    /// Retire the local URL and wait for in-flight playlist and segment requests
+    /// before another device is allowed to open the provider stream.
+    pub async fn retire(&self, player: &str) -> bool {
+        let Some(port) = self.0.port.get() else { return true };
+        let prefix = format!("http://127.0.0.1:{port}/");
+        // An mpv EDL can contain several separately registered audio and video URLs.
+        let sessions: Vec<_> = {
+            let mut served = lock(&self.0.served);
+            player.split(&prefix).skip(1).filter_map(|part| {
+                match served.remove(part.split_once('/')?.0)? {
+                    Served::Relayed(session) => Some(session),
+                    _ => None,
+                }
+            }).collect()
+        };
+        for _ in 0..100 {
+            if sessions.iter().all(|s| Arc::strong_count(s) == 1) { return true; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
     }
 
     fn served(&self, token: &str) -> Option<Served> {
@@ -347,10 +368,20 @@ impl RelayServer {
             Some(Served::License(license)) if name == "license" => return license.answer(request).await,
             Some(Served::License(_)) | None => return status(StatusCode::NOT_FOUND),
         };
-        let range = request.headers().get(RANGE).and_then(|v| v.to_str().ok()).map(str::to_string);
+        // A streamed HTTP response can outlive the handler. Keep its session
+        // until the player drains or drops the body, including protected streams.
+        let response = self.answer_session(&session, request.headers(), request.uri(), port, token, name).await;
+        response.map(|body| body.map_frame(move |frame| {
+            let _guard = &session;
+            frame
+        }).boxed_unsync())
+    }
+
+    async fn answer_session(&self, session: &Arc<Session>, headers: &hyper::HeaderMap, uri: &hyper::Uri, port: u16, token: &str, name: &str) -> Response<Body> {
+        let range = headers.get(RANGE).and_then(|v| v.to_str().ok()).map(str::to_string);
         if let Some(protected) = &session.protected {
             *lock(&session.used) = Instant::now();
-            return protected::answer(&self.0.http, &session, protected, name, request.uri().query(), range, port, token).await;
+            return protected::answer(&self.0.http, session, protected, name, uri.query(), range, port, token).await;
         }
         let number = name.split('.').next().and_then(|n| n.parse::<usize>().ok());
         let Some((number, upstream)) = number.and_then(|n| Some((n, lock(&session.urls).get(n)?))) else { return status(StatusCode::NOT_FOUND) };
@@ -361,12 +392,12 @@ impl RelayServer {
         let fetch = Fetch { upstream, port, token, date };
         let repair = lock(&self.0.repair).clone();
         if let (Some(Pooled::Segment(pool, held)), Some(repair)) = (&pooled, &repair) {
-            return repair::repaired(&self.0.http, &session, &fetch, (pool.clone(), *held), repair.clone()).await;
+            return repair::repaired(&self.0.http, session, &fetch, (pool.clone(), *held), repair.clone()).await;
         }
         match session.relay_one(&self.0.http, &fetch, range).await {
             Ok(response) => match pooled {
                 Some(Pooled::Segment(pool, held)) if response.status() == StatusCode::OK => keep(response, pool, held),
-                Some(Pooled::Progressive(pool)) => Progressive::new(&self.0.http, &session, &fetch, pool, repair, &self.0.keeping).serve(response),
+                Some(Pooled::Progressive(pool)) => Progressive::new(&self.0.http, session, &fetch, pool, repair, &self.0.keeping).serve(response),
                 _ => response,
             },
             Err(e) => {
@@ -721,6 +752,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn handoff_revokes_relay_and_waits_for_outstanding_requests() {
+        let server = MockServer::start().await;
+        let (relay, local) = open(&server, "/live/index.m3u8", Relay::default()).await;
+        let token = relay.token_of(local.as_str()).unwrap();
+        let held = relay.served(token).unwrap();
+        let retire = relay.retire(local.as_str());
+        tokio::pin!(retire);
+        assert!(tokio::time::timeout(Duration::from_millis(20), &mut retire).await.is_err());
+        assert!(relay.served(token).is_none());
+        drop(held);
+        assert!(retire.await);
+        assert!(relay.retire("https://example.test/direct").await);
+    }
+
+    #[tokio::test]
     async fn relays_an_hls_stream() {
         let server = MockServer::start().await;
         let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\ntracks/mono.m3u8\n";
@@ -830,6 +876,9 @@ mod tests {
         assert_eq!((track.language.as_deref(), track.title.as_deref()), (Some("fr"), Some("Français")));
         assert_eq!(track.url.host_str(), Some("127.0.0.1"));
         assert_eq!(get(track.url.as_str(), None).await.2, "audio");
+        assert!(relay_server.retire(&format!("edl://{};!new_stream;{}", relayed.url, track.url)).await);
+        assert_eq!(get(track.url.as_str(), None).await.0, 404);
+        assert_eq!(get(relayed.url.as_str(), None).await.0, 404);
     }
 
     #[tokio::test]

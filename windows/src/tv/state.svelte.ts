@@ -15,7 +15,9 @@ class Tv {
   searching = $state(false);
 
   /** A channel picked anywhere: played on the whole screen. */
-  watch(item: LiveItem) {
+  origin = $state.raw<{ title: string; ids: string[] } | null>(null);
+  watch(item: LiveItem, from?: {title:string; list:LiveItem[]}) {
+    this.origin = from ? {title:from.title,ids:from.list.map(row=>row.id)} : null;
     nav.focusChannel = null;
     void store.tune(item, { fullscreen: true });
   }
@@ -35,11 +37,11 @@ class Tv {
   }
 
   /** OK held on a channel. */
-  channelMenu(e: MouseEvent, item: LiveItem) {
+  channelMenu(e: MouseEvent, item: LiveItem, from?: {title:string; list:LiveItem[]}) {
     const variants = item.variants ?? [];
     const playing = player.current?.item?.id;
     const entries: MenuEntry[] = [
-      { label: t('Play'), icon: '', action: () => this.watch(item) },
+      { label: t('Play'), icon: '', action: () => this.watch(item, from) },
       {
         label: t('Show in the guide'),
         icon: '',
@@ -68,7 +70,7 @@ class Tv {
           label: `${v.channel.name} · ${v.source.name}`,
           checked: v.id === (playing && variants.some((x) => x.id === playing) ? playing : item.id),
           action: () => {
-            this.watch(store.preferFeed(v, variants));
+            this.watch(store.preferFeed(v, variants), from);
           },
         })),
       );
@@ -83,12 +85,13 @@ class Tv {
   }
 
   /** OK held on a film or a series. */
-  titleMenu(e: MouseEvent, page: TvPage) {
+  titleMenu(e: MouseEvent, page: TvPage, resumeId?:string) {
     const saved = library.myList.has(page.item.id);
     contextMenu.open(e, [
       page.kind === 'movie'
         ? { label: t('Play'), icon: '', action: () => void store.playMovie(page.item) }
         : { label: t('Episodes'), icon: '', action: () => (this.page = page) },
+      ...(resumeId ? [{label:t('Remove from Continue Watching'),action:()=>library.dismiss(resumeId)}] : []),
       { label: saved ? t('Remove from my list') : t('Add to my list'), icon: saved ? '' : '', action: () => library.toggleHidden(library.myList, page.item.id) },
     ]);
   }

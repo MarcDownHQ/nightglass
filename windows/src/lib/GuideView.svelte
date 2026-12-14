@@ -3,7 +3,7 @@
   import ChannelLogo from './ChannelLogo.svelte';
   import { openChannelMenu } from './channelMenu';
   import { library } from './library.svelte';
-  import { contextMenu, type MenuEntry } from './menuState.svelte';
+  import { programmeMenu } from './programmeMenu';
   import type { LiveItem, Programme } from './models';
   import { nav, typing } from './nav.svelte';
   import { player } from './player.svelte';
@@ -29,7 +29,14 @@
   const start = $derived((Math.floor((store.now - HALF) / HALF) + shift) * HALF);
   const end = $derived(start + WINDOW);
   const perSecond = $derived(Math.max(0, width - LABEL) / WINDOW);
-  const rows = $derived(store.lineup.filter((c) => store.programmes(c.channel).length && (!favoritesOnly || library.isFavorite(c.id))));
+  let extra = $state<string | null>(null);
+  const lineup = $derived.by(() => {
+    const id = extra;
+    if (!id || store.lineup.some(c => c.id === id || c.variants?.some(v => v.id === id))) return store.lineup;
+    const channel = store.channelsFrom(store.sources).find(c => c.id === id);
+    return channel ? [channel, ...store.lineup] : store.lineup;
+  });
+  const rows = $derived(lineup.filter((c) => store.programmes(c.channel).length && (!favoritesOnly || library.isFavorite(c.id))));
   const day = $derived(new Date(start * 1000).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' }));
 
   let listView: { reveal: (index: number) => void } | undefined = $state();
@@ -40,15 +47,23 @@
 
   $effect(() => {
     const id = nav.guideChannel;
-    if (!id || !listView) return;
-    nav.guideChannel = null;
+    if (!id) return;
     favoritesOnly = false;
+    extra = id;
+    if (rows.length && !listView) return;
+    const time = nav.guideStart;
+    nav.guideStart = null;
+    nav.guideChannel = null;
     const i = rows.findIndex((c) => c.id === id || c.variants?.some((v) => v.id === id));
     if (i < 0) return player.notify(t('No programme guide for this channel'));
-    shift = 0;
-    listView.reveal(i);
-    marked = id;
-    setTimeout(() => marked === id && (marked = null), 2500);
+    const item = rows[i];
+    const p = store.programmes(item.channel).find(p => p.start === time);
+    shift = time === null ? 0 : Math.floor(time / HALF) - Math.floor(store.now / HALF);
+    chosen = p ? { item, p } : null;
+    keyboard = false;
+    listView?.reveal(i);
+    marked = item.id;
+    setTimeout(() => marked === item.id && (marked = null), 2500);
   });
 
   function open(item: LiveItem) {
@@ -66,23 +81,6 @@
     if (p.end <= store.now && store.canReplay(item, p)) void store.playReplay(item, p);
     else if (p.start > store.now) remind(item, p);
     else open(item);
-  }
-
-  function programmeMenu(e: MouseEvent, item: LiveItem, p: Programme) {
-    const now = store.now;
-    const entries: MenuEntry[] = [{ heading: `${hm(p.start)}–${hm(p.end)} · ${p.title}` }];
-    if (p.start <= now && p.end > now) entries.push({ label: t('Watch live'), icon: '', action: () => open(item) });
-    if (store.canReplay(item, p)) {
-      entries.push({ label: p.end > now ? t('Watch from the start') : t('Replay'), icon: '', action: () => void store.playReplay(item, p) });
-    }
-    if (p.start > now) {
-      entries.push({
-        label: library.hasReminder(item.id, p.start) ? t('Cancel the reminder') : t('Remind me'),
-        icon: '',
-        action: () => remind(item, p),
-      });
-    }
-    contextMenu.open(e, entries);
   }
 
   /**
@@ -284,7 +282,7 @@
           title={p.desc ? `${p.title}\n\n${p.desc}` : p.title}
           onclick={() => choose(item, p)}
           ondblclick={() => act(item, p)}
-          oncontextmenu={(e) => programmeMenu(e, item, p)}
+          oncontextmenu={(e) => programmeMenu(e, item, p, open)}
         >
           <b>{#if replay}<span class="icon mark">&#xE72C;</span>{:else if reminded}<span class="icon mark">&#xEA8F;</span>{/if}{p.title}</b>
           <small class="mono">{hm(p.start)} – {hm(p.end)}</small>

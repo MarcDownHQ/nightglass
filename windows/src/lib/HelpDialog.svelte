@@ -23,6 +23,7 @@
       'Live',
       [
         ['↑ ↓', 'Previous, next channel'],
+        ['B', 'Last watched channel'],
         ['← →', 'Previous, next tab'],
         ['0–9', 'Channel number (in a favourites tab: its position)'],
         ['Enter', 'Fullscreen'],
@@ -39,6 +40,7 @@
       'Fullscreen player',
       [
         ['↑ ↓', 'Zap'],
+        ['B', 'Last watched channel'],
         ['← →', '−10 s, +10 s (live: within the buffer)'],
         ['L', 'Back to live'],
         ['N', 'Next episode'],

@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { nearby } from '../lib/nearby.svelte';
   import { onMount, tick, untrack } from 'svelte';
+  import TvStation from './TvStation.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { friendly } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
@@ -16,6 +18,8 @@
   import { trackName } from '../lib/tracks';
   import { videoHole } from '../lib/video.svelte';
   import VirtualList from '../lib/VirtualList.svelte';
+  import { tv } from './state.svelte';
+  import { prefs } from '../lib/prefs';
   import { closes } from './back';
   import { focusOn, focusStart, layer } from './focus';
 
@@ -23,7 +27,7 @@
    * The picture on the whole screen. Nothing over it until a key asks: on a channel Up and Down zap, Left lists the
    * channels and OK brings the controls; on a film Left and Right move through it.
    */
-  type Panel = 'channels' | 'audio' | 'subtitles' | 'feeds';
+  type Panel = 'more' | 'channels' | 'audio' | 'subtitles' | 'feeds';
 
   let root: HTMLElement;
   let hud = $state<'hidden' | 'banner' | 'controls'>('banner');
@@ -33,20 +37,43 @@
   /** Left or Right held on a film: the steps grow. */
   let streak = 0;
 
+  let preview = $state.raw<LiveItem|null>(null);
+  let learned = $state(prefs.get('tvBrowseHint')==='1');
   const current = $derived(player.current);
   const item = $derived(current?.item);
+  const showing = $derived(preview ?? item);
+  const previewGuide = $derived(showing ? store.nowNext(showing.channel) : {});
   const live = $derived(!!current?.live);
   const np = $derived(item ? store.nowNext(item.channel) : {});
   const quality = $derived(item ? qualityTag(item.channel.name) : null);
   const isRow = (row: LiveItem) => row.id === item?.id || !!row.variants?.some((v) => v.id === item?.id);
   const feeds = $derived(item ? (item.variants ?? store.lineup.find(isRow)?.variants ?? []) : []);
-  /** What Up and Down zap through: the playing channel's category, else every channel. */
-  const zapList = $derived.by(() => {
-    const key = item?.channel.group ? categoryKey(item.channel.group) : null;
-    const same = key ? store.lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
-    return same.length > 1 ? same : store.lineup;
+  // A snapshot of the order at selection prevents Recently watched from moving under the remote.
+  const origin = $derived.by(() => {
+    if (!tv.origin) return [];
+    const rows = new Map(store.lineup.flatMap(row => [row, ...(row.variants ?? [])].map(c => [c.id, row] as const)));
+    return [...new Set(tv.origin.ids.flatMap(id => rows.get(id) ?? []))];
   });
-  const zapTitle = $derived(zapList === store.lineup || !item?.channel.group ? t('All channels') : categoryLabel(item.channel.group));
+  // A handoff can start on a channel hidden by the current country or
+  // source filter. Stay in its source even after zapping into the filtered list.
+  let outside = $state<string>();
+  $effect(() => {
+    if (!item || tv.origin) outside = undefined;
+    else if (!store.lineup.some(isRow)) outside = item.source.id;
+    else if (item.source.id !== outside) outside = undefined;
+  });
+  const available = $derived.by(() => {
+    if (!outside) return store.lineup;
+    const source = store.sources.find(s => s.id === outside);
+    return source ? store.orderedChannels(store.channelsFrom([source])) : store.lineup;
+  });
+  const zapList = $derived.by(() => {
+    if (origin.length > 1 && origin.some(isRow)) return origin;
+    const key = item?.channel.group ? categoryKey(item.channel.group) : null;
+    const same = key ? available.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
+    return same.length > 1 ? same : available;
+  });
+  const zapTitle = $derived(zapList === origin && tv.origin ? tv.origin.title : zapList === available || !item?.channel.group ? t('All channels') : categoryLabel(item.channel.group));
   const firstList = $derived(library.favoriteLists[0]);
   const favorite = $derived(!!item && !!firstList?.items.includes(item.id));
   const audio = $derived(player.audioTracks.map((tr) => ({ id: tr.id, name: trackName(tr) || t('Track {n}', { n: tr.id }), selected: !!tr.selected })));
@@ -79,7 +106,8 @@
     const pending = playPrompt.key;
     const target = pending ? zapList.findIndex((row) => row.id === pending || row.variants?.some((v) => v.id === pending)) : -1;
     const i = target >= 0 ? target : zapList.findIndex(isRow);
-    if (i >= 0) void store.tune(zapList[(i + delta + zapList.length) % zapList.length]);
+    if (panel) panel = null;
+    if (i >= 0 && zapList.length > 1) void store.tune(zapList[(i + delta + zapList.length) % zapList.length]);
     show('banner');
   }
 
@@ -91,6 +119,11 @@
   }
 
   async function open(which: Panel) {
+    if(which==='channels'){
+      preview=item??null;
+      learned=true;
+      prefs.set('tvBrowseHint','1');
+    }
     panel = which;
     hud = 'hidden';
     await tick();
@@ -106,7 +139,7 @@
     act();
     const from = panel;
     panel = null;
-    void controls(from);
+    void controls(from === 'feeds' ? 'more' : from);
   }
 
   /** Back: live TV goes on in the Live screen's preview; anywhere else, and for a film, it stops. */
@@ -115,6 +148,7 @@
       const from = panel;
       panel = null;
       if (from === 'channels') hud = 'hidden';
+      else if (from === 'feeds') void open('more').then(() => focusOn(root.querySelector<HTMLElement>('[data-opens=feeds]')));
       else void controls(from);
     } else if (hud === 'controls' && !player.error) hud = 'hidden';
     else if (live && nav.section === 'live') void player.collapse();
@@ -125,7 +159,10 @@
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const top = layer();
     if (top !== root && !root.contains(top)) return;
-    if (e.key === 'ClosedCaptionToggle') {
+    if ((e.key === 'MediaLast' || e.key === 'GoBackChannel') && live && !panel) {
+      if(store.previous) void store.tune(store.previous);
+      else player.notify(t('No previous channel'));
+    } else if (e.key === 'ClosedCaptionToggle') {
       if (panel === 'subtitles') leave();
       else if (subs.length) void open('subtitles');
       else player.notify(t('No subtitles available'));
@@ -182,22 +219,34 @@
   });
 
   $effect(() => {
-    if (player.error) untrack(() => void controls());
+    if (player.error && !panel) untrack(() => void controls());
   });
 </script>
 
-<div class="screen" bind:this={root} data-layer use:videoHole={0} use:closes={leave}>
+<div class="screen" bind:this={root} data-layer use:closes={leave}>
+  {#if panel === 'channels'}
+    <div class="picture browse" use:videoHole={12}>
+      {#if item && !player.error}
+        <span class="station"><i></i>{displayName(item.channel.name)}</span>
+      {/if}
+    </div>
+  {:else}
+    <div class="picture" use:videoHole={0}></div>
+  {/if}
+  {#if hud==='banner' && !learned && item && !panel}
+    <span class="coach">{t('← Channels   ↑ ↓ Switch   OK Controls')}</span>
+  {/if}
   {#if player.error}
-    <div class="status">
+    <div class="status" class:inset={panel === 'channels'}>
       <p>{friendly(player.error)}</p>
     </div>
   {:else if player.loading}
-    <div class="status">
+    <div class="status" class:inset={panel === 'channels'}>
       <p>{player.reconnecting ? t('Signal lost: reconnecting (attempt {n})…', { n: player.reconnecting }) : t('Loading {name}…', { name: displayName(current?.title ?? '') })}</p>
     </div>
   {/if}
 
-  {#if hud !== 'hidden'}
+  {#if hud !== 'hidden' && !panel}
     <div class="hud">
       <span class="clock mono">{hm(store.now)}</span>
       <div class="info">
@@ -245,6 +294,7 @@
 
       {#if hud === 'controls'}
         <div class="controls" data-focus-group data-focus-wall="left right down">
+
           {#if player.error}
             <button class="tv-pill" data-focus-default onclick={() => player.retry()}>{t('Retry')}</button>
           {/if}
@@ -282,7 +332,19 @@
           {#if subs.length}
             <button class="tv-pill" data-opens="subtitles" onclick={() => void open('subtitles')}><span class="icon">&#xE7F0;</span>{t('Subtitles')}</button>
           {/if}
-          {#if sync.canHost && !sync.hosting}
+          {#if item && store.previous}
+            <button class="tv-pill" onclick={()=>{if(store.previous)void store.tune(store.previous);show('banner')}}>↶ {displayName(store.previous.channel.name)}</button>
+          {/if}
+          <button class="tv-pill" data-opens="more" onclick={()=>void open('more')}>{t('More')}</button>
+        </div>
+      {/if}
+    </div>
+  {/if}
+  {#if panel==='more'}
+    <div class="panel right" role="menu" data-tv-back data-focus-group data-focus-wall="up down left right">
+      <h2>{t('More')}</h2>
+      <button class="tv-pill" onclick={()=>nearby.open('move')}>{t('Move to…')}</button>
+      {#if sync.canHost && !sync.hosting}
             <button class="tv-pill" onclick={() => sync.host()}>{t('Watch together')}</button>
           {:else if sync.status}
             {#if sync.status.state === 'desynced'}<button class="tv-pill" onclick={() => sync.resync()}>{t('Resync')}</button>{/if}
@@ -291,15 +353,33 @@
           {#if feeds.length > 1}
             <button class="tv-pill" data-opens="feeds" onclick={() => void open('feeds')}><span class="icon">&#xE8AB;</span>{t('Feeds')}</button>
           {/if}
-        </div>
-      {/if}
+      <button class="tv-pill" onclick={() => player.stop()}>{t('Stop playback')}</button>
     </div>
-  {/if}
-
-  {#if panel === 'channels'}
+  {:else if panel === 'channels'}
+    {#if showing}
+      <div class="browsing">
+        <div class="context">
+          <b>{isRow(showing) ? t('Watching {name}', { name: displayName(showing.channel.name) }) : displayName(showing.channel.name)}</b>
+          {#if previewGuide.now}<span>{t('{n} min left', { n: Math.ceil((previewGuide.now.end - store.now) / 60) })}</span>{/if}
+        </div>
+        <h2 class="display">{previewGuide.now?.title ?? t('No programme information')}</h2>
+        <div class="following">
+          {#if previewGuide.next}
+            <span>{t('Next')}</span><time class="mono">{hm(previewGuide.next.start)}</time><b>{previewGuide.next.title}</b>
+          {:else}
+            <span>{showing.source.name}</span>
+          {/if}
+        </div>
+      </div>
+    {/if}
     <div class="panel left" role="menu" data-tv-back aria-label={t('Change channel')} data-focus-group data-focus-wall="up down left right">
-      <h2 class="display">{zapTitle}</h2>
-      <VirtualList bind:this={list} items={zapList} rowHeight={58} key={(c) => c.id} row={zapRow} />
+      <div class="listTitle">
+        {#if firstList && zapList === origin && origin.every(c => firstList.items.includes(c.id))}
+          <span class="icon">&#xE735;</span>
+        {/if}
+        <h2 class="display">{zapTitle}</h2><time class="mono">{hm(store.now)}</time>
+      </div>
+      <VirtualList bind:this={list} items={zapList} rowHeight={72} key={(c) => c.id} row={zapRow} />
     </div>
   {:else if panel}
     {@const rows =
@@ -323,10 +403,10 @@
 </div>
 
 {#snippet zapRow(row: LiveItem)}
-  {@const now = store.nowNext(row.channel).now}
   <button
     class="tv-row channel"
     role="menuitem"
+    onfocus={()=>preview=row}
     aria-current={isRow(row) ? 'true' : undefined}
     onclick={() => {
       void store.tune(row);
@@ -334,16 +414,56 @@
       show('banner');
     }}
   >
-    <span class="mono number">{row.channel.number ?? ''}</span>
-    <ChannelLogo channel={row.channel} size={38} />
-    <span class="text">
-      <b>{displayName(row.channel.name)}</b>
-      <small>{now?.title ?? ''}</small>
-    </span>
+    <TvStation {row} playing={isRow(row)} />
   </button>
 {/snippet}
 
 <style>
+  .screen {
+    --split: clamp(334px, 40vw, 580px);
+    --preview-width: min(calc(100vw - var(--split) - var(--safe-x)), calc((100vh - 2 * var(--safe-y) - 142px) * 16 / 9));
+  }
+  .picture { position: absolute; inset: 0; }
+  .picture.browse, .status.inset {
+    inset: var(--safe-y) auto auto var(--split);
+    width: var(--preview-width);
+    aspect-ratio: 16 / 9;
+    box-sizing: border-box;
+  }
+  .station {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    max-width: 85%;
+    padding: 6px 11px;
+    border-radius: 7px;
+    background: rgb(9 11 16 / .78);
+    font-weight: 650;
+    font-size: 15px;
+  }
+  .station i { width: 8px; height: 8px; border-radius: 50%; background: var(--live); }
+  .browsing {
+    position: absolute;
+    left: var(--split);
+    top: calc(var(--safe-y) + var(--preview-width) * 9 / 16 + 18px);
+    width: var(--preview-width);
+    min-width: 0;
+  }
+  .context, .following, .listTitle { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 16px; }
+  .context b { color: var(--accent); font-weight: 550; }
+  .context span, .listTitle time { margin-left: auto; flex: none; }
+  .listTitle h2, .browsing b, .browsing h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .browsing h2 { font-size: clamp(24px, 3vw, 40px); margin: 4px 0 14px; }
+  .following { padding-top: 12px; border-top: 1px solid var(--border-strong); }
+  .following b { color: var(--soft); font-weight: 500; }
+  .listTitle { margin: 4px 10px 6px; gap: 8px; }
+  .listTitle .icon { color: var(--fav); font-size: 18px; }
+  .panel .listTitle h2 { margin: 0; color: var(--text); font-size: 23px; }
+  .listTitle time { font-size: 15px; }
+  .coach{position:absolute;left:var(--safe-x);top:var(--safe-y);padding:8px 14px;background:#090b10cc;border-radius:10px;font-size:15px;z-index:1}
   .screen {
     position: fixed;
     inset: 0;
@@ -357,6 +477,9 @@
     place-items: center;
     padding: 0 120px 80px;
     text-align: center;
+  }
+  .status.inset {
+    padding: 18px;
   }
   .status p {
     margin: 0;
@@ -502,7 +625,9 @@
   .panel.left {
     left: 0;
     padding-left: var(--safe-x);
-    width: 392px;
+    padding-right: 28px;
+    width: var(--split);
+    background: transparent;
   }
   .panel.right {
     right: 0;
@@ -514,7 +639,7 @@
   }
   .panel :global(.viewport) {
     scrollbar-width: none;
-    scroll-padding: 58px 0;
+    scroll-padding: 72px 0;
   }
   .rows {
     flex: 1;
@@ -538,37 +663,5 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .channel {
-    height: 54px;
-    padding: 0 12px 0 6px;
-    gap: 10px;
-  }
-  .number {
-    flex: none;
-    width: 30px;
-    font-size: 13px;
-    text-align: right;
-    color: var(--faint);
-  }
-  .channel .text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .channel b,
-  .channel small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .channel b {
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .channel small {
-    font-size: 12.5px;
-    color: var(--muted);
-  }
+  .channel { height: 66px; padding: 0 12px; }
 </style>

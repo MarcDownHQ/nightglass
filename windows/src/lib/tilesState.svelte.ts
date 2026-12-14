@@ -89,12 +89,21 @@ class MultiView {
   private opening: Promise<void> | null = null;
 
   async show(item?: LiveItem) {
+    if (player.moving) return;
     if (this.closing) await this.closing;
     if (!this.open) {
       this.opening ??= this.enter().finally(() => (this.opening = null));
       await this.opening;
     }
     if (item && !this.has(item)) this.add(item);
+  }
+
+  async watchAlone(item: LiveItem) {
+    const section = nav.section;
+    await this.close('replace');
+    if (nav.section !== section || nav.focusChannel || this.open) return;
+    nav.section = 'live';
+    await store.tune(item);
   }
 
   private async enter() {

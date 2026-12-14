@@ -1,4 +1,6 @@
 <script lang="ts">
+  import NearbyDialog from './lib/NearbyDialog.svelte';
+  import { nearby } from './lib/nearby.svelte';
   import { emitTo, listen } from '@tauri-apps/api/event';
   import { onMount } from 'svelte';
   import { runAutomation } from './lib/automation';
@@ -10,6 +12,7 @@
   import JoinDialog from './lib/JoinDialog.svelte';
   import { library } from './lib/library.svelte';
   import { nav } from './lib/nav.svelte';
+  import { prefs } from './lib/prefs';
   import { options } from './lib/options.svelte';
   import { player } from './lib/player.svelte';
   import PlayPromptDialog from './lib/PlayPromptDialog.svelte';
@@ -49,10 +52,13 @@
     }
     void widevine.load();
     startGamepad();
-    nav.section = options.startScreen === 'home' || device.form === 'phone' ? 'home' : 'live';
+    // A channel moved away from this device must not start again on the next launch.
+    const start = options.startScreen === 'last' && prefs.get('movedAway') === '1' ? 'home' : options.startScreen;
+    nav.section = start === 'home' ? 'home' : 'live';
     await store.init();
     ready = true;
-    if (options.startScreen === 'last' && library.recents[0]) nav.focusChannel = library.recents[0];
+    void nearby.init();
+    if (start === 'last' && library.recents[0]) nav.focusChannel = library.recents[0];
     await runAutomation();
   });
 </script>
@@ -82,6 +88,7 @@
 <PromptDialog />
 {#if !ANDROID}<WidevineDialog />{/if}
 <PlayPromptDialog />
+<NearbyDialog />
 
 {#if player.osd}
   <div class="toast" role="status">{player.osd}</div>

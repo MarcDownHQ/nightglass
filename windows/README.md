@@ -15,15 +15,18 @@ build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
 
 - Add local or remote M3U playlists, Xtream Codes and Stalker accounts, or install
   [WebAssembly plugins](#plugins) for other providers. Nightglass encrypts sources on disk.
-- **Home** shows the last channel, programs on now, recent channels, favorites, movies, series,
-  reminders and Continue watching. At launch, the app displays the last catalog and guide for each
-  source while refreshing them in the background. Automatic refresh defaults to every 12 hours.
+- **Home** shows recent channels, favorites, current and upcoming programs, replays, movies, series,
+  reminders and local recordings. Recent additions appear when the provider supplies dates.
+  Removing a title from Continue watching keeps its playback position. At launch, the app displays
+  the last catalog and guide for each source while refreshing them in the background. Automatic
+  refresh defaults to every 12 hours.
 - **Live** has a channel list, preview and now/next information. Choose Recent for the last ten
   channels or Hidden for channels you hid. Right-click a channel to add it to favorites, open the
   guide, copy its stream URL or hide it or its category. Right-click a category tab to hide it.
-- **Live and Multi-view** share the channel list. Each remembers its category and name or number
-  filter. Click the category name or press `T` to show categories. The arrow collapses the list
-  to logos. Returning to Live restores the previous channel.
+- **Live, full screen and Multi-view** share the category, name or number filter and scroll position.
+  In Live, click the category name or press `T` to show categories. The arrow collapses the list to
+  logos. Leave Multi-view to return to the original channel or choose **Watch alone** on a tile.
+  Press `B` to switch back to the last channel you watched.
 - **Numbers** stay stable across source selections. Channels without `tvg-chno` use their position
   within their own source. When multiple channels share a number under All sources, choose a
   channel and source from the list.
@@ -86,16 +89,45 @@ The M3U reader parses the playlist as it downloads. XMLTV downloads to disk and 
 incrementally. A debug build processed 50,000 channels in 1.2 seconds and a 67 MB guide with 291,000
 programs in 6.6 seconds.
 
+## Move playback between devices
+
+1. On both devices, open **Settings → Nearby devices** and select **Find nearby devices**.
+   Use the same local network and allow multicast discovery.
+2. Compare the six digits. Select **Pair** on both screens only if the codes match. The devices
+   will recognize each other automatically next time.
+3. On the idle device, choose **Continue from** on Home. Alternatively, choose **Move to…** on the
+   playing device (on TV, open **OK → More**). Confirm with **Continue here** on the receiving screen.
+
+The receiving device needs its own source, provider access and any required plugin. If a channel or
+title is missing or matches more than once, check your sources and provider sign-in. Finish recording,
+Multi-view or Watch together before moving playback. Desktop streams that use a separate decryption
+process cannot move because the player cannot confirm when that decoder stops.
+
+The sending device saves your position and stops its player. The receiving device waits for confirmation
+before requesting the stream. **Reconnect delay** defaults to three seconds. Adjust it per source on
+the sending device if your provider takes longer to release the connection. Only the provider knows
+when a slot is actually free. If the move fails, check both screens before retrying.
+
+The paired devices exchange the title and a content reference over an encrypted connection. Stream
+addresses and credentials stay on each device. Movies, episodes and replays resume at the transferred
+position. Live timeshift and language choices depend on the new player's buffer and available tracks.
+Discovery is optional. Turn it off or forget a device under **Nearby devices**. Offline devices receive
+no viewing history.
+
 ## Android phones and TV
 
 Android shares the Rust core. Media3 (ExoPlayer) handles playback in `PlayerPlugin.kt`. Each APK
 selects the interface for the device. On a phone you can also choose Television under Settings → Interface.
 
-- **Phone** (`src/phone`). Bottom tabs open Home, Live, Guide, Movies and Series. Watch inline with the
-  channel list below the player, in landscape full screen or in the mini player. Long-press a channel
-  or episode for actions. Search, sources and settings open as pages.
-- **Android TV and Google TV** (`src/tv`). Use arrows, OK, held OK for a menu, and Back. In the player,
-  Up and Down change channels, Left opens the list and the number keys dial a channel. Change sources
+- **Phone** (`src/phone`). Bottom tabs open Home, Live, Guide, Search and My library. Find Movies and
+  Series on Home. Browse favorites and the schedule below the video. Swipe down to minimize live or
+  on-demand video. In landscape full screen, lock the controls or double-tap to seek ten seconds
+  backward or forward when supported. Long-press a channel or episode for actions. Search, sources
+  and settings open as pages.
+- **Android TV and Google TV** (`src/tv`). Use arrows, OK, held OK for a menu, and Back. Up and Down
+  follow the original channel list. Press Left to browse channels and their schedules alongside
+  the video. Bars mark the playing channel and **Previous** marks the last one watched. Artwork
+  comes from the guide or source catalog. Dial a channel with the number keys. Change sources
   from the sidebar or the top of the Live category list. An on-screen keyboard handles text input.
   Press OK then **Subtitles**, or use the remote's CC key, when a compatible track is available.
   If a provider asks you to sign in on another device, scan the QR code or open the link and enter
@@ -700,6 +732,7 @@ If an installed copy is running, give the test build its own `WEBVIEW2_USER_DATA
 | Keys | Action |
 | --- | --- |
 | `↑` / `↓`, `0–9` | Change channels or dial a number |
+| `B` | Return to the last channel watched |
 | `T`, `←` / `→` | Show Live categories or switch categories |
 | `V`, `Alt+1…4` | Open multi-view or select the audible tile |
 | `Enter`, `Esc`, `F11` | Enter or leave full-screen playback, or toggle full-screen window mode. Escape in Live stops playback. |

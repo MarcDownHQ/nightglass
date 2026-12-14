@@ -179,6 +179,16 @@
               }}>{multiview.active === i && !library.muted ? '\uE767' : '\uE74F'}</button
             >
             <b>{displayName(tile.item.channel.name)}</b>
+            <button
+              title={t('Watch alone')}
+              aria-label={t('Watch alone')}
+              onclick={(e) => {
+                e.stopPropagation();
+                if (tile.item) void multiview.watchAlone(tile.item);
+              }}
+            >
+              <span class="icon">&#xE768;</span><span class="solo"> {t('Watch alone')}</span>
+            </button>
             <SubtitleMenu tracks={tile.tracks} onpick={(id) => multiview.selectSubtitle(i, id)} />
             {#if multiview.arrangement === 'main' && place > 0}
               <button
@@ -357,6 +367,7 @@
     font-weight: 600;
   }
   .caption {
+    container-type: inline-size;
     flex: none;
     display: flex;
     align-items: center;
@@ -364,6 +375,9 @@
     padding: 6px 10px;
     border-radius: 0 0 12px 12px;
     background: var(--ink);
+  }
+  @container (max-width: 325px) {
+    .solo { display: none; }
   }
   .caption b {
     flex: 1;

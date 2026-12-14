@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 7 has no adaptive masks. Draw the rounded desktop tile here. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="10dp" />
+            <size android:width="48dp" android:height="48dp" />
+            <gradient android:angle="270" android:startColor="#1c2232" android:endColor="#0b0d13" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/nightglass_mark" />
+</layer-list>

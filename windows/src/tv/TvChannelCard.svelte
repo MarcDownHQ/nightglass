@@ -7,15 +7,22 @@
   import { tv } from './state.svelte';
 
   /** A channel as a picture in a row: its logo, its name, what is on. */
-  let { item, onfocus }: { item: LiveItem; onfocus?: () => void } = $props();
+  let { item, onfocus, from }: { item: LiveItem; from?:{title:string;list:LiveItem[]}; onfocus?: () => void } = $props();
 
+  let failed = $state('');
   const now = $derived(store.nowNext(item.channel).now);
   const playing = $derived(player.current?.item?.id === item.id || !!item.variants?.some((v) => v.id === player.current?.item?.id));
 </script>
 
-<button class="tv-card card" {onfocus} onclick={() => tv.watch(item)} oncontextmenu={(e) => tv.channelMenu(e, item)}>
+<button class="tv-card card" {onfocus} onclick={() => tv.watch(item,from)} oncontextmenu={(e) => tv.channelMenu(e, item, from)}>
   <span class="art">
-    <ChannelLogo channel={item.channel} size={54} />
+    {#if now?.artwork && failed !== now.artwork}
+      {@const url = now.artwork}
+      {#key url}<img src={url} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => failed = url} />{/key}
+      <span class="bug"><ChannelLogo channel={item.channel} size={28} /></span>
+    {:else}
+      <ChannelLogo channel={item.channel} size={54} />
+    {/if}
     {#if playing}<span class="on"></span>{/if}
     {#if now}<span class="tv-progress live"><span style:width="{progress(now, store.now) * 100}%"></span></span>{/if}
   </span>
@@ -43,6 +50,8 @@
     background: var(--surface);
     overflow: hidden;
   }
+  .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .bug { position: absolute; bottom: 9px; left: 9px; }
   .on {
     position: absolute;
     top: 9px;

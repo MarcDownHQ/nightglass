@@ -43,7 +43,15 @@ impl Widevine {
 
 pub struct Player(PluginHandle<Wry>);
 
+pub fn multicast(app: &tauri::AppHandle, enable: bool) -> Result<(), String> {
+    app.state::<Player>().call("command", json!({"args":[if enable { "discover" } else { "undiscover" }]}))
+}
+
 impl Player {
+    pub fn stop_for_move(&self) -> Result<(), String> {
+        self.call("command", json!({"args":["release"]}))
+    }
+
     fn call(&self, command: &str, payload: Value) -> Result<(), String> {
         self.0.run_mobile_plugin::<Value>(command, payload).map(|_| ()).map_err(|e| e.to_string())
     }

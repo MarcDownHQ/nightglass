@@ -54,9 +54,19 @@ The shells render shared state and actions from `windows/src/lib`, including `li
 - **OK** activates a control. Hold OK for its menu, including favorites, guide, hide and mark as watched.
 - **Back** [closes one thing at a time](windows/src/tv/back.ts), from the top panel through player
   controls, player, page, side menu and Home, then exits.
-- **Playback.** Up and Down change channels. Left opens the list. Right or OK shows controls.
-  During a movie, Left and Right seek in increasing steps. Number keys dial a channel.
+- **Playback.** Up and Down follow the channel list you started from. Left shows channels and their
+  schedule alongside the video. Right or OK shows controls. **More** groups playback handoff,
+  Watch together and feed selection. During a movie, Left and Right seek in increasing steps.
+  Number keys dial a channel.
 - **Text input.** Press OK in a field to open the on-screen keyboard. Search has its own letter grid.
+
+## Moving playback between screens
+
+An idle paired device offers **Continue from** on Home. Discovery alone never starts playback.
+A request from the playing device prompts the viewer on the receiving screen if it is available.
+The sender must confirm that its player has stopped and wait out the provider's reconnect delay
+before the receiver can start. Neither player restarts automatically after a failure or disconnection.
+See [Move playback](windows/README.md#move-playback-between-devices) for pairing and recovery.
 
 ## Rules
 
@@ -69,7 +79,7 @@ The shells render shared state and actions from `windows/src/lib`, including `li
 
 | Screen | Content |
 | --- | --- |
-| Home | Continue watching, programs on now, favorites, recent channels, movies, series and reminders. |
+| Home | Continue watching, favorites, recent channels, current and upcoming programs, replays, movies, series, reminders and local recordings. Hide empty rows. |
 | Live | Three columns for searchable, pinnable categories, channels with favorite stars, and a preview with controls and Up next. |
 | Guide | Program grid with replay where the source supports it. |
 | Movies / Series | Poster grid, My list, resume, seasons and episodes. |

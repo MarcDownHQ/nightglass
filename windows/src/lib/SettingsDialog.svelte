@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nearby } from './nearby.svelte';
   import { i18n, t, type Language } from './i18n.svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from './device.svelte';
@@ -42,6 +43,7 @@
 
 <Modal title={t('Settings')} close={() => (panels.settings = false)}>
   <div class="settings">
+    <section><button class="primary" onclick={() => nearby.open('devices')}>{t('Nearby devices')}</button></section>
     <section>
       <h3 class="mono">{t('At launch')}</h3>
       {#each STARTS as [value, label, hint] (value)}

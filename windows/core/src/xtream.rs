@@ -161,6 +161,7 @@ impl XtreamClient {
         let id = str(s.get("stream_id"))?;
         let ext = str(s.get("container_extension")).unwrap_or_else(|| "mp4".into());
         Some(Movie {
+            added: int(s.get("added")),
             name: str(s.get("name"))?,
             group,
             poster: url(s.get("stream_icon")),
@@ -176,6 +177,7 @@ impl XtreamClient {
 
     fn show(&self, s: &serde_json::Map<String, Value>, group: Option<String>) -> Option<Series> {
         Some(Series {
+            added: int(s.get("added")),
             id: str(s.get("series_id"))?,
             name: str(s.get("name"))?,
             group,
@@ -473,7 +475,7 @@ mod tests {
     #[tokio::test]
     async fn episodes_sorted_by_season() {
         let s = server(1).await;
-        let show = Series { id: "5".into(), name: "Show".into(), group: None, poster: None, rating: None, plot: None };
+        let show = Series { added: None, id: "5".into(), name: "Show".into(), group: None, poster: None, rating: None, plot: None };
         let eps = client(&s, "p").episodes(&show).await.unwrap();
         assert_eq!(eps.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["S1E1", "S2E1"]);
         assert_eq!(eps[0].stream.as_str(), format!("{}/series/u/p/901.mkv", s.uri()));

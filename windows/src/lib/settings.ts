@@ -7,13 +7,16 @@ import { store } from './store.svelte';
 
 const filters = () => [{ name: t('Nightglass settings'), extensions: ['json'] }];
 
-/** Every setting kept in the page's storage: favourites, lists, hidden and locked categories, progress… */
+// Network discovery requires consent on each device. A moved-away flag describes this player only.
+const localOnly = new Set(['nearby', 'movedAway']);
+
+/** Every portable setting kept in the page's storage: favourites, lists, hidden and locked categories, progress… */
 function pagePrefs(): Record<string, string> {
   const out: Record<string, string> = {};
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key) out[key] = localStorage.getItem(key) ?? '';
+      if (key && !localOnly.has(key)) out[key] = localStorage.getItem(key) ?? '';
     }
   } catch {
     // Storage unavailable: only the sources go.
@@ -53,7 +56,9 @@ export async function importSettings() {
     if (!ok) return;
     await store.importSources(sources);
     try {
-      for (const [key, value] of Object.entries(prefs ?? {})) localStorage.setItem(key, value);
+      for (const [key, value] of Object.entries(prefs ?? {})) {
+        if (!localOnly.has(key)) localStorage.setItem(key, value);
+      }
     } catch {
       // Storage unavailable: the sources are in, the rest is lost.
     }

@@ -14,6 +14,8 @@ class PlayPrompt {
   /** Bumped on cancel: an answer started before then comes too late. */
   private generation = 0;
 
+  get request() { return this.generation; }
+
   /** `key` is being started: a prompt for something else is dropped. What `wanted` checks once the answer is in. */
   starting(key: string): number {
     // A new selection supersedes pending lookups even before a prompt appears. A prompt retry keeps its token.
