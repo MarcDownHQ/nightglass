@@ -15,6 +15,8 @@ permissions:
   contents: read
 
 env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
   WKG_VERSION: v0.16.3
 
 jobs:
@@ -32,6 +34,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: contract
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - name: Every feature combination builds
         run: |
           for features in "" filter license sharing filter,license,sharing; do
