@@ -354,3 +354,38 @@ async fn a_plugin_keeps_its_private_channels_from_being_passed_on() {
     let bare = host.load(bare()).await.unwrap();
     assert!(bare.shareable(&config, channel("Kept")).await, "without the sharing interface, every clear stream may be passed on");
 }
+
+#[tokio::test]
+async fn live_is_available_before_replays_and_older_components_still_load() {
+    let server = MockServer::start().await;
+    let body = r#"{"channels":[{"name":"One","url":"https://s.test/1.ts"}],"movies":[{"name":"Film","url":"https://s.test/film.mp4"}],"series":[{"name":"Show","episodes":[]}]}"#;
+    Mock::given(path("/list")).respond_with(ResponseTemplate::new(200).set_body_string(body)).mount(&server).await;
+    Mock::given(path("/live"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"channels":[{"name":"One","url":"https://s.test/1.ts"}]}"#))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let settings = config(&[("url", &format!("{}/list", server.uri())), ("live", &format!("{}/live", server.uri()))]);
+    let host = Host::new(&Http::new()).unwrap();
+    let plugin = host.load(example()).await.unwrap();
+    let updates = std::sync::Mutex::new(Vec::new());
+    let complete = plugin.catalog_with_progress(&settings, &|event| updates.lock().unwrap().push(event)).await.unwrap();
+    let events = updates.into_inner().unwrap();
+    assert_eq!(events.len(), 1);
+    let first = &events[0];
+    assert_eq!((first.completed, first.total, first.service.as_str()), (0, 1, "JSON list"));
+    let live = first.live.as_ref().unwrap();
+    assert_eq!(live.channels.len(), 1);
+    assert!(live.movies.is_empty() && live.series.is_empty());
+    assert_eq!((complete.movies.len(), complete.series.len()), (1, 1));
+    assert_eq!(complete, plugin.catalog(&settings).await.unwrap());
+    let single = config(&[("url", &format!("{}/list", server.uri()))]);
+    let once = plugin.catalog_with_progress(&single, &|_| panic!("single file has no batches")).await.unwrap();
+    assert_eq!(once, complete);
+
+    for path in [bare().to_owned(), built_for_0_6_0(), built_for_0_5()] {
+        let legacy = host.load(&path).await.unwrap();
+        let catalog = legacy.catalog_with_progress(&settings, &|_| panic!("unexpected batch")).await.unwrap();
+        assert_eq!(catalog.channels.len(), 1);
+    }
+}

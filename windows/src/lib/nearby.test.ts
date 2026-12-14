@@ -86,6 +86,18 @@ afterEach(async () => {
 });
 
 describe('Nearby playback', () => {
+  it('can accept live TV while replay catalogs load, still waiting for the sender to stop', async () => {
+    store.loading.add('local');
+    store.progress.local = { service: 'First', completed: 0, total: 2, movies: 0, series: 0 };
+    try {
+      expect(await request()).toMatchObject({ type: 'take' });
+      expect(store.tune).not.toHaveBeenCalled();
+    } finally {
+      store.loading.delete('local');
+      delete store.progress.local;
+    }
+  });
+
   it('looks for the provider across configured sources without changing the browsing filter', async () => {
     const other = { ...item.source, provider: 'other', id: 'other' };
     store.sources = [other, item.source];
