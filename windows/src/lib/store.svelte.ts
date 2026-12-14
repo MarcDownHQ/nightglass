@@ -36,7 +36,8 @@ interface TuneOptions {
 }
 
 function noSetup(p: ProviderInfo) {
-  return p.fields.length === 0 && (p.presets.length === 0 || (p.presets.length === 1 && !Object.keys(p.presets[0].config).length));
+  return p.fields.every((f) => !f.required && f.kind !== 'secret' && f.default?.trim()) &&
+    (p.presets.length === 0 || (p.presets.length === 1 && !Object.keys(p.presets[0].config).length));
 }
 
 class Store {
@@ -45,7 +46,7 @@ class Store {
   catalogs = $state.raw<Record<string, Catalog>>({});
   loading = new SvelteSet<string>();
   progress = $state<Record<string, Omit<CatalogProgress, 'live'>>>({});
-  availableProviders = $derived(this.providers.filter((p) => !noSetup(p) || !this.sources.some((s) => s.provider === p.id)));
+  availableProviders = $derived(this.providers.filter((p) => p.fields.length > 0 || !noSetup(p) || !this.sources.some((s) => s.provider === p.id)));
   errors = $state<Record<string, string>>({});
   /** Sources whose plugin waits for the user (a sign-in on another device), by id. */
   prompts = $state<Record<string, Prompt>>({});
@@ -304,6 +305,7 @@ class Store {
         this.errors[id] = String(e);
       }
     } finally {
+      if (pending && current() && !pending.active() && !this.sources.some((s) => s.id === id)) void invoke('cache_drop', { id });
       pending?.resolve();
       if (current()) {
         this.refreshes.delete(id);
@@ -434,9 +436,9 @@ class Store {
   async pluginsChanged(ids: Set<string>, installed = new Set<string>()) {
     this.providers = await invoke<ProviderInfo[]>('providers');
     if (!this.sourcesError) {
-      const added = this.availableProviders
-        .filter((p) => installed.has(p.id) && noSetup(p))
-        .map((p) => ({ id: crypto.randomUUID(), name: p.presets[0]?.name || p.name, provider: p.id, config: {} }));
+      const added = this.providers
+        .filter((p) => installed.has(p.id) && noSetup(p) && !this.sources.some((s) => s.provider === p.id))
+        .map((p) => ({ id: crypto.randomUUID(), name: p.presets[0]?.name || p.name, provider: p.id, config: Object.fromEntries(p.fields.map((f) => [f.key, f.default!])) }));
       if (added.length) {
         this.sources = [...this.sources, ...added];
         void this.save();
