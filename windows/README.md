@@ -722,8 +722,15 @@ Set `NG_XTREAM`, `NG_XTREAM_USER` and `NG_XTREAM_PASS` to target an Xtream serve
   untouched, so the test needs no keys. Set `NIGHTGLASS_FFPROBE=1` to inspect the rewritten manifest
   with ffprobe.
 
+Linux unit tests use an in-memory key. After building the workspace tests, run
+[`bash scripts/test-keyring.sh`](scripts/test-keyring.sh) for the real Secret Service round trip.
+It uses Bubblewrap, GNOME Keyring, D-Bus, gdbus and Python 3. Never run a test daemon in a
+desktop session. A separate D-Bus session still inherits keyring storage and sockets.
+
 Debug builds support `NG_SEED` (JSON sources), `NG_SECTION`, `NG_ACTIVE`, `NG_PLAY`, `NG_EXPAND`
 and `NG_KEYCHAIN_ACCOUNT` for a separate source file. See [automation.ts](src/lib/automation.ts).
+The filename setting leaves the encryption key shared. Run Linux UI tests in a disposable container
+with a private home, XDG directories, display, D-Bus and keyring sockets.
 Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` for developer tools.
 If an installed copy is running, give the test build its own `WEBVIEW2_USER_DATA_FOLDER`.
 
