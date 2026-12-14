@@ -42,7 +42,15 @@ export class HomeFeed {
         const series = this.shows.get(r.series);
         if (!series) continue;
         const subtitle = episodeLine(r.episode);
-        out.push({ id, title: series.series.name, subtitle, poster: series.series.poster, progress, play: () => void store.playEpisode(series, r.episode), series });
+        out.push({
+          id,
+          title: series.series.name,
+          subtitle,
+          poster: series.series.poster,
+          progress,
+          play: () => void store.playEpisode(series, r.episode),
+          series,
+        });
       }
       if (out.length === 12) break;
     }
@@ -50,12 +58,55 @@ export class HomeFeed {
   });
 
   /** Films and series kept in My list, films first. */
-  saved = $derived<(MovieItem | SeriesItem)[]>([...store.movies.filter((m) => library.myList.has(m.id)), ...store.series.filter((s) => library.myList.has(s.id))]);
+  saved = $derived<(MovieItem | SeriesItem)[]>([
+    ...store.movies.filter((m) => library.myList.has(m.id)),
+    ...store.series.filter((s) => library.myList.has(s.id)),
+  ]);
+
+  // The guide can have tens of thousands of channels. Start with the viewer's
+  // own lists, then fill the first screen from the start of the visible lineup.
+  personal = $derived([...new Set([...this.favorites, ...this.recent, ...store.lineup.slice(0, 200)])].slice(0, 400));
+
+  starting = $derived(
+    this.personal
+      .flatMap((item) => {
+        const p = store.nowNext(item.channel).next;
+        return p && p.start > store.now && p.start <= store.now + 1800 ? [{ item, p }] : [];
+      })
+      .sort((a, b) => a.p.start - b.p.start)
+      .slice(0, 12),
+  );
+
+  missed = $derived(
+    [...new Set([...this.favorites, ...this.recent])]
+      .slice(0, 100)
+      .flatMap((item) => {
+        const window = item.channel.catchupWindow;
+        if (!window) return [];
+        const programmes = store.programmes(item.channel);
+        for (let i = programmes.length - 1; i >= 0; i--) {
+          const p = programmes[i];
+          if (p.start <= store.now - window) break;
+          if (p.end <= store.now && store.canReplay(item, p)) return [{ item, p }];
+        }
+        return [];
+      })
+      .sort((a, b) => b.p.end - a.p.end)
+      .slice(0, 12),
+  );
+
+  added = $derived.by(() => {
+    const date = (i: MovieItem | SeriesItem) => ('movie' in i ? i.movie : i.series).added ?? 0;
+    return [...store.movies, ...store.series]
+      .filter((i) => date(i) > 0)
+      .sort((a, b) => date(b) - date(a))
+      .slice(0, 12);
+  });
 
   /** Channels with a programme on, in the order of the lineup: looked for among its first ones only. */
   onNow = $derived.by(() => {
     const out: { item: LiveItem; now: Programme }[] = [];
-    for (const item of store.lineup.slice(0, 400)) {
+    for (const item of this.personal) {
       const now = store.nowNext(item.channel).now;
       if (now) out.push({ item, now });
       if (out.length === 12) break;
@@ -63,7 +114,7 @@ export class HomeFeed {
     return out;
   });
 
-  upcoming = $derived(library.reminders.filter((r) => r.end > store.now).slice(0, 6));
+  upcoming = $derived(library.reminders.filter((r) => r.end > store.now && this.byId.has(r.channel)).slice(0, 6));
 
   greeting = $derived.by(() => {
     const h = new Date(store.now * 1000).getHours();

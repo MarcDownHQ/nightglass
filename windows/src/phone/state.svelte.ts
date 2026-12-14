@@ -12,7 +12,7 @@ import { isCaption } from '../lib/subtitles';
 import { displayName } from '../lib/theme';
 import { qualityLabel, trackName } from '../lib/tracks';
 
-export type Tab = 'home' | 'live' | 'guide' | 'movies' | 'series';
+export type Tab = 'library' | 'home' | 'live' | 'guide' | 'movies' | 'series';
 
 /** A page over the tabs: Back takes it away. */
 export type Page =
@@ -32,6 +32,7 @@ export interface Sheet {
 }
 
 class Phone {
+  locked = $state(false);
   pages = $state.raw<Page[]>([]);
   /** The player page is open: the picture on top, the channels to zap to under it. */
   watching = $state(false);
@@ -74,18 +75,22 @@ class Phone {
     void store.tune(item);
   }
 
-  /** Out of the full screen: live TV goes back to its page, a film stops. */
+  /** Out of the full screen: live TV goes back to its page, a film goes to the mini player. */
   leaveFullscreen() {
     const item = player.current?.live ? player.current.item : undefined;
-    void player.collapse();
-    if (!item) return;
+    void player.minimize();
+    if (!item) {
+      this.watching = false;
+      return;
+    }
     if (!this.tuning && !player.error) this.item = item;
     this.watching = true;
   }
 
   /** Android's Back: closes what is on top, and says whether something was. */
   back(): boolean {
-    if (this.sheet) this.sheet = null;
+    if (this.locked && player.expanded) this.locked=false;
+    else if (this.sheet) this.sheet = null;
     else if (player.expanded) this.leaveFullscreen();
     else if (this.pop()) return true;
     else if (this.watching) this.watching = false;
@@ -100,10 +105,12 @@ class Phone {
       const list = [...new Set(this.origin.list.flatMap((row) => this.tabs.byId.get(row.id) ?? []))];
       if (list.some((row) => same(row, item))) return { title: this.origin.title, list };
     }
+    // A handoff can be outside the active source or country filter.
+    const lineup = item && !this.tabs.byId.has(item.id) ? store.channelsFrom([item.source]) : store.lineup;
     const group = item?.channel.group;
     const key = group ? categoryKey(group) : null;
-    const list = key ? store.lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
-    return list.length > 1 && group ? { title: categoryLabel(group), list } : { title: t('All channels'), list: store.lineup };
+    const list = key ? lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
+    return list.length > 1 && group ? { title: categoryLabel(group), list } : { title: t('All channels'), list: lineup };
   });
 
   /** A long press on a channel. */

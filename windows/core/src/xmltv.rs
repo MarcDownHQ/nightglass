@@ -38,14 +38,35 @@ fn read<R: BufRead>(input: R, window: &RangeInclusive<i64>, wanted: Option<&Hash
     let mut out = Vec::new();
     let mut current: Option<(String, i64, i64)> = None;
     let (mut title, mut desc) = (String::new(), String::new());
+    let mut depth = 0usize;
+    let mut artwork = None;
     let mut field = None;
 
     loop {
-        let text = match reader.read_event_into(&mut buf) {
+        let event = reader.read_event_into(&mut buf);
+        // Ratings and credits may have their own icons. Only a direct child
+        // of the programme describes the show itself.
+        let direct = current.is_some() && depth == 0;
+        if current.is_some() {
+            match &event {
+                Ok(Event::Start(_)) => depth += 1,
+                Ok(Event::End(_)) => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        let text = match event {
+            Ok(Event::Start(e) | Event::Empty(e)) if direct && artwork.is_none() && e.local_name().as_ref() == "icon" => {
+                artwork = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == "src")
+                    .and_then(|a| a.normalized_value(XmlVersion::Implicit1_0).ok().map(|s| s.into_owned()))
+                    .filter(|s| s.starts_with("https://") || s.starts_with("http://"));
+                None
+            }
             Ok(Event::Start(e)) => {
                 match e.local_name().as_ref() {
                     "programme" => {
                         current = programme(&e, window, wanted);
+                        depth = 0;
+                        artwork = None;
                         title.clear();
                         desc.clear();
                     }
@@ -68,6 +89,7 @@ fn read<R: BufRead>(input: R, window: &RangeInclusive<i64>, wanted: Option<&Hash
                                 end,
                                 title: title.trim().to_string(),
                                 desc: (!desc.is_empty()).then(|| desc.to_string()),
+                                artwork: artwork.take(),
                             });
                         }
                     }
@@ -277,6 +299,15 @@ mod tests {
 
     fn at() -> i64 {
         date("20261104193000 +0100").unwrap()
+    }
+
+    #[test]
+    fn programme_artwork_is_scoped_to_its_entry() {
+        let xml = XML.replace("<title lang=\"fr\">", r#"<icon src="https://guide.test/news.jpg?a=1&amp;b=2"/><title lang="fr">"#);
+        let xml = xml.replace("</programme>", r#"<rating><icon src="https://guide.test/pg.png"/></rating></programme>"#);
+        let guide = parse(xml.as_bytes(), at()..=at() + 86_400, Some(&HashSet::from(["wire.fr".to_string()])));
+        assert_eq!(guide[0].artwork.as_deref(), Some("https://guide.test/news.jpg?a=1&b=2"));
+        assert!(guide[1].artwork.is_none());
     }
 
     #[test]

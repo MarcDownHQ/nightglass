@@ -8,6 +8,7 @@ mod host_macos;
 #[cfg(desktop)]
 mod mpv;
 mod plugin_transfer;
+mod nearby;
 mod sources;
 mod sync;
 #[cfg(desktop)]
@@ -91,6 +92,25 @@ const PAST: i64 = 3 * 86_400;
 /// The address each of this app's players opened last, by view id (`nightglass_sync::MAIN`, `tile(i)`).
 #[derive(Clone, Default)]
 pub struct Opened(Arc<std::sync::Mutex<HashMap<String, String>>>);
+
+#[tauri::command]
+async fn stop_for_move(
+    opened: State<'_, Opened>, relay: State<'_, RelayServer>, url: String,
+    app: AppHandle,
+) -> Result<(), String> {
+    let matches = || opened.get(nightglass_sync::MAIN).as_ref() == Some(&url);
+    if !matches() { return Err("Playback changed".into()); }
+    #[cfg(desktop)]
+    {
+        // Closing mpv's decoded pipe does not confirm that its provider worker has exited.
+        if url.contains("nightglass-cdm://") { return Err("Cannot verify decoded stream shutdown".into()); }
+        tauri::async_runtime::spawn_blocking(move || app.state::<Mpv>().stop_for_move()).await.map_err(|e| e.to_string())??;
+    }
+    #[cfg(mobile)]
+    app.state::<android::Player>().stop_for_move()?;
+    if !relay.retire(&url).await || !matches() { return Err("Playback changed or still active".into()); }
+    Ok(())
+}
 
 impl Opened {
     pub fn set(&self, view: &str, url: &str) {
@@ -620,6 +640,22 @@ fn open_link(url: Url) -> Result<(), String> {
     Ok(())
 }
 
+/// Only the TS files created in the app recording directory, newest first.
+#[tauri::command(async)]
+fn recordings(app: AppHandle) -> Result<Vec<String>, String> {
+    let dir = app.path().video_dir().map_err(|e| e.to_string())?.join("Nightglass");
+    let Ok(files) = std::fs::read_dir(dir) else { return Ok(Vec::new()) };
+    let mut list = Vec::new();
+    for entry in files.flatten() {
+        if entry.file_type().is_ok_and(|t| t.is_file()) && entry.path().extension().is_some_and(|ext| ext == "ts")
+            && let Ok(meta) = entry.metadata() && meta.len() > 0 {
+            list.push((meta.modified().ok(), entry.path().to_string_lossy().into_owned()));
+        }
+    }
+    list.sort_unstable_by_key(|row| std::cmp::Reverse(row.0));
+    Ok(list.into_iter().map(|(_, path)| path).collect())
+}
+
 /// Where a recording goes: `Videos\Nightglass\<name>.ts`, the folder made if needed.
 #[tauri::command]
 fn record_path(app: AppHandle, name: String) -> Result<String, String> {
@@ -737,6 +773,7 @@ pub fn run() {
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_fs::init()).plugin(android::plugin());
     builder
+        .manage(nearby::Nearby::default())
         .manage(plugin_transfer::Transfers::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -763,6 +800,10 @@ pub fn run() {
         })
         .on_window_event(window_event)
         .invoke_handler(tauri::generate_handler![
+            stop_for_move,
+            nearby::nearby_enable,
+            nearby::nearby_peers,
+            nearby::nearby_peer,
             mpv_play,
             mpv_command,
             mpv_set,
@@ -800,6 +841,7 @@ pub fn run() {
             guide_channels,
             catchup_url,
             record_path,
+            recordings,
             sources::settings_export,
             sources::settings_import,
             tiles::tile_play,

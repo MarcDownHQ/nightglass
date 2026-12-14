@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nearby } from '../lib/nearby.svelte';
   import { friendly } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
   import { player } from '../lib/player.svelte';
@@ -39,8 +40,30 @@
     return () => clearTimeout(timer);
   });
 
+  let lastTap=0;
+  let lastSide=false;
+  let downAt:number|null=null;
+
+  function startSwipe(e:PointerEvent){
+    downAt=e.isPrimary && !(e.target as Element).closest('button,[role=slider]')?e.clientY:null;
+  }
+
+  function endSwipe(e:PointerEvent){
+    if (!phone.locked && downAt!==null && e.clientY-downAt>80)phone.leaveFullscreen();
+    downAt=null;
+  }
+
   function tap(e: MouseEvent) {
     if ((e.target as Element).closest('button, [role=slider]')) return poke();
+    const right=e.clientX>innerWidth/2;
+    if(!phone.locked && seekable && lastTap && performance.now()-lastTap<330 && lastSide===right){
+      if(!right||!live||player.behind)player.seek(right?10:-10);
+      lastTap=0;
+      shown=true;
+      return poke();
+    }
+    lastSide=right;
+    lastTap=performance.now();
     shown = !shown;
     if (shown) poke();
   }
@@ -99,7 +122,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="full" inert={!!phone.sheet} class:shown onclick={tap}>
+<div class="full" inert={!!phone.sheet} class:shown onclick={tap} onpointerdown={startSwipe} onpointerup={endSwipe}>
   <PhoneVideo />
   {#if player.error}
     <div class="cover">
@@ -113,14 +136,18 @@
     </div>
   {/if}
 
-  {#if shown || player.error}
+  {#if phone.locked && !player.error}
+    {#if shown}<button class="unlock ph-btn" onclick={()=>{phone.locked=false;poke()}}>{t('Unlock controls')}</button>{/if}
+  {:else if shown || player.error}
     <div class="hud" class:failed={!!player.error}>
       <header>
+    {#if nearby.enabled}<button class="ph-icon" aria-label={t('Move playback')} onclick={()=>nearby.open('move')}><span class="icon">&#xE8AB;</span></button>{/if}
         <button class="ph-icon" aria-label={t('Back')} onclick={() => phone.leaveFullscreen()}>&#xE72B;</button>
         <div class="names">
           <h1 class="display">{title}</h1>
           {#if subtitle}<p>{subtitle}</p>{/if}
         </div>
+        <button class="ph-icon" aria-label={t('Lock controls')} onclick={()=>{phone.locked=true;shown=false}}>&#xE72E;</button>
         {#if hasTracks()}
           <button class="ph-icon" aria-label={t('Audio and subtitles')} onclick={tracksSheet}>&#xE7F0;</button>
         {/if}
@@ -179,7 +206,9 @@
 </div>
 
 <style>
+  .unlock{position:absolute;inset:auto 50% 20px auto;transform:translateX(50%);background:var(--raised)}
   .full {
+    touch-action:none;
     position: fixed;
     inset: 0;
     z-index: 40;

@@ -9,6 +9,7 @@
     row,
     header,
     headerHeight = 0,
+    remember,
   }: {
     items: T[];
     rowHeight: number;
@@ -17,6 +18,7 @@
     /** Scrolls with the rows, above them. */
     header?: Snippet;
     headerHeight?: number;
+    remember?: { offsets: Map<string,{top:number; selected?:string}>; key:string; selected?:string };
   } = $props();
 
   let viewport: HTMLElement;
@@ -34,6 +36,25 @@
     return () => observer.disconnect();
   });
 
+  // The key changes by remounting the list. Keep the last few browsing positions.
+  export function restore() {
+    if (!remember) return false;
+    const saved = remember.offsets.get(remember.key);
+    if (!saved || saved.selected !== remember.selected) return false;
+    viewport.scrollTop = saved.top;
+    scrollTop = viewport.scrollTop;
+    return true;
+  }
+
+  function scrolled() {
+    scrollTop = viewport.scrollTop;
+    if (!remember) return;
+    const {offsets,key}=remember;
+    offsets.delete(key);
+    if (offsets.size>=40) offsets.delete(offsets.keys().next().value!);
+    offsets.set(key, {top:scrollTop, selected:remember.selected});
+  }
+
   /** Scrolls just enough to show the row. */
   export function reveal(index: number) {
     const top = headerHeight + index * rowHeight;
@@ -44,7 +65,7 @@
   }
 </script>
 
-<div class="viewport" bind:this={viewport} onscroll={() => (scrollTop = viewport.scrollTop)}>
+<div class="viewport" bind:this={viewport} onscroll={scrolled}>
   <div class="content" style:height="{headerHeight + items.length * rowHeight}px">
     {#if header}<div class="header" style:height="{headerHeight}px">{@render header()}</div>{/if}
     {#each visible as item, i (key(item))}

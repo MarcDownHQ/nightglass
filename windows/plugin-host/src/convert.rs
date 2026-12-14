@@ -89,7 +89,7 @@ pub fn catalog(c: wit::Catalog, resolves: bool) -> Catalog {
 }
 
 fn programme(p: wit::Programme) -> Option<Programme> {
-    (!p.channel.is_empty() && p.end > p.start).then_some(Programme { channel: p.channel, start: p.start, end: p.end, title: p.title, desc: p.desc })
+    (!p.channel.is_empty() && p.end > p.start).then_some(Programme { channel: p.channel, start: p.start, end: p.end, title: p.title, desc: p.desc, artwork: None })
 }
 
 pub fn browser(b: wit::Browser) -> Browser {
@@ -169,11 +169,11 @@ fn channel(c: wit::Channel) -> Option<Channel> {
 }
 
 fn movie(m: wit::Movie, resolves: bool) -> Option<Movie> {
-    Some(Movie { stream: vod_stream(m.stream, resolves)?, id: m.id, name: m.name, group: m.group, poster: optional_url(m.poster), rating: m.rating, plot: m.plot, duration: m.duration, available_until: m.available_until, protected: m.protected })
+    Some(Movie { added: None, stream: vod_stream(m.stream, resolves)?, id: m.id, name: m.name, group: m.group, poster: optional_url(m.poster), rating: m.rating, plot: m.plot, duration: m.duration, available_until: m.available_until, protected: m.protected })
 }
 
 fn series(s: wit::Series) -> Series {
-    Series { id: s.id, name: s.name, group: s.group, poster: optional_url(s.poster), rating: s.rating, plot: s.plot }
+    Series { added: None, id: s.id, name: s.name, group: s.group, poster: optional_url(s.poster), rating: s.rating, plot: s.plot }
 }
 
 pub fn episode(e: wit::Episode, resolves: bool) -> Option<Episode> {

@@ -20,28 +20,31 @@
   let { live }: { live: LiveTabs } = $props();
   let picker: ChannelPicker;
 
-  // A channel picked in the guide or the search: show it in All and tune it.
+  // Keep the current filters when the requested channel is already in the list.
   $effect(() => {
     const id = nav.focusChannel;
-    const row = id && (live.byId.get(id) ?? store.channels.find((c) => c.id === id));
-    if (!row) return;
+    if (!id) return;
+    const row = live.byId.get(id) ?? store.channelsFrom(store.sources).find(c => c.id === id);
+    if (!row && store.loading.size) return;
     nav.focusChannel = null;
-    live.tab = 'all';
-    live.query = '';
+    if (!row) return;
+    if (!live.filtered.some((item) => item.id === row.id || item.variants?.some((v) => v.id === row.id))) {
+      live.tab = 'all';
+      live.query = '';
+    }
     void store.tune(row);
   });
 
   function move(delta: number) {
-    const list = live.list;
+    const list = live.filtered;
     if (!list.length) return;
     const i = list.findIndex((row) => live.isPlaying(row));
     const next = list[i < 0 ? 0 : (i + delta + list.length) % list.length];
-    if (!live.filtered.includes(next)) live.query = '';
     void store.tune(next);
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (dial.choice || e.defaultPrevented || player.expanded || nav.searching || typing(e) || e.ctrlKey || e.metaKey) return;
+    if (document.querySelector('[role=dialog]') || dial.choice || e.defaultPrevented || player.expanded || nav.searching || typing(e) || e.ctrlKey || e.metaKey) return;
     const playing = live.filtered.find((row) => live.isPlaying(row));
     const listId = live.listId;
     if (e.altKey) {
@@ -57,6 +60,7 @@
     else if (e.key.toLowerCase() === 's') {
       if (player.current?.item) live.toggleStar(player.current.item.id);
     } else if (e.key.toLowerCase() === 'r' && player.current?.live) void player.toggleRecording();
+    else if (e.key.toLowerCase()==='b' && store.previous) void store.tune(store.previous);
     else if (e.key.toLowerCase() === 'p') void player.togglePip();
     else if (e.key.toLowerCase() === 't') picker.toggleCategories();
     else if (e.key.toLowerCase() === 'v') void multiview.show();
@@ -113,6 +117,7 @@
         {#if dial.digits}<div class="dial"><NeonText text={dial.digits} size={90} /></div>{/if}
         <div class="controls">
           <button class="icon ctl" aria-label={player.paused ? t('Play') : t('Pause')} title={player.paused ? t('Play') : t('Pause')} onclick={() => player.togglePause()}>{player.paused ? '' : ''}</button>
+          {#if store.previous}<button class="icon ctl" title={t('Return to {name}',{name:displayName(store.previous.channel.name)})+' (B)'} onclick={()=>store.previous && store.tune(store.previous)}>&#xE8AB;</button>{/if}
           <Volume />
           <span class="spacer"></span>
           <button class="icon ctl" aria-label={t('Multi-view: 2 or 4 channels at once (V)')} title={t('Multi-view: 2 or 4 channels at once (V)')} onclick={() => multiview.show()}>&#xF0E2;</button>

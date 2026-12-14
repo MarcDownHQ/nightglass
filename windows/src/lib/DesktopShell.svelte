@@ -34,9 +34,8 @@
   let { ready }: { ready: boolean } = $props();
 
   const win = getCurrentWindow();
-  // Browsing another category for a tile should not change the Live list on return.
+  // Live, fullscreen and Multi-view share the same list and filter.
   const live = new LiveTabs();
-  const grid = new LiveTabs();
 
   async function onkeydown(e: KeyboardEvent) {
     if (dial.choice) return;
@@ -79,7 +78,7 @@
   <div class="main">
     <TitleBar />
     {#if multiview.open}
-      <MultiView live={grid} />
+      <MultiView {live} />
     {:else if nav.section === 'sources'}
       <SourcesView />
     {:else if ready && !store.sources.length}
@@ -107,7 +106,7 @@
 </div>
 
 {#if player.expanded}
-  <PlayerScreen />
+  <PlayerScreen {live} />
 {/if}
 
 <!-- macOS keeps its native frame, which resizes on its own: tao cannot start a resize drag there. -->

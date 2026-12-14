@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte';
+  import {nearby} from '../lib/nearby.svelte';
   import { sync } from '../lib/sync.svelte';
   import { phone } from './state.svelte';
 
@@ -14,6 +15,7 @@
         { label: t('Add a source'), icon: '', action: () => phone.open({ kind: 'add-source' }) },
         ...(!sync.status ? [{ label: t('Join a sync'), action: () => (sync.joinOpen = true) }] : []),
         ...(sync.canHost && !sync.hosting ? [{ label: t('Watch together'), action: () => void sync.host() }] : []),
+        { label:t('Nearby devices'),action:()=>nearby.open('devices') },
         { label: t('Settings'), icon: '', action: () => phone.open({ kind: 'settings' }) },
       ],
     };

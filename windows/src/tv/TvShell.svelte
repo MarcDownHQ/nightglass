@@ -10,6 +10,7 @@
   import { ANDROID, t } from '../lib/i18n.svelte';
   import { dial, nav, typing } from '../lib/nav.svelte';
   import { options } from '../lib/options.svelte';
+  import { playPrompt } from '../lib/playPrompt.svelte';
   import { player } from '../lib/player.svelte';
   import SourcesView from '../lib/SourcesView.svelte';
   import { sync } from '../lib/sync.svelte';
@@ -18,6 +19,10 @@
   import { focusOn, focusStart, startFocus } from './focus';
   import { tv } from './state.svelte';
   import './tv.css';
+
+  $effect(() => {
+    if ((!player.current && !playPrompt.key) || player.current?.transferred) tv.origin = null;
+  });
   import TvBrowse from './TvBrowse.svelte';
   import TvGuide from './TvGuide.svelte';
   import TvHome from './TvHome.svelte';

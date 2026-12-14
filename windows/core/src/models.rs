@@ -31,6 +31,9 @@ pub struct Channel {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Movie {
+    /// When added to this catalogue, if supplied by the provider.
+    #[serde(default)]
+    pub added: Option<i64>,
     pub id: String,
     pub name: String,
     pub group: Option<String>,
@@ -51,6 +54,9 @@ pub struct Movie {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Series {
+    /// When added to this catalogue, if supplied by the provider.
+    #[serde(default)]
+    pub added: Option<i64>,
     pub id: String,
     pub name: String,
     pub group: Option<String>,
@@ -256,6 +262,9 @@ pub struct Programme {
     pub end: i64,
     pub title: String,
     pub desc: Option<String>,
+    /// Artwork supplied by the programme guide, distinct from the channel logo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

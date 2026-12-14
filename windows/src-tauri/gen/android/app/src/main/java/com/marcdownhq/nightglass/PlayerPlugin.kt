@@ -154,9 +154,14 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         this.webView = webView
         // Android WebView does not reliably forward the remote's dedicated CC key.
         webView.setOnKeyListener { _, key, event ->
-            if (key != KeyEvent.KEYCODE_CAPTIONS || view?.isShown != true) return@setOnKeyListener false
+            if (view?.isShown != true) return@setOnKeyListener false
+            val button = when (key) {
+                KeyEvent.KEYCODE_CAPTIONS -> "ClosedCaptionToggle"
+                KeyEvent.KEYCODE_LAST_CHANNEL -> "MediaLast"
+                else -> return@setOnKeyListener false
+            }
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                webView.evaluateJavascript("window.dispatchEvent(new KeyboardEvent('keydown', {key:'ClosedCaptionToggle'}))", null)
+                webView.evaluateJavascript("window.dispatchEvent(new KeyboardEvent('keydown', {key:'$button'}))", null)
             }
             true
         }
@@ -199,11 +204,35 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Out of sight (Home, another app, the screen off), nothing keeps playing: there is no notification to stop it from. */
     override fun onStop(activity: AppCompatActivity) {
+        foreground = false
+        updateMulticast()
         view?.keepScreenOn = false
         player?.playWhenReady = false
     }
 
+    private var discovering = false
+    private var foreground = true
+
+    override fun onResume(activity: AppCompatActivity) {
+        foreground = true
+        updateMulticast()
+    }
+
+    private fun updateMulticast() {
+        if (!discovering || !foreground) {
+            multicast?.release()
+            multicast = null
+        } else if (multicast == null) {
+            val wifi = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+            multicast = wifi?.createMulticastLock("Nightglass")?.apply { acquire() }
+        }
+    }
+
+    private var multicast: android.net.wifi.WifiManager.MulticastLock? = null
+
     override fun onDestroy(activity: AppCompatActivity) {
+        multicast?.release()
+        multicast = null
         main.removeCallbacks(ticker)
         view?.keepScreenOn = false
         player?.release()
@@ -239,6 +268,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         return p
     }
 
+    private var releaseError: PlaybackException? = null
+
     private val listener = object : Player.Listener {
         // Android honours this only while the video surface is visible. Keep it through
         // rebuffering, and let the normal idle timeout apply on pause, error or end.
@@ -265,6 +296,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = reportPause()
 
         override fun onPlayerError(error: PlaybackException) {
+            releaseError = error
             send(
                 JSONObject().put("event", "end-file").put("reason", "error")
                     .put("error", "${error.errorCodeName}: ${error.cause?.message ?: error.message ?: ""}"),
@@ -437,6 +469,24 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         onMain(invoke) {
             val p = player
             when (args.firstOrNull()) {
+                "discover", "undiscover" -> {
+                    discovering = args.first() == "discover"
+                    updateMulticast()
+                }
+                "release" -> {
+                    checkNotNull(p)
+                    main.removeCallbacks(ticker)
+                    view?.keepScreenOn = false
+                    releaseError = null
+                    view?.player = null
+                    p.stop()
+                    p.clearMediaItems()
+                    p.release()
+                    player = null
+                    lastState = Player.STATE_IDLE
+                    property("track-list", JSONArray())
+                    releaseError?.let { throw it }
+                }
                 "stop" -> {
                     p?.stop()
                     p?.clearMediaItems()

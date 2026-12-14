@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nearby } from './nearby.svelte';
   import { onDestroy } from 'svelte';
   import { MAC, t } from './i18n.svelte';
   import ChannelLogo from './ChannelLogo.svelte';
@@ -12,10 +13,13 @@
   import TrackMenus from './TrackMenus.svelte';
   import Menu from './Menu.svelte';
   import { videoHole } from './video.svelte';
-  import VirtualList from './VirtualList.svelte';
+  import ChannelPicker from './ChannelPicker.svelte';
+  import type { LiveTabs } from './liveTabs.svelte';
+  import { typing } from './nav.svelte';
+  let { live }: {live: LiveTabs} = $props();
   import Volume from './Volume.svelte';
   import { library } from './library.svelte';
-  import { categoryKey, categoryLabel } from './lineup';
+
   import type { LiveItem } from './models';
   import { friendly } from './errors';
   import { chapterAt } from './chapters';
@@ -33,15 +37,9 @@
   const isRow = (row: LiveItem) => row.id === item?.id || !!row.variants?.some((v) => v.id === item?.id);
   /** The playing channel's feeds, to switch between them here too. */
   const feeds = $derived(item ? (item.variants ?? store.lineup.find(isRow)?.variants ?? []) : []);
-  /** What the arrows and the drawer zap through: the playing channel's category, else every channel. */
-  const zapList = $derived.by(() => {
-    const key = item?.channel.group ? categoryKey(item.channel.group) : null;
-    const same = key ? store.lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
-    return same.length > 1 ? same : store.lineup;
-  });
-  const zapTitle = $derived(zapList === store.lineup || !item?.channel.group ? t('All channels') : categoryLabel(item.channel.group));
   const firstList = $derived(library.favoriteLists[0]);
   const favorite = $derived(!!item && !!firstList?.items.includes(item.id));
+  const zapList = $derived(drawer || live.filtered.some(isRow) ? live.filtered : store.lineup);
 
   function poke() {
     idle = false;
@@ -57,7 +55,9 @@
 
   function zap(delta: number) {
     const i = zapList.findIndex(isRow);
-    if (i >= 0) void store.tune(zapList[(i + delta + zapList.length) % zapList.length]);
+    if (!zapList.length) return;
+    const index = i < 0 ? (delta < 0 ? zapList.length - 1 : 0) : (i + delta + zapList.length) % zapList.length;
+    void store.tune(zapList[index]);
   }
 
   /** Back to the window: live TV comes back in the Live preview, whichever screen started it. */
@@ -69,6 +69,8 @@
 
   function onkeydown(e: KeyboardEvent) {
     poke();
+    if (typing(e) || document.querySelector('[role=dialog]')) return;
+    if (drawer && e.key === 'Escape' && !e.defaultPrevented) {drawer=false; e.preventDefault();return;}
     if (dial.choice || e.defaultPrevented || nav.searching || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === 'Escape' || e.key.toLowerCase() === 'f') void reduce();
     else if (e.key === ' ') player.togglePause();
@@ -76,6 +78,7 @@
     else if (e.key === 'ArrowRight') player.seek(10);
     else if (e.key === 'ArrowUp') zap(-1);
     else if (e.key === 'ArrowDown') zap(1);
+    else if (e.key.toLowerCase()==='b' && store.previous) void store.tune(store.previous);
     else if (e.key.toLowerCase() === 'c' && item) drawer = !drawer;
     else if (e.key.toLowerCase() === 'n' && player.current?.next) player.current.next.play();
     else if (e.key === 'PageUp' && player.chapters.length) player.seekChapter(-1);
@@ -182,6 +185,7 @@
         {/if}
       </div>
       <div class="tools">
+    {#if nearby.enabled}<button class="pill" aria-label={t('Move playback')} onclick={()=>nearby.open('move')}>{t('Move to…')}</button>{/if}
       {#if feeds.length > 1}
         <Menu
           label={t('Feeds')}
@@ -201,12 +205,12 @@
     {#if drawer && item}
       <aside class="drawer" aria-label={t('Change channel')}>
         <div class="drawer-head">
-          <h2>{zapTitle}</h2>
-          <span class="mono">{zapList.length}</span>
+          <h2>{t('Channels')}</h2>
+           {#if store.previous}<button class="pill" onclick={()=>store.previous && store.tune(store.previous)}>↶ {displayName(store.previous.channel.name)}</button>{/if}
           <span class="spacer"></span>
           <button class="icon tool small" aria-label={t('Close')} onclick={() => (drawer = false)}>&#xE711;</button>
         </div>
-        <VirtualList items={zapList} rowHeight={60} key={(c) => c.id} row={zapRow} />
+        <ChannelPicker {live} drawer selected={item.id} onpick={(row)=>void store.tune(row)} />
         <p class="hint">{t('↑ ↓: previous or next channel · C: this list')}</p>
       </aside>
     {/if}
@@ -298,18 +302,6 @@
     </footer>
   </div>
 </div>
-
-{#snippet zapRow(row: LiveItem)}
-  {@const now = store.nowNext(row.channel).now}
-  <button class="zap" class:on={isRow(row)} onclick={() => store.tune(row)}>
-    <span class="num mono">{row.channel.number ?? ''}</span>
-    <ChannelLogo channel={row.channel} size={40} />
-    <span class="zap-text">
-      <b>{displayName(row.channel.name)}</b>
-      <small>{now?.title ?? ''}</small>
-    </span>
-  </button>
-{/snippet}
 
 <style>
   .screen {
@@ -480,9 +472,9 @@
   }
   .drawer {
     position: absolute;
-    top: 120px;
+    top: min(112px, 16vh);
     right: 36px;
-    bottom: 170px;
+    bottom: min(149px, 20vh);
     width: 380px;
     display: flex;
     flex-direction: column;
@@ -506,10 +498,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .drawer-head .mono {
-    font-size: 13px;
-    color: var(--muted);
-  }
   .drawer :global(.viewport) {
     padding: 0 8px;
   }
@@ -518,52 +506,6 @@
     margin: 0;
     padding: 12px 18px;
     border-top: 1px solid var(--border);
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .zap {
-    width: 100%;
-    height: 56px;
-    margin: 2px 0;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 0 10px;
-    border-radius: 12px;
-    text-align: left;
-  }
-  .zap:hover {
-    background: rgb(255 255 255 / 0.06);
-  }
-  .zap.on {
-    background: rgb(143 168 255 / 0.16);
-  }
-  .num {
-    flex: none;
-    width: 34px;
-    text-align: right;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .zap-text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .zap-text b,
-  .zap-text small {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .zap-text b {
-    font-size: 14px;
-    font-weight: 600;
-  }
-  .zap-text small {
-    min-height: 1lh;
     font-size: 12px;
     color: var(--muted);
   }

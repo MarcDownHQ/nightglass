@@ -29,6 +29,7 @@ import { prefs } from './prefs';
 import { locked, widevine } from './widevine.svelte';
 
 interface TuneOptions {
+  transferred?: boolean;
   fullscreen?: boolean;
   wanted?: () => boolean;
 }
@@ -73,8 +74,10 @@ class Store {
    * position in their own source as number, so every channel can be dialled and keeps its number
    * whichever sources are shown.
    */
-  allChannels = $derived(
-    this.visibleSources.flatMap((source) =>
+  allChannels = $derived(this.channelRows(this.visibleSources));
+
+  private channelRows(sources: Source[]) {
+    return sources.flatMap((source) =>
       (this.catalogs[source.id]?.channels ?? []).map(
         (channel, i): LiveItem => {
           const id = source.id + channel.id;
@@ -83,19 +86,25 @@ class Store {
           return { id, source, channel: epgId ? { ...numbered, epgId } : numbered };
         },
       ),
-    ),
-  );
+    );
+  }
 
   /** The channels the screens list, zap and search: without the hidden channels and categories. */
-  channels = $derived(
-    !library.hiddenChannels.size && !library.hiddenGroups.size && !this.locking
-      ? this.allChannels
-      : this.allChannels.filter((c) => {
+  channels = $derived(this.allowedChannels(this.allChannels));
+
+  channelsFrom(sources: Source[]) {
+    return this.allowedChannels(this.channelRows(sources));
+  }
+
+  private allowedChannels(rows: LiveItem[]) {
+    return !library.hiddenChannels.size && !library.hiddenGroups.size && !this.locking
+      ? rows
+      : rows.filter((c) => {
           if (library.hiddenChannels.has(c.id)) return false;
           const key = c.channel.group && categoryKey(c.channel.group);
           return !(key && (library.hiddenGroups.has(key) || library.isLocked(key)));
-        }),
-  );
+        });
+  }
 
   /** Country or language prefixes found in the channels, most channels first. */
   countries = $derived.by(() => {
@@ -126,6 +135,11 @@ class Store {
     let list = this.channels;
     const country = library.country;
     if (country && this.countries.includes(country)) list = list.filter((c) => countryOf(c) === country);
+    return this.orderedChannels(list);
+  });
+
+  /** Keep the chosen order and feed grouping when playing outside the browsing filter. */
+  orderedChannels(list: LiveItem[]): LiveItem[] {
     if (library.mergeDuplicates) list = this.mergeFeeds(list);
     switch (library.sort) {
       case 'name':
@@ -139,7 +153,7 @@ class Store {
       default:
         return list;
     }
-  });
+  }
 
   /** Categories as the tabs show them: one per name across sources and prefixes, in the order set. */
   categories = $derived(categoriesOf(this.lineup));
@@ -152,21 +166,25 @@ class Store {
     return !!library.pinHash && !library.unlocked && library.lockedGroups.size > 0;
   }
 
-  movies = $derived(
-    this.visibleSources.flatMap((source) =>
+  movies = $derived(this.moviesFrom(this.visibleSources));
+
+  moviesFrom(sources: Source[]) {
+    return sources.flatMap((source) =>
       (this.catalogs[source.id]?.movies ?? [])
         .filter((m) => !this.locking || !library.isLocked(m.group && categoryKey(m.group)))
         .map((movie): MovieItem => ({ id: source.id + movie.id, source, movie })),
-    ),
-  );
+    );
+  }
 
-  series = $derived(
-    this.visibleSources.flatMap((source) =>
+  series = $derived(this.seriesFrom(this.visibleSources));
+
+  seriesFrom(sources: Source[]) {
+    return sources.flatMap((source) =>
       (this.catalogs[source.id]?.series ?? [])
         .filter((s) => !this.locking || !library.isLocked(s.group && categoryKey(s.group)))
         .map((series): SeriesItem => ({ id: source.id + series.id, source, series })),
-    ),
-  );
+    );
+  }
 
   async init() {
     setInterval(() => (this.now = Date.now() / 1000), 30_000);
@@ -382,6 +400,7 @@ class Store {
       headers,
       drm,
       live: true,
+      media: { kind: 'live', item },
       number: channel.number ?? undefined,
       item,
       fallback: this.fallback(item),
@@ -390,9 +409,10 @@ class Store {
   }
 
   /** A past programme of a channel whose server keeps them, played like a film. */
-  async playReplay(item: LiveItem, p: Programme) {
+  async playReplay(item: LiveItem, p: Programme, position?: number) {
+    if (player.moving) return;
     const id = `replay:${item.id}:${p.start}`;
-    const again = () => this.playReplay(item, p);
+    const again = () => this.playReplay(item, p, position);
     if (locked(item.channel)) return widevine.blocked(p.title, again);
     const token = playPrompt.starting(id);
     try {
@@ -402,6 +422,8 @@ class Store {
       player.play({
         id,
         title: p.title,
+        start: position,
+        media: { kind: 'replay', item, programme: p },
         subtitle: t('{channel} · replay', { channel: item.channel.name }),
         url,
         headers,
@@ -411,7 +433,8 @@ class Store {
       });
       void player.expand();
     } catch (e) {
-      if (playPrompt.wanted(token)) this.unavailable(e, (error) => t('Replay unavailable: {error}', { error }), id, p.title, again);
+      if (position !== undefined && playPrompt.wanted(token)) playPrompt.done(id);
+      else if (playPrompt.wanted(token)) this.unavailable(e, (error) => t('Replay unavailable: {error}', { error }), id, p.title, again);
     }
   }
 
@@ -430,7 +453,8 @@ class Store {
   }
 
   /** A movie's or an episode's playback, from its provider (which checks a stored link); null once said why not, or when overtaken. */
-  private async vod(ask: () => Promise<Playback>, key: string, title: string, again: () => Promise<void>): Promise<Playback | null> {
+  private async vod(ask: () => Promise<Playback>, key: string, title: string, again?: () => Promise<void>): Promise<Playback | null> {
+    if (player.moving) return null;
     const request = ++this.vodRequest;
     const playing = player.current;
     const token = playPrompt.starting(key);
@@ -446,7 +470,9 @@ class Store {
       playPrompt.done(key);
       return playback;
     } catch (e) {
-      if (wanted()) this.unavailable(e, (error) => t('Playback unavailable: {error}', { error }), key, title, again);
+      if (!wanted()) return null;
+      if (!again) playPrompt.done(key);
+      else this.unavailable(e, (error) => t('Playback unavailable: {error}', { error }), key, title, again);
       return null;
     }
   }
@@ -464,11 +490,12 @@ class Store {
   }
 
   /** From where it was left, unless `fromStart`. */
-  async playMovie(item: MovieItem, fromStart = false) {
+  async playMovie(item: MovieItem, fromStart = false, position?: number) {
+    if (player.moving) return;
     const { id, source, movie } = item;
-    const again = () => this.playMovie(item, fromStart);
+    const again = () => this.playMovie(item, fromStart, position);
     if (locked(movie)) return widevine.blocked(movie.name, again);
-    const playback = await this.vod(() => invoke<Playback>('movie_url', { source, movie }), id, movie.name, again);
+    const playback = await this.vod(() => invoke<Playback>('movie_url', { source, movie }), id, movie.name, position === undefined ? again : undefined);
     if (!playback) return;
     const resume = { kind: 'movie' as const, id };
     player.play({
@@ -479,7 +506,8 @@ class Store {
       headers: playback.headers,
       drm: playback.drm,
       live: false,
-      start: fromStart ? 0 : library.startAt(id),
+      media: { kind: 'movie', item },
+      start: position ?? (fromStart ? 0 : library.startAt(id)),
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
       chapters: playback.chapters,
     });
@@ -487,23 +515,27 @@ class Store {
   }
 
   /** `list` is the series' episodes, for the next one; asked for when missing (the Continue row). */
-  async playEpisode(item: SeriesItem, e: Episode, list?: Episode[], fromStart = false) {
-    const again = () => this.playEpisode(item, e, list, fromStart);
+  async playEpisode(item: SeriesItem, e: Episode, list?: Episode[], fromStart = false, position?: number) {
+    if (player.moving) return;
+    const again = () => this.playEpisode(item, e, list, fromStart, position);
     if (locked(e)) return widevine.blocked(e.title, again);
+    const id = episodeKey(item.id, e);
     let episodes = list;
     if (!episodes) {
+      const token = playPrompt.starting(id);
       try {
         episodes = await this.episodes(item);
       } catch (err) {
         console.warn(`episodes ${item.series.name}: ${errorText(err)}`);
       }
+      if (!playPrompt.wanted(token)) return;
+      playPrompt.done(id);
     }
-    const id = episodeKey(item.id, e);
     const resume = { kind: 'episode' as const, series: item.id, episode: e };
     const i = episodes?.findIndex((x) => x.id === e.id) ?? -1;
     const next = i >= 0 ? episodes?.[i + 1] : undefined;
     const { source, series } = item;
-    const playback = await this.vod(() => invoke<Playback>('episode_url', { source, series, episode: e }), id, e.title, again);
+    const playback = await this.vod(() => invoke<Playback>('episode_url', { source, series, episode: e }), id, e.title, position === undefined ? again : undefined);
     if (!playback) return;
     player.play({
       id,
@@ -513,7 +545,8 @@ class Store {
       headers: playback.headers,
       drm: playback.drm,
       live: false,
-      start: fromStart ? 0 : library.startAt(id),
+      media: { kind: 'episode', item, episode: e },
+      start: position ?? (fromStart ? 0 : library.startAt(id)),
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
       next: next && {
         title: episodeLine(next),
@@ -603,15 +636,25 @@ class Store {
     void this.tune(this.preferFeed(v, variants));
   }
 
+  /** Return to the exact previous feed, respecting source changes and parental locks. */
+  previous = $derived.by(() => {
+    const current = player.current?.item?.id;
+    if (!current) return;
+    const id = library.recents.find(id => id !== current && this.channels.some(c=>c.id===id));
+    const row = this.lineup.find(c=>c.id===id||c.variants?.some(v=>v.id===id));
+    const feed = row?.variants?.find(v=>v.id===id);
+    return feed ? {...feed,variants:row?.variants} : row ?? this.channels.find(c => c.id === id);
+  });
+
   private tunedAt = 0;
 
   async tune(item: LiveItem, options: TuneOptions = {}) {
+    if (player.moving) return;
     if (options.wanted && !options.wanted()) return;
     if (locked(item.channel)) return widevine.blocked(item.channel.name, () => this.tune(item, options));
     const previous = player.current?.item;
     if (previous && this.tunedAt) library.watched(previous.id, (Date.now() - this.tunedAt) / 1000);
     this.tunedAt = Date.now();
-    library.tuned(item.id);
     await this.startLive(item, options);
   }
 
@@ -628,10 +671,15 @@ class Store {
       const playable = await this.playable(item);
       if (!wanted()) return;
       playPrompt.done(item.id);
-      player.play(playable);
+      player.play({ ...playable, transferred: options.transferred });
       if (options.fullscreen && !player.expanded) void player.expand();
     } catch (e) {
       if (!wanted()) return;
+      if (options.transferred) {
+        playPrompt.done(item.id);
+        player.error = String(e);
+        return;
+      }
       const prompt = promptOf(e);
       if (prompt) return playPrompt.show(item.id, item.channel.name, prompt, () => this.startLive(item, options));
       playPrompt.done(item.id);

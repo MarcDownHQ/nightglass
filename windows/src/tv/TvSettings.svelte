@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nearby } from '../lib/nearby.svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from '../lib/device.svelte';
   import { ANDROID, i18n, t, type Language } from '../lib/i18n.svelte';
@@ -36,6 +37,7 @@
 <section class="settings">
   <h1 class="tv-screen-title display">{t('Settings')}</h1>
   <div class="list" data-focus-group>
+    <button class="tv-row line" onclick={() => nearby.open('devices')}>{t('Nearby devices')}</button>
     {#snippet line(label: string, hint: string, value: string, act: () => void, first = false)}
       <button class="tv-row line" data-focus-default={first ? '' : undefined} onclick={act}>
         <span class="text"><b>{label}</b><small>{hint}</small></span>

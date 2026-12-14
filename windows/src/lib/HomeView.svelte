@@ -1,4 +1,9 @@
 <script lang="ts">
+  import Highlights from './Highlights.svelte';
+  import { openChannelMenu } from './channelMenu';
+  import { programmeMenu } from './programmeMenu';
+  import { contextMenu } from './menuState.svelte';
+  import ContinueHere from './ContinueHere.svelte';
   import { t } from './i18n.svelte';
   import { sync } from './sync.svelte';
   import ChannelLogo from './ChannelLogo.svelte';
@@ -49,6 +54,10 @@
   }
 
   /** In Live, with its preview: the channel plays there. */
+  function dismiss(e:MouseEvent,id:string) {
+    contextMenu.open(e,[{label:t('Remove from Continue Watching'),action:()=>library.dismiss(id)}]);
+  }
+
   function watch(item: LiveItem) {
     nav.focusChannel = item.id;
     nav.section = 'live';
@@ -63,7 +72,7 @@
 
 {#snippet tile(item: LiveItem, removable: boolean)}
   {@const np = store.nowNext(item.channel)}
-  <div class="tile">
+  <div class="tile" role="presentation" oncontextmenu={(e) => openChannelMenu(e, item, removable ? firstList?.id : undefined)}>
     <div class="tile-head">
       <ChannelLogo channel={item.channel} size={40} />
       <button class="tile-name" onclick={() => watch(item)} ondblclick={() => watchFullscreen(item)}>{displayName(item.channel.name)}</button>
@@ -76,10 +85,10 @@
   </div>
 {/snippet}
 
-{#snippet shelf(title: string, items: (MovieItem | SeriesItem)[], section: 'movies' | 'series')}
+{#snippet shelf(title: string, items: (MovieItem | SeriesItem)[], section?: 'movies' | 'series')}
   {#if items.length}
     <section>
-      <h2><button class="more" onclick={() => { if (section === 'series') nav.openSeries = null; nav.section = section; }}>{title}<span class="icon">&#xE76C;</span></button></h2>
+      <h2>{#if section}<button class="more" onclick={() => { if (section === 'series') nav.openSeries = null; nav.section = section; }}>{title}<span class="icon">&#xE76C;</span></button>{:else}{title}{/if}</h2>
       <div class="shelf">
         {#each items as item (item.id)}
           {@const about = 'movie' in item ? item.movie : item.series}
@@ -92,6 +101,7 @@
 {/snippet}
 
 <div class="home" bind:this={scroller}>
+    <ContinueHere />
   <header>
     <h1 class="display">{greeting}</h1>
     <span class="today">{today}</span>
@@ -104,7 +114,7 @@
       <div class="resume" class:films={!last} class:alone={!!last && !continuing.length} class:withGuide={!!nowRows.length}>
         {#if last}
           {@const np = store.nowNext(last.channel)}
-          <button class="hero" class:live={live && inView} onclick={() => watch(last)} ondblclick={() => watchFullscreen(last)} title={t('Watch')}>
+          <button class="hero" oncontextmenu={(e) => openChannelMenu(e, last)} class:live={live && inView} onclick={() => watch(last)} ondblclick={() => watchFullscreen(last)} title={t('Watch')}>
             <span class="hero-top" bind:this={screen}>
               {#if live && inView}
                 <span class="screen" use:videoHole={13}></span>
@@ -127,7 +137,7 @@
           <div class="now">
             <h2><button class="more" onclick={() => (nav.section = 'guide')}>{t('On now')}<span class="icon">&#xE76C;</span></button></h2>
             {#each nowRows as { item, now } (item.id)}
-              <button class="airing" onclick={() => watch(item)}>
+              <button class="airing" oncontextmenu={(e) => programmeMenu(e, item, now, watch)} onclick={() => watch(item)}>
                 <ChannelLogo channel={item.channel} size={38} />
                 <span class="what"><b>{now.title}</b><small>{displayName(item.channel.name)}</small></span>
                 <span class="mono">{hm(now.start)} – {hm(now.end)}</span>
@@ -136,7 +146,7 @@
           </div>
         {/if}
         {#each continuing.slice(0, last ? 2 : 4) as c (c.id)}
-          <div class="poster"><Poster title={c.title} subtitle={c.subtitle} url={c.poster} rating={null} progress={c.progress} onclick={c.play} /></div>
+          <div class="poster"><Poster title={c.title} subtitle={c.subtitle} url={c.poster} rating={null} progress={c.progress} onclick={c.play} oncontextmenu={(e)=>dismiss(e,c.id)} /></div>
         {/each}
       </div>
     </section>
@@ -165,6 +175,9 @@
     </section>
   {/if}
 
+  <Highlights {feed} />
+  {@render shelf(t('My list'), feed.saved.slice(0,6))}
+  {@render shelf(t('Recently added'), feed.added.slice(0,6))}
   {#if recent.length}
     <section>
       <h2>{t('Recent')}</h2>
@@ -179,7 +192,7 @@
       <h2>{t('Continue watching')}</h2>
       <div class="posters">
         {#each continuing.slice(last ? 2 : 4) as c (c.id)}
-          <div class="poster small"><Poster title={c.title} subtitle={c.subtitle} url={c.poster} rating={null} progress={c.progress} onclick={c.play} /></div>
+          <div class="poster small"><Poster title={c.title} subtitle={c.subtitle} url={c.poster} rating={null} progress={c.progress} onclick={c.play} oncontextmenu={(e)=>dismiss(e,c.id)} /></div>
         {/each}
       </div>
     </section>

@@ -16,6 +16,7 @@ export interface Progress {
   updated: number;
   watched: boolean;
   resume: Resume;
+  dismissed?: boolean;
 }
 
 /** Past this share of the duration a film counts as watched: the credits don't need to run. */
@@ -219,7 +220,7 @@ class Library {
     // State and storage change every few seconds, not on every frame: the screens under the player derive from it.
     if (!force && !(watched && !previous?.watched) && Math.abs(position - this.lastSaved) < 5) return;
     this.lastSaved = position;
-    this.progress[id] = { position: watched ? 0 : position, duration, updated: Date.now(), watched: watched || (previous?.watched ?? false), resume };
+    this.progress[id] = { position: watched ? 0 : position, duration, updated: Date.now(), watched: watched || (previous?.watched ?? false), dismissed: previous?.dismissed, resume };
     this.save();
   }
 
@@ -244,6 +245,20 @@ class Library {
     return p && !p.watched && p.position > 30 ? p.position : 0;
   }
 
+  resumed(id: string) {
+    if (this.progress[id]?.dismissed) {
+      delete this.progress[id].dismissed;
+      this.save();
+    }
+  }
+
+  dismiss(id: string) {
+    const p = this.progress[id];
+    if (!p) return;
+    p.dismissed = true;
+    this.save();
+  }
+
   /** Unfinished films and episodes, most recent first; one episode per series. */
   get continuing(): [string, Progress][] {
     const seen = new Set<string>();
@@ -255,7 +270,8 @@ class Library {
         if (seen.has(p.resume.series)) return false;
         seen.add(p.resume.series);
         return true;
-      });
+      })
+      .filter(([,p])=>!p.dismissed);
   }
 
   private save() {
