@@ -41,7 +41,7 @@ jobs:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - name: Every feature combination builds
         run: |
-          for features in "" filter license sharing filter,license,sharing; do
+          for features in "" filter license sharing progressive filter,license,sharing,progressive; do
             cargo clippy --target wasm32-wasip2 --features "$features" -- -D warnings
           done
       - name: The WIT package builds

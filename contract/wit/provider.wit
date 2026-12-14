@@ -1,4 +1,4 @@
-package nightglass:provider@0.6.1;
+package nightglass:provider@0.6.2;
 
 interface types {
     /// A source's settings, keyed by `field.key`. Fields left empty are absent.
@@ -331,7 +331,19 @@ interface sharing {
     shareable: func(config: config, channel: channel) -> bool;
 }
 
-/// What every plugin exports. The optional interfaces (`filter`, `license`, `sharing`) are exported on top, only by the
+/// Optional. The host can show the first catalogue immediately and append the
+/// movies and series from each named batch in order. Keep load-catalog complete
+/// for earlier hosts. Each call may run in a fresh instance.
+interface progressive {
+    use types.{config, catalog, movie, series, error};
+
+    /// Up to 32 short service names, in the order load-batch accepts them.
+    load-live: func(config: config) -> result<tuple<catalog, list<string>>, error>;
+    /// Zero-based index in the list returned by load-live.
+    load-batch: func(config: config, index: u32) -> result<tuple<list<movie>, list<series>>, error>;
+}
+
+/// What every plugin exports. The optional interfaces (`filter`, `license`, `sharing`, `progressive`) are exported on top, only by the
 /// plugins that need them.
 world provider {
     import http;

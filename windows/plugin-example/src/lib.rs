@@ -3,6 +3,7 @@
 //! "chapters"?}], "series"?: [{"name", "episodes": [{"title", "url", "season"?, "number"?, "aired"?}]}], "epg"?}`, where a
 //! programme is `{"start", "end", "title", "desc"?}`, a chapter `{"start", "title"}` in seconds and `aired` in Unix
 //! seconds. A movie's `audio` is played alongside its video.
+//! `live` can point at a small public copy of the channel list to show while the full list loads.
 //! With the `browser` setting, the list and the streams are fetched with that browser's handshake, the streams through
 //! the app. A list served with an `ETag` is kept, and asked again with `If-None-Match`. With `pending` set to `yes`, the
 //! catalog waits for a sign-in that never comes, to show the app's prompt.
@@ -139,6 +140,8 @@ impl Guest for JsonList {
                 Field { key: "url".into(), label: "List URL".into(), kind: FieldKind::Url, required: true, placeholder: Some("https://… .json".into()), default: None },
                 Field { key: "token".into(), label: "Access token".into(), kind: FieldKind::Secret, required: false, placeholder: None, default: None },
                 Field { key: "browser".into(), label: "Browser".into(), kind: FieldKind::Text, required: false, placeholder: Some("chrome, edge, firefox or safari".into()), default: None },
+                #[cfg(feature = "optional")]
+                Field { key: "live".into(), label: "Public live list URL".into(), kind: FieldKind::Url, required: false, placeholder: None, default: None },
                 Field { key: "pending".into(), label: "Sign-in pending".into(), kind: FieldKind::Text, required: false, placeholder: Some("yes, to try the sign-in prompt".into()), default: None },
             ],
             resolves_streams: true,
@@ -296,6 +299,29 @@ impl nightglass_plugin::sharing::Guest for JsonList {
 }
 
 #[cfg(feature = "optional")]
-export!(JsonList, filter, license, sharing);
+impl nightglass_plugin::progressive::Guest for JsonList {
+    fn load_live(config: Config) -> Result<(Catalog, Vec<String>), Error> {
+        let Some(url) = setting(&config, "live").filter(|url| !url.is_empty()) else {
+            return Ok((Self::load_catalog(config)?, Vec::new()));
+        };
+        let mut preview = vec![("url".into(), url.to_owned())];
+        preview.extend(config.into_iter().filter(|(k, _)| k == "browser" || k == "pending"));
+        let mut live = Self::load_catalog(preview)?;
+        live.movies.clear();
+        live.series.clear();
+        Ok((live, vec!["JSON list".into()]))
+    }
+
+    fn load_batch(config: Config, index: u32) -> Result<(Vec<Movie>, Vec<Series>), Error> {
+        if index != 0 {
+            return Err(Error::BadResponse("unknown batch".into()));
+        }
+        let catalog = Self::load_catalog(config)?;
+        Ok((catalog.movies, catalog.series))
+    }
+}
+
+#[cfg(feature = "optional")]
+export!(JsonList, filter, license, sharing, progressive);
 #[cfg(not(feature = "optional"))]
 export!(JsonList);
