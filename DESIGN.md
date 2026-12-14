@@ -1,64 +1,83 @@
-# Nightglass — Design
+# Nightglass design
 
-Pas de texte décoratif, pas d'ornement : chaque élément à l'écran sert à naviguer ou à informer.
+Every element on screen helps the viewer navigate or understand what is playing.
 
-## Style « nuit » (depuis la 0.3)
+## Night theme
 
-Un style sombre et calme, le même sous Windows et macOS : surfaces légèrement plus claires que le fond, bordures fines, une seule couleur d'accent. Il remplace le style néon des premières versions.
+Since 0.3, the app uses a dark background, slightly lighter surfaces, fine borders and a single
+accent color. This replaced the neon theme in earlier versions.
 
-| Token | Valeur | Usage |
-|---|---|---|
-| `bg` | `#090b10` | fond |
-| `surface` / `raised` / `hover` | `#10131b` / `#171b26` / `#1f2432` | panneaux, boutons, survol |
-| `border` / `border-strong` | blanc à 7 % / 14 % | séparations, contours des champs |
-| `text` / `soft` / `muted` / `faint` | `#eef1f7` / `#c5cbd7` / `#98a1b2` / `#6c7486` | texte, texte secondaire, mentions |
-| `accent` / `accent-wash` | `#8fa8ff` / le même à 13 % | sélection, action principale, progression ; fond de ce qui est sélectionné |
-| `lit` / `lit-ink` | `#eef1f7` / `#0b0e15` | ce qui a le focus à la télécommande, et son texte |
-| `live` | `#ff5a4e` | « En direct », enregistrement |
-| `fav` | `#f5c451` | favoris |
+| Token | Value | Use |
+| --- | --- | --- |
+| `bg` | `#090b10` | Background |
+| `surface` / `raised` / `hover` | `#10131b` / `#171b26` / `#1f2432` | Panels, buttons, hover |
+| `border` / `border-strong` | White at 7% / 14% | Dividers and field outlines |
+| `text` / `soft` / `muted` / `faint` | `#eef1f7` / `#c5cbd7` / `#98a1b2` / `#6c7486` | Primary and secondary text, fine print |
+| `accent` / `accent-wash` | `#8fa8ff` / same at 13% | Selection, primary action, progress and selection background |
+| `lit` / `lit-ink` | `#eef1f7` / `#0b0e15` | Remote focus and its text |
+| `live` | `#ff5a4e` | Live indicator and recording |
+| `fav` | `#f5c451` | Favorites |
 
-Police : **NG Sans** sur toutes les plateformes (Mona Sans sous OFL, renommée et embarquée, `scripts/build-font.py`), avec un axe de graisse et un axe de largeur. Large (`.display`, 112 %) pour ce dont l'écran parle : son titre, le programme en cours, le nom d'un film. Étroite avec chiffres alignés (`.mono`, 88 %) pour les heures, les numéros et les compteurs. Icônes : Segoe Fluent Icons sous Windows, NG Icons (les mêmes glyphes tirés de Fluent UI System Icons, `scripts/build-icons.py`) ailleurs et dans l'interface télévision. Navigation : barre verticale à gauche ; la barre du haut garde le titre de l'écran, la source, la recherche et, sous Windows, les boutons de fenêtre (macOS garde ses feux tricolores).
+**Typography.** All platforms bundle NG Sans, a renamed build of Mona Sans under the OFL
+([font script](windows/scripts/build-font.py)). It has variable weight and width. Use the wide
+`.display` face (112%) for the screen title, current program or movie title. Use the narrower
+`.mono` face (88%) with tabular digits for times, numbers and counters.
 
-## Trois interfaces
+**Icons.** Windows uses Segoe Fluent Icons. Other platforms and the TV interface use NG Icons,
+built from the same Fluent UI System Icons glyphs by the [icon script](windows/scripts/build-icons.py).
 
-Les mêmes données et le même lecteur, trois façons de les tenir en main. `device.form` choisit (`src/lib/device.svelte.ts`) : selon l’appareil. Sur ordinateur et téléphone, le réglage « Interface » permet aussi de passer en mode télévision. Sur Android TV, ce mode reste actif pour que la télécommande permette toujours de naviguer. Chaque interface est chargée à la demande, dans son dossier.
+**Desktop navigation.** A vertical rail sits on the left. The top bar shows the screen title,
+source and search. Windows adds window controls. macOS keeps its native traffic lights.
 
-| Interface | Où | Dossier | Principe |
-|---|---|---|---|
-| **Ordinateur** | Windows, macOS, Linux | `src/lib` (`DesktopShell.svelte`) | Souris et clavier, colonnes, barre de titre. |
-| **Téléphone** | Android, écran tactile | `src/phone` | Une colonne, onglets en bas, pages qui s'empilent, feuilles qui montent du bas, cibles de 44 px, lecteur en page puis en plein écran paysage, mini-lecteur au-dessus des onglets. |
-| **Télévision** | Android TV, ou un ordinateur branché sur une télé | `src/tv` | Dessinée pour 960 × 540 et lue depuis le canapé ; tout se fait avec les flèches, OK et Retour. |
+## Three interfaces
 
-Ce qui est commun vit dans `src/lib` sous forme de classes d'état sans rendu (`liveTabs`, `homeFeed`, `searcher`, `titlePage`, `guideActions`) : une interface ne refait que l'affichage.
+All three share the data and player. [`device.form`](windows/src/lib/device.svelte.ts) selects the
+interface for the device and loads it on demand. Computers and phones can switch to TV mode under
+Settings → Interface. Android TV stays in TV mode so viewers can always navigate with a remote.
 
-### Télévision : le focus
+| Interface | Device | Layout |
+| --- | --- | --- |
+| [Desktop](windows/src/lib/DesktopShell.svelte) | Windows, macOS, Linux | Mouse and keyboard, columns and a title bar. |
+| [Phone](windows/src/phone) | Android touch screen | Single column, bottom tabs, stacked pages, bottom sheets and 44 px targets. An inline player expands into landscape full screen or shrinks above the tabs. |
+| [TV](windows/src/tv) | Android TV or a computer connected to a TV | Designed at 960 × 540 for viewing from a couch. Every action is available through arrows, OK and Back. |
 
-- **Ce qui a le focus est éclairé** : lignes et boutons passent en blanc lune, les images prennent un anneau et avancent. Rien d'autre ne bouge.
-- **Les flèches suivent la géométrie** (`src/tv/focus.ts`) : l'élément le plus proche dans la direction demandée. Un groupe (`data-focus-group`) se souvient de son dernier élément, un mur (`data-focus-wall`) retient le focus, une couche (`data-layer`, dialogue, menu) le garde tant qu'elle est ouverte.
-- **OK** agit, **OK maintenu** ouvre le menu de l'élément (favori, guide, masquer, marquer comme vu).
-- **Retour** défait une chose à la fois (`src/tv/back.ts`) : panneau, commandes du lecteur, lecteur, page, puis le menu de gauche, puis l'accueil, puis la sortie.
-- **Dans le lecteur** : haut et bas zappent, gauche ouvre la liste des chaînes, droite ou OK montre les commandes ; sur un film, gauche et droite avancent et reculent par pas qui grandissent. Les chiffres de la télécommande composent un numéro de chaîne.
-- **Saisie** : OK sur un champ ouvre un clavier à l'écran ; la recherche a sa propre grille de lettres.
+The shells render shared state and actions from `windows/src/lib`, including `liveTabs`, `homeFeed`,
+`searcher`, `titlePage` and `guideActions`.
 
-## Règles
+### TV focus
 
-1. **La vidéo passe avant tout.** Aucune animation d'ambiance, aucun effet appliqué sur l'image vidéo elle-même.
-2. **L'accent signale l'état.** Il veut dire « sélectionné », « en cours » ou « action principale ». Le reste est neutre.
-3. **Des libellés clairs.** Les mots qu'on attend (Direct, Guide, Recherche, Sources, Maintenant, Ensuite), sans jargon inventé.
-4. **Accessibilité.** Tout se pilote au clavier.
+- **Focus lights up.** Rows and buttons turn moon white. Images gain a ring and move forward.
+  Keep everything else still.
+- **Arrows follow geometry.** [Focus navigation](windows/src/tv/focus.ts) picks the nearest control in
+  the chosen direction. A `data-focus-group` remembers its last item. A `data-focus-wall` blocks movement
+  through a side. A layer (`data-layer`, dialog or menu) holds focus until it closes.
+- **OK** activates a control. Hold OK for its menu, including favorites, guide, hide and mark as watched.
+- **Back** [closes one thing at a time](windows/src/tv/back.ts), from the top panel through player
+  controls, player, page, side menu and Home, then exits.
+- **Playback.** Up and Down change channels. Left opens the list. Right or OK shows controls.
+  During a movie, Left and Right seek in increasing steps. Number keys dial a channel.
+- **Text input.** Press OK in a field to open the on-screen keyboard. Search has its own letter grid.
 
-## Écrans
+## Rules
 
-| Écran | Contenu |
-|---|---|
-| **Accueil** | Reprendre la lecture, programmes en cours, favoris, chaînes récentes, films, séries et rappels. |
-| **Direct** | Trois colonnes : catégories (recherche, épinglage), chaînes (étoile par chaîne), aperçu avec ses commandes et « À suivre ». |
-| **Guide** | Grille des programmes, replay quand la source le permet. |
-| **Films / Séries** | Grille d'affiches, « Ma liste », reprise de lecture ; saisons et épisodes d'une série. |
-| **Lecteur** | Vidéo plein cadre ; en-tête (chaîne, horaires du programme, pistes audio, sous-titres, flux), barre de buffer à glisser, retour au direct, panneau des chaînes, Arrêter, Réduire, enregistrement. Masqués quand la souris ne bouge pas. |
-| **Recherche** (Ctrl K, ⌘K sur Mac) | Chaînes, programmes, films et séries, avec logo, numéro, catégorie, programme en cours et qualité. |
-| **Sources** | Liste des sources, ajout (M3U, Xtream, Stalker), export et import des réglages. |
+1. Keep video central. Avoid ambient animations and effects on the video itself.
+2. Reserve the accent for selection, progress and primary actions. Keep other controls neutral.
+3. Use familiar labels such as Live, Guide, Search, Sources, Now and Next.
+4. Make every action accessible from the keyboard.
 
-## Clavier
+## Screens
 
-Voir [windows/README.md](windows/README.md#clavier), ou `?` / `F1` dans l'app. Sous macOS, `⌘` remplace `Ctrl` et `⌥` remplace `Alt`.
+| Screen | Content |
+| --- | --- |
+| Home | Continue watching, programs on now, favorites, recent channels, movies, series and reminders. |
+| Live | Three columns for searchable, pinnable categories, channels with favorite stars, and a preview with controls and Up next. |
+| Guide | Program grid with replay where the source supports it. |
+| Movies / Series | Poster grid, My list, resume, seasons and episodes. |
+| Player | Full-frame video with channel, times, audio, subtitles and stream controls. Drag the buffer bar, return to live, browse channels, stop, minimize or record. Controls hide when the pointer is idle. |
+| Search (`Ctrl+K` or `⌘K`) | Channels, programs, movies and series with logos, numbers, categories, current programs and quality. |
+| Sources | Manage sources, add providers such as M3U, Xtream or Stalker, and import or export settings. |
+
+## Keyboard
+
+See the [shortcut list](windows/README.md#keyboard) or press `?` or `F1` in the app.
+On macOS, use `⌘` for `Ctrl` and `⌥` for `Alt`.

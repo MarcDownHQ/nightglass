@@ -1,54 +1,61 @@
 # Nightglass
 
-<img src="windows/src-tauri/icons/128x128@2x.png" width="128" alt="Icône Nightglass">
+<img src="windows/src-tauri/icons/128x128@2x.png" width="128" alt="Nightglass icon">
 
-Lecteur IPTV pour Windows, macOS, Linux, les téléphones Android et Android TV. Nightglass utilise **Tauri 2** et **Svelte 5** avec **libmpv** sur ordinateur et **Media3** sur Android. Le [guide de l’application](windows/README.md) explique comment l’installer, la compiler et publier une version.
+Nightglass is an IPTV player for Windows, macOS, Linux, Android phones and Android TV.
+It uses **Tauri 2** and **Svelte 5** with **libmpv** on desktop and **Media3** on Android.
+[Download the latest release](https://github.com/MarcDownHQ/nightglass/releases/latest) or
+read the [app guide](windows/README.md) for installation, builds and releases.
 
-## Sources supportées
+## Supported sources
 
-| Source | Comment |
-|---|---|
-| M3U / M3U8 | Fichier local ou URL. Parse `#EXTINF` (`tvg-id`, `tvg-name`, `tvg-logo`, `group-title`, `catchup*`), `#EXTVLCOPT` (user-agent, referrer). |
-| Xtream Codes | `player_api.php` : catégories et flux live/VOD/séries, `get_series_info`, `xmltv.php`, replay (`tv_archive`). URLs de lecture construites à partir de `username/password/stream_id`. |
-| Stalker / MAG portal | `portal.php` avec adresse MAC : `handshake` → `get_profile` → `itv/get_genres` / `get_all_channels` → `create_link`. |
-| Plugins | Composants WebAssembly qui ajoutent un type de source : voir [windows/README.md](windows/README.md#plugins). |
-| XMLTV (EPG) | URL fournie par la playlist (`url-tvg`), par Xtream ou saisie à la main. Lu en flux (fichiers de plusieurs centaines de Mo, souvent gzippés). |
+| Source | How it works |
+| --- | --- |
+| M3U / M3U8 | Local file or URL. Reads `#EXTINF` (`tvg-id`, `tvg-name`, `tvg-logo`, `group-title`, `catchup*`) and `#EXTVLCOPT` (user agent and referrer). |
+| Xtream Codes | Uses `player_api.php` for live, movie and series categories and streams, `get_series_info` for episodes, `xmltv.php` for the guide and `tv_archive` for replay. Playback URLs include `username/password/stream_id`. |
+| Stalker / MAG portal | Connects to `portal.php` with a MAC address and calls `handshake`, `get_profile`, `itv/get_genres` or `get_all_channels`, then `create_link`. |
+| Plugins | [WebAssembly components](windows/README.md#plugins) add new source types. |
+| XMLTV (EPG) | Reads the guide URL from the playlist (`url-tvg`), Xtream or a manual entry. Parses large guides incrementally, including gzip files. |
 
-## Design
+## Development
 
-Voir [DESIGN.md](DESIGN.md) : le style « nuit ».
+Start with the [code guide](brain/BRAIN.md) for architecture, features and decisions.
+The [local checks](brain/architecture/testing.md) cover the app, the [plugin contract](contract/README.md)
+and the [website](site/README.md) at [nightglass.marcdown.dev](https://nightglass.marcdown.dev).
+The [design guide](DESIGN.md) describes the night theme and the three interfaces.
 
-## Site
+See the [roadmap](ROADMAP.md) for planned work, the [task list](TODO.md) for specific issues
+and the [changelog](CHANGELOG.md) for release notes.
 
-La page produit, [nightglass.marcdown.dev](https://nightglass.marcdown.dev), est dans [site/](site/README.md).
+## Test sources
 
-## Développement
+- **M3U.** Try a public [iptv-org playlist](https://github.com/iptv-org/iptv), such as `https://iptv-org.github.io/iptv/countries/fr.m3u` for France.
+- **EPG.** The guide at `https://xmltvfr.fr/xmltv/xmltv.xml` uses IDs compatible with iptv-org.
+- **Xtream live TV.** Run [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr) locally with Docker.
+  Add the France playlist as an M3U account and the XMLTV URL above as the EPG source.
+  Create channels from the streams, then a user with an XC password to access the local Xtream Codes API.
 
-Le [guide du code](brain/BRAIN.md) permet de retrouver une fonctionnalité, les décisions techniques et les fichiers qui les implémentent.
-Les [vérifications locales](brain/architecture/testing.md) couvrent l’application, le [contrat des plugins](contract/README.md) et le site.
-Consultez la [feuille de route](ROADMAP.md) pour les travaux prévus, les [tâches en attente](TODO.md) pour les points précis et le [journal des versions](CHANGELOG.md) pour les nouveautés.
+  ```sh
+  docker run -d -p 127.0.0.1:9191:9191 --name dispatcharr -v dispatcharr_data:/data ghcr.io/dispatcharr/dispatcharr:latest
+  ```
 
-## Sources de test
+- **Xtream movies and series.** Run `python3 windows/scripts/mock-xtream.py` to serve open films by
+  the Blender Foundation at `http://127.0.0.1:9292`. Use `demo` for both username and password.
 
-- M3U : playlists publiques de [iptv-org/iptv](https://github.com/iptv-org/iptv), par exemple `https://iptv-org.github.io/iptv/countries/fr.m3u` (France).
-- EPG : `https://xmltvfr.fr/xmltv/xmltv.xml` (identifiants compatibles avec iptv-org).
-- Xtream (direct) : [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr) en Docker (`docker run -d -p 127.0.0.1:9191:9191 --name dispatcharr -v dispatcharr_data:/data ghcr.io/dispatcharr/dispatcharr:latest`). Dans son interface : ajouter la playlist iptv-org France comme compte M3U, `https://xmltvfr.fr/xmltv/xmltv.xml` comme source EPG, créer les chaînes à partir des flux, puis un utilisateur avec un mot de passe XC. Il expose alors une vraie API Xtream Codes en local.
-- Xtream (films, séries) : `python3 windows/scripts/mock-xtream.py` sert les films libres de la Blender Foundation sur `http://127.0.0.1:9292`, avec l'identifiant `demo` / `demo`.
+## Related players
 
-## Ce qui existe déjà
+- [IPTVnator](https://github.com/4gray/iptvnator) uses Electron and Angular with M3U, Xtream and Stalker, web playback or external mpv/VLC.
+- [Movena](https://github.com/movena-app/movena) uses Tauri and embedded libmpv with M3U and Xtream.
 
-- [IPTVnator](https://github.com/4gray/iptvnator) : Electron + Angular, M3U/Xtream/Stalker, lecture web ou mpv/VLC externe.
-- [Movena](https://github.com/movena-app/movena) : Tauri + libmpv intégré, Xtream/M3U.
+## License
 
-## Licence
+Nightglass uses the [MIT license](LICENSE). libmpv retains its own license.
 
-Le code de Nightglass est sous licence MIT : voir [LICENSE](LICENSE).
+Windows and macOS load bundled LGPL builds at runtime. The binaries stay out of version control.
+These builds use mpv under LGPL-2.1+ and FFmpeg under LGPL-3.0+.
 
-libmpv garde sa propre licence. Les deux apps embarquent une build LGPL, chargée à l'exécution et non versionnée ici : mpv sous LGPL-2.1+ et FFmpeg sous LGPL-3.0+.
+- Windows uses the LGPL variant from [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild).
+- macOS uses the `video-full` build from [media-kit/libmpv-darwin-build](https://github.com/media-kit/libmpv-darwin-build).
 
-- Windows : la variante LGPL de [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild).
-- macOS : la build `video-full` de [media-kit/libmpv-darwin-build](https://github.com/media-kit/libmpv-darwin-build).
-
-Les deux apps joignent ces licences et indiquent où obtenir les sources ([windows/licenses/](windows/licenses/THIRD-PARTY-NOTICES.txt)).
-
-Sous Linux, l'app n'embarque pas libmpv : elle charge celle de la distribution.
+Both include license texts and [source information](windows/licenses/THIRD-PARTY-NOTICES.txt).
+Linux distribution packages use the system libmpv. The AppImage bundles its own copy.

@@ -1,267 +1,617 @@
-# Nightglass pour Windows, macOS, Linux et Android
+# Nightglass for Windows, macOS, Linux and Android
 
-**Tauri 2** (Rust) pour l'app, **Svelte 5** pour l'interface, **libmpv** pour la lecture (FFmpeg, décodage GPU d3d11va sous Windows, VideoToolbox sous macOS, VA-API sous Linux). Le dossier s'appelle `windows/` pour des raisons historiques : la même app tourne sous macOS et Linux (voir [macOS](#macos), [Linux](#linux)).
+Nightglass uses **Tauri 2** for the Rust app and **Svelte 5** for the interface. On desktop
+**libmpv** plays video through FFmpeg with GPU decoding via D3D11VA on Windows, VideoToolbox on
+macOS and VA-API on Linux. Android uses **Media3**. The directory name `windows/` dates back to
+the Windows port. All platforms now build from this directory.
 
-## État
+[Download a release](https://github.com/MarcDownHQ/nightglass/releases/latest) or jump to the
+build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
+[Android](#build-and-install-on-android).
 
-Sur ordinateur, Nightglass propose les fonctions suivantes. Pour les téléphones et téléviseurs, voir [Android](#android--téléphone-et-tv).
+## Desktop features
 
-- sources M3U (URL ou fichier local), Xtream Codes et Stalker, chiffrées sur le disque, et d'autres types par des plugins WebAssembly ;
-- **Accueil** avec la dernière chaîne, les programmes en cours, les films et les séries
-- écrans **Live** (liste, aperçu, now / next), **Guide** (grille sur 3 h, paginée), **Movies** et **Series** (affiches, saisons, épisodes), **Search** (Ctrl+K) et **Sources** ;
-- lecteur plein écran : pistes audio et sous-titres, qualité quand le flux a plusieurs pistes vidéo, chapitres, avance / retour pour les films, zapping en direct ;
-- installeur NSIS avec les licences de libmpv, FFmpeg et des crates Rust ;
-- mises à jour signées, proposées dans l'app.
+### Browse and organize
 
-En plus de la version macOS :
+- Add local or remote M3U playlists, Xtream Codes and Stalker accounts, or install
+  [WebAssembly plugins](#plugins) for other providers. Nightglass encrypts sources on disk.
+- **Home** shows the last channel, programs on now, recent channels, favorites, movies, series,
+  reminders and Continue watching. At launch, the app displays the last catalog and guide for each
+  source while refreshing them in the background. Automatic refresh defaults to every 12 hours.
+- **Live** has a channel list, preview and now/next information. Choose Recent for the last ten
+  channels or Hidden for channels you hid. Right-click a channel to add it to favorites, open the
+  guide, copy its stream URL or hide it or its category. Right-click a category tab to hide it.
+- **Live and Multi-view** share the channel list. Each remembers its category and name or number
+  filter. Click the category name or press `T` to show categories. The arrow collapses the list
+  to logos. Returning to Live restores the previous channel.
+- **Numbers** stay stable across source selections. Channels without `tvg-chno` use their position
+  within their own source. When multiple channels share a number under All sources, choose a
+  channel and source from the list.
+- **Sorting and filtering.** Use the funnel beside the tabs to sort by playlist order, name,
+  number or time watched. Country and language filters recognize prefixes such as `FR |`,
+  `|FR|` and `[FR]`. Display names omit prefixes. Equivalent categories across sources merge
+  into one tab, so `FR | Sport` and `Sport` appear together.
+- **Duplicate feeds.** “TF1”, “TF1 HD” and “FR | TF1 FHD” appear in one row using the best stream.
+  Select the quality badge to see alternatives. If a feed fails, the next one takes over.
+- **Favorites.** Each list has a tab, its own order and numbers starting at one. Use the number
+  pad to tune within a list. Reorder by dragging, pressing `Alt+↑/↓` or right-clicking.
+  **Organize** manages lists and category order, names and visibility.
+- **Guide** displays a paged three-hour grid. Use the arrows to move between programs and Enter
+  to watch, replay or set a reminder. Right-click a channel and choose **Match the guide…** to
+  correct a missing or incorrect match.
+- **Search** (`Ctrl+K`) finds channels, guide programs, movies and series. Choose Show all for
+  more results of a given type.
+- **Sources** shows Xtream account expiration and connection details. You can import and export
+  sources and settings as JSON. **The export contains plaintext passwords. Keep it private.**
 
-- **démarrage instantané** : le dernier catalogue et le dernier guide de chaque source sont gardés sur le disque, affichés au lancement puis rafraîchis en arrière-plan ;
-- **numéros de chaîne stables** : sans `tvg-chno`, une chaîne prend sa position dans sa propre source, quelle que soit la source affichée ; avec « Toutes les sources », si plusieurs chaînes ont le même numéro, une liste permet de choisir la chaîne et sa source ;
-- onglets **Recent** (10 dernières chaînes) et **Hidden** dans Live ;
-- **clic droit** sur une chaîne : favori, voir dans le guide, copier l'URL du flux, masquer la chaîne ou sa catégorie (clic droit sur un onglet pour masquer une catégorie) ;
-- films et épisodes **repris là où on s'était arrêté**, marqués vus (à la main ou à 92 %), rangée **Continue watching**, **épisode suivant** dans le lecteur et enchaîné à la fin ;
-- **volume**, langues audio / sous-titres et hauteur de l'image choisies mémorisés d'une lecture à l'autre ;
-- **liste des chaînes** commune au direct et à la multi-vue. Chaque écran garde sa catégorie et son filtre par nom ou numéro. Dans le direct, cliquer sur le nom de la catégorie ou appuyer sur `T` pour voir les catégories. La flèche à droite réduit la liste aux logos. En revenant de la multi-vue, le direct reprend sur la chaîne précédente.
-- **classement des chaînes** (bouton entonnoir à droite des onglets) : ordre de la playlist, par nom, par numéro ou les plus regardées ; filtre par pays ou langue d'après les préfixes `FR |`, `|FR|`, `[FR]`… ;
-- **doublons regroupés** : « TF1 », « TF1 HD » et « FR | TF1 FHD » font une seule ligne, sur le meilleur flux ; l'étiquette de qualité ouvre la liste des flux, et si un flux tombe, le suivant prend le relais ;
-- **catégories fusionnées** entre sources et préfixes (« FR | Sport » et « Sport » ne font qu'un onglet), noms de chaînes et de catégories affichés sans préfixe ;
-- **plusieurs listes de favoris**, chacune son onglet, numérotée à partir de 1 (le pavé numérique y suit ces numéros) et réordonnable par glisser-déposer, `Alt+↑/↓` ou clic droit ;
-- fenêtre **Organize** : ordre, noms et visibilité des catégories, listes de favoris ;
-- **replay Xtream** (`tv_archive`) depuis le guide : clic sur un programme passé (icône ↺), ou « Watch from the start » sur celui en cours ; le guide garde 3 jours de passé ;
-- **timeshift du direct** : pause, retour arrière (`←`) dans le tampon de mpv (300 Mo), bouton « Go live » (`L`) ;
-- **rappels** : clic sur un programme à venir dans le guide ; notification Windows et bandeau « Watch » quand il commence ;
-- **enregistrement** du direct (`R`) dans `VidéosNightglass` ;
-- **multi-vue** 2 ou 4 chaînes (bouton à côté des onglets, ou clic droit « Add to multi-view »), une instance mpv par tuile, le son sur la tuile choisie, les tuiles échangeables (ou promues en tuile principale) et gardées d'une visite à l'autre ;
-- **mini-lecteur** (`P`) : la vidéo dans sa propre petite fenêtre au-dessus des autres, l'app reste utilisable derrière (changer de chaîne, parcourir le guide) ;
-- **regarder ensemble** (`Y`, sur une chaîne en direct ou en multi-vue) : un code de deux mots à donner aux autres, qui le tapent dans « Rejoindre » (`J`, de n'importe quel écran) ; leur app ouvre les chaînes de l'hôte et suit ses pauses et sa position, à quelques images près, multi-vue comprise (voir [Regarder ensemble](#regarder-ensemble)) ;
-- **contrôle parental** : un PIN pour cacher des catégories (direct, films, séries), déverrouillables pour la session avec le cadenas de la barre de titre ;
-- **export / import** des sources et réglages dans un fichier JSON (écran Sources ; le fichier contient les mots de passe en clair) ;
-- **correspondance EPG à la main** (clic droit « Match the guide… ») pour une chaîne que le guide ne reconnaît pas ;
-- écran **Home** : retour à la dernière chaîne, récentes, favoris, reprise des films et séries, rappels à venir ;
-- **réglages** (roue dentée) : écran de démarrage (Home, Live ou la dernière chaîne), plein écran au lancement, taille de l'interface (`Ctrl +`/`Ctrl −`/`Ctrl 0`) ;
-- **guide au clavier** : flèches de programme en programme, `Entrée` pour regarder, revoir ou se faire rappeler ;
-- **recherche** dans les programmes du guide, avec « Show all » par type ;
-- **erreurs lisibles** (accès refusé, serveur injoignable, flux hors ligne…) avec un bouton Retry ;
-- **compte Xtream** dans Sources : expiration et connexions ;
-- **manette** (Xbox ou compatible) : croix et stick pour naviguer, A/B, X pause, Y plein écran, LB/RB onglets, gâchettes volume ;
-- aide des raccourcis avec `?` ou `F1` ;
-- **interface en français** quand Windows l'est (anglais sinon), au choix dans les réglages ;
-- **rechargement automatique** des catalogues et des guides (toutes les 12 h par défaut, réglable) quand l'app reste ouverte ;
-- **reconnexion automatique** d'un direct coupé ou bloqué en mise en mémoire tampon : nouvelles tentatives après 1, 2, 4… jusqu'à 30 s, pendant environ 2 min 30 ; hors ligne, elle attend le retour du réseau ;
-- **grosses playlists** : la M3U est lue pendant son téléchargement, et le guide XMLTV est écrit sur le disque puis lu en continu, sans être gardé en mémoire (50 000 chaînes en 1,2 s ; guide de 67 Mo et 291 000 programmes en 6,6 s, build de débogage).
+### Watch and record
 
-## Android : téléphone et TV
+- The full-screen player supports audio tracks, subtitles, quality selection on streams with
+  multiple video tracks, chapters, seeking through movies and switching live channels.
+  Volume, audio and subtitle languages and preferred video height carry over between sessions.
+- **Movies and Series** show posters, seasons and episodes. Resume where you left off from
+  Continue watching. Mark a title as watched manually or let the app do it at 92%. Start the
+  next episode from the player or let it play automatically at the end.
+- **Xtream replay** uses `tv_archive`. The guide keeps three days of history. Select a past
+  program marked ↺ or choose **Watch from the start** on a current program.
+- **Timeshift.** Pause live TV, rewind with `←` within mpv's 300 MB buffer and press `L` to go live.
+- **Reminders.** Select an upcoming program. When it starts, Windows shows a notification and
+  the app offers a Watch banner.
+- **Recording.** Press `R` during live playback. Recordings go to the Nightglass folder under Videos.
+- **Multi-view.** Use the button beside the tabs or right-click **Add to multi-view**. Watch two
+  or four channels, each in its own mpv instance. Select a tile for audio, swap tiles or promote a
+  main tile. The app remembers the layout between visits.
+- **Mini player.** Press `P` for a separate always-on-top video window. You can still browse the
+  guide and change channels in the main window.
+- **[Watch together](#watch-together).** Press `Y` on a live channel or in multi-view and give the
+  code to guests. They press `J` to join and follow the host's channels, pauses and position.
+- **Recovery.** Errors explain access refusals, unreachable servers and offline streams and offer
+  Retry. After a disconnect or a buffering stall the app retries after 1, 2, 4 and up to 30 seconds,
+  for about two and a half minutes in total. When offline it waits for connectivity to return.
 
-Un port pour Android : le même cœur Rust, la lecture passe par **Media3 (ExoPlayer)** (`PlayerPlugin.kt`) au lieu de libmpv. Le même APK choisit l’interface selon l’appareil. Sur téléphone, le réglage « Interface » permet aussi de passer en mode télévision.
+### Controls and settings
 
-- **Téléphone** (`src/phone`) : onglets en bas (Accueil, Direct, Guide, Films, Séries), lecteur en page avec la liste des chaînes dessous, plein écran en paysage, mini-lecteur, appui long pour les actions d'une chaîne ou d'un épisode, recherche, sources et réglages dans des pages.
-- **Télévision** (`src/tv`, Android TV / Google TV) : tout à la télécommande. Flèches, OK, OK maintenu pour le menu, Retour ; dans le lecteur, haut et bas zappent, gauche ouvre la liste des chaînes ; les chiffres composent un numéro, et le menu latéral ou le haut de la liste des catégories du direct permet de changer de source ; un clavier à l'écran pour les champs. Pour afficher ou couper les sous-titres, appuyez sur OK puis « Sous-titres », ou sur la touche CC de la télécommande. Le menu apparaît quand le flux propose une piste compatible. Quand un fournisseur demande de se connecter sur un autre appareil, scannez le code QR avec votre téléphone ou ouvrez le lien affiché et saisissez le code. Sur un ordinateur branché sur une télé, cette interface accepte aussi le clavier et la manette (A pour sélectionner, B pour revenir, Y pour ouvrir le menu de l’élément sélectionné).
+- A parental PIN hides live, movie and series categories. Use the title bar padlock to unlock them
+  for the current session.
+- In Settings, choose Home, Live or the last channel at startup, launch in full screen, and adjust
+  the interface size (`Ctrl++`, `Ctrl+-` or `Ctrl+0`). Language follows the device, with French on a
+  French system and English otherwise. You can choose either language manually.
+- On an Xbox-compatible gamepad, navigate with the directional pad or stick. Use A/B to select or
+  go back, X to pause, Y for full screen, LB/RB for tabs and the triggers for volume.
+  Press `?` or `F1` for [keyboard shortcuts](#keyboard).
+- Desktop builds offer signed updates in the app. The Windows NSIS installer includes notices for
+  libmpv, FFmpeg and Rust crates.
 
-Les films et séries ont une fiche (synopsis, distribution, bande-annonce ouverte dans l'app YouTube). L’interface TV a été testée sur un téléviseur TCL sous Android 8 et sur émulateur, et l’interface téléphone sur émulateur. Android 7 (API 24) minimum, pas de picture-in-picture, pas de mise à jour intégrée. Le principe des trois interfaces est décrit dans [DESIGN.md](../DESIGN.md#trois-interfaces).
+The M3U reader parses the playlist as it downloads. XMLTV downloads to disk and the parser reads it
+incrementally. A debug build processed 50,000 channels in 1.2 seconds and a 67 MB guide with 291,000
+programs in 6.6 seconds.
 
-### Compiler et installer (pour toi ou pour Claude)
+## Android phones and TV
 
-Prérequis, une fois : **JDK 17**, le **SDK Android** avec le NDK `27.2.12479018` et la plateforme 36 (`sdkmanager "ndk;27.2.12479018" "platforms;android-36" "build-tools;36.0.0" "platform-tools"`), `rustup`, Node 24 et `adb`. Le script cherche ces outils aux emplacements habituels (`JAVA_HOME`, `ANDROID_HOME` et `NDK_HOME` les remplacent) et dit ce qui manque.
+Android shares the Rust core. Media3 (ExoPlayer) handles playback in `PlayerPlugin.kt`. Each APK
+selects the interface for the device. On a phone you can also choose Television under Settings → Interface.
+
+- **Phone** (`src/phone`). Bottom tabs open Home, Live, Guide, Movies and Series. Watch inline with the
+  channel list below the player, in landscape full screen or in the mini player. Long-press a channel
+  or episode for actions. Search, sources and settings open as pages.
+- **Android TV and Google TV** (`src/tv`). Use arrows, OK, held OK for a menu, and Back. In the player,
+  Up and Down change channels, Left opens the list and the number keys dial a channel. Change sources
+  from the sidebar or the top of the Live category list. An on-screen keyboard handles text input.
+  Press OK then **Subtitles**, or use the remote's CC key, when a compatible track is available.
+  If a provider asks you to sign in on another device, scan the QR code or open the link and enter
+  the displayed code. The same interface works on a computer connected to a TV with a keyboard or
+  gamepad (A to select, B to go back, Y for the selected item's menu).
+
+Movie and series pages include a synopsis, cast and trailers that open in YouTube. The TV interface
+has been tested on a TCL television running Android 8 and on an emulator. The phone interface has
+been tested on an emulator. Android requires API 24 (Android 7) or later. System picture-in-picture
+and in-app updates are unavailable. See the [three interface designs](../DESIGN.md#three-interfaces).
+
+### Build and install on Android
+
+Install JDK 17, the Android SDK, rustup, Node 24 and adb. Use
+`sdkmanager "ndk;27.2.12479018" "platforms;android-36" "build-tools;36.0.0" "platform-tools"`
+for the SDK packages. The script checks standard locations. Set `JAVA_HOME`, `ANDROID_HOME` or
+`NDK_HOME` to override them.
 
 ```sh
 cd windows
-sh scripts/android.sh check             # ce qui manque, sans rien construire
-sh scripts/android.sh build armv7       # APK 32 bits (la plupart des box) -> apk/nightglass-armv7.apk
-sh scripts/android.sh build aarch64     # APK 64 bits
-sh scripts/android.sh install armv7     # construit puis installe sur l'appareil connecté
-sh scripts/android.sh dev x86_64        # débogage sur un émulateur de téléphone, avec Vite
-sh scripts/android.sh dev x86           # débogage sur un émulateur Android TV 32 bits
+sh scripts/android.sh check           # Report missing prerequisites
+sh scripts/android.sh build armv7     # 32-bit boxes, apk/nightglass-armv7.apk
+sh scripts/android.sh build aarch64   # 64-bit ARM
+sh scripts/android.sh install armv7   # Build and install on a connected device
+sh scripts/android.sh dev x86_64      # Phone emulator with Vite
+sh scripts/android.sh dev x86         # 32-bit Android TV emulator
 ```
 
-Pour se connecter à la box : Options pour les développeurs → Débogage USB ou Wi-Fi, puis `adb pair <ip>:<port>` (code à 6 chiffres) et `adb connect <ip>:<port>`. En une phrase à Claude : « compile et installe nightglass en armv7 sur ma box (ip:port) ».
+On a TV box enable USB or wireless debugging under Developer options. For Wi-Fi use
+`adb pair <ip>:<port>` with the six-digit code, then `adb connect <ip>:<port>`.
 
-Pour qu'une compilation locale arrive avec un compte Xtream déjà rempli dans « Ajouter une source » (il ne reste qu'à appuyer sur Connecter), mettre `VITE_XTREAM_SERVER`, `VITE_XTREAM_USERNAME`, `VITE_XTREAM_PASSWORD` (et `VITE_XTREAM_NAME`) dans `windows/.env.local`, que git ignore.
+To prefill Add source in a local build, set `VITE_XTREAM_SERVER`, `VITE_XTREAM_USERNAME`,
+`VITE_XTREAM_PASSWORD` and optionally `VITE_XTREAM_NAME` in the ignored `windows/.env.local`.
+Keep builds containing real credentials private.
 
-L'APK est signé avec la clé de release quand `NIGHTGLASS_ANDROID_KEYSTORE` (un PKCS12, alias `nightglass`) et `NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD` sont définies, sinon avec la clé de debug (`~/.android/debug.keystore`, créée si besoin). Android ne remplace un APK installé que par un APK signé avec la même clé : une version de la page des releases ne s'installe pas par-dessus une build locale signée en debug, il faut d'abord désinstaller. Les APK de chaque version sont aussi sur la page des releases (workflow `android.yml`).
+With `NIGHTGLASS_ANDROID_KEYSTORE` (PKCS12, alias `nightglass`) and
+`NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD` set, the script signs with the release key. Otherwise
+it uses `~/.android/debug.keystore`, creating it if needed. Android requires the same signing key
+to update an installed package. Uninstall a debug build first if switching to a published APK.
+The [Android workflow](../.github/workflows/android.yml) produces both ARM APKs for each release.
 
-### Catalogue réduit
+### Small catalog
 
-Sur Android, les gros fournisseurs listent des centaines de milliers de titres, ce qu'une box 32 bits ne tient pas en mémoire. Le **catalogue réduit** est donc **activé par défaut** (Xtream seulement) :
+Large Xtream catalogs can contain hundreds of thousands of titles, too many for a 32-bit TV box.
+Android enables **Small catalog** by default for Xtream.
 
-- Live : les catégories `FR|`, plus `US|` et `ES|` quand elles portent une plateforme ou un sport connu ;
-- films et séries : seulement les catégories des plateformes connues en France (Netflix, Amazon / Prime, Disney+, Apple, Canal+, HBO / Max, Paramount, Crunchyroll, DAZN, OCS, Salto, UFC, WWE, Marvel, TF1, M6, Arte, beIN, France…), en anglais, français et espagnol ; ni arabe, ni Asie, ni autres langues ;
-- le chargement se fait catégorie par catégorie, pour ne jamais tenir tout le JSON d'un coup.
+- Live TV includes `FR|` categories and `US|` and `ES|` categories for known platforms and sports.
+- Movies and series include categories from services available in France, such as Netflix, Amazon
+  Prime, Disney+, Apple, Canal+, HBO / Max, Paramount, Crunchyroll, DAZN, Salto, UFC, WWE, Marvel,
+  TF1, M6, Arte and beIN. The filter keeps English, French and Spanish and drops Asian, Arabic and
+  other language groups.
+- Categories load individually so the whole JSON response never has to fit in memory.
 
-**Pour le désactiver** : écran Sources → case « Catalogue réduit » (les sources se rechargent). Décochée, tout le catalogue du fournisseur est chargé, toujours catégorie par catégorie. **Pour changer la liste** : `KNOWN` en haut de `core/src/xtream.rs` (et `keep_live_category`, `keep_vod_category`, `language_ok` pour les langues), puis `cargo test -p nightglass-core`. Sur Windows et macOS, rien n'est filtré.
+Clear **Small catalog** under Sources to reload the full catalog, still one category at a time.
+Desktop builds keep the full catalog. To change the filter, see `KNOWN`, `keep_live_category`,
+`keep_vod_category` and `language_ok` in [xtream.rs](core/src/xtream.rs), then run
+`cargo test -p nightglass-core`.
 
 ## Architecture
 
+```text
+core/            nightglass-core, built-in providers, XMLTV and shared models
+drm/             nightglass-drm, CDM protocol, CENC boxes and decryption, no network
+cdm-helper/      nightglass-cdm, separate host process for Google's Widevine module
+plugin-host/     nightglass-plugin-host, WebAssembly providers running in Wasmtime
+sync/            nightglass-sync, messages, following the host and wyrmyon-link sessions
+plugin-example/  standalone wasm32-wasip2 provider
+../contract/wit/ provider.wit, the plugin contract
+src-tauri/       native playback, encrypted storage and UI commands
+src/             Svelte interface
 ```
-core/            # crate nightglass-core : fournisseurs (M3U, Xtream, Stalker), XMLTV + modèles communs, sans UI
-drm/             # crate nightglass-drm : protocole de l'hôte CDM, boîtes CENC, déchiffrement, sans réseau
-cdm-helper/      # binaire nightglass-cdm : héberge le module Widevine de Google hors du processus de l'app
-plugin-host/     # crate nightglass-plugin-host : fournisseurs en plugins WebAssembly (wasmtime)
-sync/            # crate nightglass-sync : regarder ensemble, messages, suivi de la position de l'hôte, sessions sur wyrmyon-link
-plugin-example/  # un plugin d'exemple, compilé à part pour wasm32-wasip2
-../contract/wit/ # provider.wit : le contrat d'un plugin
-src-tauri/       # app Tauri : lecteur mpv, sources chiffrées (DPAPI), commandes appelées par l'interface
-src/             # interface Svelte
-```
 
-Chaque type de source est un fournisseur (`Provider` dans `core/src/provider.rs`) : il décrit les champs du formulaire d'ajout et répond aux appels catalogue, lien de lecture, replay et épisodes. Une source enregistre l'identifiant de son fournisseur et ses réglages (`{"provider": "xtream", "config": {"server": …}}`) ; l'ancien format (`{"kind": {"xtream": …}}`) se relit toujours.
+Every source type implements [`Provider`](core/src/provider.rs). It describes the add form and handles
+catalog, playback, replay and episode requests. A source stores a provider ID and settings, for example
+`{"provider":"xtream","config":{"server":…}}`. The older `{"kind":{"xtream":…}}` format still loads.
 
-Les sources contiennent des mots de passe : la liste est chiffrée avec DPAPI pour l'utilisateur Windows courant (sur macOS : ChaCha20-Poly1305, avec une clé gardée dans le trousseau, ou dans un fichier 0600 pour les builds de dev ; sous Linux : de même, avec la clé dans le trousseau Secret Service du bureau, GNOME Keyring ou KWallet, sans lequel les sources ne se chargent pas), dans `%APPDATA%\com.marcdownhq.nightglass\sources.bin`. Le cache des catalogues et des guides (`%LOCALAPPDATA%com.marcdownhq.nightglasscatalog-*.bin`, `guide-*.bin`) est chiffré de la même façon : les URL Xtream contiennent le mot de passe. Favoris, récents, éléments masqués, positions de lecture, volume et langues restent dans le stockage de la page.
+On Windows the encrypted source list lives in `%APPDATA%\com.marcdownhq.nightglass\sources.bin`.
+DPAPI protects it for the current user. macOS uses ChaCha20-Poly1305 with a key in Keychain
+(a mode 0600 file for development builds). Linux uses the desktop Secret Service, such as GNOME
+Keyring or KWallet. Without it, sources cannot load. Catalog and guide caches (`catalog-*.bin`,
+`guide-*.bin`) use the same protection because Xtream URLs can contain passwords. Favorites, recent
+and hidden items, playback positions, volume and language preferences live in WebView storage.
+See [data and storage](../brain/architecture/storage.md) for recovery behavior.
 
-### La vidéo sous l'interface
+### Video under the interface
 
-mpv dessine dans une fenêtre enfant placée tout en bas de la fenêtre principale ([src-tauri/src/mpv.rs](src-tauri/src/mpv.rs)). La page web est transparente : là où elle ne peint rien, on voit la vidéo. L'élément qui porte l'action `videoHole` ([src/lib/video.svelte.ts](src/lib/video.svelte.ts)) découpe ce trou dans le fond et donne à mpv les marges où placer l'image.
+On Windows [mpv](src-tauri/src/mpv.rs) draws into a child window behind the transparent WebView.
+The [`videoHole` action](src/lib/video.svelte.ts) cuts a hole in the background and positions the video.
 
-Sur macOS, mpv ignore `wid` : il dessine via son API de rendu (OpenGL) dans un calque d'une NSView placée sous la WebView ([src-tauri/src/host_macos.rs](src-tauri/src/host_macos.rs)). Le reste (marges, trou, multivue, PiP) est le même.
+On macOS mpv ignores `wid`. Its OpenGL render API draws into a layer in an
+[NSView](src-tauri/src/host_macos.rs) below the WebView. Margins, clipping, multi-view and PiP
+work the same way. On Linux a [GtkOverlay](src-tauri/src/host_linux.rs) places a GtkGLArea
+under the WebView. Moving to PiP changes the window and loses the GL context, so mpv creates
+a new rendering context there.
 
-Sous Linux, de même via l'API de rendu, dans une GtkGLArea posée sous la WebView par un GtkOverlay ([src-tauri/src/host_linux.rs](src-tauri/src/host_linux.rs)). Passer au PiP change la zone de fenêtre : son contexte GL est perdu, mpv refait son contexte de rendu dans la nouvelle.
+### Protected playback
 
-### Lecture protégée
+Android uses Media3 for DASH and HLS and delegates protected playback to MediaDrm. License requests
+go to a random local address unique to that playback. The plugin forwards them to the provider with
+the channel context. No separate module download is needed. Playback depends on account rights and
+the device's Widevine capabilities.
 
-Sur Android, Media3 ouvre le flux DASH ou HLS et confie la lecture protégée à MediaDrm. Les requêtes de licence passent par une adresse locale aléatoire propre à la lecture. Le plugin les transmet au fournisseur avec le contexte de la chaîne. Aucun module à télécharger. La lecture dépend des droits du compte et de la compatibilité Widevine de l’appareil.
+On desktop, [the protected relay](core/src/relay/protected.rs) handles playback carrying `drm`.
+It can serve a clear stream to mpv on loopback or deliver decoded video through an in-memory stream.
 
-Sur ordinateur, une lecture qui porte un `drm` est servie par le relais ([core/src/relay/protected.rs](core/src/relay/protected.rs)) : mpv reçoit un flux clair sur 127.0.0.1 et ne sait rien du DRM.
+**Helper process.** [`nightglass-cdm`](cdm-helper) hosts Google's Widevine module. Tauri bundles it
+as `nightglass-widevine` beside the executable via `bundle.externalBin`. The [build script](src-tauri/build.rs)
+builds the helper alongside the app, including a universal binary on macOS. It uses Chromium's CDM
+interface (CDM 10, host 10, ported from the BSD-licensed `content_decryption_module.h`). A crash or
+hang in the module affects only the helper. The relay reports the playback failure.
 
-- **Le module hors du processus.** Le module Widevine de Google est chargé par `nightglass-cdm` ([cdm-helper](cdm-helper)), un petit binaire livré à côté de l'exécutable sous le nom `nightglass-widevine` (sidecar Tauri, `bundle > externalBin`, que [src-tauri/build.rs](src-tauri/build.rs) construit à chaque build de l'app, universel sur macOS), qui le pilote par l'interface CDM de Chromium (CDM 10, hôte 10, portée depuis `content_decryption_module.h`, BSD). Un module qui plante ou se bloque n'emporte que lui : le relais le voit, la lecture échoue proprement.
-- **Le protocole** ([drm/src/protocol.rs](drm/src/protocol.rs)) passe par stdin/stdout : des trames de deux longueurs, un en-tête JSON et une charge binaire. Il se limite à « initialiser, certificat, session depuis un `pssh` → challenge, licence → état des clés, échantillons chiffrés (avec clé, IV, sous-échantillons, schéma, motif) → échantillons clairs » : rien de propre à un OS ne le traverse, pour qu'un autre hôte (le CDM Linux sous émulateur, quand le module natif est refusé faute de VMP) puisse le servir tel quel.
-- **La licence d'abord.** Avant de rendre la main, le relais lit le manifeste, trouve le `pssh` Widevine (celui de la lecture, sinon `ContentProtection` en DASH, `EXT-X-KEY`/`EXT-X-SESSION-KEY` en HLS, sinon le segment d'initialisation), et obtient la licence par l'export `license` du plugin. Chaque clé utilisable est essayée une fois : celle que le module ne déchiffre que dans son propre décodeur (licence exigeant un décodage sécurisé) donne l'erreur « This service requires hardware-secured decoding ». Seules les représentations vidéo dont la licence a donné la clé sont proposées ou choisies, en DASH comme en HLS, au déchiffrement seul comme au décodeur du module, le plafond de hauteur s'appliquant parmi elles. La clé d'une représentation DASH est le `cenc:default_KID` de son `ContentProtection` ou de celui de son `AdaptationSet`, sinon le `tenc` de son segment d'initialisation ; celle d'une variante HLS, le `KEYID` de son `EXT-X-KEY` Widevine, sinon le `tenc`. Quand la licence n'en donne aucune, l'ouverture échoue aussitôt : « The licence gives no key for any video quality this player can use. » C'est le cas de CStar (canalplus.com) en décembre 2026 : la licence ne donne au module pour ordinateur que la clé du son et celle du 540p, pas celles du 720p et du 1080p.
-- **Manifestes sans protection.** DASH : plus de `ContentProtection` ni de `Location`, une `BaseURL` locale par représentation (`SegmentTemplate`, `SegmentTimeline`, `SegmentList`), une `SegmentBase` devient une `SegmentList` minutée par son `sidx`, et le MPD est relu à chaque demande (direct). HLS fMP4 : les clés DRM disparaissent, chaque segment est nommé avec son `EXT-X-MAP`, les `EXT-X-BYTERANGE` deviennent des adresses. HLS en MPEG-TS avec SAMPLE-AES n'est pas pris en charge et le dit.
-- **Segments clairs** ([drm/src/cenc.rs](drm/src/cenc.rs), [drm/src/mp4.rs](drm/src/mp4.rs)) : chaque échantillon chiffré est retrouvé par `senc` (ou `saiz`/`saio`), `trun` et les groupes `seig` (rotation de clés), déchiffré en `cenc` ou `cbcs` en un seul aller-retour avec l'hôte et réécrit en place ; les entrées `encv`/`enca` reprennent le format de `frma`, et `sinf`, `pssh`, `senc`, `saiz`, `saio`, `seig` deviennent `free`, sans déplacer un seul offset.
-- **Vidéo réservée au décodeur du module.** Le module de Google pour ordinateur refuse (`kNoKey`) de déchiffrer seul un échantillon de plusieurs sous-échantillons, la forme d'une image vidéo, même quand la licence le permettrait (`SW_SECURE_CRYPTO`) : la vidéo ne sort alors de lui que décodée, par `DecryptAndDecodeFrame`, comme dans Chrome. Chaque clé vidéo est essayée ainsi avant la lecture, avec le schéma du flux (`cenc` ou `cbcs`, lu dans le premier segment d'initialisation vidéo : le module retient pour une clé le schéma du premier échantillon qu'il déchiffre avec elle) ; quand elle est refusée, la vidéo passe par le décodeur du module, sur le processeur seulement (pas de décodage matériel possible dans ce cas). Le relais tire alors lui-même le flux, DASH (adressé par `SegmentTemplate`) ou HLS fMP4 (`EXT-X-MAP`, `EXT-X-BYTERANGE`, Widevine en `SAMPLE-AES-CTR` ou `SAMPLE-AES`, rendus audio séparés ou son mêlé à la variante), en direct ou non : une seule représentation ou variante vidéo, sans débit adaptatif, la plus haute jusqu'à 1080p en plein écran, 720p ou 540p pour une tuile de la mosaïque. Quand le décodeur cesse de prendre sa clé en cours de lecture (`kNoKey` au-delà de quelques secondes, après une rotation de clés ou un renouvellement de licence qui l'a retirée), le relais passe à la représentation ou variante inférieure suivante dont il a la clé, depuis le segment refusé, et échoue avec le même message quand il n'y en a plus ; si la taille des images change, le flux Matroska continue à la même adresse et mpv le rouvre (courte coupure). Le HLS en MPEG-TS et l'AES-128 sont refusés par leur nom. Aux coupures `EXT-X-DISCONTINUITY` (publicité insérée par le serveur, changement de programme), chaque séquence garde les temps de ses échantillons entre eux et se place en bloc sur la ligne de temps de sa playlist (somme des `EXTINF`, ou `EXT-X-PROGRAM-DATE-TIME`), jamais avant la fin de la précédente : les horodatages restent continus et croissants, qu'ils reculent, avancent ou repartent de zéro. L'image et le son d'une même séquence prennent le même décalage quand leurs horloges s'accordent à 100 ms près, chacun le sien sinon, calé sur sa playlist. Le décodeur rend ses dernières images puis repart de zéro, ou est rouvert si la configuration du codec change ; la numérotation des séquences tient d'un rechargement à l'autre, avec ou sans `EXT-X-DISCONTINUITY-SEQUENCE`, et un saut dans un VOD tombe sur le repère du segment visé. En DASH, chaque période place déjà ses échantillons par son début et son `presentationTimeOffset`. Les échantillons vidéo vont au décodeur du module (le H.264 avec codes de départ et jeux de paramètres, comme Chrome le lui passe), le son au déchiffrement seul ; les images reviennent par une mémoire partagée avec l'assistant, jamais par son tube ni par le disque, et le relais les remet à mpv avec le son compressé et leurs horodatages dans un flux Matroska en mémoire, lu par les rappels de flux de libmpv (`nightglass-cdm://`), sans socket. Le module 4.10.3112.0 décode H.264 jusqu'au profil High (8 bits, 4:2:0), VP9 profils 0 et 2 (8, 10 et 12 bits) et AV1 Main (8 et 10 bits), tous en 4:2:0 ; il ne décode ni H.264 High 10, 4:2:2 ou 4:4:4, ni VP9 et AV1 en 4:4:4, ni HEVC, que le relais refuse dès l'ouverture avec le profil en cause. Les images de 10 ou 12 bits passent à mpv avec leur format et les couleurs du flux (`colr`, `vpcC`, VUI du SPS H.264 : primaires, transfert, matrice, plage), et mpv les convertit sur le GPU. Un VOD ou un replay décodé se déplace dans mpv comme un autre : le flux porte sa durée et un repère par segment vidéo, un saut repart du segment visé (décodeur remis à zéro, depuis l'image clé) et mpv cherche l'image exacte. mpv garde la synchro, le direct, l'incrustation et la mosaïque ; un direct décodé ne se rembobine que sur le cache. Sur un Ryzen 7 7800X3D, un flux 1080p H.264 coûte environ 18 % d'un cœur (12 % de décodage dans le module, 6 % de relais), quatre tuiles en 480p environ 16 %, quatre en 720p environ 35 %. C'est le cas des directs M6+ (M6, W9, Gulli, 6ter) et RMC BFM Play (RMC Story, RMC Découverte, RMC Life, HLS `SAMPLE-AES` avec les coupures publicitaires de Broadpeak) en novembre 2026.
+**Protocol.** [Requests and responses](drm/src/protocol.rs) use stdin and stdout. Each frame has two
+lengths, a JSON header and a binary payload. The protocol covers initialization, certificates, opening
+a session from a `pssh`, challenges, license responses, key status and media samples. Encrypted samples
+carry the key identifier, IV, subsamples, scheme and pattern. Keeping OS-specific details out of the
+protocol leaves room for the [planned fallback](../ROADMAP.md).
 
-### Regarder ensemble
+**License selection.** Before playback the relay reads the manifest and finds the Widevine `pssh`
+in the playback description, DASH `ContentProtection`, HLS `EXT-X-KEY` or `EXT-X-SESSION-KEY`, or
+the initialization segment. The plugin's `license` export handles the license request. The relay
+tests usable keys. Content requiring hardware-secured decoding reports “This service requires
+hardware-secured decoding”.
 
-L'hôte lance la synchronisation sur une chaîne en direct ou en multi-vue (`Y`, ou « Synchroniser » : sous la chaîne dans Live, dans le lecteur plein écran, dans la barre de la multi-vue) : l'app affiche un code comme `1234567-guitarist-revenge`, à copier ou à lire. Les invités le tapent dans « Rejoindre » (`J`), avec des espaces ou des tirets. Plusieurs invités peuvent rejoindre le même code.
+For DASH the key ID comes from `cenc:default_KID` on the representation or its `AdaptationSet`,
+then from `tenc` in the initialization segment. HLS uses the Widevine `KEYID` on `EXT-X-KEY` or
+the corresponding `tenc`. The relay considers only qualities with a usable key, then applies the
+height limit. With none available, it reports “The licence gives no key for any video quality this
+player can use.” In December 2026 CStar on canalplus.com provided desktop keys for audio and 540p
+only, excluding 720p and 1080p.
 
-Sur la télé, pendant le direct, appuyez sur OK puis choisissez « Regarder ensemble » pour afficher le code. Pour rejoindre une session, ouvrez le menu latéral et choisissez « Rejoindre une synchro ». Tapez les sept chiffres, puis une touche par lettre de chaque mot, comme sur un clavier téléphonique. Par exemple, tapez 4 8 4 pour « gui », choisissez « guitarist » avec OK, puis 7 3 8 pour « rev » et choisissez « revenge ». Vérifiez le code avant de valider. Les suggestions viennent des listes de mots de Wyrmyon et restent sur l’appareil.
+**Manifest handling.** The desktop relay removes DASH `ContentProtection` and `Location`, assigns
+a local `BaseURL` per representation, handles `SegmentTemplate`, `SegmentTimeline` and `SegmentList`,
+and expands `SegmentBase` into a timed list using `sidx`. It reloads live MPDs on request. For HLS
+fMP4 it removes DRM key tags, associates each segment with its `EXT-X-MAP` and maps byte ranges
+to individual URLs. It reports unsupported MPEG-TS HLS with SAMPLE-AES.
 
-- **Appairage** : le code passe par le serveur public de [magic-wormhole](https://magic-wormhole.readthedocs.io/) (le « mailbox »), puis chaque invité parle à l'hôte en direct par [iroh](https://iroh.computer/) (QUIC), avec les relais de n0 en secours. Aucun serveur à nous. Le crate `wyrmyon-link` fait les deux.
-- **Un essai par code** : un mauvais code fait échouer l'échange de clés des deux côtés. L'hôte arrête alors de laisser entrer qui que ce soit avec ce code (« Nouveau code » en donne un autre) ; les invités déjà là restent synchronisés.
-- **Ce qui est suivi** : la position est l'heure de l'image chez le diffuseur (`EXT-X-PROGRAM-DATE-TIME` du HLS), pas la position dans le fichier, qui diffère d'un appareil à l'autre. Un direct sans ces dates ne se synchronise pas (« En attente de l'hôte »). Cette heure peut avancer de quelques secondes sur l'heure réelle (vu sur des matchs) : elle ne se compare qu'entre lecteurs, jamais avec l'horloge du système.
-- **Comment** : l'hôte envoie son état chaque seconde (et tout de suite à une pause, un saut ou un changement de chaîne) ; l'invité mesure l'écart entre les deux horloges par des allers-retours. Plus de 2 s d'écart : un saut, s'il reste dans le tampon de l'invité (sinon « Hors de portée ») ; entre 80 ms et 2 s : lecture à 0,97 ou 1,03 jusqu'à moins de 30 ms ; en dessous, rien.
-- **La chaîne** : l'invité n'a rien à ouvrir avant de rejoindre. Son app trouve dans ses propres sources le même flux que l'hôte, du même type de source et avec le même identifiant, passe sur Live et le lance, comme un changement de chaîne ordinaire (sans passer en plein écran). Sans lui : « Pas dans vos sources : … », et l'invité reste connecté ; une source chargée plus tard est essayée à nouveau.
-- **Flux de secours** : un changement de flux automatique (doublons regroupés, un flux qui tombe) n'est jamais un geste de l'invité. Si le flux de l'hôte tombe chez l'hôte, les invités passent au flux de secours qu'il prend. Si le flux de l'hôte tombe chez un invité, l'invité ne passe pas à un autre flux : « Le flux de l'hôte ne passe pas chez vous », avec « Réessayer ».
-- **Désynchronisé** : un invité qui met en pause, avance, recule ou change de chaîne lui-même (seulement ses propres gestes) n'est plus suivi, mais reste connecté ; « Resynchroniser » (`J`) le remet sur l'hôte. « Quitter » le déconnecte. Quand l'hôte arrête, les invités le voient.
-- **Multi-vue** : l'hôte partage chaque tuile (`tile0` à `tile3`), dans l'ordre de la grille, avec 2 ou 4 places, la disposition (égale ou principale) et la tuile entendue. Sur ordinateur, l'invité ouvre la même multi-vue, et chaque tuile suit celle de l'hôte, avec sa propre horloge de flux ; ses préférences de multi-vue ne changent pas. Changer une tuile, l'ordre, la disposition ou fermer la multi-vue désynchronise ; choisir la tuile entendue, non. Sur Android (sans multi-vue), le lecteur suit la tuile entendue de l'hôte.
-- **La carte** : en haut à droite, elle se replie en une pastille (« – », ou toute seule quelques secondes après que tout va bien : invité synchronisé, hôte avec des invités) et se rouvre d'un clic, ou toute seule quand il y a quelque chose à voir.
-- **Via l'hôte** : un invité qui n'a pas une chaîne de l'hôte peut la regarder à travers l'hôte, si celui-ci l'a permis (Réglages, « Regarder ensemble », éteint par défaut). Ses chaînes en direct passent alors par le relais, qui garde la dernière minute de chaque segment HLS reçu, rangé par l'heure de sa première image chez le diffuseur (`EXT-X-PROGRAM-DATE-TIME`). L'invité dit à l'hôte les vues qu'il ne peut pas ouvrir ; l'hôte lui propose celles qu'il garde et lui en annonce les segments ; l'invité demande ceux des 20 dernières secondes puis chaque nouveau, et son relais en fait un direct HLS en 127.0.0.1, daté de la même façon : le lecteur l'ouvre comme une chaîne (« via l'hôte ») et la synchronisation marche comme pour les autres. L'hôte voit ce qu'il envoie à chaque invité. Jamais pour une chaîne protégée (Widevine, déchiffrée ou non), ni pour une chaîne qu'un plugin garde pour lui (interface `sharing`), ni pour une liste chiffrée en AES-128, des pistes séparées ou un flux sans dates. Le réglage prévient que partager un abonnement IPTV avec des gens qui n'en ont pas peut enfreindre les conditions du fournisseur.
-- **Réparation entre invités** : pendant une synchronisation, les chaînes en direct de chacun (hôte et invités) passent par le relais, qui garde leur dernière minute comme pour « Via l'hôte ». Chaque invité annonce à l'hôte les segments qu'il garde des vues de l'hôte qu'il joue lui-même, avec l'empreinte (FNV-1a) du plus récent. Quand le serveur refuse un segment, ou qu'il n'arrivera pas avant que le lecteur en ait besoin (sa position, plus 2 s de tampon ; la durée du segment si la position est inconnue), le relais le demande au groupe tout en le redemandant au serveur, et sert la première réponse entière : le lecteur ne voit pas de trou. Les invités ne parlent qu'à l'hôte : il répond de son propre relais ou demande le segment à un invité qui l'a annoncé, puis le fait suivre. Deux membres ne s'aident que si leurs empreintes du même segment (même heure chez le diffuseur) sont égales : une même chaîne peut être encodée autrement d'un abonnement à l'autre. Jamais pour une chaîne protégée ni pour une chaîne qu'un plugin garde pour lui : le relais n'en garde rien. Une chaîne en direct ouverte sans partage avant le début de la synchronisation (lecteur principal ou tuile) est rouverte à ce moment-là, sans compter comme un changement de chaîne ; une chaîne protégée ou jouée via l'hôte reste telle quelle.
-- **Flux MPEG-TS continus** : une chaîne partagée servie en un seul flux TS (sans playlist) passe aussi par le relais, qui la découpe au passage en morceaux de 2 s ([core/src/relay/mpegts.rs](core/src/relay/mpegts.rs)) : chaque morceau commence au premier paquet PES de la première piste vidéo décodé au-delà d'une ligne de la grille (DTS, sinon PTS ; les lignes ne font qu'avancer, et un flux dont l'horloge recule de plus d'une ligne repart de là), précédé de la dernière PAT et des dernières PMT, et porte le nom de sa ligne. L'horloge du diffuseur est celle des PTS du flux, placée à la valeur la plus proche de l'heure (les PTS font le tour en 26,5 h) : deux membres qui ouvrent la même chaîne à des moments différents coupent les mêmes octets, que l'hôte peut passer à un invité « via l'hôte » et que les membres se prêtent par empreinte comme des segments HLS. Pendant une synchronisation, quand le serveur d'un flux en direct (sans longueur annoncée) cesse d'envoyer, le relais continue le flux du lecteur à l'octet près dans le morceau en cours, puis avec les suivants, de son propre relais ou demandés au groupe un par un, et rouvre le flux en attendant ; un morceau qui manque encore après 2 s laisse place au suivant gardé (le paquet entamé complété par du bourrage), et au bout de 30 s sans rien, le flux s'arrête. Le lecteur reste ensuite sur ces morceaux, un morceau environ derrière le direct. Le direct d'un invité date chaque morceau de sa ligne, soit au plus une image d'écart avec l'hôte. Hors synchronisation, le relais découpe le flux sans rien en garder : un flux ouvert avant qu'elle commence garde ses morceaux dès son début.
-- **Protocole** : `nightglass-sync-v2`. Les messages (état, horloge, vues manquantes, offres, segments annoncés, demandés et leurs empreintes) passent en JSON sur le canal de `wyrmyon-link`, 64 Kio au plus chacun ; un segment passe sur un flux QUIC à lui sur la même connexion, derrière un petit en-tête (vue, heure du segment, longueur), pour ne jamais retarder les messages ni la mesure des horloges. Une version 1 en face est refusée comme une autre app (« Ce code n'est pas un code de synchronisation »).
+**Decrypt-only path.** The [CENC](drm/src/cenc.rs) and [MP4](drm/src/mp4.rs) code locates samples
+through `senc` or `saiz`/`saio`, `trun` and `seig` sample groups for key rotation. It handles `cenc`
+and `cbcs` in one round trip per batch and rewrites samples in place. The original `frma` format
+replaces `encv` and `enca`. The `sinf`, `pssh`, `senc`, `saio`, `saiz` and `seig` boxes become
+`free` boxes so offsets stay valid.
 
-Le moteur tourne côté Rust (`sync/`, et `src-tauri/src/sync.rs` qui le nourrit des événements `mpv` du lecteur principal et `tile` des tuiles, et l'expose en commandes `sync_*` et en événement `sync`) ; la page dit ce que montre chaque lecteur (`sync_views`) et quand l'utilisateur reprend la main, et ouvre les chaînes de l'hôte. Les segments gardés pour les invités vivent dans [core/src/relay/pool.rs](core/src/relay/pool.rs), le direct d'un invité dans [core/src/relay/restream.rs](core/src/relay/restream.rs), la réparation entre membres dans [sync/src/session/coop.rs](sync/src/session/coop.rs). Les tests de `cargo test -p nightglass-sync` montent un serveur mailbox local et relient un hôte à ses invités sans aucun serveur public, jusqu'à une vue passée par l'hôte et des pertes différentes chez chacun qui se réparent entre eux.
+**Decoder path.** Google's desktop module can return `kNoKey` on a multi-subsample video frame even
+with `SW_SECURE_CRYPTO`. In this case it provides decoded frames through `DecryptAndDecodeFrame`.
+The relay probes each video key with the scheme from its first initialization segment because the
+module remembers the scheme for that key. When direct decryption fails, the module decodes on the CPU.
+
+- The relay fetches live or on-demand DASH with `SegmentTemplate` or HLS fMP4 with `EXT-X-MAP`,
+  `EXT-X-BYTERANGE`, Widevine `SAMPLE-AES-CTR` or `SAMPLE-AES`, and separate or muxed audio. This
+  path rejects MPEG-TS HLS and AES-128 explicitly.
+- It selects one quality without adaptive bitrate, up to 1080p full screen or 720p or 540p per
+  multi-view tile. If rotation or renewal removes the key during playback, `kNoKey` triggers a
+  switch to the next lower usable quality at that segment. If no quality remains, the same
+  license error appears. A size change keeps the Matroska URL and briefly interrupts playback
+  while mpv reopens it.
+- At an HLS `EXT-X-DISCONTINUITY` such as an ad or program change, timestamps within a sequence
+  keep their relative positions. The relay places the sequence on its playlist timeline using
+  the sum of `EXTINF` durations or `EXT-X-PROGRAM-DATE-TIME`, never before the previous sequence
+  ends. Audio and video share an offset when their clocks agree within 100 ms. Otherwise each
+  gets its own. The decoder drains the remaining frames and resets, or reopens on a codec
+  configuration change. Sequence numbers survive playlist reloads and VOD seeks, with or without
+  `EXT-X-DISCONTINUITY-SEQUENCE`. DASH uses the period start and `presentationTimeOffset`.
+- The module takes video samples, including H.264 with start codes and parameter sets, and
+  decrypts compressed audio. Decoded frames return through shared memory. The relay combines
+  video, compressed audio and timestamps in an in-memory Matroska stream that libmpv reads
+  through `nightglass-cdm://` callbacks. Frames stay off disk and out of the helper pipe.
+- Module 4.10.3112.0 decodes H.264 through High profile (8-bit 4:2:0), VP9 profiles 0 and 2
+  (8, 10 and 12 bits) and AV1 Main (8 and 10 bits), all 4:2:0. The relay identifies unsupported
+  profiles at startup, including H.264 High 10, 4:2:2 and 4:4:4, VP9 and AV1 4:4:4, and HEVC.
+  High-bit-depth frames retain their depth and color information (`colr`, `vpcC`, VUI in the SPS,
+  primaries, transfer, matrix and range). mpv converts them on the GPU.
+- VOD and replay include duration and a seek point per segment. The relay restarts at the
+  target segment's keyframe and mpv seeks to the exact frame. mpv also handles sync, live TV,
+  PiP and multi-view. Live rewind is limited to the player cache.
+
+On a Ryzen 7 7800X3D, one 1080p stream used about 18% of one core (12% decoding and 6% relay).
+Four 480p tiles used about 16% and four 720p tiles about 35%. In November 2026 the M6+ channels
+(M6, W9, Gulli and 6ter) and RMC BFM Play channels (RMC Story, RMC Découverte and RMC Life)
+used this path with HLS SAMPLE-AES and Broadpeak ad breaks.
+
+### Watch together
+
+On a live channel or in multi-view, press `Y` or choose Sync below the channel, in the full-screen
+player or on the multi-view bar. Share the displayed code, for example `1234567-guitarist-revenge`.
+Guests press `J` to join using spaces or hyphens. Multiple guests can join with the same code.
+
+On TV, press OK during live playback and choose Watch together to display the code. To join, open
+the sidebar and choose Join a sync. Enter seven digits, then press one number key per letter as
+on a phone keypad. For example, type 4 8 4 for “gui”, choose “guitarist” with OK, then type 7 3 8
+for “rev” and choose “revenge”. Check the code before confirming. Suggestions use local Wyrmyon
+word lists.
+
+**Pairing.** `wyrmyon-link` uses the public [magic-wormhole](https://magic-wormhole.readthedocs.io/)
+mailbox for pairing. Guests then connect directly to the host over [iroh](https://iroh.computer/)
+QUIC with n0 relays as a fallback. Nightglass runs no coordination server. A wrong code fails the
+key exchange for both sides. The host stops admitting guests with that code. Choose New code to
+admit more people. Existing guests stay connected.
+
+**Position.** Players follow the broadcaster's picture timestamps (`EXT-X-PROGRAM-DATE-TIME` in HLS).
+File positions vary between devices. A stream without usable timestamps stays on Waiting for host.
+Broadcaster time can be several seconds ahead of wall time, so players compare it only with each
+other. The host sends state every second and immediately after a pause, seek or channel change.
+Guests estimate clock offset from round trips. For a gap over two seconds they seek within the buffer
+or report Out of reach. Between 80 ms and two seconds they play at 0.97× or 1.03× until within 30 ms.
+Smaller gaps need no correction.
+
+**Channels.** Guests can join without opening anything first. Nightglass matches the provider type and
+channel ID in the guest's sources and opens Live without forcing full screen. A missing channel leaves
+the guest connected and the app retries when sources load. If the host's stream fails, guests follow
+its replacement. If only a guest's stream fails, they can retry the same feed. Automatic recovery
+does not count as a guest action. A guest who pauses, seeks or changes channels manually stops
+following but stays connected. Press `J` to resync or Leave to disconnect. Guests see when the host stops.
+
+**Multi-view.** The host sends tile IDs (`tile0` through `tile3`) in grid order, two or four slots,
+layout (equal or main) and audible tile. Desktop guests follow each tile's own clock without modifying
+their saved layout. Changing tiles, order or layout or closing multi-view suspends following. Choosing
+another tile for sound keeps sync. A single-player device follows the host's audible tile.
+The top-right status card collapses with the minus button or automatically when connected and in sync.
+Click the pill to reopen it. The card expands when something needs attention.
+
+#### Sharing and segment repair
+
+- **Via host.** A host can opt into sending channels to guests who lack them in Settings → Watch together.
+  The setting defaults to off and warns about provider subscription terms. The relay keeps the last
+  minute of eligible live HLS segments, indexed by first picture time. Guests report missing views.
+  The host offers available views and announces segments. A guest requests the last 20 seconds and
+  subsequent segments. Its relay serves live HLS on `127.0.0.1` with the original timestamps. The player
+  labels the channel “via host”. The host can see what goes to each guest. Protected content, including
+  decrypted Widevine streams, plugin vetoes, AES-128 playlists, separate tracks and undated HLS are excluded.
+- **Repair.** During a session, hosts and guests pool eligible live segments. Each guest tells the host
+  which segments it holds for host views it also plays and sends an FNV-1a fingerprint of the newest one.
+  When a request fails or risks arriving late, the relay asks the group while retrying the upstream server.
+  It takes the first complete answer. The deadline accounts for the playhead plus two seconds of buffer,
+  or the segment duration when the position is unknown. All requests go through the host, which can
+  supply a segment or forward one from another guest. Matching fingerprints for the same timestamp
+  prevent mixing encodings from different subscriptions. Protected and provider-vetoed streams stay out
+  of the pool. When sync starts, an eligible channel already playing without sharing can reopen without
+  counting as a channel change. Protected and via-host streams keep playing as before.
+- **Continuous MPEG-TS.** For a shared TS stream without playlists, [the relay](core/src/relay/mpegts.rs)
+  splits data on a two-second grid. Each chunk starts at the first PES packet of the first video track
+  decoded past the grid line, using DTS or PTS, preceded by the latest PAT and PMTs. Grid lines advance
+  unless the clock moves back by more than one line, in which case numbering restarts there. PTS wraps
+  every 26.5 hours. Choosing the nearest wall-clock cycle lets peers opening at different times cut
+  identical bytes and exchange matching chunks. During sync, if a live server without a declared content
+  length stalls, the relay resumes at the exact byte within the chunk and fetches subsequent chunks locally
+  or from the group while reopening upstream. After two seconds it skips a missing chunk for the next
+  available one, padding an incomplete packet. After 30 seconds without data it stops. Playback continues
+  on chunks about one chunk behind live. A guest dates each chunk by its grid line, within one frame of
+  the host. Outside sync the relay can split the stream without retaining chunks, ready for a session.
+- **Protocol.** `nightglass-sync-v2` carries JSON state, clock, missing view, offer, segment, request
+  and fingerprint messages up to 64 KiB on the `wyrmyon-link` channel. Each segment uses its own QUIC
+  stream on the same connection, with a header for view, time and length. Media therefore does not block
+  clock measurements or control messages. A version 1 peer gets the same error as an unrelated app.
+
+The Rust engine lives in `sync/`. [The Tauri bridge](src-tauri/src/sync.rs) feeds it `mpv` and `tile`
+events and exposes `sync_*` commands and a `sync` event. The UI reports views through `sync_views`,
+handles the guest taking control and opens the host's channels. See [retained segments](core/src/relay/pool.rs),
+[guest playback](core/src/relay/restream.rs) and [peer repair](sync/src/session/coop.rs).
+`cargo test -p nightglass-sync` starts a local mailbox and connects guests to a host without a public
+server. Tests cover via-host playback and peers repairing different losses for one another.
 
 ## Plugins
 
-Un plugin ajoute un type de source sans toucher au code de l'app : c'est un composant WebAssembly qui implémente le monde `provider` de [contract/wit/provider.wit](../contract/wit/provider.wit). Il se décrit (`describe` : identifiant, nom, champs du formulaire, préréglages) et répond aux mêmes appels que les fournisseurs intégrés (`load-catalog`, `stream-url`, `catchup-url`, `episodes`, `movie-url`, `episode-url`). Le contrat en est à la version 0.6.1. Trois interfaces sont facultatives : `filter`, `license` et `sharing`, qu'un plugin n'exporte que s'il s'en sert (voir « Filtre », « Partage » et « Contenus protégés » plus bas) ; l'app regarde ce qu'il exporte au chargement, et un appel à une interface absente échoue. Un plugin compilé pour 0.5.0, qui exportait `filter` et `license` depuis son monde, se charge toujours, et le restera au moins jusqu'à la version suivante de l'app ; un plugin plus ancien ne se charge plus. Les règles d'évolution du contrat sont dans [contract/README.md](../contract/README.md).
+A plugin adds a source type through a WebAssembly component implementing the `provider` world in
+[provider.wit](../contract/wit/provider.wit). Its `describe` function returns an ID, name, form fields
+and presets. It implements the same operations as built-in providers (`load-catalog`, `stream-url`,
+`catchup-url`, `episodes`, `movie-url` and `episode-url`). Contract 0.6.1 has three optional interfaces,
+`filter`, `license` and `sharing`. The host checks exports at load time. Plugins built for 0.5.0 with
+`filter` and `license` in their world still load. Older plugins are unsupported.
+See [contract compatibility](../contract/README.md#contract-evolution).
 
-Au lancement, l'app charge chaque `.wasm` de `%APPDATA%\com.marcdownhq.nightglass\plugins` (sur macOS : `~/Library/Application Support/com.marcdownhq.nightglass/plugins` ; sous Linux : `~/.local/share/com.marcdownhq.nightglass/plugins`). L'écran Sources montre ce dossier et ce que chaque fichier a donné, et le gère sans passer par les fichiers : « Fichier » y copie les `.wasm` choisis (un fichier du même nom est remplacé, un fichier qui ne se charge pas n'est pas copié), la corbeille d'un plugin le supprime du dossier, et « Recharger » relit le dossier après qu'on y a touché à la main. L'app n'a pas à redémarrer : les sources des plugins touchés sont rechargées. Ce que les plugins ont stocké reste dans `plugin-data`, retrouvé si le plugin revient. Un plugin ne remplace pas un fournisseur intégré : un identifiant déjà pris est refusé.
+### Installing and managing plugins
 
-Sur Android, ouvrir **Sources → Plugins** (sur un téléphone sans source, choisir **Plugins** dès l’accueil). Après l’installation, choisir le nouveau fournisseur dans **Ajouter une source**. Les identifiants restent sur l’appareil d’origine.
+Nightglass loads `.wasm` files from the platform's plugins directory on startup.
 
-- **Fichier** ouvre le sélecteur de documents d’Android. Sur une télévision sans sélecteur, copier le fichier dans le dossier affiché puis rouvrir **Fichier** pour le sélectionner. Avec ADB, par exemple, après avoir ouvert cet écran une première fois :
-  `adb push mon-plugin.wasm /sdcard/Android/data/com.marcdownhq.nightglass/files/Download/`.
-- **Adresse URL** accepte un lien direct vers un fichier `.wasm` en HTTPS, ou en HTTP sur une adresse IPv4 privée du réseau local.
-- **Envoyer depuis un téléphone** sur la télévision (**Recevoir par QR code** ailleurs) affiche un code à scanner sur le même réseau. Choisir le fichier dans le navigateur, l’envoyer puis confirmer sur l’appareil destinataire. Le code expire au bout de cinq minutes, après un fichier ou dès que la fenêtre se ferme. Le transfert se fait directement en HTTP sur le réseau local. Utiliser un réseau et un plugin de confiance.
+| Platform | Directory |
+| --- | --- |
+| Windows | `%APPDATA%\com.marcdownhq.nightglass\plugins` |
+| macOS | `~/Library/Application Support/com.marcdownhq.nightglass/plugins` |
+| Linux | `~/.local/share/com.marcdownhq.nightglass/plugins` |
 
-La taille maximale d’un fichier reçu par ces méthodes est de 16 Mo.
+**Sources** shows the directory and each file's load result. **From a file** copies selected plugins,
+replacing files with the same name only after validation. The trash button removes a plugin.
+**Reload** rescans after manual changes. Affected sources refresh without restarting the app.
+Stored plugin data stays under `plugin-data` and becomes available again on reinstall. Duplicate IDs
+are rejected, so a plugin cannot replace a built-in provider.
 
-Un plugin tourne dans un bac à sable : pas de fichiers, pas de variables d'environnement, pas de sockets. Il ne sort que par `http.send` (http et https, faite par l'app), `storage` et `log`. Chaque appel a sa propre instance, 256 Mo de mémoire et 5 minutes au plus (10 secondes pour `describe`, 30 pour `filter` et `license`) ; une réponse HTTP ne dépasse pas 128 Mo. Les adresses de flux qu'il renvoie restent sur le réseau (http, https, rtmp, rtsp, rtp, udp, srt, mms) ; celles des guides, logos et affiches sont en http(s). Les plugins se chargent en arrière-plan : la fenêtre s'ouvre sans les attendre.
+On Android, open **Sources → Plugins**. On a phone without sources you can also choose **Plugins**
+on Home. After installation, select the new provider in **Add source**. Account credentials stay
+on the original device.
 
-Ce que le contrat offre en plus des appels de base :
+- **From a file** opens the Android document picker. On TVs without one, open the screen once,
+  copy the file to the displayed folder, then open **From a file** again. For example, use
+  `adb push my-plugin.wasm /sdcard/Android/data/com.marcdownhq.nightglass/files/Download/`.
+- **From a URL** accepts a direct HTTPS link to a `.wasm` file or an HTTP link on a private IPv4 LAN.
+- **Send from phone** on TV or **Receive via QR code** elsewhere displays a code to scan from
+  another device on the same network. Select the file in the browser, send it and confirm on the
+  receiving device. The code expires after five minutes, one file or closing the dialog, whichever
+  comes first. The transfer uses HTTP directly over the LAN. Use a trusted network and plugin.
 
-- **Poignée de main d'un navigateur.** Certains serveurs refusent tout client dont la poignée de main TLS n'est pas celle d'un navigateur, quels que soient les en-têtes. Une requête avec `browser` (`chrome`, `edge`, `firefox`, `safari`) part avec celle de ce navigateur, et ses en-têtes par défaut ; ceux du plugin passent par-dessus. L'app la fait avec wreq (BoringSSL), dans [core/src/http.rs](core/src/http.rs).
-- **Relais.** `stream-url`, `catchup-url`, `movie-url` et `episode-url` rendent une `playback` : le lien, des en-têtes pour chaque requête du flux, et au besoin un `relay`. Le lecteur ouvre alors une adresse en 127.0.0.1 et l'app va chercher le flux à sa place ([core/src/relay.rs](core/src/relay.rs)), avec ces en-têtes et le navigateur demandé. Les listes HLS sont réécrites pour que chaque liste, segment et clé repasse par le relais. Il faut `resolves-streams` pour que `stream-url`, `movie-url` et `episode-url` soient appelés ; seuls les flux http(s) se relaient ; DASH n'est pas réécrit. Une réponse refusée (403) ou d'un serveur débordé (502, 503) est redemandée une fois : des CDN comme celui de Dailymotion refusent au hasard une requête sur vingt environ.
-- **Pistes.** `playback.tracks` ajoute des flux joués avec le principal, chacun avec sa langue (ISO 639) et son titre : l'audio d'une vidéo sans son, d'autres langues, des sous-titres, comme les rendent YouTube ou Dailymotion. Le lecteur les ouvre ensemble (un EDL de mpv), avec les mêmes en-têtes et le même relais ; les préférences de langue de mpv choisissent parmi elles, la première à défaut. Plusieurs pistes vidéo (des hauteurs différentes) se choisissent dans le menu Qualité du lecteur, de la plus haute à la plus basse, sous leur titre s'il y en a un, sinon sous leur hauteur, leur cadence au-delà de 30 i/s et leur codec (« 1080p60 VP9 ») ; la hauteur choisie est reprise au film suivant qui en a une. mpv ouvre chaque piste de l'EDL pour la lire, mais ne télécharge ensuite que celles qui sont choisies.
-- **Filtre.** Avec `relay.filter`, chaque réponse du flux passe par l'interface `filter` du plugin (adresse, type, corps entier) avant le lecteur : pour un serveur qui déguise ses segments, par exemple. Le relais lit alors chaque réponse en entier, sans `Range` : une liste à plages d'octets (`EXT-X-BYTERANGE`) ne se filtre pas. Sans filtre, il passe la réponse au fil de l'eau, `Range` compris, et reconnaît une liste HLS à sa première ligne même sous un autre nom ou un autre type.
-- **Partage.** Quand l'hôte d'une synchronisation laisse passer ses chaînes aux invités qui ne les ont pas, l'app demande à l'interface `sharing` du plugin, s'il l'exporte, si une chaîne peut l'être (`shareable`) ; sans elle, toute chaîne en clair peut l'être, une chaîne chiffrée jamais. Le plugin d'exemple garde pour lui les chaînes marquées `"private": true`.
-- **Stockage.** Comme chaque appel repart d'une instance neuve, `storage` garde ce qui doit durer d'un appel à l'autre : un jeton de connexion, des cookies, l'état d'une lecture que suit `filter`. Une valeur est du texte, avec au besoin une durée de vie en secondes ; avec `persist`, elle survit au redémarrage, dans `plugin-data/<identifiant>.json` à côté du dossier `plugins`, sinon elle s'oublie quand l'app se ferme. Chaque plugin ne voit que ses clés, communes à toutes ses sources : une clé de 256 octets au plus, une valeur de 1 Mo, 16 Mo en tout. Pendant `describe`, le plugin n'a pas encore d'identifiant : `get` ne rend rien et `set` échoue. Un fichier qui ne se lit pas comme du JSON est mis de côté en `<identifiant>.<date>.json.bad` ; un fichier que le disque refuse de lire n'est jamais écrasé, et `set` échoue tant qu'il le reste. Une valeur `persist` qui ne s'écrit pas n'est pas gardée. Le plugin d'exemple y garde sa liste et la redemande avec `If-None-Match`.
-- **Programmes.** `catalog.programmes` porte des entrées de guide, rattachées aux chaînes par `epg-id` : une source qui connaît l'heure de ses événements n'a pas à servir de fichier XMLTV.
-- **Films et épisodes à la lecture.** Avec `resolves-streams`, l'app demande `movie-url` ou `episode-url` au moment de jouer, pour des liens signés qui expirent. Le `stream` d'un film ou d'un épisode est alors un texte quelconque que le plugin relit dans cet appel (un identifiant, du JSON), pas forcément une adresse ; sans `resolves-streams`, il doit être une adresse de flux.
-- **Replay.** `channel.catchup-window` donne en secondes ce que le serveur garde de son passé : quelques heures pour un direct, des jours pour un serveur Xtream.
-- **Émissions datées.** La saison et le numéro d'un épisode sont facultatifs, et `aired` (Unix secondes) donne sa date de diffusion : un journal ou un magazine s'affiche avec sa date plutôt qu'avec un faux numéro.
-- **Chapitres.** `playback.chapters` donne les chapitres d'un film ou d'un épisode : un début en secondes depuis le début du flux et un titre. L'app les trie, écarte ceux sans titre ou sans début lisible, les marque sur la barre de progression (le survol donne leur titre), les liste dans un menu Chapitres, affiche le titre du chapitre en cours, et `Page ↑` / `Page ↓` passent au précédent ou au suivant.
-- **Demande de connexion.** L'erreur `action-required` porte un `prompt` : ce que l'utilisateur doit faire hors de l'app (`message`), au besoin une adresse à ouvrir (`url`, en http(s)) et un code à y saisir (`code`), comme la connexion d'une télé sur un autre appareil. Quand `load-catalog` la renvoie, l'écran Sources montre la demande sous la source : le message, l'adresse qui s'ouvre dans le navigateur du système, le code en grand à copier et un bouton Réessayer. Avec `retry-in` (ramené entre 2 s et 1 h), l'app redemande le catalogue toutes les `retry-in` secondes tant que la demande est affichée ; elle s'arrête quand le plugin répond autre chose ou que la source est retirée. Une source dont le plugin attend dès l'ajout est ajoutée quand même. Renvoyée par `stream-url`, `catchup-url`, `movie-url` ou `episode-url`, la demande s'affiche dans une fenêtre, de la même façon, avec un bouton Annuler : l'app redemande la lecture toutes les `retry-in` secondes et la lance dès que le plugin répond ; annuler ou lancer autre chose arrête de redemander.
-- **Contenus protégés (Widevine).** Sur Android, la prise en charge est native. Sur ordinateur, une chaîne, un film ou un épisode marqué `protected` est chiffré : il reste grisé tant que le réglage « Contenus protégés (Widevine) » est désactivé (il l'est par défaut), et le lancer quand même ouvre une fenêtre qui le dit, avec un bouton qui active le réglage puis le lit. L'activer télécharge chez Google, à la demande de l'utilisateur seulement et jamais d'un plugin, le module Widevine de Google (environ 20 Mo), vérifié contre la clé Widevine épinglée avant d'être gardé dans `widevine/<version>` à côté du dossier `plugins` ([core/src/widevine.rs](core/src/widevine.rs)) ; le désactiver l'efface. Sa lecture porte alors un `drm` : le système de clés (`widevine`), le manifeste (`dash` ou `hls`), au besoin le certificat de service et une boîte `pssh` que ni le manifeste ni les segments ne portent, et un `context` que l'app ne lit pas et rend au plugin. Chaque message du CDM (demande de licence, renouvellement, libération ou certificat) passe par l'interface `license` du plugin avec ce contexte et l'adresse du flux : le plugin l'envoie à son serveur de licences comme le service le veut (en-têtes, jeton, JSON) par `http.send`, et rend les octets de la licence. Une lecture chiffrée est toujours relayée, donc en http(s). Le déchiffrement passe par le relais (voir « Lecture protégée » plus haut).
-- **Durée, vignette, expiration.** Un film ou un épisode peut donner sa durée (`duration`, en secondes) et la fin de sa disponibilité (`available-until`, Unix secondes), un épisode sa propre image (`thumbnail`, en http(s)). L'app les garde dans le catalogue mais ne les affiche pas encore.
+These transfers accept files up to 16 MiB.
 
-En Rust, un plugin dépend de la crate [nightglass-plugin](../contract/README.md) (le contrat et ses liaisons, avec les fonctionnalités Cargo `filter` et `license`) ; partir de [plugin-example](plugin-example/src/lib.rs) (une liste de chaînes, de films et de séries en JSON ; un film peut y porter ses chapitres, une chaîne ou un film `protected` sa licence à l'adresse `license`, et le réglage `pending` à `yes` fait attendre une connexion pour voir la demande) :
+### Runtime and capabilities
+
+The sandbox gives plugins no direct access to files, environment variables or sockets. They can call
+`http.send` through the host for HTTP and HTTPS, `storage` and `log`. Each call runs in a fresh instance
+with a 256 MiB memory limit and a five-minute deadline. The limits are ten seconds for `describe` and
+`sharing` and thirty seconds for `filter` and `license`. HTTP responses are limited to 128 MiB.
+Stream URLs use network schemes (`http`, `https`, `rtmp`, `rtsp`, `rtp`, `udp`, `srt` or `mms`).
+Guides, logos and posters use HTTP or HTTPS. Plugins load in the background so the window can open first.
+
+**Browser requests.** Some servers check the TLS handshake as well as headers. Set `browser` to
+`chrome`, `edge`, `firefox` or `safari` for that handshake and its default headers. Plugin headers
+override defaults. [The HTTP client](core/src/http.rs) uses wreq and BoringSSL.
+
+**Relay.** `stream-url`, `catchup-url`, `movie-url` and `episode-url` return a `playback` with the link,
+headers for each request and an optional `relay`. With a relay the player opens a `127.0.0.1` address
+and [Nightglass](core/src/relay.rs) fetches the stream using the requested browser and headers.
+HLS playlists route every child playlist, segment and key back through the relay. The ordinary relay
+supports HTTP and HTTPS and leaves DASH manifests unchanged. Protected playback has its own path.
+The relay retries 403, 502 and 503 once to handle intermittent CDN refusals, such as those observed
+on roughly one in twenty Dailymotion requests.
+
+**Tracks.** `playback.tracks` supplies additional streams, each with a title and ISO 639 language.
+These can provide audio for silent video, other languages or subtitles, as on YouTube and Dailymotion.
+mpv opens them together in an EDL with the same headers and relay. It uses language preferences,
+falling back to the first track. The Quality menu lists video tracks by descending height, using
+the title or a label such as “1080p60 VP9” with height, frame rates above 30 fps and codec.
+The next movie uses the selected height when available. mpv opens all EDL tracks for inspection
+and downloads only the selected tracks during playback.
+
+**Filter.** With `relay.filter`, the plugin's `filter` interface receives the URL, type and full
+body of each response before the player sees it. A provider can use this to handle disguised
+segments. The relay reads each response in full without `Range`, so it cannot filter playlists
+using `EXT-X-BYTERANGE`. Without a filter it streams the body, honors `Range` and recognizes HLS
+from the first line even when the filename or content type differs.
+
+**Sharing.** The optional `sharing` interface lets `shareable` veto a channel. Without the interface,
+eligible clear streams may be shared. A failed check or encrypted stream prevents sharing.
+The example plugin withholds channels marked `"private": true`.
+
+**Storage.** Between calls, keep tokens, cookies or filter state in `storage`. Values are strings with
+an optional lifetime in seconds. Set `persist` to save values in `plugin-data/<id>.json` beside
+`plugins`. Other values disappear when the app closes. Each plugin sees its own keys across all its
+sources. A key can hold 256 bytes, a value 1 MiB and the whole space 16 MiB. During `describe`
+the plugin has no ID yet, so `get` returns nothing and `set` fails. Invalid JSON moves aside as
+`<id>.<date>.json.bad`. An unreadable file stays untouched and blocks writes while unreadable.
+A failed persistent write discards the new value. The example caches its list and revalidates with
+`If-None-Match`.
+
+**Guide and replay.** `catalog.programmes` attaches guide entries by `epg-id` for sources that know
+their schedules without XMLTV. `channel.catchup-window` gives the available history in seconds,
+from hours of live TV to days on an Xtream server.
+
+**Movies and episodes.** With `resolves-streams` the app requests `stream-url`, `movie-url` or
+`episode-url` at play time for links that expire. A movie or episode's `stream` can then be an opaque
+ID or JSON string for the plugin. Otherwise supply a playable URL. Season and episode numbers
+are optional. Use `aired` (Unix seconds) to show a broadcast date for a news or magazine show.
+The catalog can also hold `duration` in seconds, `available-until` in Unix seconds and an episode
+`thumbnail` over HTTP or HTTPS.
+
+**Chapters.** Each entry in `playback.chapters` has a start time in seconds from the beginning of the
+stream and a title. The app sorts entries and discards missing titles or invalid starts. Hover over
+a progress bar marker to see its title, use the Chapters menu or press Page Up and Page Down to
+navigate. The player shows the current chapter title.
+
+**Sign-in prompts.** An `action-required` error includes a `prompt` with a `message` describing what
+to do outside the app, an optional HTTP(S) `url` and a `code` to enter there. If `load-catalog` returns
+it, Sources shows the message, a link opening in the system browser, a large copyable code and Retry.
+The app saves a new source even if sign-in is pending. With `retry-in` it requests the catalog again
+at that interval, bounded between two seconds and one hour, until the response changes or the source
+is removed. For playback requests, including `catchup-url`, a dialog offers the same retry behavior
+and a Cancel button. Playback starts on success. Canceling or starting something else stops retries.
+
+**Protected content.** Android uses native Widevine. On desktop, `protected` channels, movies and
+episodes appear dimmed until the viewer enables **Protected content (Widevine)**. Selecting a
+protected title offers **Turn on and play**. Only the viewer can request the download of Google's
+module (about 20 MB). [Nightglass verifies it](core/src/widevine.rs) against the pinned Widevine key
+and stores it under `widevine/<version>` beside `plugins`. Turning the setting off deletes it.
+
+A protected `playback` supplies `drm` with the key system (`widevine`), manifest (`dash` or `hls`),
+optional service certificate and any `pssh` absent from the manifest and segments. The app passes
+the opaque `context` back to the plugin with the stream URL. The `license` interface forwards CDM
+requests for a license, renewal, release or certificate to the service with `http.send` and the required
+headers, token or JSON. It returns the response bytes. Protected streams require HTTP(S).
+See [protected playback](#protected-playback).
+
+### Build a plugin
+
+Rust plugins use [nightglass-plugin](../contract/README.md). The [example](plugin-example/src/lib.rs)
+reads channels, movies and series from JSON. A movie can include chapters. A `protected` channel
+or movie can point to its license at `license`. Set `pending` to `yes` to try the sign-in prompt.
 
 ```powershell
 rustup target add wasm32-wasip2
 cd plugin-example
 cargo build --release --target wasm32-wasip2
-copy target\wasm32-wasip2\release\nightglass_plugin_example.wasm "$env:APPDATA\com.marcdownhq.nightglass\plugins\"
+Copy-Item target\wasm32-wasip2\release\nightglass_plugin_example.wasm "$env:APPDATA\com.marcdownhq.nightglass\plugins\"
 ```
 
-ou ajouter ce `.wasm` depuis l'écran Sources.
+You can also install the resulting `.wasm` through Sources. Any language producing WASI 0.2
+components can use the [WIT package](../contract/README.md#other-languages) from GHCR through `wkg`.
 
-Tout langage qui produit un composant WebAssembly (WASI 0.2) convient : le contrat est aussi publié comme paquet WIT sur ghcr.io, à récupérer avec `wkg` (voir [contract/README.md](../contract/README.md)).
+## Build and run
 
-## Prérequis
+Run the following commands from the repository root. Once in `windows/`, stay there for the app
+commands below. CI uses Node 24 and stable Rust.
+
+### Windows
 
 ```powershell
 winget install Microsoft.VisualStudio.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 winget install Rustlang.Rustup
 winget install OpenJS.NodeJS.LTS
-winget install Kitware.CMake LLVM.LLVM   # BoringSSL, pour les requêtes avec la poignée de main d'un navigateur
-```
-
-## Compiler et lancer
-
-```powershell
+winget install Kitware.CMake LLVM.LLVM   # BoringSSL for browser handshakes
 cd windows
-npm install
-npm run fetch-libmpv   # libmpv-2.dll, variante LGPL (zhongfly/mpv-winbuild), dans src-tauri/lib
+npm ci
+npm run fetch-libmpv   # LGPL libmpv-2.dll from zhongfly/mpv-winbuild into src-tauri/lib
 npm run tauri dev
 ```
 
-`npm run tauri build` produit l'installeur dans `target/release/bundle/nsis/`. Il installe pour l'utilisateur courant, dans `%LOCALAPPDATA%\Nightglass`, sans droits administrateur.
+`npm run tauri build` writes the installer to `target/release/bundle/nsis/`.
+It installs for the current user under `%LOCALAPPDATA%\Nightglass` without administrator rights.
 
 ### macOS
 
 ```sh
 brew install rustup node cmake && rustup default stable
 cd windows
-npm install
-npm run fetch-libmpv:mac   # libmpv et ses bibliothèques, LGPL (media-kit/libmpv-darwin-build), dans src-tauri/lib/macos
+npm ci
+npm run fetch-libmpv:mac   # LGPL libraries from media-kit/libmpv-darwin-build into src-tauri/lib/macos
 npm run tauri dev
 ```
 
-`npm run tauri build -- --target universal-apple-darwin` (après `rustup target add x86_64-apple-darwin`) produit `Nightglass.app` et le `.dmg` dans `target/universal-apple-darwin/release/bundle/`. L'app est signée ad hoc, sans hardened runtime (qui refuserait de charger libmpv signé ad hoc) : sans identité Developer ID ni notarisation, macOS demande au premier lancement de l'autoriser dans Réglages Système → Confidentialité et sécurité. Le workflow signe et notarise dès que les secrets Apple existent (voir [Signature de code](#signature-de-code)).
+On Apple silicon, run `rustup target add x86_64-apple-darwin`, then
+`npm run tauri build -- --target universal-apple-darwin` to produce `Nightglass.app` and a disk
+image under `target/universal-apple-darwin/release/bundle/`. Local builds use ad hoc signing
+without the hardened runtime so they can load the ad hoc signed libmpv. Without Developer ID
+and notarization, macOS may require approval under System Settings → Privacy & Security on
+first launch. The workflow enables [signing and notarization](#code-signing) when configured.
 
 ### Linux
 
 ```sh
-# Arch : sudo pacman -S rustup nodejs npm webkit2gtk-4.1 mpv cmake clang
-# Debian, Ubuntu : sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libdbus-1-dev pkg-config libmpv2 cmake libclang-dev
+# Arch
+# sudo pacman -S rustup nodejs npm webkit2gtk-4.1 mpv cmake clang
+# Debian or Ubuntu
+# sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libdbus-1-dev pkg-config libmpv2 cmake libclang-dev
 cd windows
-npm install
+npm ci
 npm run tauri dev
 ```
 
-L'app charge la libmpv du système (`libmpv.so.2`), rien à télécharger. `npm run tauri build` produit un `.deb` et un `.rpm` dans `target/release/bundle/`, qui dépendent du paquet libmpv de la distribution. `sh scripts/arch-package.sh <le .deb> <dossier>` en fait un paquet Arch (`.pkg.tar.zst`, avec [nfpm](https://nfpm.goreleaser.com/)) aux noms de dépendances d'Arch. `sh scripts/appimage.sh` produit l'AppImage, qui embarque la libmpv du système qui la construit et ce qu'elle charge : les releases la construisent sur Ubuntu 24.04. Il faut un trousseau Secret Service actif (GNOME Keyring, KWallet) pour garder la clé des sources.
+Nightglass loads `libmpv.so.2` from the system. An active Secret Service keyring such as GNOME
+Keyring or KWallet stores the key for sources. `npm run tauri build` creates a `.deb` and `.rpm`
+in `target/release/bundle/` with distribution-specific libmpv dependencies.
+`sh scripts/arch-package.sh <deb-file> <directory>` uses [nfpm](https://nfpm.goreleaser.com/)
+to make an Arch `.pkg.tar.zst` with Arch dependency names. `sh scripts/appimage.sh` builds the
+AppImage with the build host's libmpv and its dependencies. Releases build it on Ubuntu 24.04.
 
-## Publier une version
+## Releasing a version
 
-Les workflows [Windows](../.github/workflows/windows.yml), [macOS](../.github/workflows/macos.yml) et [Linux](../.github/workflows/linux.yml) vérifient et construisent l'app à chaque PR et à chaque push sur `master`, puis installent chaque paquet et lancent l'app : l'installeur Windows en silence (puis le désinstalleur), le `.dmg` et l'archive de mise à jour Mac, le `.deb` sur Ubuntu et Debian, le `.rpm` sur Fedora, le paquet Arch sur Arch et l'AppImage sur les quatre, dans des conteneurs sans mpv (`scripts/linux-smoke.sh`), où le `.deb`, le `.rpm` et le paquet Arch doivent l'amener par leurs dépendances. Une release attend ces vérifications. Une PR qui touche à l'empaquetage (les workflows, `scripts/`, la configuration Tauri, la version) lance aussi [Release](../.github/workflows/release.yml) sans rien publier : son artefact `release-dry-run` contient ce que la release publierait, `SHA256SUMS` signé et les notes compris. Les actions des workflows sont épinglées à un commit ; Dependabot propose leurs mises à jour. L'installeur, le `.dmg`, le `.deb`, le `.rpm` et l'AppImage sont dans les artefacts des runs. Une version sort pour les trois plateformes à la fois ([Release](../.github/workflows/release.yml)) :
+The [Release workflow](../.github/workflows/release.yml) checks the frontend once and calls the
+[Windows](../.github/workflows/windows.yml), [macOS](../.github/workflows/macos.yml),
+[Linux](../.github/workflows/linux.yml) and [Android](../.github/workflows/android.yml) workflows
+in parallel for app changes. Each platform uploads its packages. Desktop jobs also test installation
+and startup.
 
-Chaque PR qui change quelque chose pour les utilisateurs ajoute une ligne sous `[Unreleased]` dans [`CHANGELOG.md`](../CHANGELOG.md), en anglais : la section d'une version devient ses notes de release. Le skill `release` (`.claude/skills/release`) déroule tout ; à la main :
+- Windows installs silently, starts the app and runs the uninstaller.
+- macOS tests both the disk image and the updater archive.
+- [Linux smoke tests](scripts/linux-smoke.sh) start in containers without mpv. Debian and Ubuntu
+  install the deb, Fedora the rpm and Arch the Arch package. The packages must bring their
+  dependencies. The AppImage runs on all four distributions.
 
-1. Sur une branche `release-<version>` : `scripts/release.sh bump <version>` date la section `[Unreleased]` et monte la version dans `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `package.json` et les deux fichiers de verrouillage. Ouvrir la PR, attendre les workflows, la fusionner.
-2. Sur `master` à jour : `scripts/release.sh tag` vérifie la version et le changelog, crée le tag `v<version>` et le pousse. Les anciens tags `windows-v*` ne déclenchent plus rien.
-3. Le workflow construit l'app pour chaque plateforme et crée une release **brouillon** avec l'installeur Windows, le `.dmg`, l'archive de mise à jour Mac (`Nightglass.app.tar.gz`), le `.deb`, le `.rpm`, le paquet Arch et sa signature, l'AppImage, `latest.json` et `SHA256SUMS` signé, avec la section du changelog pour notes : la relire sur GitHub, puis la publier.
-4. Déclarer l'installeur publié à Microsoft (voir [Faux positif Defender](#faux-positif-defender-à-faire-à-chaque-version)).
+Packaging PRs reuse those builds for a release preview. When signing keys are available, the
+`release-dry-run` artifact contains the proposed files, signed checksums and notes. Actions are
+pinned to commits and Dependabot proposes updates.
 
-Une fois la release publiée, les copies installées proposent la mise à jour dans leur barre de titre (bouton « Update ») : l'app lit `releases/latest/download/latest.json`, télécharge l'installeur (l'archive `.app` sur Mac, le `.deb`, le `.rpm` ou l'AppImage selon ce qui est installé sous Linux), vérifie sa signature et s'installe, puis redémarre. Sous Linux, l'installation d'un `.deb` ou d'un `.rpm` passe par `pkexec`, qui demande le mot de passe administrateur ; l'AppImage se remplace elle-même. Le paquet Arch ne se met pas à jour depuis l'app : il passe par `pacman -U` avec le paquet de la nouvelle release, et `pacman-key` vérifie sa signature une fois la clé de release ajoutée (`pacman-key --add nightglass-release-key.asc`, puis `pacman-key --lsign-key 2EFE96614E8CCABBBDD9390FBB8BBD54360048DB`). Ce fichier vient de la dernière release publiée : il liste toutes les plateformes, d'où une seule release pour toutes.
+For each user-facing change, add an English entry under `[Unreleased]` in the
+[changelog](../CHANGELOG.md). The section becomes the release notes.
+Follow the [release skill](../.claude/skills/release/SKILL.md) or use these steps from the repository root.
 
-La signature des mises à jour utilise une paire de clés Tauri :
+1. On `release-<version>`, run `scripts/release.sh bump <version>`. It dates the Unreleased section
+   and updates `windows/src-tauri/tauri.conf.json`, `windows/src-tauri/Cargo.toml`, `windows/package.json`
+   and both lockfiles. Open the PR, wait for the checks and merge it.
+2. On up-to-date `master`, run `scripts/release.sh tag`. It checks the version and changelog,
+   creates `v<version>` and pushes it. Legacy `windows-v*` tags no longer trigger builds.
+3. The tag builds every platform and creates a single draft with the Windows installer, disk image,
+   Mac updater archive (`Nightglass.app.tar.gz`), deb, rpm, signed Arch package, AppImage, both
+   Android APKs, `latest.json`, release key and signed `SHA256SUMS`. Review the notes, verify the
+   downloads and publish the draft.
+4. Submit the published installer to Microsoft as described under [Defender](#defender-submissions).
 
-- la clé publique est dans `src-tauri/tauri.conf.json` ;
-- la clé privée et son mot de passe sont dans les secrets du dépôt (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`), avec une copie hors du dépôt.
+### Updates and checksums
 
-**Perdre la clé privée empêche toute mise à jour** des copies déjà installées : il faudrait réinstaller à la main. Une build locale n'a pas besoin de la clé ; pour produire aussi le `.sig`, ajouter `--config src-tauri/tauri.updater.conf.json` avec la clé dans `TAURI_SIGNING_PRIVATE_KEY`.
+The desktop title bar offers **Update** when `releases/latest/download/latest.json` lists a newer
+version. One release covers all platforms so the manifest always describes the same version.
+The app downloads the appropriate installer or archive, verifies its signature, installs it and
+restarts. On Linux, deb and rpm updates use `pkexec` for administrator authentication. The AppImage
+replaces itself. Update Arch separately with `pacman -U` and the new package. To verify the package's
+detached signature with pacman, check the release key fingerprint before importing and locally signing it
+with `pacman-key --add nightglass-release-key.asc` and
+`pacman-key --lsign-key 2EFE96614E8CCABBBDD9390FBB8BBD54360048DB`.
 
-Chaque release porte aussi `SHA256SUMS`, l'empreinte de chaque fichier, signée par la clé GPG de release dans `SHA256SUMS.asc`. La clé publique est [`nightglass-release-key.asc`](../nightglass-release-key.asc), à la racine du dépôt et jointe à chaque release, empreinte `2EFE 9661 4E8C CABB BDD9 390F BB8B BD54 3600 48DB`. La clé privée et sa phrase de passe sont dans les secrets du dépôt (`RELEASE_GPG_KEY`, `RELEASE_GPG_PASSPHRASE`), avec une copie hors du dépôt ; le workflow refuse une clé d'une autre empreinte. Pour vérifier un téléchargement :
+Tauri's updater public key is in `src-tauri/tauri.conf.json`. Repository secrets
+`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` hold the signing credentials.
+Keep a backup outside the repository. **Losing the private key forces existing users to reinstall
+manually.** Local builds need no signing key. To generate a `.sig`, set the signing credentials and
+add `--config src-tauri/tauri.updater.conf.json`.
+
+The separate GPG release key signs `SHA256SUMS` in `SHA256SUMS.asc`. The repository and each release
+include [nightglass-release-key.asc](../nightglass-release-key.asc), fingerprint
+`2EFE 9661 4E8C CABB BDD9 390F BB8B BD54 3600 48DB`. The workflow checks the fingerprint before
+signing. Keep an external backup of the key and passphrase stored in `RELEASE_GPG_KEY` and
+`RELEASE_GPG_PASSPHRASE`. To check a downloaded package, place it alongside the checksum files and
+the verified public key and run the following commands.
 
 ```sh
 gpg --import nightglass-release-key.asc
@@ -269,38 +619,59 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-### Signature de code
+### Code signing
 
-La signature macOS est payante et s'active seule dès que ses secrets existent ; sans eux, l'app reste signée ad hoc.
+macOS builds use ad hoc signing unless Apple Developer Program credentials are configured.
+Export the Developer ID Application certificate as a `.p12`, store its base64 contents in
+`MACOS_CERTIFICATE_P12` and put the password in `MACOS_CERTIFICATE_PASSWORD`. This enables
+the hardened runtime. [Entitlements.plist](src-tauri/Entitlements.plist) allows the helper to load
+Google's Widevine library.
 
-Apple Developer Program : le certificat « Developer ID Application » exporté en `.p12`, en base64 dans `MACOS_CERTIFICATE_P12`, son mot de passe dans `MACOS_CERTIFICATE_PASSWORD`. L'app est alors signée avec, sous hardened runtime ([`Entitlements.plist`](src-tauri/Entitlements.plist) laisse l'aide CDM charger la bibliothèque Widevine de Google). Avec en plus une clé d'API App Store Connect (rôle Developer) : le `.p8` en base64 dans `APPLE_API_KEY_P8`, son identifiant dans `APPLE_API_KEY_ID`, l'émetteur dans `APPLE_API_ISSUER_ID`, l'app et le `.dmg` sont notarisés et agrafés, et les notes de release ne parlent plus de l'autorisation au premier lancement. La vérification d'installation contrôle alors `spctl` et l'agrafe.
+For notarization, provide an App Store Connect API key with the Developer role. Store the base64
+`.p8` in `APPLE_API_KEY_P8`, its ID in `APPLE_API_KEY_ID` and the issuer ID in `APPLE_API_ISSUER_ID`.
+The workflow notarizes and staples the app and disk image. The install job checks `spctl` and
+the staple. Release notes then omit the first-launch approval instructions.
 
-L'exe Windows n'est pas signé : Windows affiche l'avertissement SmartScreen à l'installation.
+The Windows executable has no Authenticode signature. SmartScreen may show a warning at installation.
 
-### Faux positif Defender, à faire à chaque version
+### Defender submissions
 
-Un exe non signé et tout neuf peut être bloqué au lancement par Defender (par exemple `Trojan:Win32/Bearfoos.A!ml` : `!ml` = verdict du modèle automatique dans le cloud, pas un vrai virus). Chaque version a une nouvelle empreinte, donc il faut la déclarer à Microsoft après chaque publication. C'est gratuit.
+A new unsigned executable can trigger a false positive, for example `Trojan:Win32/Bearfoos.A!ml`.
+Each release has a new file hash. Submit each published installer to Microsoft for review.
 
-1. Télécharger l'installeur **publié** (`Nightglass_<version>_x64-setup.exe` sur la release GitHub), pas une build locale : l'empreinte n'est pas la même.
-2. Sur <https://www.microsoft.com/wdsi/filesubmission>, se connecter et choisir **Software developer** (traité en priorité, en quelques heures à 2 jours).
-   - Product : Microsoft Defender Antivirus (Windows 10/11)
-   - Company name : MarcDownHQ
-   - File : l'installeur (et `nightglass.exe` installé s'il a été détecté)
-   - Detection name : celui affiché dans Sécurité Windows → Historique de protection (s'il y en a un)
-   - What do you believe this file is? : Incorrectly detected as malware/malicious
-   - Additional information :
-     > Nightglass is an open-source IPTV player (MIT license) built with Tauri. Source and CI builds: https://github.com/MarcDownHQ/nightglass. It loads libmpv for video playback, stores source credentials with DPAPI and uses the Tauri updater.
-3. Une fois le verdict « Not malware » reçu, mettre les définitions à jour (PowerShell admin) : `& "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -SignatureUpdate`.
-4. Si l'app a été mise en quarantaine : la réinstaller, ou la restaurer depuis l'Historique de protection. Éviter « Autoriser sur l'appareil », qui autorise ce nom de menace partout.
+1. Download `Nightglass_<version>_x64-setup.exe` from the published GitHub release. A local build
+   has a different hash.
+2. Sign in to the [Microsoft submission portal](https://www.microsoft.com/wdsi/filesubmission)
+   and choose **Software developer**. Select Microsoft Defender Antivirus (Windows 10/11) and enter
+   MarcDownHQ as the company. Attach the installer and, if flagged, the installed `nightglass.exe`.
+   Copy any detection name from Windows Security → Protection history. For a suspected false positive,
+   choose **Incorrectly detected as malware/malicious**. Include the following context.
+
+   > Nightglass is an open-source IPTV player (MIT license) built with Tauri. Source and CI builds
+   > are at https://github.com/MarcDownHQ/nightglass. It loads libmpv for video playback, stores
+   > source credentials with DPAPI and uses the Tauri updater.
+
+3. After Microsoft confirms “Not malware”, update definitions from an administrator PowerShell
+   session with `& "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -SignatureUpdate`.
+4. If Defender quarantined the app, reinstall it or restore it from Protection history. Avoid a
+   broad “Allow on device” exception for the detection name.
 
 ## Tests
 
-```powershell
-cargo test --workspace   # les tests de plugin-host compilent plugin-example : rustup target add wasm32-wasip2
-npm test   # Vitest : règles de classement, messages d'erreur, chapitres, qualité, traduction française complète
+From `windows/`, run the following checks. See the [testing guide](../brain/architecture/testing.md)
+for Clippy, CI settings and native prerequisites.
+
+```sh
+rustup target add wasm32-wasip2
+cargo test --locked --workspace
+npm run check
+npm test
 ```
 
-Tests d'intégration (facultatifs, contre de vrais serveurs) :
+Plugin host tests compile `plugin-example`. Vitest covers lineup rules, error messages, chapters,
+quality selection and translation completeness, among other behavior.
+
+Optional integration tests can use real servers. For example, in PowerShell run the following commands.
 
 ```powershell
 $env:NG_M3U = 'https://iptv-org.github.io/iptv/countries/fr.m3u'
@@ -308,34 +679,56 @@ $env:NG_EPG = 'https://xmltvfr.fr/xmltv/xmltv.xml'
 cargo test -p nightglass-core --test integration -- --nocapture
 ```
 
-`NG_XTREAM`, `NG_XTREAM_USER` et `NG_XTREAM_PASS` visent un serveur Xtream (Dispatcharr par exemple).
+Set `NG_XTREAM`, `NG_XTREAM_USER` and `NG_XTREAM_PASS` to target an Xtream server such as Dispatcharr.
 
-Le téléchargement du vrai module Widevine (environ 22 Mo, effacé ensuite) : `cargo test -p nightglass-core -- --ignored installs_google_s_cdm`.
+- `cargo test -p nightglass-core -- --ignored installs_google_s_cdm` downloads the real Widevine
+  module (about 22 MB) and removes the test copy afterward.
+- `NIGHTGLASS_WIDEVINE_CDM=<path-to-libwidevinecdm> cargo test -p nightglass-cdm --test widevine`
+  loads the real module in the helper and stops at the license challenge.
+- `NIGHTGLASS_NETWORK_TESTS=1 cargo test -p nightglass-core --test protected_streams -- --nocapture`
+  sends public Axinom DASH `cenc` and CMAF `cbcs` vectors through the relay. A stub leaves samples
+  untouched, so the test needs no keys. Set `NIGHTGLASS_FFPROBE=1` to inspect the rewritten manifest
+  with ffprobe.
 
-Le vrai module chargé dans `nightglass-cdm`, jusqu'au challenge et jamais au-delà : `NIGHTGLASS_WIDEVINE_CDM=<chemin de libwidevinecdm> cargo test -p nightglass-cdm --test widevine`.
+Debug builds support `NG_SEED` (JSON sources), `NG_SECTION`, `NG_ACTIVE`, `NG_PLAY`, `NG_EXPAND`
+and `NG_KEYCHAIN_ACCOUNT` for a separate source file. See [automation.ts](src/lib/automation.ts).
+Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` for developer tools.
+If an installed copy is running, give the test build its own `WEBVIEW2_USER_DATA_FOLDER`.
 
-Les vecteurs de test publics d'Axinom (DASH `cenc`, CMAF `cbcs`) à travers le relais, sans leurs clés (un module de remplacement laisse les échantillons tels quels) : `NIGHTGLASS_NETWORK_TESTS=1 cargo test -p nightglass-core --test protected_streams -- --nocapture`, et avec `NIGHTGLASS_FFPROBE=1`, ffprobe lit le manifeste réécrit.
+## Keyboard
 
-En debug, l'app lit les mêmes variables de test que la version macOS : `NG_SEED` (sources en JSON), `NG_SECTION`, `NG_ACTIVE`, `NG_PLAY`, `NG_EXPAND`, et `NG_KEYCHAIN_ACCOUNT` pour un fichier de sources à part. Elles sont décrites dans [src/lib/automation.ts](src/lib/automation.ts). `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` ouvre la page aux outils de développement ; si Nightglass installé est déjà ouvert, donner à la build de test son propre profil avec `WEBVIEW2_USER_DATA_FOLDER`.
+| Keys | Action |
+| --- | --- |
+| `↑` / `↓`, `0–9` | Change channels or dial a number |
+| `T`, `←` / `→` | Show Live categories or switch categories |
+| `V`, `Alt+1…4` | Open multi-view or select the audible tile |
+| `Enter`, `Esc`, `F11` | Enter or leave full-screen playback, or toggle full-screen window mode. Escape in Live stops playback. |
+| `S`, `Alt+↑/↓` | Toggle favorite or move the channel within its list |
+| `Ctrl+1…6` | Home, Live, Guide, Movies, Series, Sources |
+| `Ctrl+K` | Search |
+| Arrows, `Page Up` / `Page Down` in Guide | Move between programs or one hour earlier or later |
+| `Space`, `Ctrl+.` | Play or pause, stop |
+| `←` / `→` during a full-screen movie | Seek ten seconds backward or forward |
+| `+` / `−`, wheel over video, `M` | Adjust volume or mute |
+| `N`, `Page Up` / `Page Down` in full screen | Next episode, previous or next chapter |
+| `R`, `P`, `L` | Record, open mini player, return to live |
+| `Y`, `J` | Start or stop hosting, join with a code or resync |
 
-## Clavier
+## Translation
 
-`↑↓` chaîne · `T` afficher les catégories du direct · `V` multi-vue · `←→` catégorie (en plein écran : ±10 s pour un film) · `Entrée` plein écran · `0–9` numéro de chaîne · `S` favori · `Ctrl+1…6` Home, Live, Guide, Movies, Series, Sources · `Ctrl+K` recherche · flèches dans le Guide : de programme en programme, `Page ↑/↓` 1 h plus tôt / plus tard · `Espace` lecture / pause · `Échap` quitter le plein écran (dans Live : arrêter) · `Ctrl+.` arrêter · `F11` plein écran de la fenêtre · `+` / `−` / molette sur l'image : volume · `M` muet · `N` épisode suivant · `Page ↑/↓` chapitre précédent / suivant en plein écran · `Alt+↑/↓` déplacer la chaîne dans sa liste de favoris · `R` enregistrer · `P` mini-lecteur · `L` revenir au direct · `Y` regarder ensemble (partager la chaîne, ou arrêter) · `J` rejoindre avec un code, ou resynchroniser · `Alt+1…4` tuile entendue en multi-vue.
+Write UI strings in English and pass them through [`t()`](src/lib/i18n.svelte.ts).
+The [French dictionary](src/lib/fr.ts) uses the English string as its key.
+`npm test` checks for missing translations and changes to named placeholders such as `{name}`.
 
-## Traduire
+## License
 
-L'interface est écrite en anglais dans le code ; chaque texte passe par `t()` ([src/lib/i18n.svelte.ts](src/lib/i18n.svelte.ts)) et le français est dans [src/lib/fr.ts](src/lib/fr.ts). `npm test` échoue si un texte n'a pas sa traduction ou si une traduction perd un `{paramètre}`.
+Nightglass uses the [MIT license](../LICENSE). `fetch-libmpv` selects the LGPL variant of libmpv
+from mpv-winbuild. Its default build uses the GPL.
 
-## Licence
+The installer's `licenses/` directory includes the Nightglass license, LGPL-2.1, LGPL-3.0 and
+GPL-3.0 texts for libmpv and FFmpeg, the exact libmpv version in `libmpv-version.txt` written by
+`fetch-libmpv`, Rust crate notices in `rust-crates.html` and
+[THIRD-PARTY-NOTICES.txt](licenses/THIRD-PARTY-NOTICES.txt).
 
-MIT, comme le reste du dépôt : voir [LICENSE](../LICENSE). `fetch-libmpv` télécharge volontairement la variante LGPL de libmpv : la version par défaut de mpv-winbuild est sous GPL, et imposerait la GPL à tout installeur qui l'embarque.
-
-L'installeur embarque dans `licenses/` :
-
-- la licence de Nightglass ;
-- les textes LGPL-2.1, LGPL-3.0 et GPL-3.0 (libmpv et FFmpeg) ;
-- la version exacte de libmpv (`libmpv-version.txt`, écrit par `fetch-libmpv`) ;
-- les notices des crates Rust (`rust-crates.html`) ;
-- [THIRD-PARTY-NOTICES.txt](licenses/THIRD-PARTY-NOTICES.txt).
-
-Quand les dépendances Rust changent, régénérer les notices avec `npm run licenses` (il faut `cargo install cargo-about --features cli`).
+When Rust dependencies change, regenerate notices with `npm run licenses`.
+Install the tool with `cargo install cargo-about --features cli`.

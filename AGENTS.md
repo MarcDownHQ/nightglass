@@ -13,7 +13,7 @@ and [Astro site](site/README.md) build separately. Read [DESIGN.md](DESIGN.md) f
   reviewable layers. Keep each branch to at most 149 changed files.
 - Keep the [brain](.claude/skills/brain/SKILL.md) accurate in the same branch. The code settles
   disagreements. [ROADMAP.md](ROADMAP.md) covers planned work and [TODO.md](TODO.md) smaller items.
-  Root and app guides are in French. Write viewer-facing changes in English under `[Unreleased]`
+  Write code, comments and documentation in English. Record viewer-facing changes under `[Unreleased]`
   in [CHANGELOG.md](CHANGELOG.md). That section becomes the release notes.
 
 ## Boundaries to preserve

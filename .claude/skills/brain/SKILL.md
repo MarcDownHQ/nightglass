@@ -32,7 +32,7 @@ For a new article, add its topic to the appropriate index and a real question to
 End each article with `## Sources` linking directly to the relevant files. Record reasons for durable
 decisions when known. Keep open questions in [TODO.md](../../../TODO.md).
 
-Update the French guides and English Unreleased section for changed viewer behaviour. Check off
+Update the English guides and Unreleased section for changed viewer behaviour. Check off
 delivered [roadmap](../../../ROADMAP.md) work. Run `python3 scripts/check-docs.py` from the root,
 then verify any changed heading fragments and re-read the cited sources. Report what you checked
 and any remaining uncertainty.

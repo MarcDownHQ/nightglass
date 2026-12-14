@@ -103,4 +103,4 @@ gh release view "$tag" --json isDraft,url,assets
 ```
 
 Return the published URL. The Windows Defender submission remains a separate manual step
-([app guide](../../../windows/README.md#faux-positif-defender-à-faire-à-chaque-version)).
+([app guide](../../../windows/README.md#defender-submissions)).
