@@ -1,6 +1,7 @@
 import { mount } from 'svelte';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import './app.css';
+import { t } from './lib/i18n.svelte';
 import { device } from './lib/device.svelte';
 
 const android = /Android/.test(navigator.userAgent);
@@ -14,9 +15,25 @@ if (getCurrentWindow().label === 'pip') void import('./PipView.svelte').then((m)
 else void start();
 
 async function start() {
-  if (android && await (await import('./lib/androidMigration')).androidMigration()) {
-    location.reload();
-    return;
+  if (android) {
+    try {
+      const result = await (await import('./lib/androidMigration')).androidMigration();
+      if (result === 'reload') return location.reload();
+      if (result === 'ready') {
+        target.className = 'migration';
+        target.textContent = t('Your settings and plugins are ready. Open the new Nightglass app to copy them.');
+        return;
+      }
+    } catch {
+      target.className = 'migration';
+      target.textContent = t('Could not copy Nightglass data. Keep the previous app installed and try again.');
+      const retry = document.createElement('button');
+      retry.textContent = t('Retry');
+      retry.onclick = () => location.reload();
+      target.append(retry);
+      retry.focus();
+      return;
+    }
   }
   await device.init();
   const app = await import('./App.svelte');
