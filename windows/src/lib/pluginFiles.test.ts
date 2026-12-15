@@ -49,3 +49,21 @@ it('passes only the installed file and confirmed version and checksum to the upd
   expect(response?.result?.installed).toEqual(['public']);
   expect(response?.notice).toContain(offer.version);
 });
+
+it('rejects ambiguous drops before confirmation and keeps Unix backslashes visible', async () => {
+  await expect(confirmDrop(['/one/p.wasm', '/two/P.wasm'])).rejects.toThrow('filename');
+  await expect(confirmDrop(['/tmp/a\nb.wasm'])).rejects.toThrow('line breaks');
+  expect(ask).not.toHaveBeenCalled();
+  await confirmDrop(['/tmp/a\\b.wasm']);
+  expect(ask.mock.calls[0][0]).toContain('a\\b.wasm');
+});
+
+it('abandons checks when the plugin view closes before or during confirmation', async () => {
+  invoke.mockResolvedValue(offer);
+  await checkPlugin(plugin, () => false);
+  expect(ask).not.toHaveBeenCalled();
+  ask.mockResolvedValue(true);
+  await checkPlugin(plugin, vi.fn().mockReturnValueOnce(true).mockReturnValue(false));
+  expect(ask).toHaveBeenCalledOnce();
+  expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['plugin_check', 'plugin_check']);
+});
