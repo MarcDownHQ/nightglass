@@ -43,10 +43,7 @@ impl File {
     }
 
     async fn install(self, registry: &Registry) -> Result<Plugins, String> {
-        let dir = tempfile::tempdir_in(registry.dir.parent().ok_or("Missing app folder")?).map_err(|e| e.to_string())?;
-        let path = dir.path().join(self.name);
-        std::fs::write(&path, self.bytes).map_err(|e| e.to_string())?;
-        registry.install(&path, None).await
+        registry.install(std::path::Path::new(&self.name), &self.bytes, None).await
     }
 }
 

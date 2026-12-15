@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use nightglass_plugin_host::{PluginStatus, UpdateSource};
+use nightglass_plugin_host::PluginStatus;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -9,8 +9,8 @@ use url::Url;
 
 use crate::{Plugins, Registry, plugin_transfer::LIMIT};
 
-const INVALID: &str = "Invalid plugin update.";
-const CHANGED: &str = "The plugin or release changed. Check again.";
+pub(super) const INVALID: &str = "Invalid plugin update.";
+pub(super) const CHANGED: &str = "The plugin or release changed. Check again.";
 const FAILED: &str = "Could not download the plugin update.";
 
 #[derive(Deserialize)]
@@ -87,20 +87,13 @@ async fn apply(registry: &Registry, plugin: &PluginStatus, offer: Offer, bytes: 
     if !format!("{:x}", Sha256::digest(bytes)).eq_ignore_ascii_case(&offer.sha256) {
         return Err(INVALID.into());
     }
-    let source = plugin.update.as_ref().ok_or(CHANGED)?;
-    let expected = UpdateSource { version: offer.version, manifest: source.manifest.clone() };
-    let dir = tempfile::tempdir_in(&registry.dir).map_err(|_| FAILED)?;
-    let path = dir.path().join(&plugin.file);
-    std::fs::write(&path, bytes).map_err(|_| FAILED)?;
-    if UpdateSource::read(&path).as_ref() != Some(&expected) {
-        return Err(INVALID.into());
-    }
-    registry.install(&path, Some(plugin)).await
+    registry.install(std::path::Path::new(&plugin.file), bytes, Some((plugin, &offer.version))).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nightglass_plugin_host::UpdateSource;
 
     fn component(version: &str, url: &str) -> Vec<u8> {
         let mut bytes = include_bytes!("../../plugin-host/tests/fixtures/example-0.6.0.wasm").to_vec();

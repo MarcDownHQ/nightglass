@@ -314,20 +314,35 @@ async fn plugin_add(_app: AppHandle, registry: State<'_, Registry>, path: String
     #[cfg(target_os = "android")]
     return plugin_transfer::document(&_app, &registry, &path).await;
     #[cfg(not(target_os = "android"))]
-    registry.install(std::path::Path::new(&path), None).await
+    {
+        let bytes = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
+        registry.install(std::path::Path::new(&path), &bytes, None).await
+    }
 }
 
 impl Registry {
     /// Keep the validated instance. Compiling it and every other plugin again is costly on a TV.
-    async fn install(&self, path: &std::path::Path, updating: Option<&PluginStatus>) -> Result<Plugins, String> {
-        let provider = self.host()?.load(path).await?;
+    async fn install(&self, path: &std::path::Path, bytes: &[u8], updating: Option<(&PluginStatus, &semver::Version)>) -> Result<Plugins, String> {
+        let file = path.file_name().and_then(|n| n.to_str()).filter(|n| n.ends_with(".wasm")).ok_or("not a .wasm file")?.to_owned();
+        let update = UpdateSource::parse(bytes);
+        if let Some((old, version)) = updating {
+            let source = old.update.as_ref().ok_or(plugin_update::CHANGED)?;
+            let candidate = update.as_ref().ok_or(plugin_update::INVALID)?;
+            if &candidate.version != version || candidate.manifest != source.manifest {
+                return Err(plugin_update::INVALID.into());
+            }
+        }
+        let provider = self.host()?.load_bytes(path, bytes).await?;
         let info = provider.info().clone();
-        let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        tokio::fs::create_dir_all(&self.dir).await.map_err(|e| e.to_string())?;
+        let staged = tempfile::NamedTempFile::new_in(&self.dir).map_err(|e| e.to_string())?.into_temp_path();
+        tokio::fs::write(&staged, bytes).await.map_err(|e| e.to_string())?;
         let mut loaded = self.loaded.write().await;
-        if let Some(old) = updating
-            && (!loaded.plugins.contains(old) || old.id.as_ref() != Some(&info.id) || old.file != file)
+        if let Some((old, _)) = updating
+            && (!loaded.plugins.contains(old) || old.id.as_ref() != Some(&info.id) || old.file != file
+                || tokio::fs::read(self.dir.join(&file)).await.ok().and_then(|b| UpdateSource::parse(&b)) != old.update)
         {
-            return Err("The plugin or release changed. Check again.".into());
+            return Err(plugin_update::CHANGED.into());
         }
         if let Ok(existing) = loaded.providers.get(&info.id) {
             match loaded.plugins.iter().find(|p| p.id.as_deref() == Some(info.id.as_str())) {
@@ -349,10 +364,10 @@ impl Registry {
             }
         }
         providers.add(provider)?;
-        nightglass_plugin_host::install(path, &self.dir).map_err(|e| e.to_string())?;
+        staged.persist(self.dir.join(&file)).map_err(|e| e.to_string())?;
         loaded.providers = providers;
         loaded.plugins.retain(|p| p.file != file);
-        loaded.plugins.push(PluginStatus { file, id: Some(info.id.clone()), provider: Some(info.name), error: None, update: UpdateSource::read(path) });
+        loaded.plugins.push(PluginStatus { file, id: Some(info.id.clone()), provider: Some(info.name), error: None, update });
         loaded.plugins.sort_by(|a, b| a.file.cmp(&b.file));
         Ok(Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone(), installed: vec![info.id] })
     }
