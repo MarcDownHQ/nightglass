@@ -10,8 +10,11 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<Wry> {
     tauri::plugin::Builder::new("migration")
         .setup(|app, _| {
             let paths = app.path();
-            for dir in [paths.app_data_dir()?, paths.app_local_data_dir()?, paths.app_config_dir()?, paths.app_cache_dir()?] {
+            for dir in [paths.app_data_dir()?, paths.app_local_data_dir()?, paths.app_config_dir()?] {
                 migrate(&dir)?;
+            }
+            if let Ok(cache) = paths.app_cache_dir() {
+                let _ = migrate(&cache);
             }
             #[cfg(target_os = "macos")]
             migrate(&paths.home_dir()?.join("Library/WebKit").join(CURRENT))?;
