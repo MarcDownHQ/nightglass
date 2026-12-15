@@ -25,7 +25,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(desktop)]
 use mpv::Mpv;
 use nightglass_core::{Catalog, Channel, Chapter, Episode, Http, Info, IptvError, Movie, Playback, Programme, Prompt, Provider, ProviderInfo, Providers, RelayServer, Series, Sharing, Source, chapters_in_order, poolable, xmltv};
-use nightglass_plugin_host::PluginStatus;
+use nightglass_plugin_host::{PluginStatus, UpdateSource};
 use qrcode::{QrCode, render::svg};
 use tauri::async_runtime::RwLock;
 use tauri::{AppHandle, Manager, State};
@@ -343,7 +343,7 @@ impl Registry {
         nightglass_plugin_host::install(path, &self.dir).map_err(|e| e.to_string())?;
         loaded.providers = providers;
         loaded.plugins.retain(|p| p.file != file);
-        loaded.plugins.push(PluginStatus { file, id: Some(info.id.clone()), provider: Some(info.name), error: None });
+        loaded.plugins.push(PluginStatus { file, id: Some(info.id.clone()), provider: Some(info.name), error: None, update: UpdateSource::read(path) });
         loaded.plugins.sort_by(|a, b| a.file.cmp(&b.file));
         Ok(Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone(), installed: vec![info.id] })
     }

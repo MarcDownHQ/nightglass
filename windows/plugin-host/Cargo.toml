@@ -10,6 +10,8 @@ license = "MIT"
 nightglass-core = { version = "0.1.0", path = "../core" }
 log = "0.4"
 serde = { version = "1.0.229", features = ["derive"] }
+semver = { version = "1", features = ["serde"] }
+wasmparser = { version = "0.261", default-features = false, features = ["component-model"] }
 serde_json = "1.0.154"
 tokio = { version = "1.54.1", features = ["rt", "time"] }
 url = "2.5.8"

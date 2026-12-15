@@ -161,6 +161,7 @@ export interface ProviderInfo {
 
 /** A file of the plugins folder: the provider it added, or why it didn't load. */
 export interface PluginStatus {
+  update: { version: string } | null;
   file: string;
   /** The `ProviderInfo.id` it adds, once loaded. */
   id: string | null;

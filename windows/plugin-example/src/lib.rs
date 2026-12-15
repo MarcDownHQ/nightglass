@@ -23,6 +23,18 @@ use nightglass_plugin::types::{
 };
 use nightglass_plugin::{Guest, export};
 
+#[cfg(feature = "optional")]
+const UPDATE: &str = concat!(
+    r#"{"version":""#,
+    env!("CARGO_PKG_VERSION"),
+    r#"","manifest":"https://example.org/update.json"}"#,
+);
+
+#[cfg(feature = "optional")]
+#[used]
+#[unsafe(link_section = "nightglass.update")]
+static UPDATE_SECTION: [u8; UPDATE.len()] = *UPDATE.as_bytes().first_chunk().unwrap();
+
 struct JsonList;
 
 #[derive(Serialize, Deserialize)]

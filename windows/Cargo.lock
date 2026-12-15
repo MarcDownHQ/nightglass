@@ -4660,10 +4660,12 @@ version = "0.1.0"
 dependencies = [
  "log",
  "nightglass-core",
+ "semver",
  "serde",
  "serde_json",
  "tokio",
  "url",
+ "wasmparser",
  "wasmtime",
  "wasmtime-wasi",
  "wiremock",

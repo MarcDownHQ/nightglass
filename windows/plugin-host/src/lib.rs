@@ -3,6 +3,8 @@
 
 mod convert;
 mod storage;
+mod update;
+pub use update::UpdateSource;
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -188,13 +190,14 @@ pub struct Host {
 }
 
 /// What became of one file of the plugins folder.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginStatus {
     pub file: String,
     pub id: Option<String>,
     pub provider: Option<String>,
     pub error: Option<String>,
+    pub update: Option<UpdateSource>,
 }
 
 impl Host {
@@ -246,7 +249,8 @@ impl Host {
                 Ok((id, name)) => (Some(id), Some(name), None),
                 Err(e) => (None, None, Some(e)),
             };
-            out.push(PluginStatus { file, id, provider, error });
+            let update = id.as_ref().and_then(|_| UpdateSource::read(&path));
+            out.push(PluginStatus { file, id, provider, error, update });
         }
         out
     }
