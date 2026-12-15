@@ -15,6 +15,8 @@ for providers with settings and for restoring an unused provider.
 
 ## Runtime
 
+On iOS, Wasmtime targets the Pulley interpreter so that provider execution needs no JIT.
+
 Each call gets a fresh Wasmtime instance. The guest has no ambient filesystem, socket or environment access.
 HTTP goes through the host. Storage becomes available under the provider ID after identification. Keep
 state needed across calls there, with an expiry where appropriate. The host limits memory to 256 MiB.

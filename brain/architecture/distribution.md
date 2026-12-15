@@ -24,6 +24,13 @@ The [release skill](../../.claude/skills/release/SKILL.md) covers verification a
 The [site](../../site/README.md) reads the latest published release from GitHub at page load.
 A normal app release needs no site deployment.
 
+## iOS
+
+The [local iOS build](../../windows/README.md#ios) is separate from the GitHub release.
+The [build script](../../windows/scripts/ios.sh) generates the Xcode project, archives for arm64
+and [exports](../../windows/scripts/ios-export.sh) a distribution IPA for `dev.marcdown.nightglass`.
+Export uses the team's App Store profile and leaves the file on the build Mac.
+
 ## Contract
 
 The contract workflow checks that the tag, crate and WIT package versions agree. Review

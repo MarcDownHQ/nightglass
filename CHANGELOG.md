@@ -4,6 +4,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams.
+
 ## [0.18.0] - 2026-12-15
 
 ### Changed
