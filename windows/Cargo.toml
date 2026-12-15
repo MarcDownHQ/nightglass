@@ -2,3 +2,7 @@
 members = ["cdm-helper", "core", "drm", "plugin-host", "src-tauri", "sync"]
 exclude = ["plugin-example"]
 resolver = "3"
+
+# Wyrmyon still requests 0.19. Use iroh’s iOS-compatible network stack for its port probe.
+[patch.crates-io]
+portmapper = { path = "compat/portmapper" }
