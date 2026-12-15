@@ -1,4 +1,4 @@
-package com.marcdownhq.nightglass
+package dev.marcdown.nightglass
 
 import android.app.Activity
 import android.app.UiModeManager

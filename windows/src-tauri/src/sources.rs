@@ -112,7 +112,7 @@ mod keychain {
     use security_framework::passwords::{get_generic_password, set_generic_password};
 
     #[cfg(not(target_os = "android"))]
-    const SERVICE: &str = "com.marcdownhq.nightglass";
+    use crate::migration::CURRENT as SERVICE;
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
     const ACCOUNT: &str = "data-key";
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
@@ -149,7 +149,11 @@ mod keychain {
         match get_generic_password(SERVICE, ACCOUNT) {
             Ok(bytes) => Ok(bytes),
             Err(e) if e.code() == NOT_FOUND => {
-                let bytes = new_key()?;
+                let bytes = match get_generic_password(crate::migration::PREVIOUS, ACCOUNT) {
+                    Ok(bytes) => bytes,
+                    Err(e) if e.code() == NOT_FOUND => new_key()?,
+                    Err(e) => return Err(format!("Keychain: {e}")),
+                };
                 set_generic_password(SERVICE, ACCOUNT, &bytes).map_err(|e| e.to_string())?;
                 Ok(bytes)
             }
@@ -195,7 +199,12 @@ mod keychain {
         match entry.get_secret() {
             Ok(bytes) => Ok(bytes),
             Err(keyring::Error::NoEntry) => {
-                let bytes = new_key()?;
+                let previous = keyring::Entry::new(crate::migration::PREVIOUS, account).map_err(|e| format!("Keyring: {e}"))?;
+                let bytes = match previous.get_secret() {
+                    Ok(bytes) => bytes,
+                    Err(keyring::Error::NoEntry) => new_key()?,
+                    Err(e) => return Err(format!("Keyring: {e}")),
+                };
                 entry.set_secret(&bytes).map_err(|e| format!("Keyring: {e}"))?;
                 Ok(bytes)
             }

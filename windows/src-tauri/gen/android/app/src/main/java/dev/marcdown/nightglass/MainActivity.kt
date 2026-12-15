@@ -1,4 +1,4 @@
-package com.marcdownhq.nightglass
+package dev.marcdown.nightglass
 
 import android.graphics.Color
 import android.os.Bundle

@@ -6,6 +6,8 @@ mod host_linux;
 #[cfg(target_os = "macos")]
 mod host_macos;
 #[cfg(desktop)]
+mod migration;
+#[cfg(desktop)]
 mod mpv;
 mod plugin_transfer;
 mod nearby;
@@ -779,7 +781,7 @@ fn window_event(_: &tauri::Window, _: &tauri::WindowEvent) {}
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    let builder = builder.plugin(migration::plugin()).plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_fs::init()).plugin(android::plugin());
     builder

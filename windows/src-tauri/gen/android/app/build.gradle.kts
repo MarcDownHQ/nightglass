@@ -16,11 +16,11 @@ val tauriProperties = Properties().apply {
 
 android {
     compileSdk = 36
-    namespace = "com.marcdownhq.nightglass"
+    namespace = "dev.marcdown.nightglass"
     defaultConfig {
         // IPTV panels serve their playlists and streams over plain http: release builds must play them too.
         manifestPlaceholders["usesCleartextTraffic"] = "true"
-        applicationId = "com.marcdownhq.nightglass"
+        applicationId = "dev.marcdown.nightglass"
         minSdk = 24
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
