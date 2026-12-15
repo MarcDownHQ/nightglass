@@ -65,6 +65,7 @@ jobs:
         run: |
           sh scripts/android.sh build ${{ matrix.abi }}
           sh scripts/android.sh migration ${{ matrix.abi }}
+          (cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest)
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
           test "$("$aapt" dump packagename apk/nightglass-${{ matrix.abi }}.apk)" = dev.marcdown.nightglass
           test "$("$aapt" dump packagename apk/nightglass-${{ matrix.abi }}-migration.apk)" = com.marcdownhq.nightglass
