@@ -37,6 +37,19 @@ class MigrationFilesTest {
         assertTrue(root.list()!!.isEmpty())
     }
 
+    @Test fun cleansAbandonedStagingAndRejectsUnreadableDirectories() {
+        val root = folder.newFolder()
+        val work = folder.newFolder()
+        val stage = File(work, "migration-staging").apply { mkdir() }
+        File(stage, "data-key").writeBytes(ByteArray(32))
+        MigrationFiles(root, work).resume()
+        assertFalse(stage.exists())
+        val plugins = File(root, "plugins")
+        assertTrue(plugins.entriesIfPresent().isEmpty())
+        plugins.createNewFile()
+        assertThrows(IllegalStateException::class.java) { plugins.entriesIfPresent() }
+    }
+
     @Test fun resumesOnlyTheRemainingFilesWithoutReplacingExistingOnes() {
         val root = folder.newFolder()
         val work = folder.newFolder()
