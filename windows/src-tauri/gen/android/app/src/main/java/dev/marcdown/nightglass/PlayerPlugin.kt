@@ -571,6 +571,18 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Some Android TV builds ship a placeholder which only displays a "no app" toast. */
     @Command
+    fun migration(invoke: Invoke) {
+        val args = invoke.parseArgs(MigrationArgs::class.java)
+        Thread {
+            try {
+                invoke.resolve(migrate(activity, args))
+            } catch (_: Exception) {
+                invoke.reject("Could not copy Nightglass data.")
+            }
+        }.start()
+    }
+
+    @Command
     fun pluginInbox(invoke: Invoke) {
         try {
             val pick = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT)

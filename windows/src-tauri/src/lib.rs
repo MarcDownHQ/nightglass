@@ -829,6 +829,8 @@ pub fn run() {
             providers,
             plugins,
             plugins_reload,
+            #[cfg(target_os = "android")]
+            android::android_migration,
             plugin_inbox,
             plugin_add,
             plugin_transfer::plugin_url,

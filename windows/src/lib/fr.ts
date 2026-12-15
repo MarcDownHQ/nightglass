@@ -1,5 +1,8 @@
 /** French for every English string of the interface; `{name}` placeholders are kept as they are. */
 export const FR: Record<string, string> = {
+  'Your settings and plugins are ready. Open the new Nightglass app to copy them.': 'Vos réglages et plugins sont prêts. Ouvrez la nouvelle application Nightglass pour les copier.',
+  'Copy sources, settings and plugins from your previous Nightglass installation?': 'Copier les sources, réglages et plugins de votre ancienne installation de Nightglass ?',
+  'Could not copy Nightglass data. Keep the previous app installed and try again.': 'Impossible de copier les données de Nightglass. Gardez l’ancienne application et réessayez.',
   // Title bar and screens
   Home: 'Accueil',
   Live: 'Direct',

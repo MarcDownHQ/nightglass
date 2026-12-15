@@ -68,6 +68,11 @@ fi
 # Release build (stripped, ~60 MB instead of ~350 MB). Signed with the release key when NIGHTGLASS_ANDROID_KEYSTORE (a PKCS12
 # file, alias nightglass) and NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD are set, otherwise with the debug key: an APK only replaces
 # an installed one signed with the same key.
+name=nightglass-$abi
+if [ "$cmd" = migration ]; then
+  export ORG_GRADLE_PROJECT_nightglassMigration=true
+  name=nightglass-$abi-migration
+fi
 npm run tauri android build -- --target "$target" --apk
 unsigned=$(ls src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk | head -1)
 if [ -n "${NIGHTGLASS_ANDROID_KEYSTORE:-}" ]; then
@@ -81,9 +86,9 @@ else
 fi
 apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort | tail -1)
 mkdir -p apk
-"$apksigner" sign --ks "$key" --ks-pass "$pass" --key-pass "$pass" --ks-key-alias "$alias" --out "apk/nightglass-$abi.apk" "$unsigned"
-echo "built: apk/nightglass-$abi.apk"
+"$apksigner" sign --ks "$key" --ks-pass "$pass" --key-pass "$pass" --ks-key-alias "$alias" --out "apk/$name.apk" "$unsigned"
+echo "built: apk/$name.apk"
 if [ "$cmd" = install ]; then
   adb devices
-  adb install -r "apk/nightglass-$abi.apk"
+  adb install -r "apk/$name.apk"
 fi

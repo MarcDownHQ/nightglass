@@ -47,6 +47,11 @@ pub fn multicast(app: &tauri::AppHandle, enable: bool) -> Result<(), String> {
     app.state::<Player>().call("command", json!({"args":[if enable { "discover" } else { "undiscover" }]}))
 }
 
+#[tauri::command(async)]
+pub fn android_migration(player: State<'_, Player>, operation: String, prefs: Option<String>) -> Result<Value, String> {
+    player.0.run_mobile_plugin::<Value>("migration", json!({ "operation": operation, "prefs": prefs.unwrap_or_default() })).map_err(|e| e.to_string())
+}
+
 impl Player {
     pub fn stop_for_move(&self) -> Result<(), String> {
         self.call("command", json!({"args":["release"]}))

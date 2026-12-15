@@ -11,4 +11,14 @@ else if (/Linux/.test(navigator.userAgent)) document.documentElement.classList.a
 // (loading the player would stop mpv).
 const target = document.getElementById('app')!;
 if (getCurrentWindow().label === 'pip') void import('./PipView.svelte').then((m) => mount(m.default, { target }));
-else void device.init().then(() => import('./App.svelte')).then((m) => mount(m.default, { target }));
+else void start();
+
+async function start() {
+  if (android && await (await import('./lib/androidMigration')).androidMigration()) {
+    location.reload();
+    return;
+  }
+  await device.init();
+  const app = await import('./App.svelte');
+  mount(app.default, { target });
+}
