@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { IOS } from './platform';
   import { t } from './i18n.svelte';
   import Modal from './Modal.svelte';
   import { widevine } from './widevine.svelte';
@@ -17,10 +18,12 @@
 {#if widevine.step}
   <Modal title={t('Protected content (Widevine)')} close={() => widevine.close()} width={520}>
     <div class="widevine">
-      {#if widevine.step === 'blocked'}
+      {#if IOS}
+        <p>{t('Widevine is unavailable on iOS.')}</p>
+      {:else if widevine.step === 'blocked'}
         <p class="error">{t('{name} is protected, and protected content is off.', { name: widevine.title })}</p>
       {/if}
-      {#if widevine.step === 'blocked' || widevine.step === 'explain'}
+      {#if !IOS && (widevine.step === 'blocked' || widevine.step === 'explain')}
         <p>{t('Some channels, movies and episodes are encrypted with Widevine, Google’s DRM. To play them, Nightglass downloads Google’s Widevine module (about 20 MB) from Google and keeps it on this computer.')}</p>
         <p>{t('It is a closed program from Google, under Google’s own licence: Nightglass doesn’t ship it, and no plugin can download it.')}</p>
         <p>{t('A computer gets Widevine’s software level (L3): services often hold it to SD or 720p, and some refuse it.')}</p>

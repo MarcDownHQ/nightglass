@@ -2,6 +2,7 @@
 export const FR: Record<string, string> = {
   // Title bar and screens
   Home: 'Accueil',
+  'Widevine is unavailable on iOS.': 'Widevine n’est pas disponible sur iOS.',
   Live: 'Direct',
   Guide: 'Guide',
   Movies: 'Films',

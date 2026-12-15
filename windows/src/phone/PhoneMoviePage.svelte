@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { IOS } from '../lib/platform';
   import { t } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import type { MovieItem } from '../lib/models';
@@ -34,7 +35,7 @@
         <span class="mono">{t('{time} left', { time: clock(progress.duration - progress.position) })}</span>
       </div>
     {/if}
-    {#if locked(item.movie)}<p class="hint">{t('Protected: turn protected content on in Settings to play it.')}</p>{/if}
+    {#if locked(item.movie)}<p class="hint">{IOS ? t('Widevine is unavailable on iOS.') : t('Protected: turn protected content on in Settings to play it.')}</p>{/if}
     <div class="more">
       <button class="ph-btn" class:on={page.saved} aria-pressed={page.saved} onclick={() => page.toggleSaved()}>
         <span class="icon">{page.saved ? '' : ''}</span>{t('My list')}

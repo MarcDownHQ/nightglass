@@ -56,9 +56,17 @@
 
 /* WebKitGTK asks fontconfig for the Segoe families and gets a stand-in text face, whose metrics lay out the icons'
    line: the glyphs sat 0.15 em high. On Linux and Android, the bundled icons alone. */
+:root.ios,
 :root.linux,
 :root.android {
   --icons: 'NG Icons';
+}
+
+:root.ios {
+  --inset-top: env(safe-area-inset-top, 0px);
+  --inset-right: env(safe-area-inset-right, 0px);
+  --inset-bottom: env(safe-area-inset-bottom, 0px);
+  --inset-left: env(safe-area-inset-left, 0px);
 }
 
 /* Built by scripts/build-icons.py. */

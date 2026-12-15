@@ -1,3 +1,5 @@
+import { IOS } from './platform';
+export { ANDROID } from './platform';
 import { FR } from './fr';
 import { prefs } from './prefs';
 
@@ -21,10 +23,7 @@ class I18n {
 export const i18n = new I18n();
 
 /** macOS: ⌘ stands for Ctrl in shortcuts, and the window keeps its own buttons (traffic lights). */
-export const MAC = typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac OS');
-/** Android: the app is the whole screen, with no window of its own to move, resize or take fullscreen. */
-export const ANDROID = typeof navigator !== 'undefined' && navigator.userAgent.includes('Android');
-
+export const MAC = !IOS && typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac OS');
 /** The shortcut modifier pressed: Ctrl, or ⌘ on macOS. */
 export function mod(e: KeyboardEvent): boolean {
   return e.ctrlKey || (MAC && e.metaKey);

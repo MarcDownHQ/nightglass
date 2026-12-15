@@ -1,4 +1,5 @@
-import { ANDROID, MAC, t } from './i18n.svelte';
+import { MOBILE } from './platform';
+import { MAC, t } from './i18n.svelte';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -66,7 +67,7 @@ class Player {
   buffering = $state(false);
   time = $state(0);
   duration = $state(0);
-  seekable = $state(!ANDROID);
+  seekable = $state(!MOBILE);
   width = $state(0);
   height = $state(0);
   tracks = $state<Track[]>([]);
@@ -257,7 +258,7 @@ class Player {
     this.edgeLag = 0;
     this.atLive = true;
     this.duration = 0;
-    this.seekable = !ANDROID;
+    this.seekable = !MOBILE;
     // Per-file options: the start position and the subtitle choice must not carry over to the next file.
     const options = [p.start ? `start=${Math.floor(p.start)}` : '', 'vid=auto', 'aid=auto', `sid=${initialSid(library.subtitles)}`].filter(Boolean).join(',');
     this.opening = invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options, drm: p.drm }).catch((e) => (this.error = String(e)));
@@ -323,7 +324,7 @@ class Player {
       await win.setFocus();
     }
     if (!this.current || this.expanded) return;
-    this.wasFullscreen = ANDROID || (await win.isFullscreen());
+    this.wasFullscreen = MOBILE || (await win.isFullscreen());
     this.expanded = true;
     if (!this.wasFullscreen && !MAC) await win.setFullscreen(true);
   }

@@ -1,10 +1,11 @@
+import { ANDROID, IOS } from './lib/platform';
 import { mount } from 'svelte';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import './app.css';
 import { device } from './lib/device.svelte';
 
-const android = /Android/.test(navigator.userAgent);
-if (android) document.documentElement.classList.add('android');
+if (IOS) document.documentElement.classList.add('ios');
+else if (ANDROID) document.documentElement.classList.add('android');
 else if (/Linux/.test(navigator.userAgent)) document.documentElement.classList.add('linux');
 
 // The PiP window loads this page too: it gets its own small view, and none of the app's modules

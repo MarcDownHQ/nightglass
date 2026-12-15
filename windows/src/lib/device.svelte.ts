@@ -1,3 +1,4 @@
+import { ANDROID, IOS, MOBILE } from './platform';
 import { invoke } from '@tauri-apps/api/core';
 import { prefs } from './prefs';
 
@@ -13,17 +14,16 @@ interface Insets {
   keyboard: number;
 }
 
-const ANDROID = typeof navigator !== 'undefined' && navigator.userAgent.includes('Android');
-
 class Device {
   /** What the hardware is, as far as the app can tell. */
-  detected = $state<Form>(ANDROID ? 'phone' : 'desktop');
+  detected = $state<Form>(MOBILE ? 'phone' : 'desktop');
   /** The user's own pick in Settings: a box Android takes for a tablet, a computer plugged into a television. */
   choice = $state<FormChoice>(prefs.json('interface', 'auto'));
   form = $derived<Form>(this.choice === 'auto' ? this.detected : this.choice);
   /** The interfaces that can be used on this device. */
   get forms(): Form[] {
     // A remote-only device would have no way back from the touch interface.
+    if (IOS) return ['phone'];
     if (!ANDROID) return ['desktop', 'tv'];
     return this.detected === 'tv' ? ['tv'] : ['phone', 'tv'];
   }
@@ -63,7 +63,7 @@ class Device {
 
   /** The phone's full-screen player: system bars hidden, the screen turned to landscape. */
   immersive(on: boolean, landscape = on) {
-    if (ANDROID) void invoke('immersive', { on, landscape }).catch((e) => console.warn(`immersive: ${e}`));
+    if (MOBILE) void invoke('immersive', { on, landscape }).catch((e) => console.warn(`immersive: ${e}`));
   }
 
   private mark() {
