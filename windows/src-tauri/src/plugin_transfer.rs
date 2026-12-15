@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::{Plugins, Registry};
 
-const LIMIT: usize = 16 << 20;
+pub(super) const LIMIT: usize = 16 << 20;
 const LIFETIME: Duration = Duration::from_secs(300);
 const EXPIRED: &str = "Transfer expired. Scan a new code.";
 const INVALID: &str = "Choose a .wasm plugin up to 16 MB.";
@@ -46,7 +46,7 @@ impl File {
         let dir = tempfile::tempdir_in(registry.dir.parent().ok_or("Missing app folder")?).map_err(|e| e.to_string())?;
         let path = dir.path().join(self.name);
         std::fs::write(&path, self.bytes).map_err(|e| e.to_string())?;
-        registry.install(&path).await
+        registry.install(&path, None).await
     }
 }
 

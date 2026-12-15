@@ -10,6 +10,7 @@ mod migration;
 #[cfg(desktop)]
 mod mpv;
 mod plugin_transfer;
+mod plugin_update;
 mod nearby;
 mod sources;
 mod sync;
@@ -272,10 +273,13 @@ impl Registry {
     }
 
     /// Loads the folder again, in place of what was loaded.
-    async fn reload(&self) -> Plugins {
+    async fn reload(&self, remove: Option<&str>) -> Result<Plugins, String> {
         let mut loaded = self.loaded.write().await;
+        if let Some(file) = remove {
+            nightglass_plugin_host::uninstall(&self.dir, file).map_err(|e| e.to_string())?;
+        }
         *loaded = Loaded::scan(self.host.as_deref().ok(), &self.dir, &self.http).await;
-        Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone(), installed: vec![] }
+        Ok(Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone(), installed: vec![] })
     }
 }
 
@@ -294,7 +298,7 @@ async fn plugins(registry: State<'_, Registry>) -> Result<Plugins, String> {
 
 #[tauri::command]
 async fn plugins_reload(registry: State<'_, Registry>) -> Result<Plugins, String> {
-    Ok(registry.reload().await)
+    registry.reload(None).await
 }
 
 #[tauri::command]
@@ -310,16 +314,21 @@ async fn plugin_add(_app: AppHandle, registry: State<'_, Registry>, path: String
     #[cfg(target_os = "android")]
     return plugin_transfer::document(&_app, &registry, &path).await;
     #[cfg(not(target_os = "android"))]
-    registry.install(std::path::Path::new(&path)).await
+    registry.install(std::path::Path::new(&path), None).await
 }
 
 impl Registry {
     /// Keep the validated instance. Compiling it and every other plugin again is costly on a TV.
-    async fn install(&self, path: &std::path::Path) -> Result<Plugins, String> {
+    async fn install(&self, path: &std::path::Path, updating: Option<&PluginStatus>) -> Result<Plugins, String> {
         let provider = self.host()?.load(path).await?;
         let info = provider.info().clone();
         let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let mut loaded = self.loaded.write().await;
+        if let Some(old) = updating
+            && (!loaded.plugins.contains(old) || old.id.as_ref() != Some(&info.id) || old.file != file)
+        {
+            return Err("The plugin or release changed. Check again.".into());
+        }
         if let Ok(existing) = loaded.providers.get(&info.id) {
             match loaded.plugins.iter().find(|p| p.id.as_deref() == Some(info.id.as_str())) {
                 Some(p) if p.file == file => {}
@@ -351,8 +360,7 @@ impl Registry {
 
 #[tauri::command]
 async fn plugin_remove(registry: State<'_, Registry>, file: String) -> Result<Plugins, String> {
-    nightglass_plugin_host::uninstall(&registry.dir, &file).map_err(|e| e.to_string())?;
-    Ok(registry.reload().await)
+    registry.reload(Some(&file)).await
 }
 
 /// The source types the add form offers, and what each one asks for.
@@ -833,6 +841,8 @@ pub fn run() {
             android::android_migration,
             plugin_inbox,
             plugin_add,
+            plugin_update::plugin_check,
+            plugin_update::plugin_update,
             plugin_transfer::plugin_url,
             plugin_transfer::plugin_pair,
             plugin_transfer::plugin_receive,
