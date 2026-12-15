@@ -128,7 +128,7 @@
     gap: 32px;
     padding: 16px 28px;
   }
-  .sources > :global(.hud) { max-height: 100%; }
+  .library:not(.tv) > :global(.hud) { max-height: 100%; }
   .library { display: contents; }
   .library.tv { display: flex; flex-direction: column; gap: 14px; max-height: 100%; overflow-y: auto; padding: 5px; scrollbar-width: none; }
   .library.tv :global(.hud) { flex-shrink: 0; }

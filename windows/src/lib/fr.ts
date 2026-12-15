@@ -1,5 +1,9 @@
 /** French for every English string of the interface; `{name}` placeholders are kept as they are. */
 export const FR: Record<string, string> = {
+  'Choose just one plugin for each filename.': 'Choisissez un seul plugin par nom de fichier.',
+  'Plugin filenames cannot contain line breaks.': 'Les noms de fichiers des plugins ne peuvent pas contenir de sauts de ligne.',
+  'Check for updates for {name}': 'Rechercher des mises à jour pour {name}',
+  'Drag and drop is unavailable. Use Sources → Plugins → From a file.': 'Le glisser-déposer est indisponible. Utilisez Sources → Plugins → Depuis un fichier.',
   'Copy data': 'Copier les données',
   'Your settings and plugins are ready. Open the new Nightglass app to copy them.': 'Vos réglages et plugins sont prêts. Ouvrez la nouvelle application Nightglass pour les copier.',
   'Copy sources, settings and plugins from your previous Nightglass installation?': 'Copier les sources, réglages et plugins de votre ancienne installation de Nightglass ?',

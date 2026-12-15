@@ -81,7 +81,7 @@
       await tick();
       sources?.drop(files);
     } catch (e) {
-      player.notify(String(e));
+      player.notify(e instanceof Error ? e.message : String(e));
     } finally {
       confirming = false;
     }
@@ -96,10 +96,12 @@
       if (!ready || sources?.installing() || player.expanded || multiview.open || document.querySelector('[role=dialog]')) return;
       if (payload.type === 'enter') dragging = payload.paths.some((path) => path.endsWith('.wasm'));
       if (payload.type === 'drop') void drop(payload.paths);
+    }).catch(() => {
+      if (active) player.notify(t('Drag and drop is unavailable. Use Sources → Plugins → From a file.'));
     });
     return () => {
       active = false;
-      void listen.then((unlisten) => unlisten());
+      void listen.then((unlisten) => unlisten?.()).catch(() => {});
     };
   });
 </script>

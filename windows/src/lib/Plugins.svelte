@@ -1,3 +1,12 @@
+<script module lang="ts">
+  import type { PluginStatus } from './models';
+
+  let dir = $state('');
+  let plugins = $state<PluginStatus[]>([]);
+  let busy = $state(false);
+  let revision = 0;
+</script>
+
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { ask, open } from '@tauri-apps/plugin-dialog';
@@ -6,13 +15,8 @@
   import Modal from './Modal.svelte';
   import { ANDROID, t } from './i18n.svelte';
   import HudPanel from './HudPanel.svelte';
-  import type { PluginStatus } from './models';
   import { store } from './store.svelte';
   import { checkPlugin, installFiles, type PluginList as Plugins } from './pluginFiles';
-
-  let dir = $state('');
-  let plugins = $state<PluginStatus[]>([]);
-  let busy = $state(false);
 
   let error = $state('');
   let notice = $state('');
@@ -26,7 +30,10 @@
   let approve = $state<HTMLButtonElement>();
   let generation = 0;
 
-  const initial = invoke<Plugins>('plugins').then((r) => ({ dir, plugins } = r)).catch((e) => error = String(e));
+  const snapshot = revision;
+  const initial = invoke<Plugins>('plugins').then((r) => {
+    if (snapshot === revision) ({ dir, plugins } = r);
+  }).catch((e) => error = String(e));
 
   function discard(id: string) {
     void invoke('plugin_finish', { id, install: false }).catch(() => {});
@@ -88,6 +95,7 @@
     try {
       const r = await run();
       if (r) {
+        revision++;
         ({ dir, plugins } = r);
         const affected = r.installed.length ? r.installed : [...beforePluginIds, ...ids(plugins)];
         await store.pluginsChanged(new Set(affected), new Set(r.installed.filter((id) => !before.has(id))));
@@ -97,6 +105,10 @@
       if (panel === 'pair') upload = null;
     } finally {
       busy = false;
+      if (notice || error) {
+        await tick();
+        list?.querySelector('[role="status"], [role="alert"]')?.scrollIntoView({ block: 'nearest' });
+      }
     }
   }
 
@@ -138,8 +150,9 @@
   }
 
   function check(plugin: PluginStatus) {
+    const current = generation;
     void change(async () => {
-      const checked = await checkPlugin(plugin);
+      const checked = await checkPlugin(plugin, () => current === generation);
       notice = checked?.notice ?? '';
       return checked?.result;
     });
@@ -174,7 +187,7 @@
           <small title={p.error ?? p.file}>{p.error ?? p.file}{p.update ? ' · ' + p.update.version : ''}</small>
         </div>
         {#if p.update}
-          <button class="check" disabled={busy} onclick={() => check(p)}>{t('Check for updates')}</button>
+          <button class="check" aria-label={t('Check for updates for {name}', { name: p.provider ?? p.file })} disabled={busy} onclick={() => check(p)}>{t('Check for updates')}</button>
         {/if}
         <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} disabled={busy} onclick={() => remove(p)}>&#xE74D;</button>
       </div>
