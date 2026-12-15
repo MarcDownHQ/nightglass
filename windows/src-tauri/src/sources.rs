@@ -233,9 +233,17 @@ mod keychain {
         assert!(!std::path::Path::new("/home").exists());
         assert!(!std::path::Path::new("/run/user").exists());
         assert!(std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none());
+        let account = if cfg!(debug_assertions) { "dev-data-key" } else { "data-key" };
+        let old = keyring::Entry::new(crate::migration::PREVIOUS, account).unwrap();
+        let current = keyring::Entry::new(SERVICE, account).unwrap();
         let first = secret_service_key().unwrap();
         assert_eq!(first.len(), 32);
+        old.set_secret(&new_key().unwrap()).unwrap();
         assert!(first == secret_service_key().unwrap());
+        current.delete_credential().unwrap();
+        let migrated = secret_service_key().unwrap();
+        assert!(migrated == old.get_secret().unwrap());
+        assert!(migrated == current.get_secret().unwrap());
     }
 
     /// Android: the key in a file of the app's private storage, made on first use.
