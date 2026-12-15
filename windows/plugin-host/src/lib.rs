@@ -200,6 +200,8 @@ pub struct PluginStatus {
 impl Host {
     pub fn new(http: &Http) -> wasmtime::Result<Self> {
         let mut config = wasmtime::Config::new();
+        #[cfg(target_os = "ios")]
+        config.target("pulley64")?.signals_based_traps(false);
         config.epoch_interruption(true);
         let engine = Engine::new(&config)?;
         let mut linker = Linker::new(&engine);
