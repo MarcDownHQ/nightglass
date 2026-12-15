@@ -152,6 +152,15 @@ mod tests {
         other[id..id + 9].copy_from_slice(b"other-abc");
         assert!(apply(&registry, &installed, offer(&other), &other).await.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), old);
+        std::fs::remove_file(&path).unwrap();
+        assert!(apply(&registry, &installed, offer(&bytes), &bytes).await.is_err());
+        assert!(!path.exists());
+        let mut replacement = old.clone();
+        replacement.extend([0, 2, 1, b'x']);
+        std::fs::write(&path, &replacement).unwrap();
+        assert!(apply(&registry, &installed, offer(&bytes), &bytes).await.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), replacement);
+        std::fs::write(&path, &old).unwrap();
         let updated = apply(&registry, &installed, offer(&bytes), &bytes).await.unwrap();
         assert_eq!(updated.installed, ["json-list"]);
         assert_eq!(updated.plugins[0].file, "renamed.wasm");
