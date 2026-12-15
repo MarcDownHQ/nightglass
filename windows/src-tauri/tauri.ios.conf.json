@@ -1,0 +1,11 @@
+{
+  "identifier": "dev.marcdown.nightglass",
+  "bundle": {
+    "iOS": { "minimumSystemVersion": "15.0", "bundleVersion": "1" },
+    "externalBin": [],
+    "resources": null
+  },
+  "plugins": {
+    "updater": null
+  }
+}

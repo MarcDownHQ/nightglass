@@ -1,8 +1,3 @@
-//! Android: the video is played by Media3 (ExoPlayer) in `PlayerPlugin.kt`, in a surface under the transparent
-//! webview. The page keeps talking to "mpv": these commands take the same arguments as on the desktop and hand them
-//! to the plugin, which answers with the same `mpv` events (see `PlayerPlugin.kt`). They run off the main thread
-//! (`async`) because a call into Kotlin waits for its answer.
-
 use std::collections::HashMap;
 
 use nightglass_core::{Config, Drm, Manifest, Provider, RelayServer};
@@ -12,6 +7,7 @@ use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Emitter, Manager, State, Wry};
 
 /// Called before Tauri starts, so every HTTPS client can use the Android trust store.
+#[cfg(target_os = "android")]
 #[jni::jni_mangle("com.marcdownhq.nightglass.MainActivity")]
 pub fn init_tls<'a>(
     mut env: jni::EnvUnowned<'a>,
@@ -43,6 +39,7 @@ impl Widevine {
 
 pub struct Player(PluginHandle<Wry>);
 
+#[cfg(target_os = "android")]
 pub fn multicast(app: &tauri::AppHandle, enable: bool) -> Result<(), String> {
     app.state::<Player>().call("command", json!({"args":[if enable { "discover" } else { "undiscover" }]}))
 }
@@ -56,12 +53,14 @@ impl Player {
         self.0.run_mobile_plugin::<Value>(command, payload).map(|_| ()).map_err(|e| e.to_string())
     }
 
+    #[cfg(target_os = "android")]
     pub fn plugin_inbox(&self) -> Result<Value, String> {
         self.0
             .run_mobile_plugin::<Value>("pluginInbox", json!({}))
             .map_err(|e| e.to_string())
     }
 
+    #[cfg(target_os = "android")]
     pub fn document_name(&self, uri: &url::Url) -> Result<String, String> {
         let r = self
             .0
@@ -87,10 +86,15 @@ impl Player {
     }
 }
 
-/// Registers the Kotlin plugin and wires its events to the page's `mpv` listener.
+#[cfg(target_os = "ios")]
+tauri::ios_plugin_binding!(init_nightglass_player);
+
 pub fn plugin() -> TauriPlugin<Wry> {
     Builder::new("player")
         .setup(|app, api| {
+            #[cfg(target_os = "ios")]
+            let handle = api.register_ios_plugin(init_nightglass_player)?;
+            #[cfg(target_os = "android")]
             let handle = api.register_android_plugin("com.marcdownhq.nightglass", "PlayerPlugin")?;
             let emitter = app.clone();
             let events: Channel<Value> = Channel::new(move |body| {
@@ -164,7 +168,7 @@ pub fn immersive(player: State<'_, Player>, on: bool, landscape: bool) -> Result
 
 #[tauri::command]
 pub async fn pip_open() -> Result<(), String> {
-    Err("Picture in picture is not available on Android.".into())
+    Err("Picture in picture is not available on this device.".into())
 }
 
 #[tauri::command]

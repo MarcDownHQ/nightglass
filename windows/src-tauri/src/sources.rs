@@ -108,14 +108,16 @@ pub use keychain::protect;
 mod keychain {
     use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
     use ring::rand::{SecureRandom, SystemRandom};
-    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    #[cfg(any(target_os = "ios", all(target_os = "macos", not(debug_assertions))))]
     use security_framework::passwords::{get_generic_password, set_generic_password};
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    const SERVICE: &str = "dev.marcdown.nightglass";
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     const SERVICE: &str = "com.marcdownhq.nightglass";
-    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    #[cfg(any(target_os = "ios", all(target_os = "macos", not(debug_assertions))))]
     const ACCOUNT: &str = "data-key";
-    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    #[cfg(any(target_os = "ios", all(target_os = "macos", not(debug_assertions))))]
     const NOT_FOUND: i32 = -25300; // errSecItemNotFound
 
     /// Read once per launch: each keychain read may ask the user.
@@ -144,7 +146,7 @@ mod keychain {
     }
 
     /// The user's data key, made on first use. Any other keychain error (access denied…) fails rather than replace it.
-    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    #[cfg(any(target_os = "ios", all(target_os = "macos", not(debug_assertions))))]
     fn stored_key() -> Result<Vec<u8>, String> {
         match get_generic_password(SERVICE, ACCOUNT) {
             Ok(bytes) => Ok(bytes),

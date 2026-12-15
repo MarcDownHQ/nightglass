@@ -381,17 +381,17 @@ pub async fn nearby_enable(
 ) -> Result<(), String> {
     let mut runtime = state.0.lock().await;
     *runtime = None;
-    #[cfg(mobile)]
+    #[cfg(target_os = "android")]
     crate::mobile::multicast(&app, false)?;
     if let Some(name) = name {
         let path = crate::sources::file(&app)?.with_extension("nearby");
         let devices = Arc::new(Mutex::new(Devices::open(path)?));
-        #[cfg(mobile)]
+        #[cfg(target_os = "android")]
         crate::mobile::multicast(&app, true)?;
         let task = match start(app.clone(), name, devices.clone()).await {
             Ok(task) => task,
             Err(error) => {
-                #[cfg(mobile)]
+                #[cfg(target_os = "android")]
                 let _ = crate::mobile::multicast(&app, false);
                 return Err(error);
             }

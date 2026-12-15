@@ -1,12 +1,13 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "mobile",
-  "description": "Android TV: the page and its plugins; the window is the screen",
+  "description": "Mobile player and its plugins",
   "windows": [
     "main"
   ],
   "platforms": [
-    "android"
+    "android",
+    "iOS"
   ],
   "permissions": [
     "core:default",

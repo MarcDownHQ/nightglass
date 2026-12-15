@@ -40,7 +40,7 @@ use mobile::Widevine;
 mod tiles {
     #[tauri::command]
     pub fn tile_play() -> Result<(), String> {
-        Err("Multi-view is not available on Android TV.".into())
+        Err("Multi-view is not available on this device.".into())
     }
     #[tauri::command]
     pub fn tile_rect() -> Result<(), String> {
@@ -491,6 +491,10 @@ async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Pr
     }
     let link = playback.url.to_string();
     let chapters = chapters_in_order(std::mem::take(&mut playback.chapters));
+    #[cfg(target_os = "ios")]
+    if playback.drm.is_some() {
+        return Err(Failure::Message("Widevine is unavailable on iOS.".into()));
+    }
     #[cfg(mobile)]
     let drm = if let Some(drm) = playback.drm.take() {
         let _ = shown;
@@ -504,7 +508,8 @@ async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Pr
         playback = widevine.open(&cdm, provider, source.config, playback, shown).await?;
         return Ok(PlayerInput { url: playback.player_url(), headers: playback.headers, link, chapters });
     }
-    if playback.relay.is_some() || sharing == Sharing::Allowed {
+    let needs_proxy = cfg!(target_os = "ios") && (playback.url.scheme() == "http" || !playback.headers.is_empty());
+    if playback.relay.is_some() || sharing == Sharing::Allowed || needs_proxy {
         playback = relay.relay(provider, source.config, playback, sharing).await.map_err(|e| e.to_string())?;
     }
     Ok(PlayerInput {
@@ -780,8 +785,10 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_fs::init());
     #[cfg(mobile)]
-    let builder = builder.plugin(tauri_plugin_fs::init()).plugin(mobile::plugin());
+    let builder = builder.plugin(mobile::plugin());
     builder
         .manage(nearby::Nearby::default())
         .manage(plugin_transfer::Transfers::default())

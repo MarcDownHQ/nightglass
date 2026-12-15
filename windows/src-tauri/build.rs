@@ -11,7 +11,15 @@ fn main() {
     let dir = std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir");
     println!("cargo:rustc-link-arg=-Wl,-rpath,{dir}/lib/macos");
   }
-  build_helper();
+  if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+    #[cfg(target_os = "macos")]
+    {
+      println!("cargo:rerun-if-changed=ios");
+      tauri_utils::build::link_apple_library("NightglassPlayer", "ios");
+    }
+  } else {
+    build_helper();
+  }
   tauri_build::build()
 }
 
