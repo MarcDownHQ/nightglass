@@ -58,12 +58,12 @@ pub(super) async fn document(app: &tauri::AppHandle, registry: &Registry, path: 
     let (name, input) = if let Ok(uri) = Url::parse(path)
         && uri.scheme() == "content"
     {
-        let display = app.state::<crate::android::Player>().document_name(&uri)?;
+        let display = app.state::<crate::mobile::Player>().document_name(&uri)?;
         let name = filename(&display)?;
         let input = app.fs().open(FilePath::Url(uri), OpenOptions::new()).map_err(|e| e.to_string())?;
         (name, input)
     } else {
-        let inbox = app.state::<crate::android::Player>().plugin_inbox()?;
+        let inbox = app.state::<crate::mobile::Player>().plugin_inbox()?;
         let root = std::path::Path::new(inbox["dir"].as_str().ok_or(INVALID)?);
         let file = std::path::Path::new(path);
         if file.parent() != Some(root) || file.is_symlink() || !file.is_file() {

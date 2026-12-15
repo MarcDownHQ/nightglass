@@ -239,10 +239,10 @@ impl AppPlayer {
 /// One player: the host's view with the sound.
 #[cfg(mobile)]
 impl AppPlayer {
-    fn run(&self, _view: &str, what: &'static str, call: impl FnOnce(&crate::android::Player) -> Result<(), String> + Send + 'static) {
+    fn run(&self, _view: &str, what: &'static str, call: impl FnOnce(&crate::mobile::Player) -> Result<(), String> + Send + 'static) {
         let app = self.0.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            if let Err(e) = call(&app.state::<crate::android::Player>()) {
+            if let Err(e) = call(&app.state::<crate::mobile::Player>()) {
                 log::info!("sync: {what}: {e}");
             }
         });

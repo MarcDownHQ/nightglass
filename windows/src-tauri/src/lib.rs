@@ -1,5 +1,5 @@
 #[cfg(mobile)]
-mod android;
+mod mobile;
 mod cache;
 #[cfg(target_os = "linux")]
 mod host_linux;
@@ -33,7 +33,7 @@ use url::Url;
 #[cfg(desktop)]
 use widevine::Widevine;
 #[cfg(mobile)]
-use android::Widevine;
+use mobile::Widevine;
 
 // Multi-view needs several decoders drawing into windows of their own: not on a TV. The commands exist so the page's calls resolve.
 #[cfg(mobile)]
@@ -107,7 +107,7 @@ async fn stop_for_move(
         tauri::async_runtime::spawn_blocking(move || app.state::<Mpv>().stop_for_move()).await.map_err(|e| e.to_string())??;
     }
     #[cfg(mobile)]
-    app.state::<android::Player>().stop_for_move()?;
+    app.state::<mobile::Player>().stop_for_move()?;
     if !relay.retire(&url).await || !matches() { return Err("Playback changed or still active".into()); }
     Ok(())
 }
@@ -234,7 +234,7 @@ async fn pip_close(app: AppHandle) -> Result<(), String> {
 }
 
 #[cfg(mobile)]
-use android::{device, immersive, mpv_command, mpv_play, mpv_seek_absolute, mpv_set, mpv_speed, pip_close, pip_open, video_place};
+use mobile::{device, immersive, mpv_command, mpv_play, mpv_seek_absolute, mpv_set, mpv_speed, pip_close, pip_open, video_place};
 
 /// Write-locked while the plugins load, so commands wait for them rather than miss them.
 struct Registry {
@@ -298,7 +298,7 @@ async fn plugins_reload(registry: State<'_, Registry>) -> Result<Plugins, String
 #[tauri::command]
 async fn plugin_inbox(_app: AppHandle) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "android")]
-    return _app.state::<android::Player>().plugin_inbox();
+    return _app.state::<mobile::Player>().plugin_inbox();
     #[cfg(not(target_os = "android"))]
     Ok(serde_json::Value::Null)
 }
@@ -477,7 +477,7 @@ struct PlayerInput {
     chapters: Vec<Chapter>,
     #[cfg(mobile)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    drm: Option<android::NativeDrm>,
+    drm: Option<mobile::NativeDrm>,
 }
 
 /// Provider headers take precedence. Android plays encrypted media directly and sends
@@ -553,7 +553,7 @@ async fn series_info(registry: State<'_, Registry>, source: Source, series: Seri
 
 /// Opens an address in the system's own app: on a TV, a YouTube trailer opens the YouTube app.
 #[cfg(mobile)]
-use android::open_url;
+use mobile::open_url;
 #[cfg(desktop)]
 #[tauri::command]
 fn open_url(url: Url) -> Result<(), String> {
@@ -625,11 +625,11 @@ fn link_qr(url: &str) -> Option<String> {
 /// A link a plugin gave, in the system browser: http(s) only.
 #[cfg(mobile)]
 #[tauri::command(async)]
-fn open_link(player: State<'_, android::Player>, url: Url) -> Result<(), String> {
+fn open_link(player: State<'_, mobile::Player>, url: Url) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(format!("not a web address: {url}"));
     }
-    android::open_url(player, url.to_string())
+    mobile::open_url(player, url.to_string())
 }
 
 /// A link a plugin gave, in the system browser: http(s) only.
@@ -781,7 +781,7 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(mobile)]
-    let builder = builder.plugin(tauri_plugin_fs::init()).plugin(android::plugin());
+    let builder = builder.plugin(tauri_plugin_fs::init()).plugin(mobile::plugin());
     builder
         .manage(nearby::Nearby::default())
         .manage(plugin_transfer::Transfers::default())
