@@ -569,7 +569,6 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** Some Android TV builds ship a placeholder which only displays a "no app" toast. */
     @Command
     fun migration(invoke: Invoke) {
         val args = invoke.parseArgs(MigrationArgs::class.java)
@@ -582,6 +581,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         }.start()
     }
 
+    /** Some Android TV builds ship a placeholder which only displays a "no app" toast. */
     @Command
     fun pluginInbox(invoke: Invoke) {
         try {

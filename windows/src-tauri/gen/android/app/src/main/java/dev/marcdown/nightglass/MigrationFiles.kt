@@ -5,6 +5,8 @@ import java.io.InputStream
 
 internal const val PREFS = "migration-prefs.json"
 
+internal fun File.entriesIfPresent(): Array<String> = if (exists()) checkNotNull(list()) else emptyArray()
+
 internal fun portable(name: String): Boolean {
     if (name in setOf("sources.bin", "data-key", PREFS)) return true
     val parts = name.split('/')
@@ -14,12 +16,12 @@ internal fun portable(name: String): Boolean {
 }
 
 internal class MigrationFiles(private val root: File, private val work: File) {
+    private val stage = File(work, "migration-staging")
     private val pending = File(work, "migration-ready")
 
     fun copy(names: Array<String>, open: (String) -> InputStream) {
         require(PREFS in names && names.all(::portable))
         require("sources.bin" !in names || "data-key" in names)
-        val stage = File(work, "migration-staging")
         check(stage.deleteRecursively())
         try {
             for (name in names) {
@@ -36,8 +38,9 @@ internal class MigrationFiles(private val root: File, private val work: File) {
     }
 
     fun resume() {
+        check(stage.deleteRecursively())
         if (!pending.exists()) return
-        val files = pending.walkTopDown().filter { it.isFile }.toList()
+        val files = pending.walkTopDown().onFail { _, error -> throw error }.filter { it.isFile }.toList()
         for (file in files.sortedBy { when (it.name) {
             "data-key" -> 0
             PREFS -> 2

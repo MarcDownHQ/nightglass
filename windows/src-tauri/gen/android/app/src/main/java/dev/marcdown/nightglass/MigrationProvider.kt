@@ -32,7 +32,7 @@ class MigrationProvider : ContentProvider() {
         val root = root()
         val files = mutableListOf("sources.bin", "data-key", PREFS)
         for (dir in listOf("plugins", "plugin-data")) {
-            File(root, dir).list()?.forEach { files.add("$dir/$it") }
+            File(root, dir).entriesIfPresent().forEach { files.add("$dir/$it") }
         }
         val names = files.filter { portable(it) && File(root, it).isFile }
         return Bundle().apply { putStringArray("files", names.toTypedArray()) }
@@ -57,6 +57,7 @@ class MigrationArgs {
     lateinit var prefs: String
 }
 
+@Synchronized
 internal fun migrate(app: Context, args: MigrationArgs): JSObject {
     val root = app.dataDir
     val prefs = File(root, PREFS)
@@ -69,7 +70,7 @@ internal fun migrate(app: Context, args: MigrationArgs): JSObject {
         return JSObject().put("legacy", true)
     }
     val done = File(app.noBackupFilesDir, "migration-done")
-    if (args.operation == "finish" || args.operation == "skip") {
+    if (args.operation == "finish") {
         done.createNewFile()
         if (prefs.exists()) check(prefs.delete())
         return JSObject()
@@ -80,7 +81,7 @@ internal fun migrate(app: Context, args: MigrationArgs): JSObject {
     if (prefs.isFile) return JSObject().put("prefs", prefs.readText())
     val pm = app.packageManager
     if (File(root, "sources.bin").exists() || File(root, "data-key").exists() ||
-        File(root, "plugins").list().orEmpty().isNotEmpty() || File(root, "plugin-data").list().orEmpty().isNotEmpty() ||
+        File(root, "plugins").entriesIfPresent().isNotEmpty() || File(root, "plugin-data").entriesIfPresent().isNotEmpty() ||
         pm.resolveContentProvider(endpoint.authority!!, 0)?.packageName != OLD ||
         pm.checkSignatures(OLD, NEW) != PackageManager.SIGNATURE_MATCH
     ) return JSObject()
