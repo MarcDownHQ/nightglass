@@ -1,7 +1,8 @@
 <script lang="ts">
   import { MAC, mod, t } from './i18n.svelte';
-  import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { onMount } from 'svelte';
+  import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+  import { onMount, tick } from 'svelte';
+  import { confirmDrop } from './pluginFiles';
   import ContextMenu from './ContextMenu.svelte';
   import EpgMatchDialog from './EpgMatchDialog.svelte';
   import GuideView from './GuideView.svelte';
@@ -33,7 +34,7 @@
   /** The interface of a computer: a window, a mouse and a keyboard. */
   let { ready }: { ready: boolean } = $props();
 
-  const win = getCurrentWindow();
+  const win = getCurrentWebviewWindow();
   // Live, fullscreen and Multi-view share the same list and filter.
   const live = new LiveTabs();
 
@@ -65,8 +66,41 @@
     if (multiview.open) void multiview.applySound();
   }
 
+  let sources = $state<SourcesView>();
+  let dragging = $state(false);
+  let confirming = false;
+
+  async function drop(paths: string[]) {
+    if (confirming) return;
+    confirming = true;
+    try {
+      const files = await confirmDrop(paths);
+      if (!files.length) return;
+      nav.searching = false;
+      nav.section = 'sources';
+      await tick();
+      sources?.drop(files);
+    } catch (e) {
+      player.notify(String(e));
+    } finally {
+      confirming = false;
+    }
+  }
+
   onMount(() => {
     void options.applyZoom();
+    let active = true;
+    const listen = win.onDragDropEvent(({ payload }) => {
+      if (!active || payload.type === 'over') return;
+      dragging = false;
+      if (!ready || sources?.installing() || player.expanded || multiview.open || document.querySelector('[role=dialog]')) return;
+      if (payload.type === 'enter') dragging = payload.paths.some((path) => path.endsWith('.wasm'));
+      if (payload.type === 'drop') void drop(payload.paths);
+    });
+    return () => {
+      active = false;
+      void listen.then((unlisten) => unlisten());
+    };
   });
 </script>
 
@@ -80,7 +114,7 @@
     {#if multiview.open}
       <MultiView {live} />
     {:else if nav.section === 'sources'}
-      <SourcesView />
+      <SourcesView bind:this={sources} />
     {:else if ready && !store.sources.length}
       <div class="empty">
         <NeonText text={t('No source yet')} size={44} />
@@ -122,7 +156,24 @@
 <EpgMatchDialog />
 <ContextMenu />
 
+{#if dragging}
+  <div class="drop" role="status">{t('Drop to install plugins')}</div>
+{/if}
+
 <style>
+  .drop {
+    position: fixed;
+    inset: 12px;
+    z-index: 110;
+    display: grid;
+    place-items: center;
+    border: 2px dashed var(--accent);
+    border-radius: 18px;
+    background: rgb(9 11 16 / 85%);
+    color: var(--text);
+    font-size: 24px;
+    pointer-events: none;
+  }
   .app {
     position: relative;
     height: 100vh;
