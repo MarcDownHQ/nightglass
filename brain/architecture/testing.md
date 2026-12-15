@@ -36,7 +36,9 @@ The harness runs the encryption test first with no bus, then starts a private bu
 and a keyring inside a fresh memory-backed filesystem. The sandbox has no host home, runtime
 sockets, display or network access. If the sandbox fails, stop. Never start a test keyring
 in the desktop session. On Android,
-`sh scripts/android.sh check` checks prerequisites. CI builds both ARM variants.
+`sh scripts/android.sh check` checks prerequisites. CI builds regular and migration APKs for both ARM variants and checks their package IDs.
+After an Android build generates the Tauri project files, run
+`./gradlew :app:testUniversalDebugUnitTest` from `windows/src-tauri/gen/android` for transfer tests.
 
 Use synthetic data for routine tests. The [integration test](../../windows/core/tests/integration.rs)
 takes optional provider settings from the environment. The [mock Xtream service](../../windows/scripts/mock-xtream.py)

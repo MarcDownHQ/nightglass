@@ -137,7 +137,24 @@ selects the interface for the device. On a phone you can also choose Television 
 Movie and series pages include a synopsis, cast and trailers that open in YouTube. The TV interface
 has been tested on a TCL television running Android 8 and on an emulator. The phone interface has
 been tested on an emulator. Android requires API 24 (Android 7) or later. System picture-in-picture
-and in-app updates are unavailable. See the [three interface designs](../DESIGN.md#three-interfaces).
+and in-app updates of Nightglass itself are unavailable. See the [three interface designs](../DESIGN.md#three-interfaces).
+
+### Moving an existing Android installation
+
+The GitHub APK now uses `dev.marcdown.nightglass`, the same ID as Google Play. Android keeps the
+old `com.marcdownhq.nightglass` app separate. Keep it installed until you have checked the new copy.
+For a first installation, use the regular APK and skip these steps.
+
+1. Install the matching `nightglass-aarch64-migration.apk` or `nightglass-armv7-migration.apk` over
+   the old app. Open **Nightglass Migration** once and wait for the settings-ready message.
+2. Install the regular APK with the same architecture. Open **Nightglass** before adding any
+   sources or plugins, then accept the copy prompt. Both apps must have the same signing certificate.
+3. Check your sources, plugins and preferences before removing **Nightglass Migration**.
+   The guide and catalogue reload. Pair nearby devices again if needed.
+
+The transfer stays on the device. It includes the encrypted source list, plugin files and persistent
+plugin data. Existing sources or plugins in the new app prevent the copy. Existing preference values
+take priority. The old app keeps its data.
 
 ### Build and install on Android
 
@@ -151,6 +168,7 @@ cd windows
 sh scripts/android.sh check           # Report missing prerequisites
 sh scripts/android.sh build armv7     # 32-bit boxes, apk/nightglass-armv7.apk
 sh scripts/android.sh build aarch64   # 64-bit ARM
+sh scripts/android.sh migration aarch64  # Old-ID migration APK for the same signing key
 sh scripts/android.sh install armv7   # Build and install on a connected device
 sh scripts/android.sh dev x86_64      # Phone emulator with Vite
 sh scripts/android.sh dev x86         # 32-bit Android TV emulator
@@ -167,7 +185,7 @@ With `NIGHTGLASS_ANDROID_KEYSTORE` (PKCS12, alias `nightglass`) and
 `NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD` set, the script signs with the release key. Otherwise
 it uses `~/.android/debug.keystore`, creating it if needed. Android requires the same signing key
 to update an installed package. Uninstall a debug build first if switching to a published APK.
-The [Android workflow](../.github/workflows/android.yml) produces both ARM APKs for each release.
+The [Android workflow](../.github/workflows/android.yml) produces regular and migration APKs for each ARM architecture.
 
 ### Small catalog
 
@@ -204,7 +222,10 @@ Every source type implements [`Provider`](core/src/provider.rs). It describes th
 catalog, playback, replay and episode requests. A source stores a provider ID and settings, for example
 `{"provider":"xtream","config":{"server":…}}`. The older `{"kind":{"xtream":…}}` format still loads.
 
-On Windows the encrypted source list lives in `%APPDATA%\com.marcdownhq.nightglass\sources.bin`.
+The first desktop launch moves the previous app folders to `dev.marcdown.nightglass` before
+opening the window. An existing destination is left alone. Close older versions before upgrading.
+
+On Windows the encrypted source list lives in `%APPDATA%\dev.marcdown.nightglass\sources.bin`.
 DPAPI protects it for the current user. macOS uses ChaCha20-Poly1305 with a key in Keychain
 (a mode 0600 file for development builds). Linux uses the desktop Secret Service, such as GNOME
 Keyring or KWallet. Without it, sources cannot load. Catalog and guide caches (`catalog-*.bin`,
@@ -405,9 +426,12 @@ Nightglass loads `.wasm` files from the platform's plugins directory on startup.
 
 | Platform | Directory |
 | --- | --- |
-| Windows | `%APPDATA%\com.marcdownhq.nightglass\plugins` |
-| macOS | `~/Library/Application Support/com.marcdownhq.nightglass/plugins` |
-| Linux | `~/.local/share/com.marcdownhq.nightglass/plugins` |
+| Windows | `%APPDATA%\dev.marcdown.nightglass\plugins` |
+| macOS | `~/Library/Application Support/dev.marcdown.nightglass/plugins` |
+| Linux | `~/.local/share/dev.marcdown.nightglass/plugins` |
+
+In the desktop interface, drop one or more trusted `.wasm` files onto the main window while browsing.
+Confirm the filenames to open **Sources** and install them. Other files are ignored.
 
 **Sources** shows the directory and each file's load result. **From a file** copies selected plugins,
 replacing files with the same name only after validation. The trash button removes a plugin.
@@ -426,7 +450,7 @@ is loading and how many have finished.
 
 - **From a file** opens the Android document picker. On TVs without one, open the screen once,
   copy the file to the displayed folder, then open **From a file** again. For example, use
-  `adb push my-plugin.wasm /sdcard/Android/data/com.marcdownhq.nightglass/files/Download/`.
+  `adb push my-plugin.wasm /sdcard/Android/data/dev.marcdown.nightglass/files/Download/`.
 - **From a URL** accepts a direct HTTPS link to a `.wasm` file or an HTTP link on a private IPv4 LAN.
 - **Send from phone** on TV or **Receive via QR code** elsewhere displays a code to scan from
   another device on the same network. Select the file in the browser, send it and confirm on the
@@ -434,6 +458,17 @@ is loading and how many have finished.
   comes first. The transfer uses HTTP directly over the LAN. Use a trusted network and plugin.
 
 These transfers accept files up to 16 MiB.
+
+### Updating plugins
+
+On desktop, phone or TV, open **Sources → Plugins**. Choose **Check for updates** next to a
+plugin to contact its publisher. Review the installed and proposed versions before accepting.
+Nightglass verifies the download and refreshes affected sources. Your settings and plugin data stay
+in place. A failed check or validation leaves the installed file intact.
+
+Only plugins that [declare a public feed](../contract/README.md#public-plugin-updates) offer this
+button. For private plugins and older builds, install a trusted replacement with the same filename.
+An older plugin needs one manual upgrade to a build with a feed before it can check for updates.
 
 ### Runtime and capabilities
 
@@ -530,7 +565,7 @@ or movie can point to its license at `license`. Set `pending` to `yes` to try th
 rustup target add wasm32-wasip2
 cd plugin-example
 cargo build --release --target wasm32-wasip2
-Copy-Item target\wasm32-wasip2\release\nightglass_plugin_example.wasm "$env:APPDATA\com.marcdownhq.nightglass\plugins\"
+Copy-Item target\wasm32-wasip2\release\nightglass_plugin_example.wasm "$env:APPDATA\dev.marcdown.nightglass\plugins\"
 ```
 
 You can also install the resulting `.wasm` through Sources. Any language producing WASI 0.2
