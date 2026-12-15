@@ -26,7 +26,7 @@ resolves the feed. Plugins without a valid declaration stay manual and generate 
 
 On confirmation the host fetches the manifest again and checks the approved version and SHA-256.
 It stages and validates the component before replacing the local file. The registry checks that the
-previous provider is still installed under that name while holding its write lock. Existing sources
+previous provider is still installed under that name and that the on-disk component still matches its original SHA-256 while holding the write lock. Existing sources
 refresh through the ordinary plugin installation path.
 
 ## Runtime

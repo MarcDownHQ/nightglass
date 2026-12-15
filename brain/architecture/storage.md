@@ -23,15 +23,15 @@ changing source removal, reconnects or manual guide matching.
 
 Desktop uses `dev.marcdown.nightglass`. A Tauri plugin runs before window creation and moves
 each old `com.marcdownhq.nightglass` directory to the new name if its destination is absent.
-This includes the WebView profile. Linux and macOS release builds look up the old key when the
+This includes the WebView profile. A separate cache can be rebuilt if its move fails. Linux and macOS release builds look up the old key when the
 new service has no entry. They save the same key under the new service and retain the original.
 Windows continues to use the current user's DPAPI credentials.
 
 Android uses separate sandboxes. The [migration APK](../../windows/README.md#moving-an-existing-android-installation)
-updates the old app and snapshots portable WebView preferences on launch. Only that build enables
+updates the old app and snapshots portable WebView preferences on launch without starting playback. Only that build enables
 the read-only provider. Each side checks the other's package and signer. With confirmation, a
 fresh installation stages preferences, `sources.bin`, its data key, plugins and persistent plugin
-data in private storage. A completed staging directory can resume after interruption. The new app
+data in private storage. An interrupted transfer can resume from a completed staging directory. A failed transfer stays on a retry screen until the copy can finish. The new app
 keeps existing preferences, reloads plugins and restarts the page. Discovery consent, pairing
 identity and playback handoff state stay local.
 

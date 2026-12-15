@@ -12,7 +12,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 ### Changed
 
 - Nightglass now uses `dev.marcdown.nightglass`. Desktop moves existing app folders automatically when the new folders are absent.
-- Existing Android users can keep their settings, sources and plugins. Install and open the matching **Nightglass Migration** APK over the old app first. Then open the regular APK and accept the transfer before adding sources. Keep the old app until you have checked the new one.
+- **On Android, install the matching Nightglass Migration APK over the old app first** to keep your settings, sources and plugins. Launch Nightglass Migration and wait for the ready message. Then install the regular APK and accept the transfer before adding sources or plugins. Keep the old app until you have checked the new one.
 
 ## [0.18.0] - 2026-12-15
 

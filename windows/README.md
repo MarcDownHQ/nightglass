@@ -154,7 +154,7 @@ For a first installation, use the regular APK and skip these steps.
 
 The transfer stays on the device. It includes the encrypted source list, plugin files and persistent
 plugin data. Existing sources or plugins in the new app prevent the copy. Existing preference values
-take priority. The old app keeps its data.
+take priority. The old app keeps its data. Choose **Not now** to defer copying until another launch while the new installation is empty. If a copy fails, use **Retry** before adding data.
 
 ### Build and install on Android
 
