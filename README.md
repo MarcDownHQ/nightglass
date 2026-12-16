@@ -7,6 +7,10 @@ It uses **Tauri 2** and **Svelte 5** with **libmpv** on desktop and **Media3** o
 [Download the latest release](https://github.com/MarcDownHQ/nightglass/releases/latest) or
 read the [app guide](windows/README.md) for installation, builds and releases.
 
+**Upgrading an Android APK from 0.18.0 or earlier?** Follow the
+[Android migration steps](windows/README.md#moving-an-existing-android-installation)
+before adding sources or plugins in the new app.
+
 ## Supported sources
 
 | Source | How it works |
