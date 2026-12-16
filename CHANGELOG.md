@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-16
+
 ### Added
 
 - On desktop, drop one or more `.wasm` plugins into Nightglass and confirm the files to install.
