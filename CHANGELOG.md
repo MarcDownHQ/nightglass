@@ -4,10 +4,13 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-16
+
 ### Added
 
 - On desktop, drop one or more `.wasm` plugins into Nightglass and confirm the files to install.
 - On desktop, phone and TV, use **Sources → Plugins → Check for updates** for plugins that publish an update feed. You choose whether to install the new version.
+- **If you use Antenne 0.4.2 or earlier, install [Antenne 0.5.0](https://github.com/MarcDownHQ/Antenne/releases/tag/v0.5.0) manually once** to enable future checks.
 
 ### Changed
 
