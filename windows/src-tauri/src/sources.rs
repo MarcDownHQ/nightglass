@@ -112,7 +112,7 @@ mod keychain {
     use security_framework::passwords::{get_generic_password, set_generic_password};
 
     #[cfg(not(target_os = "android"))]
-    const SERVICE: &str = "com.marcdownhq.nightglass";
+    use crate::migration::CURRENT as SERVICE;
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
     const ACCOUNT: &str = "data-key";
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
@@ -149,7 +149,11 @@ mod keychain {
         match get_generic_password(SERVICE, ACCOUNT) {
             Ok(bytes) => Ok(bytes),
             Err(e) if e.code() == NOT_FOUND => {
-                let bytes = new_key()?;
+                let bytes = match get_generic_password(crate::migration::PREVIOUS, ACCOUNT) {
+                    Ok(bytes) => bytes,
+                    Err(e) if e.code() == NOT_FOUND => new_key()?,
+                    Err(e) => return Err(format!("Keychain: {e}")),
+                };
                 set_generic_password(SERVICE, ACCOUNT, &bytes).map_err(|e| e.to_string())?;
                 Ok(bytes)
             }
@@ -195,7 +199,12 @@ mod keychain {
         match entry.get_secret() {
             Ok(bytes) => Ok(bytes),
             Err(keyring::Error::NoEntry) => {
-                let bytes = new_key()?;
+                let previous = keyring::Entry::new(crate::migration::PREVIOUS, account).map_err(|e| format!("Keyring: {e}"))?;
+                let bytes = match previous.get_secret() {
+                    Ok(bytes) => bytes,
+                    Err(keyring::Error::NoEntry) => new_key()?,
+                    Err(e) => return Err(format!("Keyring: {e}")),
+                };
                 entry.set_secret(&bytes).map_err(|e| format!("Keyring: {e}"))?;
                 Ok(bytes)
             }
@@ -224,9 +233,17 @@ mod keychain {
         assert!(!std::path::Path::new("/home").exists());
         assert!(!std::path::Path::new("/run/user").exists());
         assert!(std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none());
+        let account = if cfg!(debug_assertions) { "dev-data-key" } else { "data-key" };
+        let old = keyring::Entry::new(crate::migration::PREVIOUS, account).unwrap();
+        let current = keyring::Entry::new(SERVICE, account).unwrap();
         let first = secret_service_key().unwrap();
         assert_eq!(first.len(), 32);
+        old.set_secret(&new_key().unwrap()).unwrap();
         assert!(first == secret_service_key().unwrap());
+        current.delete_credential().unwrap();
+        let migrated = secret_service_key().unwrap();
+        assert!(migrated == old.get_secret().unwrap());
+        assert!(migrated == current.get_secret().unwrap());
     }
 
     /// Android: the key in a file of the app's private storage, made on first use.

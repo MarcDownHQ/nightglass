@@ -4,6 +4,16 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- On desktop, drop one or more `.wasm` plugins into Nightglass and confirm the files to install.
+- On desktop, phone and TV, use **Sources → Plugins → Check for updates** for plugins that publish an update feed. You choose whether to install the new version.
+
+### Changed
+
+- Nightglass now uses `dev.marcdown.nightglass`. Desktop moves existing app folders automatically when the new folders are absent.
+- **On Android, install the matching Nightglass Migration APK over the old app first** to keep your settings, sources and plugins. Launch Nightglass Migration and wait for the ready message. Then install the regular APK and accept the transfer before adding sources or plugins. Keep the old app until you have checked the new one.
+
 ## [0.18.0] - 2026-12-15
 
 ### Changed

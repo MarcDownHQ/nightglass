@@ -38,6 +38,15 @@
     store.setActive(store.activeSource === s.id ? null : s.id);
   }
 
+  let plugins = $state<Plugins>();
+  export function installing() {
+    return plugins?.installing();
+  }
+
+  export function drop(paths: string[]) {
+    plugins?.drop(paths);
+  }
+
   let removeError = $state('');
 
   async function remove(s: Source) {
@@ -104,7 +113,7 @@
       >
       <button onclick={importSettings} title={t('From a file exported on this computer or another')}><span class="icon">&#xE8B5;</span> {t('Import settings…')}</button>
     </div>
-    {#if device.form !== 'tv'}<Plugins />{/if}
+    {#if device.form !== 'tv'}<Plugins bind:this={plugins} />{/if}
   </div>
 </div>
 
@@ -113,15 +122,20 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: 1fr 460px;
+    grid-template-columns: minmax(0, 1fr) 460px;
+    grid-template-rows: minmax(0, 1fr);
     align-items: start;
     gap: 32px;
     padding: 16px 28px;
   }
+  .library:not(.tv) > :global(.hud) { max-height: 100%; }
   .library { display: contents; }
   .library.tv { display: flex; flex-direction: column; gap: 14px; max-height: 100%; overflow-y: auto; padding: 5px; scrollbar-width: none; }
   .library.tv :global(.hud) { flex-shrink: 0; }
+  .side > :global(*) { flex-shrink: 0; }
   .side {
+    max-height: 100%;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 16px;

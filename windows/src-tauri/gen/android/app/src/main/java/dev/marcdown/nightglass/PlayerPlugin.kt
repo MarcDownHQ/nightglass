@@ -1,4 +1,4 @@
-package com.marcdownhq.nightglass
+package dev.marcdown.nightglass
 
 import android.app.Activity
 import android.app.UiModeManager
@@ -567,6 +567,18 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             it.setOverrideForType(TrackSelectionOverride(pick.group.mediaTrackGroup, pick.index))
             if (type == "sub") it.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
         }
+    }
+
+    @Command
+    fun migration(invoke: Invoke) {
+        val args = invoke.parseArgs(MigrationArgs::class.java)
+        Thread {
+            try {
+                invoke.resolve(migrate(activity, args))
+            } catch (_: Exception) {
+                invoke.reject("Could not copy Nightglass data.")
+            }
+        }.start()
     }
 
     /** Some Android TV builds ship a placeholder which only displays a "no app" toast. */

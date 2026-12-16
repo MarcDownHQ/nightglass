@@ -1,3 +1,12 @@
+<script module lang="ts">
+  import type { PluginStatus } from './models';
+
+  let dir = $state('');
+  let plugins = $state<PluginStatus[]>([]);
+  let busy = $state(false);
+  let revision = 0;
+</script>
+
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { ask, open } from '@tauri-apps/plugin-dialog';
@@ -6,16 +15,12 @@
   import Modal from './Modal.svelte';
   import { ANDROID, t } from './i18n.svelte';
   import HudPanel from './HudPanel.svelte';
-  import type { PluginStatus } from './models';
   import { store } from './store.svelte';
-
-  type Plugins = { dir: string; plugins: PluginStatus[]; installed: string[] };
-
-  let dir = $state('');
-  let plugins = $state<PluginStatus[]>([]);
-  let busy = $state(false);
+  import { checkPlugin, installFiles, type PluginList as Plugins } from './pluginFiles';
 
   let error = $state('');
+  let notice = $state('');
+  let list = $state<HTMLDivElement>();
   type Inbox = { dir?: string; files?: string[]; picker: boolean };
   let inbox = $state<Inbox>();
   let panel = $state<'url' | 'pair' | 'file' | null>(null);
@@ -25,7 +30,10 @@
   let approve = $state<HTMLButtonElement>();
   let generation = 0;
 
-  void invoke<Plugins>('plugins').then((r) => ({ dir, plugins } = r)).catch((e) => error = String(e));
+  const snapshot = revision;
+  const initial = invoke<Plugins>('plugins').then((r) => {
+    if (snapshot === revision) ({ dir, plugins } = r);
+  }).catch((e) => error = String(e));
 
   function discard(id: string) {
     void invoke('plugin_finish', { id, install: false }).catch(() => {});
@@ -80,12 +88,14 @@
   async function change(run: () => Promise<Plugins | undefined>) {
     if (busy) return;
     busy = true;
-    error = '';
+    await initial;
+    notice = error = '';
     const beforePluginIds = ids(plugins);
     const before = new Set([...beforePluginIds, ...store.providers.map((p) => p.id)]);
     try {
       const r = await run();
       if (r) {
+        revision++;
         ({ dir, plugins } = r);
         const affected = r.installed.length ? r.installed : [...beforePluginIds, ...ids(plugins)];
         await store.pluginsChanged(new Set(affected), new Set(r.installed.filter((id) => !before.has(id))));
@@ -95,6 +105,10 @@
       if (panel === 'pair') upload = null;
     } finally {
       busy = false;
+      if (notice || error) {
+        await tick();
+        list?.querySelector('[role="status"], [role="alert"]')?.scrollIntoView({ block: 'nearest' });
+      }
     }
   }
 
@@ -115,22 +129,32 @@
     pick();
   }
 
-  function pick(local?: string) {
+  export function installing() {
+    return busy || panel !== null;
+  }
+
+  export function drop(paths: string[]) {
+    list?.scrollIntoView({ block: 'nearest' });
+    pick(undefined, paths);
+  }
+
+  function pick(local?: string, dropped?: string[]) {
     void change(async () => {
       if (panel === 'file' && !local) close();
-      const picked = local ? [local] : await open({ multiple: true, directory: false, filters: ANDROID ? [] : [{ name: t('Nightglass plugin'), extensions: ['wasm'] }] });
-      let r: Plugins | undefined;
-      const installed: string[] = [];
-      for (const path of picked ?? []) {
-        try {
-          r = await invoke<Plugins>('plugin_add', { path });
-          installed.push(...r.installed);
-        } catch (e) {
-          error = t('{file} was not added: {error}', { file: ANDROID ? t('Nightglass plugin') : path.split(/[\\/]/).pop() ?? path, error: t(String(e)) });
-        }
-      }
-      if (local && r) close();
-      return r && { ...r, installed };
+      const picked = dropped ?? (local ? [local] : await open({ multiple: true, directory: false, filters: ANDROID ? [] : [{ name: t('Nightglass plugin'), extensions: ['wasm'] }] }));
+      const batch = await installFiles(picked ?? []);
+      if (local && batch.result) close();
+      error = batch.error;
+      return batch.result;
+    });
+  }
+
+  function check(plugin: PluginStatus) {
+    const current = generation;
+    void change(async () => {
+      const checked = await checkPlugin(plugin, () => current === generation);
+      notice = checked?.notice ?? '';
+      return checked?.result;
     });
   }
 
@@ -155,18 +179,24 @@
 </script>
 
 <HudPanel caption={t('Plugins')} trailing={String(plugins.length)}>
-  <div class="plugins">
+  <div class="plugins" bind:this={list}>
     {#each plugins as p (p.file)}
       <div class="row" class:error={p.error}>
-        <b>{p.provider ?? p.file}</b>
-        <small title={p.error ?? p.file}>{p.error ?? p.file}</small>
+        <div class="details">
+          <b>{p.provider ?? p.file}</b>
+          <small title={p.error ?? p.file}>{p.error ?? p.file}{p.update ? ' · ' + p.update.version : ''}</small>
+        </div>
+        {#if p.update}
+          <button class="check" aria-label={t('Check for updates for {name}', { name: p.provider ?? p.file })} disabled={busy} onclick={() => check(p)}>{t('Check for updates')}</button>
+        {/if}
         <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} disabled={busy} onclick={() => remove(p)}>&#xE74D;</button>
       </div>
     {/each}
     {#if !ANDROID && device.form !== 'tv'}
-      <small>{t('Source types from .wasm files in this folder:')}</small>
+      <small>{t('Drop .wasm files into Nightglass or copy them here:')}</small>
       <code>{dir}</code>
     {/if}
+    {#if notice && !busy}<small role="status">{notice}</small>{/if}
     {#if !panel && error}<p role="alert">{error}</p>{/if}
     {#if busy && !panel}<small role="status">{t('Loading plugins…')}</small>{/if}
     <div class="actions">
@@ -250,15 +280,12 @@
   .row {
     display: flex;
     gap: 10px;
-    align-items: baseline;
+    align-items: center;
     min-width: 0;
   }
-  .row b {
-    flex: none;
-  }
-  .row small {
-    flex: 1;
-    min-width: 0;
+  .details { flex: 1; min-width: 0; }
+  .details b, .details small {
+    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -269,6 +296,14 @@
     padding: 4px 6px;
     color: var(--dim);
   }
+  .row .check {
+    flex: 0 1 auto;
+    max-width: 48%;
+    color: var(--accent);
+    min-height: 38px;
+    border-radius: 12px;
+  }
+  :global(.form-phone) .row button { min-height: 44px; min-width: 44px; }
   .row .remove:hover {
     color: var(--magenta);
   }

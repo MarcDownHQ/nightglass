@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Nightglass",
   "version": "0.18.0",
-  "identifier": "com.marcdownhq.nightglass",
+  "identifier": "dev.marcdown.nightglass",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",

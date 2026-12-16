@@ -18,7 +18,9 @@ with `origin/master` and checks the version and notes before pushing the tag.
 The four platform jobs feed one assembly step. One `latest.json` contains the Windows installer,
 both Mac architectures pointing to the universal archive, and the Linux deb, rpm and AppImage
 update entries. The Mac disk image, Arch package and Android APKs are separate downloads.
-The updater uses Tauri signatures. The release key signs the checksum list and the Arch package.
+Each ARM target produces a regular APK and a [migration APK](storage.md#application-id-migration)
+signed with the same key. The helper uses the `-migration.apk` suffix so the site selects the regular
+package by its architecture suffix. The updater uses Tauri signatures. The release key signs the checksum list and the Arch package.
 
 The [release skill](../../.claude/skills/release/SKILL.md) covers verification and publication.
 The [site](../../site/README.md) reads the latest published release from GitHub at page load.

@@ -3,6 +3,8 @@
 
 mod convert;
 mod storage;
+mod update;
+pub use update::UpdateSource;
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -188,13 +190,14 @@ pub struct Host {
 }
 
 /// What became of one file of the plugins folder.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginStatus {
     pub file: String,
     pub id: Option<String>,
     pub provider: Option<String>,
     pub error: Option<String>,
+    pub update: Option<UpdateSource>,
 }
 
 impl Host {
@@ -231,8 +234,10 @@ impl Host {
         let mut out = Vec::new();
         for path in files {
             let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let added = match self.load(&path).await {
-                Ok(provider) => {
+            let mut update = None;
+            let added = match self.load_with_update(&path).await {
+                Ok((provider, source)) => {
+                    update = source;
                     let info = provider.info();
                     let named = (info.id.clone(), info.name.clone());
                     providers.add(provider).map(|()| named)
@@ -246,13 +251,24 @@ impl Host {
                 Ok((id, name)) => (Some(id), Some(name), None),
                 Err(e) => (None, None, Some(e)),
             };
-            out.push(PluginStatus { file, id, provider, error });
+            let update = update.filter(|_| id.is_some() && path.file_name().unwrap_or_default().to_str().is_some());
+            out.push(PluginStatus { file, id, provider, error, update });
         }
         out
     }
 
     pub async fn load(&self, path: &Path) -> std::result::Result<Arc<dyn Provider>, String> {
-        let component = Component::from_file(&self.engine, path).map_err(|e| format!("{e:#}"))?;
+        self.load_with_update(path).await.map(|(provider, _)| provider)
+    }
+
+    async fn load_with_update(&self, path: &Path) -> std::result::Result<(Arc<dyn Provider>, Option<UpdateSource>), String> {
+        let bytes = tokio::fs::read(path).await.map_err(|e| e.to_string())?;
+        let provider = self.load_bytes(path, &bytes).await?;
+        Ok((provider, UpdateSource::parse(&bytes)))
+    }
+
+    pub async fn load_bytes(&self, path: &Path, bytes: &[u8]) -> std::result::Result<Arc<dyn Provider>, String> {
+        let component = Component::new(&self.engine, bytes).map_err(|e| format!("{e:#}"))?;
         let pre = self.linker.instantiate_pre(&component).map_err(|e| format!("{e:#}"))?;
         let exported = |name: &str| pre.component().get_export_index(None, name).is_some();
         let exports = if exported("filter") || exported("license") {

@@ -6,8 +6,11 @@ mod host_linux;
 #[cfg(target_os = "macos")]
 mod host_macos;
 #[cfg(desktop)]
+mod migration;
+#[cfg(desktop)]
 mod mpv;
 mod plugin_transfer;
+mod plugin_update;
 mod nearby;
 mod sources;
 mod sync;
@@ -23,7 +26,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(desktop)]
 use mpv::Mpv;
 use nightglass_core::{Catalog, Channel, Chapter, Episode, Http, Info, IptvError, Movie, Playback, Programme, Prompt, Provider, ProviderInfo, Providers, RelayServer, Series, Sharing, Source, chapters_in_order, poolable, xmltv};
-use nightglass_plugin_host::PluginStatus;
+use nightglass_plugin_host::{PluginStatus, UpdateSource};
 use qrcode::{QrCode, render::svg};
 use tauri::async_runtime::RwLock;
 use tauri::{AppHandle, Manager, State};
@@ -270,10 +273,13 @@ impl Registry {
     }
 
     /// Loads the folder again, in place of what was loaded.
-    async fn reload(&self) -> Plugins {
+    async fn reload(&self, remove: Option<&str>) -> Result<Plugins, String> {
         let mut loaded = self.loaded.write().await;
+        if let Some(file) = remove {
+            nightglass_plugin_host::uninstall(&self.dir, file).map_err(|e| e.to_string())?;
+        }
         *loaded = Loaded::scan(self.host.as_deref().ok(), &self.dir, &self.http).await;
-        Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone(), installed: vec![] }
+        Ok(Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone(), installed: vec![] })
     }
 }
 
@@ -292,7 +298,7 @@ async fn plugins(registry: State<'_, Registry>) -> Result<Plugins, String> {
 
 #[tauri::command]
 async fn plugins_reload(registry: State<'_, Registry>) -> Result<Plugins, String> {
-    Ok(registry.reload().await)
+    registry.reload(None).await
 }
 
 #[tauri::command]
@@ -308,16 +314,36 @@ async fn plugin_add(_app: AppHandle, registry: State<'_, Registry>, path: String
     #[cfg(target_os = "android")]
     return plugin_transfer::document(&_app, &registry, &path).await;
     #[cfg(not(target_os = "android"))]
-    registry.install(std::path::Path::new(&path)).await
+    {
+        let bytes = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
+        registry.install(std::path::Path::new(&path), &bytes, None).await
+    }
 }
 
 impl Registry {
     /// Keep the validated instance. Compiling it and every other plugin again is costly on a TV.
-    async fn install(&self, path: &std::path::Path) -> Result<Plugins, String> {
-        let provider = self.host()?.load(path).await?;
+    async fn install(&self, path: &std::path::Path, bytes: &[u8], updating: Option<(&PluginStatus, &semver::Version)>) -> Result<Plugins, String> {
+        let file = path.file_name().and_then(|n| n.to_str()).filter(|n| n.ends_with(".wasm")).ok_or("not a .wasm file")?.to_owned();
+        let update = UpdateSource::parse(bytes);
+        if let Some((old, version)) = updating {
+            let source = old.update.as_ref().ok_or(plugin_update::CHANGED)?;
+            let candidate = update.as_ref().ok_or(plugin_update::INVALID)?;
+            if &candidate.version != version || candidate.manifest != source.manifest {
+                return Err(plugin_update::INVALID.into());
+            }
+        }
+        let provider = self.host()?.load_bytes(path, bytes).await?;
         let info = provider.info().clone();
-        let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        tokio::fs::create_dir_all(&self.dir).await.map_err(|e| e.to_string())?;
+        let staged = tempfile::NamedTempFile::new_in(&self.dir).map_err(|e| e.to_string())?.into_temp_path();
+        tokio::fs::write(&staged, bytes).await.map_err(|e| e.to_string())?;
         let mut loaded = self.loaded.write().await;
+        if let Some((old, _)) = updating
+            && (!loaded.plugins.contains(old) || old.id.as_ref() != Some(&info.id) || old.file != file
+                || tokio::fs::read(self.dir.join(&file)).await.ok().and_then(|b| UpdateSource::parse(&b)) != old.update)
+        {
+            return Err(plugin_update::CHANGED.into());
+        }
         if let Ok(existing) = loaded.providers.get(&info.id) {
             match loaded.plugins.iter().find(|p| p.id.as_deref() == Some(info.id.as_str())) {
                 Some(p) if p.file == file => {}
@@ -338,10 +364,10 @@ impl Registry {
             }
         }
         providers.add(provider)?;
-        nightglass_plugin_host::install(path, &self.dir).map_err(|e| e.to_string())?;
+        staged.persist(self.dir.join(&file)).map_err(|e| e.to_string())?;
         loaded.providers = providers;
         loaded.plugins.retain(|p| p.file != file);
-        loaded.plugins.push(PluginStatus { file, id: Some(info.id.clone()), provider: Some(info.name), error: None });
+        loaded.plugins.push(PluginStatus { file, id: Some(info.id.clone()), provider: Some(info.name), error: None, update });
         loaded.plugins.sort_by(|a, b| a.file.cmp(&b.file));
         Ok(Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone(), installed: vec![info.id] })
     }
@@ -349,8 +375,7 @@ impl Registry {
 
 #[tauri::command]
 async fn plugin_remove(registry: State<'_, Registry>, file: String) -> Result<Plugins, String> {
-    nightglass_plugin_host::uninstall(&registry.dir, &file).map_err(|e| e.to_string())?;
-    Ok(registry.reload().await)
+    registry.reload(Some(&file)).await
 }
 
 /// The source types the add form offers, and what each one asks for.
@@ -779,7 +804,7 @@ fn window_event(_: &tauri::Window, _: &tauri::WindowEvent) {}
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    let builder = builder.plugin(migration::plugin()).plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_fs::init()).plugin(android::plugin());
     builder
@@ -827,8 +852,12 @@ pub fn run() {
             providers,
             plugins,
             plugins_reload,
+            #[cfg(target_os = "android")]
+            android::android_migration,
             plugin_inbox,
             plugin_add,
+            plugin_update::plugin_check,
+            plugin_update::plugin_update,
             plugin_transfer::plugin_url,
             plugin_transfer::plugin_pair,
             plugin_transfer::plugin_receive,

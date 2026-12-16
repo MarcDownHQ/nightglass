@@ -12,7 +12,7 @@ use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Emitter, Manager, State, Wry};
 
 /// Called before Tauri starts, so every HTTPS client can use the Android trust store.
-#[jni::jni_mangle("com.marcdownhq.nightglass.MainActivity")]
+#[jni::jni_mangle("dev.marcdown.nightglass.MainActivity")]
 pub fn init_tls<'a>(
     mut env: jni::EnvUnowned<'a>,
     _activity: jni::objects::JObject<'a>,
@@ -45,6 +45,11 @@ pub struct Player(PluginHandle<Wry>);
 
 pub fn multicast(app: &tauri::AppHandle, enable: bool) -> Result<(), String> {
     app.state::<Player>().call("command", json!({"args":[if enable { "discover" } else { "undiscover" }]}))
+}
+
+#[tauri::command(async)]
+pub fn android_migration(player: State<'_, Player>, operation: String, prefs: Option<String>) -> Result<Value, String> {
+    player.0.run_mobile_plugin::<Value>("migration", json!({ "operation": operation, "prefs": prefs.unwrap_or_default() })).map_err(|e| e.to_string())
 }
 
 impl Player {
@@ -91,7 +96,7 @@ impl Player {
 pub fn plugin() -> TauriPlugin<Wry> {
     Builder::new("player")
         .setup(|app, api| {
-            let handle = api.register_android_plugin("com.marcdownhq.nightglass", "PlayerPlugin")?;
+            let handle = api.register_android_plugin("dev.marcdown.nightglass", "PlayerPlugin")?;
             let emitter = app.clone();
             let events: Channel<Value> = Channel::new(move |body| {
                 if let InvokeResponseBody::Json(json) = body

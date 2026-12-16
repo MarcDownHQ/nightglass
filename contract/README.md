@@ -63,6 +63,38 @@ Contract 0.6.2 adds the optional `progressive` interface. Enable its Cargo featu
 3. Keep `load-catalog` returning the combined result for hosts without this interface. A host that
    finds no `progressive` export continues to use `load-catalog`.
 
+## Public plugin updates
+
+A plugin opts in by embedding one WebAssembly custom section named `nightglass.update` in the
+component or one of its modules. The section contains up to 4096 bytes of UTF-8 JSON. For example,
+a plugin at version 1.2.0 could publish this declaration.
+
+```json
+{"version":"1.2.0","manifest":"https://example.org/plugins/news/update.json"}
+```
+
+Use a stable public HTTPS manifest URL without credentials, query or fragment. See the
+[Rust example](../windows/plugin-example/src/lib.rs) for embedding the crate version. Check that
+your packaging tools preserve the section. A private plugin omits it. Missing, invalid or duplicate
+declarations disable update checks. No change to the provider world or contract tag is required.
+
+Publish the manifest after the versioned component is available. Replace the sample checksum
+with the SHA-256 of the exact download, encoded as 64 hexadecimal digits.
+
+```json
+{
+  "version": "1.3.0",
+  "url": "https://example.org/plugins/news/1.3.0/news.wasm",
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+}
+```
+
+Nightglass checks only on request. The manifest is limited to 32 KiB and the component to 16 MiB.
+Use HTTPS throughout. Nightglass compares SemVer precedence, asks before updating and rechecks the
+version and checksum on confirmation. The new component must declare that version, the same manifest
+URL and the same provider ID. The publisher controls both files. The checksum verifies the bytes
+against the manifest, so the manifest host must be trusted.
+
 ## Other languages
 
 Include the contract world and export the optional interfaces you use.

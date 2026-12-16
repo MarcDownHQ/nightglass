@@ -19,6 +19,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       matrix:
         abi: [armv7, aarch64]
@@ -62,15 +63,39 @@ jobs:
       - name: Build
         env:
           NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: sh scripts/android.sh build ${{ matrix.abi }}
+        run: |
+          sh scripts/android.sh build ${{ matrix.abi }}
+          sh scripts/android.sh migration ${{ matrix.abi }}
       - name: Signed with the release key
         if: env.NIGHTGLASS_ANDROID_KEYSTORE != ''
         run: |
           rm -f "$NIGHTGLASS_ANDROID_KEYSTORE"
           apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          "$apksigner" verify --print-certs "apk/nightglass-${{ matrix.abi }}.apk" | tee certs.txt
-          [ "$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | sort -u)" = "$RELEASE_CERT" ]
+          for apk in apk/*.apk; do
+            "$apksigner" verify --print-certs "$apk" > certs.txt
+            [ "$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | sort -u)" = "$RELEASE_CERT" ]
+          done
+      - name: Check migration packages and file transfers
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          import xml.etree.ElementTree as ET
+          android = '{http://schemas.android.com/apk/res/android}'
+          for suffix, package, enabled in [
+              ('', 'dev.marcdown.nightglass', 'false'),
+              ('-migration', 'com.marcdownhq.nightglass', 'true'),
+          ]:
+              apk = f'apk/nightglass-${{ matrix.abi }}{suffix}.apk'
+              manifest = ET.fromstring(subprocess.check_output(['apkanalyzer', 'manifest', 'print', apk]))
+              assert manifest.get('package') == package
+              provider = next(p for p in manifest.findall('application/provider')
+                              if p.get(android + 'name') == 'dev.marcdown.nightglass.MigrationProvider')
+              assert provider.get(android + 'enabled') == enabled
+              assert provider.get(android + 'exported') == 'true'
+              assert provider.get(android + 'authorities') == package + '.migration'
+          PY
+          (cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightglass-android-${{ matrix.abi }}
-          path: windows/apk/nightglass-${{ matrix.abi }}.apk
+          path: windows/apk/*.apk

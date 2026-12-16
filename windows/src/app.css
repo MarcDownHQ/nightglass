@@ -173,3 +173,23 @@ select:focus-visible {
     --panel: var(--ink);
   }
 }
+
+.migration {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 24px;
+  padding: 10vw;
+  background: var(--bg);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.migration button {
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: 12px 24px;
+  border-radius: var(--r-s);
+}

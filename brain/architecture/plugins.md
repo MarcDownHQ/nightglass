@@ -13,6 +13,22 @@ The store skips this step if the saved list was unreadable or the provider alrea
 Updates and folder scans preserve the viewer's choice to remove a source. The form remains available
 for providers with settings and for restoring an unused provider.
 
+On desktop the main WebView accepts drops while browsing. After confirmation it opens Sources and
+passes the selected `.wasm` files to the same batch installer as the picker. Each file succeeds or
+fails independently.
+
+## Updates
+
+The [optional update declaration](../../contract/README.md#public-plugin-updates) is static component
+metadata. It works independently of WIT versions. The host reads it during scanning and installation.
+The WebView receives the installed version and asks about a local filename. Only the native host
+resolves the feed. Plugins without a valid declaration stay manual and generate no update traffic.
+
+On confirmation the host fetches the manifest again and checks the approved version and SHA-256.
+It stages and validates the component before replacing the local file. The registry checks that the
+previous provider is still installed under that name and that the on-disk component still matches its original SHA-256 while holding the write lock. Existing sources
+refresh through the ordinary plugin installation path.
+
 ## Runtime
 
 Each call gets a fresh Wasmtime instance. The guest has no ambient filesystem, socket or environment access.
@@ -41,6 +57,8 @@ bindings, host conversions, example with and without optional exports, and previ
 
 ## Sources
 
+- [Drop handling](../../windows/src/lib/DesktopShell.svelte), [file and update actions](../../windows/src/lib/pluginFiles.ts),
+  [metadata](../../windows/plugin-host/src/update.rs), [updater](../../windows/src-tauri/src/plugin_update.rs)
 - [Manager](../../windows/src/lib/Plugins.svelte), [transfer](../../windows/src-tauri/src/plugin_transfer.rs),
   [registry](../../windows/src-tauri/src/lib.rs)
 - [WIT](../../contract/wit/provider.wit), [bindings](../../contract/src/lib.rs), [provider trait](../../windows/core/src/provider.rs)

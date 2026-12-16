@@ -12,7 +12,7 @@ Pushing an app tag builds the release. Never move or reuse a bad tag. Ship the f
 ## 0. What a release publishes
 
 One [draft release](../../../.github/workflows/release.yml) covers all platforms. It includes the Windows installer, the
-`.dmg` and the Mac update archive, the `.deb`, `.rpm`, Arch package (and its `.sig`) and AppImage, both Android APKs,
+`.dmg` and the Mac update archive, the `.deb`, `.rpm`, Arch package (and its `.sig`) and AppImage, regular and migration APKs for both Android architectures,
 `latest.json` (what installed copies read to update), and `SHA256SUMS` with its signature `SHA256SUMS.asc`
 and the public key. The notes are the version's `CHANGELOG.md` section plus a fixed Downloads paragraph.
 Publishing the draft is what makes installed copies offer the update.
