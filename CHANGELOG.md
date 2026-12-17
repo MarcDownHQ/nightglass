@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-17
+
 ### Fixed
 
 - On Android TV, the arrow keys on Bluetooth remotes that Android also recognizes as joysticks can move focus again.
