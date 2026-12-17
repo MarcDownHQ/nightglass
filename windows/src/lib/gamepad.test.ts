@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { poll } from './gamepad';
 
 const pad = (pressed: number[] = [], axes = [0, 0]) => ({
@@ -6,6 +6,29 @@ const pad = (pressed: number[] = [], axes = [0, 0]) => ({
   mapping: 'standard' as GamepadMappingType,
   axes,
   buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: pressed.includes(i), touched: false, value: 0 })),
+});
+
+describe('gamepad startup', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['Android', 'Linux'])('handles a focused window on %s', async (userAgent) => {
+    vi.resetModules();
+    const getGamepads = vi.fn(() => []);
+    const listen = vi.fn();
+    vi.stubGlobal('navigator', { userAgent, getGamepads });
+    vi.stubGlobal('document', { hasFocus: () => true });
+    vi.stubGlobal('addEventListener', listen);
+    const { startGamepad } = await import('./gamepad');
+    startGamepad();
+
+    if (userAgent === 'Android') {
+      expect(getGamepads).not.toHaveBeenCalled();
+      expect(listen).not.toHaveBeenCalled();
+    } else {
+      expect(getGamepads).toHaveBeenCalled();
+      expect(listen).toHaveBeenCalledWith('gamepadconnected', expect.any(Function));
+    }
+  });
 });
 
 describe('gamepad poll', () => {

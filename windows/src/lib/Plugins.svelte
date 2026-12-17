@@ -187,7 +187,10 @@
           <small title={p.error ?? p.file}>{p.error ?? p.file}{p.update ? ' · ' + p.update.version : ''}</small>
         </div>
         {#if p.update}
-          <button class="check" aria-label={t('Check for updates for {name}', { name: p.provider ?? p.file })} disabled={busy} onclick={() => check(p)}>{t('Check for updates')}</button>
+          {@const label = t('Check for updates for {name}', { name: p.provider ?? p.file })}
+          <button class={device.form === 'tv' ? 'icon' : 'check'} title={label} aria-label={label} disabled={busy} onclick={() => check(p)}>
+            {#if device.form === 'tv'}&#xE72C;{:else}{t('Check for updates')}{/if}
+          </button>
         {/if}
         <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} disabled={busy} onclick={() => remove(p)}>&#xE74D;</button>
       </div>

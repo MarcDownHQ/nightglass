@@ -461,10 +461,10 @@ These transfers accept files up to 16 MiB.
 
 ### Updating plugins
 
-On desktop, phone or TV, open **Sources → Plugins**. Choose **Check for updates** next to a
-plugin to contact its publisher. Review the installed and proposed versions before accepting.
-Nightglass verifies the download and refreshes affected sources. Your settings and plugin data stay
-in place. A failed check or validation leaves the installed file intact.
+Open **Sources → Plugins**. To check for updates, choose the refresh icon next to the plugin
+on TV or **Check for updates** on desktop and phone. Review the installed and proposed versions
+before accepting. Nightglass verifies the download and refreshes affected sources. Your settings
+and plugin data stay in place. A failed check or validation leaves the installed file intact.
 
 Only plugins that [declare a public feed](../contract/README.md#public-plugin-updates) offer this
 button. For private plugins and older builds, install a trusted replacement with the same filename.
