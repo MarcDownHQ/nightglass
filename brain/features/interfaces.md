@@ -11,6 +11,11 @@ the selected shell. The store, player, language and common dialogs survive a she
 | Android phone | Phone, TV | Touch, long press, rotation, system Back |
 | Android TV | TV | Direction pad, OK, held OK, Back and number keys |
 
+Only computers use the Gamepad API, including in TV mode. Android handles D-pad presses as
+key events. Activating the Gamepad API in Android WebView can intercept arrows from Bluetooth
+remotes that Android also identifies as joysticks. Test with the physical remote because injected
+arrow keys can still work when the remote fails.
+
 The phone shell keeps tabs underneath detail pages. Check returning from a movie or episode page,
 the mini player and landscape full screen. On TV, use focusable controls. The top visible layer owns
 focus, and `data-focus-group` remembers the last control inside a row or column. Set a sensible
