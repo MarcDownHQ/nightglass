@@ -62,13 +62,16 @@ pub mod commands {
     }
 
     async fn latest(app: &AppHandle) -> Result<Option<Offer>, String> {
-        let response = client(Duration::from_secs(30))?.get(FEED).send().await.map_err(|_| FAILED)?;
+        let mut response = client(Duration::from_secs(30))?.get(FEED).send().await.map_err(|_| FAILED)?;
         if !response.status().is_success() {
             return Err(FAILED.into());
         }
-        let bytes = response.bytes().await.map_err(|_| FAILED)?;
-        if bytes.len() > 64 << 10 {
-            return Err(INVALID.into());
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| FAILED)? {
+            if bytes.len() + chunk.len() > 64 << 10 {
+                return Err(INVALID.into());
+            }
+            bytes.extend_from_slice(&chunk);
         }
         newer(&bytes, &app.package_info().version)
     }
@@ -99,11 +102,16 @@ pub mod commands {
         file.sync_all().map_err(|_| FAILED.into())
     }
 
+    fn updates(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+        Ok(app.path().app_cache_dir().map_err(|e| e.to_string())?.join("updates"))
+    }
+
     #[tauri::command]
     pub async fn apk_update_check(app: AppHandle) -> Result<Option<Offer>, String> {
         if abi(&app).await?.is_none() {
             return Ok(None);
         }
+        let _ = std::fs::remove_dir_all(updates(&app)?);
         latest(&app).await
     }
 
@@ -113,7 +121,7 @@ pub mod commands {
         if latest(&app).await?.as_ref() != Some(&offer) {
             return Err(CHANGED.into());
         }
-        let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("updates");
+        let dir = updates(&app)?;
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join(format!("nightglass-{abi}.apk"));
         download(apk_url(&offer, &abi)?, &path, &on_progress).await?;

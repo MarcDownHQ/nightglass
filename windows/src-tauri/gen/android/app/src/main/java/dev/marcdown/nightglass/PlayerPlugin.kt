@@ -647,10 +647,11 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             null
         }
         val manual = installer == null || installer == name || installer == "com.android.shell" || installer.endsWith(".packageinstaller")
-        val abi = when (android.os.Build.SUPPORTED_ABIS.firstOrNull()) {
-            "arm64-v8a" -> "aarch64"
-            "armeabi-v7a" -> "armv7"
-            else -> null
+        val arm = android.os.Build.SUPPORTED_ABIS.firstOrNull()?.startsWith("arm") == true
+        val abi = when {
+            !arm -> null
+            android.os.Process.is64Bit() -> "aarch64"
+            else -> "armv7"
         }
         val result = JSObject().put("manual", manual && name == "dev.marcdown.nightglass")
         if (abi != null) result.put("abi", abi)
