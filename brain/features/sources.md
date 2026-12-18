@@ -39,6 +39,14 @@ when entries overlap by more than a minute. Check the ID, time window and overla
 the grid. Choosing a future programme toggles a reminder. A past programme also needs to fall within
 the channel's catch-up window for replay. The app asks the provider for a fresh link with start and end times.
 
+## Why a channel shows "Starts at"
+
+A channel is upcoming when its guide has no programme on now but has a later one, such as a plugin's
+event channel before kick-off. `store.nowNext` then returns only `next`. Channel rows, TV cards and
+Home favorites show `startsLabel` from `theme.ts` (minutes within the hour, otherwise the time and the
+weekday when it is not today). Rows and TV cards are dimmed unless focused or playing. Both follow `store.now`, which ticks every
+30 seconds, so a channel turns live without a catalogue reload.
+
 ## Sources
 
 - [Provider](../../windows/core/src/provider.rs), [built-ins](../../windows/core/src/builtin.rs),
@@ -47,4 +55,4 @@ the channel's catch-up window for replay. The app asks the provider for a fresh 
   [library](../../windows/src/lib/library.svelte.ts)
 - [Guide command](../../windows/src-tauri/src/lib.rs), [XMLTV](../../windows/core/src/xmltv.rs),
   [UI models](../../windows/src/lib/models.ts), [overlaps](../../windows/src/lib/epg.ts),
-  [programme actions](../../windows/src/lib/guideActions.ts)
+  [programme actions](../../windows/src/lib/guideActions.ts), [start label](../../windows/src/lib/theme.ts)

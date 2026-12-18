@@ -80,7 +80,7 @@ See [Move playback](windows/README.md#move-playback-between-devices) for pairing
 | Screen | Content |
 | --- | --- |
 | Home | Continue watching, favorites, recent channels, current and upcoming programs, replays, movies, series, reminders and local recordings. Hide empty rows. |
-| Live | Three columns for searchable, pinnable categories, channels with favorite stars, and a preview with controls and Up next. |
+| Live | Three columns for searchable, pinnable categories, channels with favorite stars, and a preview with controls and Up next. A channel with nothing on yet but a later programme in its guide is dimmed and shows when it starts. |
 | Guide | Program grid with replay where the source supports it. |
 | Movies / Series | Poster grid, My list, resume, seasons and episodes. |
 | Player | Full-frame video with channel, times, audio, subtitles and stream controls. Drag the buffer bar, return to live, browse channels, stop, minimize or record. Controls hide when the pointer is idle. |
