@@ -4,6 +4,15 @@ export const FR: Record<string, string> = {
   'Plugin filenames cannot contain line breaks.': 'Les noms de fichiers des plugins ne peuvent pas contenir de sauts de ligne.',
   'Check for updates for {name}': 'Rechercher des mises à jour pour {name}',
   'Drag and drop is unavailable. Use Sources → Plugins → From a file.': 'Le glisser-déposer est indisponible. Utilisez Sources → Plugins → Depuis un fichier.',
+  'Keychain access for Nightglass': 'Accès au trousseau pour Nightglass',
+  'Nightglass needs the encryption key in “{service}” to open your saved sources. macOS may ask for permission again after an update.':
+    'Pour ouvrir vos sources enregistrées, Nightglass a besoin de la clé de chiffrement conservée dans « {service} ». Après une mise à jour, macOS peut vous redemander votre autorisation.',
+  'In the macOS dialog, enter your login keychain password and choose Allow. Nightglass never sees your Mac password.':
+    'Dans la fenêtre de macOS, saisissez le mot de passe du trousseau « session » et choisissez « Autoriser ». Nightglass ne reçoit jamais le mot de passe de votre Mac.',
+  'Nightglass could not access the Keychain. Your saved sources are unchanged.':
+    'Nightglass n’a pas pu accéder au trousseau. Vos sources enregistrées restent intactes.',
+  Continue: 'Continuer',
+  'Quit Nightglass': 'Quitter Nightglass',
   'Copy data': 'Copier les données',
   'Your settings and plugins are ready. Open the new Nightglass app to copy them.': 'Vos réglages et plugins sont prêts. Ouvrez la nouvelle application Nightglass pour les copier.',
   'Copy sources, settings and plugins from your previous Nightglass installation?': 'Copier les sources, réglages et plugins de votre ancienne installation de Nightglass ?',

@@ -104,6 +104,18 @@ pub fn protect(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
 #[cfg(unix)]
 pub use keychain::protect;
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn keychain_prepare(interactive: bool) -> Result<Option<&'static str>, String> {
+    #[cfg(debug_assertions)]
+    {
+        let _ = interactive;
+        Ok(None)
+    }
+    #[cfg(not(debug_assertions))]
+    tauri::async_runtime::spawn_blocking(move || keychain::prepare(interactive)).await.map_err(|e| e.to_string())?
+}
+
 #[cfg(unix)]
 mod keychain {
     use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
@@ -115,8 +127,6 @@ mod keychain {
     use crate::migration::CURRENT as SERVICE;
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
     const ACCOUNT: &str = "data-key";
-    #[cfg(all(target_os = "macos", not(debug_assertions)))]
-    const NOT_FOUND: i32 = -25300; // errSecItemNotFound
 
     /// Read once per launch: each keychain read may ask the user.
     static KEY: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
@@ -143,22 +153,70 @@ mod keychain {
         Ok(bytes)
     }
 
-    /// The user's data key, made on first use. Any other keychain error (access denied…) fails rather than replace it.
+    #[cfg(any(all(test, desktop), all(target_os = "macos", not(debug_assertions))))]
+    fn lookup_key(
+        read: impl Fn(&str) -> Result<Vec<u8>, i32>,
+        save: impl FnOnce(&[u8]) -> Result<(), i32>,
+    ) -> Result<Option<Vec<u8>>, (&'static str, i32)> {
+        const NOT_FOUND: i32 = -25300;
+        for service in [SERVICE, crate::migration::PREVIOUS] {
+            match read(service) {
+                Ok(bytes) => {
+                    if service != SERVICE {
+                        save(&bytes).map_err(|code| (SERVICE, code))?;
+                    }
+                    return Ok(Some(bytes));
+                }
+                Err(NOT_FOUND) => continue,
+                Err(code) => return Err((service, code)),
+            }
+        }
+        Ok(None)
+    }
+
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    fn existing_key() -> Result<Option<Vec<u8>>, (&'static str, security_framework::base::Error)> {
+        lookup_key(
+            |service| get_generic_password(service, ACCOUNT).map_err(|e| e.code()),
+            |bytes| set_generic_password(SERVICE, ACCOUNT, bytes).map_err(|e| e.code()),
+        ).map_err(|(service, code)| (service, security_framework::base::Error::from_code(code)))
+    }
+
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    pub fn prepare(interactive: bool) -> Result<Option<&'static str>, String> {
+        use security_framework::os::macos::keychain::SecKeychain;
+
+        const INTERACTION_NOT_ALLOWED: i32 = -25308;
+        const AUTH_FAILED: i32 = -25293;
+
+        if KEY.get().is_some() {
+            return Ok(None);
+        }
+        // This switch is process-wide. Restore it before returning to the startup dialog.
+        let _guard = if !interactive && SecKeychain::user_interaction_allowed().map_err(|e| e.to_string())? {
+            Some(SecKeychain::disable_user_interaction().map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
+        match existing_key() {
+            Ok(Some(bytes)) => {
+                KEY.get_or_init(|| bytes);
+                Ok(None)
+            }
+            Ok(None) => Ok(None),
+            Err((service, e)) if !interactive && matches!(e.code(), INTERACTION_NOT_ALLOWED | AUTH_FAILED) => Ok(Some(service)),
+            Err((_, e)) => Err(format!("Keychain: {e}")),
+        }
+    }
+
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
     fn stored_key() -> Result<Vec<u8>, String> {
-        match get_generic_password(SERVICE, ACCOUNT) {
-            Ok(bytes) => Ok(bytes),
-            Err(e) if e.code() == NOT_FOUND => {
-                let bytes = match get_generic_password(crate::migration::PREVIOUS, ACCOUNT) {
-                    Ok(bytes) => bytes,
-                    Err(e) if e.code() == NOT_FOUND => new_key()?,
-                    Err(e) => return Err(format!("Keychain: {e}")),
-                };
-                set_generic_password(SERVICE, ACCOUNT, &bytes).map_err(|e| e.to_string())?;
-                Ok(bytes)
-            }
-            Err(e) => Err(format!("Keychain: {e}")),
+        if let Some(bytes) = existing_key().map_err(|(_, e)| format!("Keychain: {e}"))? {
+            return Ok(bytes);
         }
+        let bytes = new_key()?;
+        set_generic_password(SERVICE, ACCOUNT, &bytes).map_err(|e| e.to_string())?;
+        Ok(bytes)
     }
 
     /// Dev builds: every rebuild is a new unsigned binary to the keychain, which would ask for the password each
@@ -282,6 +340,52 @@ mod keychain {
         let mut buf = sealed.to_vec();
         let plain = key.open_in_place(nonce, Aad::empty(), &mut buf).map_err(|_| "Decryption failed".to_string())?;
         Ok(plain.to_vec())
+    }
+
+    #[cfg(all(test, desktop))]
+    mod lookup_tests {
+        use super::{SERVICE, lookup_key};
+        use crate::migration::PREVIOUS;
+
+        const MISSING: i32 = -25300;
+        const BLOCKED: i32 = -25308;
+
+        #[test]
+        fn current_key_never_reads_or_overwrites_the_previous_entry() {
+            for result in [Ok(vec![1]), Err(BLOCKED)] {
+                let key = lookup_key(|name| {
+                    assert_eq!(name, SERVICE);
+                    result.clone()
+                }, |_| panic!("unexpected write"));
+                assert_eq!(key, result.map(Some).map_err(|code| (SERVICE, code)));
+            }
+        }
+
+        #[test]
+        fn only_a_readable_previous_key_is_copied() {
+            for result in [Ok(vec![2]), Err(BLOCKED), Err(MISSING)] {
+                let mut saved = None;
+                let key = lookup_key(
+                    |name| if name == PREVIOUS { result.clone() } else { Err(MISSING) },
+                    |bytes| {
+                        saved = Some(bytes.to_vec());
+                        Ok(())
+                    },
+                );
+                assert_eq!(saved, result.clone().ok());
+                assert_eq!(key, match result {
+                    Ok(bytes) => Ok(Some(bytes)),
+                    Err(MISSING) => Ok(None),
+                    Err(code) => Err((PREVIOUS, code)),
+                });
+            }
+        }
+
+        #[test]
+        fn failed_migration_reports_the_destination() {
+            let key = lookup_key(|name| if name == SERVICE { Err(MISSING) } else { Ok(vec![3]) }, |_| Err(BLOCKED));
+            assert_eq!(key, Err((SERVICE, BLOCKED)));
+        }
     }
 }
 

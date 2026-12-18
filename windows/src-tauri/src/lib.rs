@@ -872,6 +872,8 @@ pub fn run() {
             plugin_transfer::plugin_receive,
             plugin_transfer::plugin_finish,
             plugin_remove,
+            #[cfg(target_os = "macos")]
+            sources::keychain_prepare,
             sources_load,
             sources_save,
             catalog,
