@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-18
+
 ### Added
 
 - On Android, an APK installed outside a store offers new versions in **Settings**. Nightglass downloads the update and opens the system installer. The first time, allow Nightglass to install apps.
