@@ -153,7 +153,7 @@ mod keychain {
         Ok(bytes)
     }
 
-    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    #[cfg(any(all(test, desktop), all(target_os = "macos", not(debug_assertions))))]
     fn lookup_key(
         read: impl Fn(&str) -> Result<Vec<u8>, i32>,
         save: impl FnOnce(&[u8]) -> Result<(), i32>,
@@ -340,6 +340,52 @@ mod keychain {
         let mut buf = sealed.to_vec();
         let plain = key.open_in_place(nonce, Aad::empty(), &mut buf).map_err(|_| "Decryption failed".to_string())?;
         Ok(plain.to_vec())
+    }
+
+    #[cfg(all(test, desktop))]
+    mod lookup_tests {
+        use super::{SERVICE, lookup_key};
+        use crate::migration::PREVIOUS;
+
+        const MISSING: i32 = -25300;
+        const BLOCKED: i32 = -25308;
+
+        #[test]
+        fn current_key_never_reads_or_overwrites_the_previous_entry() {
+            for result in [Ok(vec![1]), Err(BLOCKED)] {
+                let key = lookup_key(|name| {
+                    assert_eq!(name, SERVICE);
+                    result.clone()
+                }, |_| panic!("unexpected write"));
+                assert_eq!(key, result.map(Some).map_err(|code| (SERVICE, code)));
+            }
+        }
+
+        #[test]
+        fn only_a_readable_previous_key_is_copied() {
+            for result in [Ok(vec![2]), Err(BLOCKED), Err(MISSING)] {
+                let mut saved = None;
+                let key = lookup_key(
+                    |name| if name == PREVIOUS { result.clone() } else { Err(MISSING) },
+                    |bytes| {
+                        saved = Some(bytes.to_vec());
+                        Ok(())
+                    },
+                );
+                assert_eq!(saved, result.clone().ok());
+                assert_eq!(key, match result {
+                    Ok(bytes) => Ok(Some(bytes)),
+                    Err(MISSING) => Ok(None),
+                    Err(code) => Err((PREVIOUS, code)),
+                });
+            }
+        }
+
+        #[test]
+        fn failed_migration_reports_the_destination() {
+            let key = lookup_key(|name| if name == SERVICE { Err(MISSING) } else { Ok(vec![3]) }, |_| Err(BLOCKED));
+            assert_eq!(key, Err((SERVICE, BLOCKED)));
+        }
     }
 }
 
