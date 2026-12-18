@@ -24,6 +24,12 @@ package by its architecture suffix. The updater uses Tauri signatures. The Windo
 Nightglass itself. On macOS and Linux the page calls `relaunch` once the new version is in place.
 The release key signs the checksum list and the Arch package.
 
+Android has no Tauri updater. A copy installed outside a store (no installer, `adb`, a system package
+installer or Nightglass itself) reads the same `latest.json` version, downloads the release's
+`nightglass-<abi>.apk` into its cache and opens the system installer through the `FileProvider`.
+Android accepts it only with the installed app's signature. Store installs and the migration app never
+check. The first install asks the viewer to allow Nightglass to install apps.
+
 The [release skill](../../.claude/skills/release/SKILL.md) covers verification and publication.
 The [site](../../site/README.md) reads the latest published release from GitHub at page load.
 A normal app release needs no site deployment.
@@ -37,7 +43,7 @@ The contract workflow checks that the tag, crate and WIT package versions agree.
 ## Sources
 
 - [Version script](../../scripts/release.sh), [assembly](../../.github/workflows/release.yml),
-  [updater](../../windows/src/lib/updater.svelte.ts), [public key](../../nightglass-release-key.asc)
+  [updater](../../windows/src/lib/updater.svelte.ts), [APK updater](../../windows/src-tauri/src/apk_update.rs), [public key](../../nightglass-release-key.asc)
 - [Windows](../../.github/workflows/windows.yml), [macOS](../../.github/workflows/macos.yml),
   [Linux](../../.github/workflows/linux.yml), [Android](../../.github/workflows/android.yml)
 - [Contract](../../.github/workflows/contract.yml), [registry](../../contract/registries.toml),
