@@ -92,6 +92,11 @@ class UrlArgs {
 }
 
 @InvokeArg
+class PathArgs {
+    lateinit var path: String
+}
+
+@InvokeArg
 class PlaceArgs {
     var x: Int = 0
     var y: Int = 0
@@ -626,6 +631,53 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         onMain(invoke) {
             val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(args.url))
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(intent)
+        }
+    }
+
+    /** Only a sideloaded copy updates itself: a store keeps its own installs current. */
+    @Command
+    fun updateSource(invoke: Invoke) {
+        val pm = activity.packageManager
+        val name = activity.packageName
+        val installer = try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) pm.getInstallSourceInfo(name).installingPackageName
+            else @Suppress("DEPRECATION") pm.getInstallerPackageName(name)
+        } catch (e: Exception) {
+            null
+        }
+        val manual = installer == null || installer == name || installer == "com.android.shell" || installer.endsWith(".packageinstaller")
+        val arm = android.os.Build.SUPPORTED_ABIS.firstOrNull()?.startsWith("arm") == true
+        val abi = when {
+            !arm -> null
+            android.os.Process.is64Bit() -> "aarch64"
+            else -> "armv7"
+        }
+        val result = JSObject().put("manual", manual && name == "dev.marcdown.nightglass")
+        if (abi != null) result.put("abi", abi)
+        invoke.resolve(result)
+    }
+
+    @Command
+    fun installApk(invoke: Invoke) {
+        val file = java.io.File(invoke.parseArgs(PathArgs::class.java).path).canonicalFile
+        onMain(invoke) {
+            require(file.path.startsWith(activity.cacheDir.canonicalPath + "/") && file.isFile)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
+                val uri = android.net.Uri.parse("package:${activity.packageName}")
+                val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, uri)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    activity.startActivity(intent)
+                } catch (e: android.content.ActivityNotFoundException) {
+                    throw IllegalStateException("install-blocked")
+                }
+                throw IllegalStateException("install-permission")
+            }
+            val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             activity.startActivity(intent)
         }
     }

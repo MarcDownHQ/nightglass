@@ -46,10 +46,8 @@
 
   onMount(async () => {
     void listen('pip-ready', sendPip);
-    if (!ANDROID) {
-      void updater.check();
-      if (options.startFullscreen) void getCurrentWindow().setFullscreen(true);
-    }
+    void updater.check();
+    if (!ANDROID && options.startFullscreen) void getCurrentWindow().setFullscreen(true);
     void widevine.load();
     startGamepad();
     // A channel moved away from this device must not start again on the next launch.

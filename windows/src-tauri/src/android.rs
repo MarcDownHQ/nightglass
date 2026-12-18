@@ -61,6 +61,16 @@ impl Player {
         self.0.run_mobile_plugin::<Value>(command, payload).map(|_| ()).map_err(|e| e.to_string())
     }
 
+    /// The architecture of the release APK to offer, when this copy was sideloaded rather than installed by a store.
+    pub fn update_source(&self) -> Result<Option<String>, String> {
+        let r = self.0.run_mobile_plugin::<Value>("updateSource", json!({})).map_err(|e| e.to_string())?;
+        Ok(r["manual"].as_bool().unwrap_or(false).then(|| r["abi"].as_str().map(str::to_owned)).flatten())
+    }
+
+    pub fn install_apk(&self, path: &std::path::Path) -> Result<(), String> {
+        self.call("installApk", json!({ "path": path }))
+    }
+
     pub fn plugin_inbox(&self) -> Result<Value, String> {
         self.0
             .run_mobile_plugin::<Value>("pluginInbox", json!({}))

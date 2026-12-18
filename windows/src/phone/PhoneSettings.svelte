@@ -6,6 +6,7 @@
   import { library } from '../lib/library.svelte';
   import type { SortMode } from '../lib/lineup';
   import { options } from '../lib/options.svelte';
+  import { updater } from '../lib/updater.svelte';
   import { widevine } from '../lib/widevine.svelte';
   import PhonePage from './PhonePage.svelte';
   import { phone } from './state.svelte';
@@ -132,6 +133,18 @@
       <span class="icon">&#xE76C;</span>
     </button>
   </section>
+
+  {#if updater.available}
+    <section>
+      <button class="ph-setting ph-row" disabled={updater.progress !== null} onclick={() => updater.install()}>
+        <span>
+          <b>{updater.progress === null ? t('Install {version}', { version: updater.available.version }) : t('Updating {percent}%', { percent: Math.round(updater.progress * 100) })}</b>
+          {#if updater.error}<small>{updater.error}</small>{/if}
+        </span>
+        <span class="icon">&#xE76C;</span>
+      </button>
+    </section>
+  {/if}
 
   <p class="about mono">Nightglass {version}</p>
 </PhonePage>

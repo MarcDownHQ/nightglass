@@ -7,6 +7,7 @@
   import type { SortMode } from '../lib/lineup';
   import { options, type StartScreen } from '../lib/options.svelte';
   import { sync } from '../lib/sync.svelte';
+  import { updater } from '../lib/updater.svelte';
   import { widevine } from '../lib/widevine.svelte';
 
   /** Settings with a remote: each line shows its choice, OK moves to the next one. */
@@ -75,6 +76,14 @@
       widevine.enabled ? t('Turned on') : t('Turned off'),
       protect,
     )}
+    {/if}
+    {#if updater.available}
+      {@render line(
+        t('Install {version}', { version: updater.available.version }),
+        updater.error ?? '',
+        updater.progress === null ? '' : t('Updating {percent}%', { percent: Math.round(updater.progress * 100) }),
+        () => updater.install(),
+      )}
     {/if}
   </div>
   <p class="tv-hint">Nightglass {version}</p>

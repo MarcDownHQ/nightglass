@@ -1,0 +1,85 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const invoke = vi.hoisted(() => vi.fn());
+const check = vi.hoisted(() => vi.fn());
+const platform = vi.hoisted(() => ({ ANDROID: false, t: (s: string) => s }));
+vi.mock('./i18n.svelte', () => platform);
+vi.mock('@tauri-apps/plugin-updater', () => ({ check }));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke,
+  Channel: class {
+    onmessage: (p: number) => void = () => {};
+  },
+}));
+
+const { updater } = await import('./updater.svelte');
+
+describe('updater', () => {
+  beforeEach(() => vi.stubEnv('DEV', false));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    platform.ANDROID = false;
+    invoke.mockReset();
+    check.mockReset();
+    updater.available = null;
+    updater.progress = null;
+    updater.error = null;
+  });
+
+  it('relaunches once the new desktop version is installed', async () => {
+    const downloadAndInstall = vi.fn(async (onEvent: (e: unknown) => void) => {
+      onEvent({ event: 'Started', data: { contentLength: 10 } });
+      onEvent({ event: 'Progress', data: { chunkLength: 10 } });
+      onEvent({ event: 'Finished' });
+    });
+    check.mockResolvedValueOnce({ version: '9.9.9', downloadAndInstall });
+    await updater.check();
+    expect(updater.available).toEqual({ version: '9.9.9' });
+    await updater.install();
+    expect(updater.progress).toBe(1);
+    expect(invoke).toHaveBeenCalledWith('relaunch');
+  });
+
+  it('does not relaunch when the desktop install fails', async () => {
+    const downloadAndInstall = vi.fn(async () => {
+      throw new Error('signature');
+    });
+    check.mockResolvedValueOnce({ version: '9.9.9', downloadAndInstall });
+    await updater.check();
+    await updater.install();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(updater.error).toBe('Error: signature');
+    expect(updater.progress).toBeNull();
+  });
+
+  it('asks the app on Android, never the desktop updater', async () => {
+    platform.ANDROID = true;
+    invoke.mockResolvedValueOnce(null);
+    await updater.check();
+    expect(check).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith('apk_update_check');
+    expect(updater.available).toBeNull();
+  });
+
+  it('hands the offered APK to the Android installer and keeps the offer', async () => {
+    platform.ANDROID = true;
+    invoke.mockResolvedValueOnce({ version: '9.9.9' });
+    await updater.check();
+    invoke.mockResolvedValueOnce(undefined);
+    await updater.install();
+    expect(invoke).toHaveBeenLastCalledWith('apk_update_install', { offer: { version: '9.9.9' }, onProgress: expect.anything() });
+    expect(updater.progress).toBeNull();
+    expect(updater.available).toEqual({ version: '9.9.9' });
+  });
+
+  it('explains how to allow installs from Nightglass', async () => {
+    platform.ANDROID = true;
+    updater.available = { version: '9.9.9' };
+    invoke.mockRejectedValueOnce('install-permission');
+    await updater.install();
+    expect(updater.error).toBe('Allow Nightglass to install apps in the screen that opened, then try again.');
+    invoke.mockRejectedValueOnce('install-blocked');
+    await updater.install();
+    expect(updater.error).toBe('This device does not let Nightglass install apps.');
+  });
+});
