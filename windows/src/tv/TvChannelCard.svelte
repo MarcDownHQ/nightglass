@@ -16,7 +16,7 @@
   const playing = $derived(player.current?.item?.id === item.id || !!item.variants?.some((v) => v.id === player.current?.item?.id));
 </script>
 
-<button class="tv-card card" class:upcoming={!!soon} {onfocus} onclick={() => tv.watch(item,from)} oncontextmenu={(e) => tv.channelMenu(e, item, from)}>
+<button class="tv-card card" class:upcoming={!!soon && !playing} {onfocus} onclick={() => tv.watch(item,from)} oncontextmenu={(e) => tv.channelMenu(e, item, from)}>
   <span class="art">
     {#if now?.artwork && failed !== now.artwork}
       {@const url = now.artwork}
