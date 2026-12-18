@@ -3,14 +3,16 @@
   import { t } from '../lib/i18n.svelte';
   import type { LiveItem } from '../lib/models';
   import { store } from '../lib/store.svelte';
-  import { displayName, progress } from '../lib/theme';
+  import { displayName, progress, startsLabel } from '../lib/theme';
 
   let { row, playing, sources = false }: { row: LiveItem; playing: boolean; sources?: boolean } = $props();
-  const now = $derived(store.nowNext(row.channel).now);
+  const np = $derived(store.nowNext(row.channel));
+  const now = $derived(np.now);
+  const soon = $derived(now ? undefined : np.next);
   const previous = $derived(!!store.previous && (row.id === store.previous.id || row.variants?.some(v => v.id === store.previous?.id)));
 </script>
 
-<span class="station">
+<span class="station" class:upcoming={!!soon && !playing}>
   {#if row.channel.logo}
     <ChannelLogo channel={row.channel} size={40} />
   {:else}
@@ -27,7 +29,7 @@
         <span class="mono number">{row.channel.number}</span>
       {/if}
     </span>
-    <small>{#if sources}{row.source.name}{now?.title ? ' · ' : ''}{/if}{now?.title ?? ''}</small>
+    <small>{#if sources}{row.source.name}{now?.title || soon ? ' · ' : ''}{/if}{#if soon}{startsLabel(soon.start, store.now)} · {soon.title}{:else}{now?.title ?? ''}{/if}</small>
     {#if now}<span class="tv-progress"><span style:width="{100 * progress(now, store.now)}%"></span></span>{/if}
   </span>
 </span>
@@ -47,6 +49,7 @@
     font-weight: 700;
     font-size: 19px;
   }
+  :global(:not(:focus)) > .upcoming { opacity: 0.6; }
   .info { flex: 1; min-width: 0; display: grid; gap: 3px; }
   .line { min-width: 0; gap: 8px; }
   b, small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

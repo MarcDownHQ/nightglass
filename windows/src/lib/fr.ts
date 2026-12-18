@@ -505,6 +505,8 @@ export const FR: Record<string, string> = {
   "Finished": "Terminé",
   "On now · {n} min left": "En cours · encore {n} min",
   "Starts in {n} min": "Commence dans {n} min",
+  "Starts at {time}": "Commence à {time}",
+  "Starts {day} at {time}": "Commence {day} à {time}",
   // Home, films and series (redesign)
   "Hello": "Bonjour",
   "Good evening": "Bonsoir",

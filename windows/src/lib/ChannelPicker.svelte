@@ -14,7 +14,7 @@
   import ProgressLine from './ProgressLine.svelte';
   import { store } from './store.svelte';
   import Tag from './Tag.svelte';
-  import { displayName, progress, qualityTag } from './theme';
+  import { displayName, progress, qualityTag, startsLabel } from './theme';
   import VirtualList from './VirtualList.svelte';
   import { locked } from './widevine.svelte';
 
@@ -208,6 +208,7 @@
 {#snippet channelRow(item: LiveItem)}
   {@const ch = item.channel}
   {@const np = store.nowNext(ch)}
+  {@const soon = np.now ? undefined : np.next}
   {@const variants = item.variants?.length ?? 0}
   {@const quality = qualityTag(ch.name)}
   {@const star = live.starred(item.id)}
@@ -216,6 +217,7 @@
     class:on={isPlaying(item)}
     class:dragging={dragged === item.id}
     class:locked={locked(ch)}
+    class:upcoming={!!soon}
     role="listitem"
     ondragover={(e) => listId && e.preventDefault()}
     ondrop={(e) => {
@@ -240,7 +242,7 @@
       <ChannelLogo channel={ch} size={44} />
       <span class="text">
         <span class="name"><b>{displayName(ch.name)}</b>{#if quality && variants <= 1}<Tag text={quality} />{/if}</span>
-        <small>{#if store.visibleSources.length>1}{item.source.name} · {/if}{np.now?.title ?? (ch.group ? categoryLabel(ch.group) : '')}</small>
+        <small>{#if store.visibleSources.length>1}{item.source.name} · {/if}{#if soon}{startsLabel(soon.start, store.now)} · {soon.title}{:else}{np.now?.title ?? (ch.group ? categoryLabel(ch.group) : '')}{/if}</small>
         <span class="progress"><ProgressLine value={np.now ? progress(np.now, store.now) : 0} /></span>
       </span>
     </button>
@@ -463,6 +465,9 @@
   }
   .row.locked .main {
     opacity: 0.4;
+  }
+  .row.upcoming:not(.on, .locked) .main {
+    opacity: 0.6;
   }
   .channels.multi {
     flex: 1;

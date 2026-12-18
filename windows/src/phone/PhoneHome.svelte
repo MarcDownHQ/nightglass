@@ -10,7 +10,7 @@
   import type { LiveItem } from '../lib/models';
   import { nav } from '../lib/nav.svelte';
   import { store } from '../lib/store.svelte';
-  import { displayName, hm, progress } from '../lib/theme';
+  import { displayName, hm, progress, startsLabel } from '../lib/theme';
   import PhonePoster from './PhonePoster.svelte';
   import PhoneTopBar from './PhoneTopBar.svelte';
   import { longpress } from './press';
@@ -105,7 +105,7 @@
           <button class="tile" onclick={() => phone.watch(item, { title: listLabel(list), list: feed.favorites })} use:longpress={() => phone.channelSheet(item)}>
             <ChannelLogo channel={item.channel} size={40} />
             <b>{displayName(item.channel.name)}</b>
-            <small>{np.now?.title ?? item.channel.group ?? ''}</small>
+            <small>{!np.now && np.next ? `${startsLabel(np.next.start, store.now)} · ${np.next.title}` : (np.now?.title ?? item.channel.group ?? '')}</small>
             <span class="line"><span style:width="{np.now ? progress(np.now, store.now) * 100 : 0}%"></span></span>
           </button>
         {/each}
