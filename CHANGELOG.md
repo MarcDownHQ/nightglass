@@ -4,6 +4,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- On macOS, Nightglass explains why it needs Keychain access before macOS asks for your password. This can happen again after an update.
+
 ## [0.20.0] - 2026-12-18
 
 ### Added

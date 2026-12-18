@@ -233,6 +233,12 @@ Keyring or KWallet. Without it, sources cannot load. Catalog and guide caches (`
 and hidden items, playback positions, volume and language preferences live in WebView storage.
 See [data and storage](../brain/architecture/storage.md) for recovery behavior.
 
+After an update, macOS may ask you to let Nightglass read its encryption key again.
+Nightglass first shows the name of the Keychain item. Choose **Continue** to open the macOS
+dialog. Check that the item matches, enter your login keychain password there and choose
+**Allow**. Only macOS receives the password. You can also quit and try later without changing
+your saved sources.
+
 ### Video under the interface
 
 On Windows [mpv](src-tauri/src/mpv.rs) draws into a child window behind the transparent WebView.

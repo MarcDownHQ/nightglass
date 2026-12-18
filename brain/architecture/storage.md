@@ -14,6 +14,14 @@ Check key availability before diagnosing a corrupt file. A key readiness failure
 file in place. If decryption or parsing fails after that check, the loader tries to move the file
 aside with an `unreadable-…` suffix.
 
+On macOS, the main window waits for `keychain_prepare` before mounting the app. Release builds
+first try to read the current or previous key with Keychain dialogs disabled. A successful lookup
+caches the key for the process. If neither entry exists, key creation waits until first use.
+When access needs approval, the command returns the service name so Nightglass can explain
+the request before the viewer chooses **Continue** or **Quit Nightglass**. A failed request
+offers a retry. An update can require fresh approval even after the app ID migration.
+Development builds use a separate key file and skip the check.
+
 A missing or unreadable cache entry is a miss. `store.init` restores the available snapshots, then starts
 refreshes in the background. The store tracks the current catalogue and guide requests separately per
 source so that a late response cannot replace a newer request's result. Check those guards when
@@ -40,6 +48,8 @@ identity and playback handoff state stay local.
 - [Desktop migration](../../windows/src-tauri/src/migration.rs), [Android transfer](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/MigrationProvider.kt),
   [staging](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/MigrationFiles.kt),
   [preference transfer](../../windows/src/lib/androidMigration.ts)
+- [Main window startup](../../windows/src/main.ts), [Keychain warning](../../windows/src/lib/keychain.ts),
+  [permission tests](../../windows/src/lib/keychain.test.ts)
 - [Source protection and recovery](../../windows/src-tauri/src/sources.rs), [cache](../../windows/src-tauri/src/cache.rs)
 - [Store](../../windows/src/lib/store.svelte.ts), [preferences](../../windows/src/lib/prefs.ts),
   [library](../../windows/src/lib/library.svelte.ts), [import and export](../../windows/src/lib/settings.ts)
