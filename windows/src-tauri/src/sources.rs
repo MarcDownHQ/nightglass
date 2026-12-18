@@ -104,6 +104,18 @@ pub fn protect(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
 #[cfg(unix)]
 pub use keychain::protect;
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn keychain_prepare(interactive: bool) -> Result<Option<&'static str>, String> {
+    #[cfg(debug_assertions)]
+    {
+        let _ = interactive;
+        Ok(None)
+    }
+    #[cfg(not(debug_assertions))]
+    tauri::async_runtime::spawn_blocking(move || keychain::prepare(interactive)).await.map_err(|e| e.to_string())?
+}
+
 #[cfg(unix)]
 mod keychain {
     use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
@@ -115,8 +127,6 @@ mod keychain {
     use crate::migration::CURRENT as SERVICE;
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
     const ACCOUNT: &str = "data-key";
-    #[cfg(all(target_os = "macos", not(debug_assertions)))]
-    const NOT_FOUND: i32 = -25300; // errSecItemNotFound
 
     /// Read once per launch: each keychain read may ask the user.
     static KEY: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
@@ -144,20 +154,59 @@ mod keychain {
     }
 
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
-    fn existing_key() -> Result<Option<Vec<u8>>, (&'static str, security_framework::base::Error)> {
+    fn lookup_key(
+        read: impl Fn(&str) -> Result<Vec<u8>, i32>,
+        save: impl FnOnce(&[u8]) -> Result<(), i32>,
+    ) -> Result<Option<Vec<u8>>, (&'static str, i32)> {
+        const NOT_FOUND: i32 = -25300;
         for service in [SERVICE, crate::migration::PREVIOUS] {
-            match get_generic_password(service, ACCOUNT) {
+            match read(service) {
                 Ok(bytes) => {
                     if service != SERVICE {
-                        set_generic_password(SERVICE, ACCOUNT, &bytes).map_err(|e| (SERVICE, e))?;
+                        save(&bytes).map_err(|code| (SERVICE, code))?;
                     }
                     return Ok(Some(bytes));
                 }
-                Err(e) if e.code() == NOT_FOUND => continue,
-                Err(e) => return Err((service, e)),
+                Err(NOT_FOUND) => continue,
+                Err(code) => return Err((service, code)),
             }
         }
         Ok(None)
+    }
+
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    fn existing_key() -> Result<Option<Vec<u8>>, (&'static str, security_framework::base::Error)> {
+        lookup_key(
+            |service| get_generic_password(service, ACCOUNT).map_err(|e| e.code()),
+            |bytes| set_generic_password(SERVICE, ACCOUNT, bytes).map_err(|e| e.code()),
+        ).map_err(|(service, code)| (service, security_framework::base::Error::from_code(code)))
+    }
+
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    pub fn prepare(interactive: bool) -> Result<Option<&'static str>, String> {
+        use security_framework::os::macos::keychain::SecKeychain;
+
+        const INTERACTION_NOT_ALLOWED: i32 = -25308;
+        const AUTH_FAILED: i32 = -25293;
+
+        if KEY.get().is_some() {
+            return Ok(None);
+        }
+        // This switch is process-wide. Restore it before returning to the startup dialog.
+        let _guard = if !interactive && SecKeychain::user_interaction_allowed().map_err(|e| e.to_string())? {
+            Some(SecKeychain::disable_user_interaction().map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
+        match existing_key() {
+            Ok(Some(bytes)) => {
+                KEY.get_or_init(|| bytes);
+                Ok(None)
+            }
+            Ok(None) => Ok(None),
+            Err((service, e)) if !interactive && matches!(e.code(), INTERACTION_NOT_ALLOWED | AUTH_FAILED) => Ok(Some(service)),
+            Err((_, e)) => Err(format!("Keychain: {e}")),
+        }
     }
 
     #[cfg(all(target_os = "macos", not(debug_assertions)))]

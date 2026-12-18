@@ -1,7 +1,7 @@
 import { mount } from 'svelte';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import './app.css';
-import { t } from './lib/i18n.svelte';
+import { MAC, t } from './lib/i18n.svelte';
 import { device } from './lib/device.svelte';
 
 const android = /Android/.test(navigator.userAgent);
@@ -34,6 +34,10 @@ async function start() {
       retry.focus();
       return;
     }
+  }
+  if (MAC) {
+    const { prepareKeychain } = await import('./lib/keychain');
+    if (!(await prepareKeychain())) return getCurrentWindow().close();
   }
   await device.init();
   const app = await import('./App.svelte');
