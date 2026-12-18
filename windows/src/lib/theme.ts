@@ -1,4 +1,4 @@
-import { dateLocale } from './i18n.svelte';
+import { dateLocale, t } from './i18n.svelte';
 import { splitCountry } from './lineup';
 import type { Programme } from './models';
 
@@ -44,6 +44,14 @@ export function initials(name: string): string {
 /** Hours and minutes of a Unix time, in the user's locale. */
 export function hm(seconds: number): string {
   return new Date(seconds * 1000).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
+}
+
+export function startsLabel(start: number, now: number): string {
+  const minutes = Math.ceil((start - now) / 60);
+  if (minutes < 60) return t('Starts in {n} min', { n: Math.max(1, minutes) });
+  const day = new Date(start * 1000);
+  if (day.toDateString() === new Date(now * 1000).toDateString()) return t('Starts at {time}', { time: hm(start) });
+  return t('Starts {day} at {time}', { day: day.toLocaleDateString(dateLocale(), { weekday: 'short' }), time: hm(start) });
 }
 
 export function progress(p: Programme, now: number): number {

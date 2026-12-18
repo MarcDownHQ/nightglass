@@ -7,6 +7,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 ### Added
 
 - On Android, an APK installed outside a store offers new versions in **Settings**. Nightglass downloads the update and opens the system installer. The first time, allow Nightglass to install apps.
+- On desktop, phone and TV, a channel whose event has not started yet, such as a match a source lists ahead of time, shows when it starts and appears dimmed until then.
 
 ### Fixed
 
