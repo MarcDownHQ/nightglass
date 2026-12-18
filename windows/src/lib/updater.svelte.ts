@@ -1,8 +1,9 @@
+import { invoke } from '@tauri-apps/api/core';
 import { check, type Update } from '@tauri-apps/plugin-updater';
 
 /**
  * New versions are offered, never forced: a check at launch, then a button in the title bar.
- * Installing runs the NSIS installer in passive mode, which closes the app and starts the new version.
+ * On Windows the NSIS installer closes the app and starts the new version; macOS and Linux relaunch once it is in place.
  */
 class Updater {
   available = $state<Update | null>(null);
@@ -36,6 +37,7 @@ class Updater {
           this.progress = total ? received / total : 0;
         }
       });
+      await invoke('relaunch');
     } catch (e) {
       this.error = String(e);
       this.progress = null;

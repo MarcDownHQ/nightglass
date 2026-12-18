@@ -727,6 +727,13 @@ fn immersive(on: bool, landscape: bool) {
     let _ = (on, landscape);
 }
 
+/// macOS and Linux replace the installed app without restarting it, unlike the Windows installer.
+#[cfg(desktop)]
+#[tauri::command]
+fn relaunch(app: AppHandle) {
+    app.restart();
+}
+
 /// Debug-only test hooks, read from the environment (see `src/lib/automation.ts`).
 #[tauri::command]
 fn automation() -> HashMap<String, String> {
@@ -893,6 +900,8 @@ pub fn run() {
             open_link,
             link_qr,
             automation,
+            #[cfg(desktop)]
+            relaunch,
             #[cfg(desktop)]
             widevine::widevine_status,
             #[cfg(desktop)]
