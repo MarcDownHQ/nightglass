@@ -143,22 +143,31 @@ mod keychain {
         Ok(bytes)
     }
 
-    /// The user's data key, made on first use. Any other keychain error (access denied…) fails rather than replace it.
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    fn existing_key() -> Result<Option<Vec<u8>>, (&'static str, security_framework::base::Error)> {
+        for service in [SERVICE, crate::migration::PREVIOUS] {
+            match get_generic_password(service, ACCOUNT) {
+                Ok(bytes) => {
+                    if service != SERVICE {
+                        set_generic_password(SERVICE, ACCOUNT, &bytes).map_err(|e| (SERVICE, e))?;
+                    }
+                    return Ok(Some(bytes));
+                }
+                Err(e) if e.code() == NOT_FOUND => continue,
+                Err(e) => return Err((service, e)),
+            }
+        }
+        Ok(None)
+    }
+
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
     fn stored_key() -> Result<Vec<u8>, String> {
-        match get_generic_password(SERVICE, ACCOUNT) {
-            Ok(bytes) => Ok(bytes),
-            Err(e) if e.code() == NOT_FOUND => {
-                let bytes = match get_generic_password(crate::migration::PREVIOUS, ACCOUNT) {
-                    Ok(bytes) => bytes,
-                    Err(e) if e.code() == NOT_FOUND => new_key()?,
-                    Err(e) => return Err(format!("Keychain: {e}")),
-                };
-                set_generic_password(SERVICE, ACCOUNT, &bytes).map_err(|e| e.to_string())?;
-                Ok(bytes)
-            }
-            Err(e) => Err(format!("Keychain: {e}")),
+        if let Some(bytes) = existing_key().map_err(|(_, e)| format!("Keychain: {e}"))? {
+            return Ok(bytes);
         }
+        let bytes = new_key()?;
+        set_generic_password(SERVICE, ACCOUNT, &bytes).map_err(|e| e.to_string())?;
+        Ok(bytes)
     }
 
     /// Dev builds: every rebuild is a new unsigned binary to the keychain, which would ask for the password each
