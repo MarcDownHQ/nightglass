@@ -11,7 +11,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Fixed
 
-- On macOS and Linux, installing an update restarts Nightglass on the new version instead of stopping at 100%.
+- **If the update to this version stops at 100% on macOS or Linux, quit and reopen Nightglass once.** From this version on, installing an update restarts Nightglass on the new version instead of stopping at 100%.
 
 ## [0.19.1] - 2026-12-17
 
