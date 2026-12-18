@@ -1,5 +1,7 @@
 #[cfg(mobile)]
 mod android;
+#[cfg(any(mobile, test))]
+mod apk_update;
 mod cache;
 #[cfg(target_os = "linux")]
 mod host_linux;
@@ -902,6 +904,10 @@ pub fn run() {
             automation,
             #[cfg(desktop)]
             relaunch,
+            #[cfg(mobile)]
+            apk_update::commands::apk_update_check,
+            #[cfg(mobile)]
+            apk_update::commands::apk_update_install,
             #[cfg(desktop)]
             widevine::widevine_status,
             #[cfg(desktop)]
