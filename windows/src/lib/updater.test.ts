@@ -1,37 +1,51 @@
-import type { Update } from '@tauri-apps/plugin-updater';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.hoisted(() => vi.fn());
-vi.mock('@tauri-apps/api/core', () => ({ invoke }));
-vi.mock('@tauri-apps/plugin-updater', () => ({ check: vi.fn() }));
+const check = vi.hoisted(() => vi.fn());
+const platform = vi.hoisted(() => ({ ANDROID: false, t: (s: string) => s }));
+vi.mock('./i18n.svelte', () => platform);
+vi.mock('@tauri-apps/plugin-updater', () => ({ check }));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke,
+  Channel: class {
+    onmessage: (p: number) => void = () => {};
+  },
+}));
 
 const { updater } = await import('./updater.svelte');
 
-describe('desktop updater', () => {
+describe('updater', () => {
+  beforeEach(() => vi.stubEnv('DEV', false));
   afterEach(() => {
+    vi.unstubAllEnvs();
+    platform.ANDROID = false;
     invoke.mockReset();
+    check.mockReset();
     updater.available = null;
     updater.progress = null;
     updater.error = null;
   });
 
-  it('relaunches once the new version is installed', async () => {
+  it('relaunches once the new desktop version is installed', async () => {
     const downloadAndInstall = vi.fn(async (onEvent: (e: unknown) => void) => {
       onEvent({ event: 'Started', data: { contentLength: 10 } });
       onEvent({ event: 'Progress', data: { chunkLength: 10 } });
       onEvent({ event: 'Finished' });
     });
-    updater.available = { version: '9.9.9', downloadAndInstall } as unknown as Update;
+    check.mockResolvedValueOnce({ version: '9.9.9', downloadAndInstall });
+    await updater.check();
+    expect(updater.available).toEqual({ version: '9.9.9' });
     await updater.install();
     expect(updater.progress).toBe(1);
     expect(invoke).toHaveBeenCalledWith('relaunch');
   });
 
-  it('does not relaunch when the install fails', async () => {
+  it('does not relaunch when the desktop install fails', async () => {
     const downloadAndInstall = vi.fn(async () => {
       throw new Error('signature');
     });
-    updater.available = { version: '9.9.9', downloadAndInstall } as unknown as Update;
+    check.mockResolvedValueOnce({ version: '9.9.9', downloadAndInstall });
+    await updater.check();
     await updater.install();
     expect(invoke).not.toHaveBeenCalled();
     expect(updater.error).toBe('Error: signature');

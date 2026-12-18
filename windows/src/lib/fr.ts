@@ -288,6 +288,8 @@ export const FR: Record<string, string> = {
     'Sources, favoris, listes, catégories masquées, progression : pour passer sur un autre ordinateur.',
   'Keyboard shortcuts (?)': 'Raccourcis clavier (?)',
   'Install {version}': 'Installer {version}',
+  'Allow Nightglass to install apps in the screen that opened, then try again.': 'Autorisez Nightglass à installer des applications dans l’écran qui s’est ouvert, puis réessayez.',
+  'This device does not let Nightglass install apps.': 'Cet appareil ne permet pas à Nightglass d’installer des applications.',
   Language: 'Langue',
   'Same as Windows': 'Comme Windows',
   'Same as macOS': 'Comme macOS',
