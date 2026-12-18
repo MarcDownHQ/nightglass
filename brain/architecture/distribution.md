@@ -20,7 +20,9 @@ both Mac architectures pointing to the universal archive, and the Linux deb, rpm
 update entries. The Mac disk image, Arch package and Android APKs are separate downloads.
 Each ARM target produces a regular APK and a [migration APK](storage.md#application-id-migration)
 signed with the same key. The helper uses the `-migration.apk` suffix so the site selects the regular
-package by its architecture suffix. The updater uses Tauri signatures. The release key signs the checksum list and the Arch package.
+package by its architecture suffix. The updater uses Tauri signatures. The Windows installer restarts
+Nightglass itself. On macOS and Linux the page calls `relaunch` once the new version is in place.
+The release key signs the checksum list and the Arch package.
 
 The [release skill](../../.claude/skills/release/SKILL.md) covers verification and publication.
 The [site](../../site/README.md) reads the latest published release from GitHub at page load.

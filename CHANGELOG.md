@@ -4,6 +4,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS and Linux, installing an update restarts Nightglass on the new version instead of stopping at 100%.
+
 ## [0.19.1] - 2026-12-17
 
 ### Fixed
