@@ -29,6 +29,11 @@ package by its architecture suffix. The updater uses Tauri signatures. The Windo
 Nightglass itself. On macOS and Linux the page calls `relaunch` once the new version is in place.
 The release key signs the checksum list and the Arch package.
 
+The desktop bundles include [Rust notices](../../windows/licenses/rust-crates.html).
+The Release workflow regenerates them with cargo-about 0.9.3 and the locked dependency graph
+for Windows, macOS and Linux. A difference fails the frontend job before publication.
+The template omits the app’s own version so a release bump alone leaves the notices unchanged.
+
 Android has no Tauri updater. A copy installed outside a store (no installer, `adb`, a system package
 installer or Nightglass itself) reads the same `latest.json` version, downloads the release's
 `nightglass-<abi>.apk` into the updates subdirectory of its cache and opens the system installer through the `FileProvider`.
