@@ -7,11 +7,11 @@
   let { media, found }: { media: Media; found: boolean } = $props();
   let query = $state('');
   let toggle: HTMLButtonElement;
-  let submit: HTMLButtonElement;
+  let submit = $state<HTMLButtonElement>();
 
   function toSearch(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
     const input = event.currentTarget;
-    if (event.key === 'ArrowRight' && !submit.disabled && input.selectionStart === input.value.length) {
+    if (event.key === 'ArrowRight' && submit && !submit.disabled && input.selectionStart === input.value.length) {
       event.preventDefault();
       focusOn(submit);
     }
