@@ -107,11 +107,22 @@ This removes debug symbols from development builds in CI and leaves local defaul
 
 ## Coverage
 
-The project target is 98% line coverage, excluding only test infrastructure. The existing jobs run
-tests without collecting project-wide line coverage. [TODO](../../TODO.md) tracks measurement and
-enforcement. Include regression tests and report the checks actually run.
+Run `mise run coverage` from the root after `mise install` and `npm ci` in windows/.
+The [coverage workflow](../../.github/workflows/coverage.yml) runs the same task on Ubuntu.
+The two line floors are independent. Raise each as the tests improve toward the 98% project target.
+
+| Suite | Initial floor | Scope |
+| --- | --- | --- |
+| `npm run coverage` in windows/ | 23% | Istanbul instruments TypeScript and Svelte in src, including components that no test imports. Test files are excluded. |
+| cargo-llvm-cov | 77.5% | Linux Rust workspace with the test support modules excluded. The report uses the instrumented build, including inline unit tests. |
+
+These reports do not measure other native targets, the standalone Wasm projects or the Astro site.
+The [remaining coverage work](../../TODO.md) includes those gaps. The normal branch gate keeps the
+uninstrumented suites for fast feedback. The coverage job fails if either measured floor slips.
 
 ## Sources
+
+- [Coverage task](../../mise-tasks/coverage), [coverage CI](../../.github/workflows/coverage.yml)
 
 - [Lint](../../.repo/lint), [tests](../../.repo/test), [Repository checks](../../.github/workflows/baseline.yml)
 - [Docs check](../../scripts/check-docs.py), [Docs CI](../../.github/workflows/docs.yml)
