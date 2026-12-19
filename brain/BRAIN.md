@@ -11,7 +11,7 @@ Nightglass plays the viewer's own IPTV sources. The app for every platform lives
 | [Architecture](architecture/index.md) | Components, data flow, compatibility, tests and releases |
 | [Features](features/index.md) | What a viewer does and which code handles it |
 | [Glossary](glossary.md) | Identifiers, clocks and playback terms |
-| [Decisions](decisions.md) | Constraints and the reasons behind them |
+| [Decisions](decisions/README.md) | Constraints and the reasons behind them |
 | [Design](../DESIGN.md) | Visual language and interaction across three interfaces |
 | [Roadmap](../ROADMAP.md) and [TODO](../TODO.md) | Planned work and known limitations |
 | [Changelog](../CHANGELOG.md) | What shipped in each version |

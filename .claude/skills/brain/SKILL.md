@@ -8,7 +8,7 @@ description: Navigate, audit or update the Nightglass knowledge base. Use for qu
 Start with [Find by question](../../../brain/BRAIN.md#find-by-question). Use the
 [architecture index](../../../brain/architecture/index.md) for implementation boundaries
 and [feature index](../../../brain/features/index.md) for viewer behaviour. Use the
-[glossary](../../../brain/glossary.md) for terms and [decisions](../../../brain/decisions.md)
+[glossary](../../../brain/glossary.md) for terms and [decisions](../../../brain/decisions/README.md)
 for rationale. Check the relevant article's Sources when the answer depends on current behaviour.
 Distinguish a proposal in the roadmap from a feature in the app. Check the changelog for the version
 that shipped it.
