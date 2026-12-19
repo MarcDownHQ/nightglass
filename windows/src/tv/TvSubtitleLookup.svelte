@@ -55,7 +55,7 @@
     {/each}
   {:else if onlineSubs.unmatched}
     <p>{t('Title not recognized. Try another spelling or the original title.')}</p>
-  {:else if !found}
+  {:else if onlineSubs.empty || !found}
     <p>{t('No online subtitles found for this title.')}</p>
   {/if}
 {/if}

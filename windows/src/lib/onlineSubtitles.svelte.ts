@@ -95,7 +95,9 @@ class OnlineSubtitles {
   private results = $state.raw<Choice[]>([]);
   private pending = $state<number | null>(null);
   cues = $state.raw<Cue[]>([]);
-  private selected = $state<number | null>(null);
+  private selected = $state.raw<Choice | null>(null);
+  private nextId = -1;
+  empty = $state(false);
   private search?: AbortController;
   private download?: AbortController;
 
@@ -121,8 +123,14 @@ class OnlineSubtitles {
 
   private run(media: Media | undefined, options: Lookup) {
     this.search?.abort();
-    this.clear();
-    this.results = [];
+    if (this.enabled && this.current?.key === videoKey(media) && (options.name !== undefined || options.selectedId)) {
+      this.cancelDownload();
+    } else {
+      this.clear();
+      this.results = [];
+      this.nextId = -1;
+    }
+    this.empty = false;
     this.loading = false;
     this.failed = false;
     this.unmatched = false;
@@ -172,20 +180,34 @@ class OnlineSubtitles {
     const key = movie ? id : `${id}:${season}:${episode}`;
     const url = `https://opensubtitles-v3.strem.io/subtitles/${movie ? 'movie' : 'series'}/${key}.json`;
     const data = JSON.parse(await readText(url, 1_000_000, signal));
-    if (!signal.aborted) this.results = choices(data.subtitles, season, episode, i18n.lang === 'fr' ? 'fra' : 'eng');
+    if (signal.aborted) return;
+    const found = choices(data.subtitles, season, episode, i18n.lang === 'fr' ? 'fra' : 'eng');
+    this.empty = !found.length;
+    if (this.empty) return;
+    this.cancelDownload();
+    this.results = found.map(choice => {
+      const active = this.selected;
+      if (active && active.lang === choice.lang && active.urls.join() === choice.urls.join()) return active;
+      return { ...choice, id: this.nextId-- };
+    });
   }
 
   tracks(native: Track[]): Track[] {
     if (!this.results.length) return native;
     const tracks = this.selected === null ? native : native.map(tr => tr.type === 'sub' && tr.selected ? { ...tr, selected: false } : tr);
-    return [...tracks, ...this.results.map(({ id, lang }): Track => ({
-      type: 'sub', id, lang, title: this.pending === id ? t('Loading…') : t('Online'), selected: this.selected === id,
+    const available = this.selected && !this.results.includes(this.selected) ? [...this.results, this.selected] : this.results;
+    return [...tracks, ...available.map(({ id, lang }): Track => ({
+      type: 'sub', id, lang, title: this.pending === id ? t('Loading…') : t('Online'), selected: this.selected?.id === id,
     }))];
   }
 
-  clear() {
+  private cancelDownload() {
     this.download?.abort();
     this.pending = null;
+  }
+
+  clear() {
+    this.cancelDownload();
     this.cues = [];
     this.selected = null;
   }
@@ -203,7 +225,7 @@ class OnlineSubtitles {
         if (!cues.length) continue;
         this.pending = null;
         this.cues = cues;
-        this.selected = id;
+        this.selected = choice;
         ready();
         return;
       } catch {
