@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { captionAt, choices, onlineSubs, parseSrt } from './onlineSubtitles.svelte';
+import { captionAt, choices, followCaptions, onlineSubs, parseSrt } from './onlineSubtitles.svelte';
 import type { Media } from './handoff';
 
 const valid = 'https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1';
@@ -12,6 +12,7 @@ const srt = '1\r\n00:00:01,050 --> 00:00:02,300\r\n<i>One</i>\r\nTwo\r\n\r\n2\r\
 afterEach(() => {
   if (onlineSubs.enabled) onlineSubs.toggle();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('Online subtitle tracks', () => {
@@ -29,6 +30,27 @@ describe('Online subtitle tracks', () => {
     const cues = parseSrt(srt);
     expect([0, 1.05, 2.3, 3, 4, 1.5].map(t => captionAt(cues, t))).toEqual(['', 'One\nTwo', '', 'End', '', 'One\nTwo']);
     expect(parseSrt('invalid\n\n1\n00:00:03,000 --> 00:00:01,000\nInvalid')).toEqual([]);
+  });
+
+  it('keeps overlapping lines through nested end times and backwards seeks', () => {
+    const cues = parseSrt('00:00:00,000 --> 00:00:10,000\nA\n\n00:00:03,000 --> 00:00:05,000\nB');
+    expect([4, 6, 10, 4].map(time => captionAt(cues, time))).toEqual(['A\nB', 'A', '', 'A\nB']);
+  });
+
+  it('shows short cues between player ticks and cancels scheduled changes on pause or seek', () => {
+    vi.useFakeTimers();
+    const cues = parseSrt('00:00:01,050 --> 00:00:01,220\nShort');
+    const display = vi.fn();
+    const stop = followCaptions(cues, 1, true, display);
+    vi.advanceTimersByTime(250);
+    expect(display.mock.calls.flat()).toEqual(['', 'Short', '']);
+    stop();
+    const seek = followCaptions(cues, 1, true, display);
+    seek();
+    const pause = followCaptions(cues, 1.1, false, display);
+    vi.advanceTimersByTime(500);
+    expect(display.mock.calls.flat()).toEqual(['', 'Short', '', '', 'Short']);
+    pause();
   });
 
   it('discovers choices automatically only for identified movies or numbered episodes and downloads on selection', async () => {
@@ -61,6 +83,9 @@ describe('Online subtitle tracks', () => {
     await vi.waitFor(() => expect(onlineSubs.tracks([])).toHaveLength(1));
     const ready = vi.fn();
     const work = onlineSubs.select(-1, ready, vi.fn());
+    await onlineSubs.select(-1, ready, vi.fn());
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(onlineSubs.tracks([])[0].title).toContain('…');
     onlineSubs.start();
     resolve(new Response(srt));
     await work;
