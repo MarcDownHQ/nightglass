@@ -736,8 +736,9 @@ Each release has a new file hash. Submit each published installer to Microsoft f
 
 ## Tests
 
-From `windows/`, run the following checks. See the [testing guide](../brain/architecture/testing.md)
-for Clippy, CI settings and native prerequisites.
+From the repository root, `mise run check` runs the linters and `BASE_REF=origin/master mise run gate`
+the full branch gate, tests included. To run the app suites alone, use the following checks from `windows/`.
+See the [testing guide](../brain/architecture/testing.md) for Clippy, CI settings and native prerequisites.
 
 ```sh
 rustup target add wasm32-wasip2

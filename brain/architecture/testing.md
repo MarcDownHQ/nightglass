@@ -1,5 +1,18 @@
 # Testing
 
+## Repository checks
+
+From the root, `mise run check` verifies the shared baseline files, the decision register and the
+brain, then runs [`.repo/lint`](../../.repo/lint): the docs check, Svelte checks and every Clippy pass
+below. On committed work, `BASE_REF=origin/master mise run gate` also requires a decision or a
+`Decision-unchanged` line for each changed file, runs [`.repo/test`](../../.repo/test) (Vitest, the Rust
+workspace tests and the site build), checks mapped brain pages and scans the branch for new security
+findings. `mise run audit` scans the whole history and every tracked file. The
+[Repository checks workflow](../../.github/workflows/baseline.yml) runs the same checks on PRs and the
+audit weekly. The keyring sandbox, Android, packaging and install checks stay in the platform workflows.
+
+## Documentation
+
 Run `python3 scripts/check-docs.py` from the repository root for documentation and skills.
 Docs CI runs on every PR, including code-only moves that could break source links.
 It checks file destinations of local Markdown links and the final Sources section of each brain
@@ -88,6 +101,7 @@ enforcement. Include regression tests and report the checks actually run.
 
 ## Sources
 
+- [Lint](../../.repo/lint), [tests](../../.repo/test), [Repository checks](../../.github/workflows/baseline.yml)
 - [Docs check](../../scripts/check-docs.py), [Docs CI](../../.github/workflows/docs.yml)
 - [App scripts](../../windows/package.json), [plugin integration test](../../windows/plugin-host/tests/example.rs),
   [Android build](../../windows/scripts/android.sh)
