@@ -175,7 +175,7 @@
             <b>{displayName(item.channel.name)}</b>
             {#if quality}<span>·</span><span>{quality}</span>{/if}
           {:else if !item && player.current?.subtitle}
-            <span>{player.current.subtitle}</span>
+            <span class="subtitle">{player.current.subtitle}</span>
           {/if}
         </div>
         <h1 class="display">{item ? (np.now?.title ?? displayName(item.channel.name)) : displayName(player.current?.title ?? '')}</h1>
@@ -198,7 +198,7 @@
       <TrackMenus />
       <button class="icon tool" onclick={() => player.togglePip()} title={t('Mini player above the other windows (P)')} aria-label={t('Mini player above the other windows (P)')}>&#xE8A7;</button>
       <StopButton />
-      <button class="pill" onclick={reduce} title={t('Back to the list (Esc), playback continues')}>
+      <button class="pill reduce" onclick={reduce} title={t('Back to the list (Esc), playback continues')}>
         <span class="icon">&#xE73F;</span>{t('Reduce')}<kbd>{t('Esc')}</kbd>
       </button>
       </div>
@@ -295,8 +295,8 @@
           <span class="mono time">{clock(player.duration)}</span>
           <Volume />
           {#if player.current?.next}
-            <button class="pill" onclick={() => player.current?.next?.play()} title={t('Next episode (N)')}>
-              {t('Next episode')} · {player.current.next.title}<span class="icon">&#xE893;</span>
+            <button class="pill next" onclick={() => player.current?.next?.play()} title={t('Next episode (N)')}>
+              <span>{t('Next episode')} · {player.current.next.title}</span><span class="icon">&#xE893;</span>
             </button>
           {/if}
         </div>
@@ -332,6 +332,7 @@
   header {
     display: flex;
     align-items: flex-start;
+    flex-wrap: wrap;
     gap: 14px;
     padding: 28px 36px 60px;
     background: linear-gradient(to bottom, rgb(3 4 6 / 0.85), transparent);
@@ -343,11 +344,13 @@
   /* Buttons of different heights: one middle line for all. */
   .tools {
     display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
     align-items: center;
     gap: 14px;
   }
   .title {
-    flex: 1;
+    flex: 1 1 260px;
     min-width: 0;
   }
   .meta {
@@ -474,6 +477,8 @@
   }
   .drawer {
     position: absolute;
+    z-index: 1;
+    max-width: calc(100% - 32px);
     top: min(112px, 16vh);
     right: 36px;
     bottom: min(149px, 20vh);
@@ -520,6 +525,7 @@
   }
   .seek {
     position: relative;
+    min-width: 90px;
     flex: 1;
     height: 18px;
   }
@@ -611,6 +617,7 @@
   }
   .controls {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }
@@ -680,5 +687,64 @@
     position: absolute;
     top: 120px;
     right: 50px;
+  }
+  .meta b,
+  .meta .subtitle,
+  .when,
+  .chapter,
+  .next > span:first-child,
+  .drawer-head .pill {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .drawer-head .pill { min-width: 0; flex: 1; display: block; }
+  .drawer-head h2 { flex: none; }
+  .next { max-width: min(36vw, 420px); margin-left: auto; }
+  .tools :global(.trigger) { white-space: nowrap; }
+  @media (max-width: 1150px), (max-height: 620px) {
+    header { gap: 8px; padding: 14px 18px 22px; }
+    footer { gap: 8px; padding: 22px 18px 14px; }
+    .tools { gap: 5px; }
+    .tools :global(.trigger) { font-size: 13px; }
+    .pill, .tools :global(.stop) { height: 34px; gap: 5px; padding-inline: 9px; }
+    .tool { width: 34px; height: 34px; }
+    kbd { display: none; }
+    .meta, .chapter, .when { font-size: 12px; }
+    .when, .chapter, h1 { margin-top: 3px; }
+    h1 { font-size: 20px; }
+    .controls :global(.volume input) { width: clamp(56px, 10vw, 100px); }
+    .channel { margin-left: 0; }
+    .channel span { display: none; }
+    .play { width: 40px; height: 40px; }
+    .drawer { right: 16px; }
+  }
+  @media (max-width: 680px), (max-height: 460px) {
+    header { padding: 8px 12px 12px; gap: 5px 8px; }
+    footer { padding: 12px 12px 8px; gap: 6px; }
+    .tools, .controls { gap: 4px; }
+    .tools { flex-basis: 100%; }
+    .title { padding-right: 82px; flex-basis: 0; }
+    .reduce { position: absolute; top: 8px; right: 12px; }
+    .mac .reduce { top: 44px; }
+    .pill, .tools :global(.stop) { font-size: 12px; height: 31px; padding-inline: 7px; }
+    .next { max-width: min(48vw, 300px); }
+    .drawer { top: 12px; bottom: 12px; right: 12px; }
+    .drawer-head { padding: 8px 8px 4px 12px; }
+    .hint { padding: 8px 12px; }
+  }
+  @media (max-height: 320px) {
+    header, footer { padding: 5px 8px; gap: 4px; min-height: 0; overflow-y: auto; }
+    header.mac { padding-top: 30px; }
+    .mac .reduce { top: 30px; }
+    header :global(.logo), .chapter, .when, .hint { display: none; }
+    .meta { gap: 4px; font-size: 11px; }
+    .live-badge { height: 18px; }
+    h1 { font-size: 15px; margin: 0; }
+    .tools, .controls { gap: 3px; }
+    .tool, .tool.small, .play { width: 28px; height: 28px; font-size: 13px; }
+    .pill, .tools :global(.stop) { height: 27px; padding-inline: 6px; font-size: 11px; }
+    .tools :global(.trigger) { font-size: 12px; padding: 4px 2px; }
+    .drawer { top: 4px; bottom: 4px; }
   }
 </style>

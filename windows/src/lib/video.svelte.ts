@@ -1,3 +1,5 @@
+import { untrack } from 'svelte';
+import { devicePixelRatio as scale } from 'svelte/reactivity/window';
 import { invoke } from '@tauri-apps/api/core';
 
 export interface HoleRect {
@@ -59,7 +61,7 @@ export function videoHole(node: HTMLElement, radius = 0) {
     const top = Math.max(r.top, box?.top ?? -Infinity);
     const bottom = Math.min(r.bottom, box?.bottom ?? Infinity);
     // Scrolling anywhere calls this: only a real move goes further.
-    const key = [r.left, r.top, r.width, r.height, top, bottom].join();
+    const key = [r.left, r.top, r.width, r.height, top, bottom, devicePixelRatio].join();
     if (key === last && hole.rect) return;
     last = key;
     const h = Math.max(0, bottom - top);
@@ -74,6 +76,10 @@ export function videoHole(node: HTMLElement, radius = 0) {
   addEventListener('resize', update);
   // Capture: a scrolling page (Home) moves the element without resizing it.
   addEventListener('scroll', update, true);
+  $effect(() => {
+    void scale.current;
+    untrack(update);
+  });
   update();
   return {
     destroy() {

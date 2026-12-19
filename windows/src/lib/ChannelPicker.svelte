@@ -365,6 +365,8 @@
   }
   .num {
     flex: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
     width: 30px;
     text-align: right;
     font-size: 13px;
@@ -529,8 +531,31 @@
   }
   @media (max-width: 1180px) {
     .main { gap: 8px; padding-left: 2px; }
-    .num { width: 24px; }
+    .num { width: 34px; }
     .channels header { gap: 5px; padding-right: 6px; }
     .row { padding-right: 2px; }
+  }
+  @media (max-width: 640px) {
+    .channels:not(.drawer, .multi, .slim) { width: clamp(190px, 42vw, 264px); }
+    .channels:not(.drawer, .multi, .slim) .main :global(.logo) { display: none; }
+    .channels header { padding-left: 13px; height: 43px; gap: 2px; }
+    .caption { font-size: 14px; }
+    .channels :global(.viewport) { padding-inline: 4px; }
+    .main { gap: 4px; }
+    .name { gap: 4px; }
+    .num { font-size: 12px; }
+    .name b { font-size: 14px; }
+    .filter { margin: 0 7px 6px; }
+  }
+  @media (max-width: 480px) {
+    .channels:not(.drawer, .multi, .slim) { width: 38vw; }
+    .channels:not(.drawer, .multi) .count,
+    .channels:not(.drawer, .multi) .num,
+    .name :global(.tag) { display: none; }
+    .side { flex-direction: column; gap: 0; }
+    .feeds { padding: 2px; }
+    .pick { padding-inline: 5px; gap: 4px; }
+    .tool { width: 27px; }
+    .filter { padding-inline: 6px; gap: 4px; }
   }
 </style>
