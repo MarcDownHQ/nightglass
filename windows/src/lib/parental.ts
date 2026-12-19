@@ -21,6 +21,10 @@ export async function unlock(): Promise<boolean> {
     return true;
   }
   if (library.unlocked) return true;
+  if (library.pinDelay) {
+    player.notify(t('Try again in {seconds} seconds', { seconds: library.pinDelay }));
+    return false;
+  }
   const pin = await prompt.ask(t('Parental PIN'), '', { secret: true });
   if (pin === null) return false;
   if (await library.checkPin(pin)) {

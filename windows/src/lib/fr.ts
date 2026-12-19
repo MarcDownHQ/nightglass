@@ -329,6 +329,7 @@ export const FR: Record<string, string> = {
   'Choose a parental PIN': 'Choisissez un PIN parental',
   'Type the PIN again': 'Saisissez à nouveau le PIN',
   'The two PINs differ': 'Les deux PIN diffèrent',
+  'Try again in {seconds} seconds': 'Réessayez dans {seconds} secondes',
   'Wrong PIN': 'PIN incorrect',
   'Locked: hidden until the PIN is typed': 'Protégée : cachée jusqu’à la saisie du PIN',
   Unlocked: 'Déverrouillée',
