@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SourceInput from './SourceInput.svelte';
   import { untrack } from 'svelte';
   import { t } from './i18n.svelte';
   import Modal from './Modal.svelte';
@@ -39,28 +40,23 @@
 
 <Modal title={t('Edit source')} width={500} close={() => { if (!busy) close(); }}>
   <form id={formId} onsubmit={e => { e.preventDefault(); void save(); }}>
-    <fieldset disabled={busy}>
+    <fieldset data-focus-group disabled={busy}>
       <legend>{provider?.name ?? source.provider}</legend>
-      <label>{t('Name')}
-        <input bind:value={name} required autocomplete="off" spellcheck="false" />
-      </label>
+      <SourceInput editing required value={name} change={v => name = v} />
       {#each provider?.fields ?? [] as field (field.key)}
-        <label>{t(field.label)}
-          <input type={hidden(field) ? 'password' : 'text'} bind:value={fields[field.key]}
-            required={field.required && !keep(field)} placeholder={keep(field) ? t('Leave blank to keep saved value') : field.placeholder ?? ''} autocomplete="off"
-            autocapitalize="off" spellcheck="false" inputmode={field.kind === 'url' ? 'url' : 'text'} />
-        </label>
+        <SourceInput editing {field} masked={hidden(field)} value={fields[field.key]} change={v => fields[field.key] = v}
+          required={field.required && !keep(field)} placeholder={keep(field) ? t('Leave blank to keep saved value') : undefined} />
         {#if !field.required && hidden(field) && source.config[field.key] && !fields[field.key]}
           <button type="button" class="clear" onclick={() => cleared[field.key] = !cleared[field.key]}>
-            {cleared[field.key] ? t('Keep saved value') : t('Clear')}
+            {cleared[field.key] ? t('Keep saved value') : t('Clear saved value')}
           </button>
         {/if}
       {/each}
     </fieldset>
-    {#if error}<p role="alert">{error}</p>{/if}
   </form>
   {#snippet actions()}
-    <footer>
+    {#if error}<p role="alert">{error}</p>{/if}
+    <footer data-focus-group data-focus-wall="down">
       <button type="button" disabled={busy} onclick={close}>{t('Cancel')}</button>
       <button form={formId} type="submit" disabled={busy || missing}>{busy ? t('Saving…') : t('Save and refresh')}</button>
     </footer>
@@ -77,19 +73,8 @@
     gap: 12px;
   }
   legend { overflow-wrap: anywhere; color: var(--cyan); padding: 0 0 12px; font-weight: 600; }
-  label { display: grid; min-width: 0; overflow-wrap: anywhere; gap: 6px; color: var(--dim); font-size: 15px; }
-  input {
-    min-width: 0;
-    padding: 10px 12px;
-    background: var(--raised);
-    color: var(--text);
-    font-size: 16px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    user-select: text;
-  }
-  input:focus { border-color: var(--cyan); }
-  p { color: var(--live); }
+  :global(.form-tv) fieldset { gap: 8px; }
+  p { margin: 0; color: var(--live); overflow-wrap: anywhere; }
   footer { flex: none; display: flex; flex-wrap: wrap-reverse; gap: 8px; justify-content: flex-end; }
   button { border-radius: 999px; padding: 10px 16px; font-weight: 600; }
   .clear { justify-self: start; color: var(--cyan); }

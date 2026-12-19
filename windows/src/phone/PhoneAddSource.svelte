@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SourceInput from '../lib/SourceInput.svelte';
   import { onDestroy } from 'svelte';
   import { sourceField } from '../lib/sourceField';
   import { friendly, promptOf } from '../lib/errors';
@@ -96,25 +97,10 @@
       <PhoneChips label={t('Kind of source')} entries={store.availableProviders.map((p) => ({ id: p.id, label: p.name }))} selected={provider?.id ?? ''} onpick={(id) => ((chosen = id), (error = null))} />
     </div>
 
-    <label>
-      <span>{t('Name')}</span>
-      <input bind:value={name} placeholder={t('My provider')} autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="next" />
-    </label>
+    <SourceInput value={name} change={v => name = v} />
     {#if provider}
       {#each provider.fields as f (provider.id + f.key)}
-        <label>
-          <span>{t(f.label)}{#if !f.required && !f.label.includes('optional')}<i>{t('optional')}</i>{/if}</span>
-          <input
-            type={f.kind === 'secret' ? 'password' : 'text'}
-            inputmode={f.kind === 'url' || f.kind === 'location' ? 'url' : undefined}
-            value={value(provider, f)}
-            oninput={(e) => set(f, e.currentTarget.value)}
-            placeholder={f.placeholder ?? ''}
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-          />
-        </label>
+        <SourceInput field={f} value={value(provider, f)} change={v => set(f, v)} />
       {/each}
       {#if provider.presets.length}
         <div class="presets">
@@ -143,41 +129,6 @@
   }
   .kinds {
     margin: 0 calc(-1 * var(--gutter));
-  }
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-  }
-  label span {
-    display: flex;
-    gap: 8px;
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--soft);
-  }
-  label i {
-    font-style: normal;
-    font-weight: 400;
-    color: var(--faint);
-  }
-  input {
-    height: 52px;
-    box-sizing: border-box;
-    padding: 0 16px;
-    border: 1.5px solid transparent;
-    border-radius: var(--r-m);
-    outline: 0;
-    background: var(--raised);
-    color: var(--text);
-    font-size: 16px;
-    user-select: text;
-  }
-  input:focus {
-    border-color: var(--accent);
-  }
-  input::placeholder {
-    color: var(--faint);
   }
   .presets {
     display: flex;

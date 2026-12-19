@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SourceInput from './SourceInput.svelte';
   import { onDestroy } from 'svelte';
   import { t } from './i18n.svelte';
   import { friendly, promptOf } from './errors';
@@ -94,20 +95,10 @@
         <NeonTab title={p.name} selected={p.id === provider?.id} onclick={() => choose(p)} />
       {/each}
     </div>
-    <label><span>{t('Name')}</span><input bind:value={name} placeholder={t('My provider')} spellcheck="false" /></label>
+    <SourceInput value={name} change={v => name = v} />
     {#if provider}
       {#each provider.fields as f (provider.id + f.key)}
-        <label>
-          <span>{t(f.label)}</span>
-          <input
-            type={f.kind === 'secret' ? 'password' : 'text'}
-            value={value(provider, f)}
-            oninput={(e) => set(f, e.currentTarget.value)}
-            placeholder={f.placeholder ?? ''}
-            autocomplete="off"
-            spellcheck="false"
-          />
-        </label>
+        <SourceInput field={f} value={value(provider, f)} change={v => set(f, v)} />
       {/each}
       {#each provider.presets as p (p.label)}
         <button type="button" class="preset" onclick={() => preset(p)}>{t(p.label)}</button>
@@ -130,33 +121,6 @@
   .kinds {
     display: flex;
     gap: 8px;
-  }
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-  label span {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--dim);
-  }
-  input {
-
-    font-size: 13px;
-    color: var(--text);
-    padding: 9px;
-    border-radius: 8px;
-    background: rgb(10 12 17 / 0.6);
-    border: 1px solid rgb(233 236 242 / 0.1);
-    outline: none;
-    user-select: text;
-  }
-  input:focus {
-    border-color: var(--cyan);
-  }
-  input::placeholder {
-    color: rgb(233 236 242 / 0.3);
   }
   .preset {
     align-self: flex-start;
@@ -199,8 +163,5 @@
   }
   :global(.form-desktop) form {
     overflow-wrap: anywhere;
-  }
-  :global(.form-desktop) input {
-    min-width: 0;
   }
 </style>
