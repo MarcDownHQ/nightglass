@@ -22,6 +22,13 @@ describe('TV server addresses', () => {
     expect(serverAddress('//example.test/path', 'http://').value).toBe('http://example.test/path');
   });
 
+  it('keeps the first protocol on repeated prefixes and rejects whitespace as a host', () => {
+    expect(serverAddress('https://http://example.test')).toEqual({
+      prefix: 'https://', address: 'example.test', value: 'https://example.test',
+    });
+    expect(serverAddress('https://   ')).toEqual({ prefix: 'https://', address: '', value: '' });
+  });
+
   it('leaves other schemes for the existing address validator to reject', () => {
     expect(serverAddress('ftp://example.test').value).toBe('ftp://example.test');
   });

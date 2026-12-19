@@ -19,7 +19,10 @@ replies.sources_load = [{id:'one',name:'Test',provider:'xtream',
 const invoke = window.__TAURI_INTERNALS__.invoke;
 window.__TAURI_INTERNALS__.invoke = async (command, args) => {
   if (command === 'parse_location') return args.input;
-  if (command === 'sources_save') window.kept = args.sources[0].config.password === replies.sources_load[0].config.password;
+  if (command === 'sources_save') {
+    window.kept = args.sources[0].config.password === replies.sources_load[0].config.password;
+    window.savedAddress = args.sources.at(-1).config.server;
+  }
   return invoke(command, args);
 };
 """
@@ -90,7 +93,7 @@ def check(browser, form, width, height):
         expect(server).to_have_value("example.test/")
         page.keyboard.press("ArrowRight")
         expect(server).to_be_focused()
-        paste(page, "HTTPS://example.test:8080/path")
+        paste(page, "HTTPS://http://example.test:8080/path")
         expect(protocol).to_have_text("https://")
         expect(server).to_have_value("example.test:8080/path")
         page.keyboard.press("Enter")
@@ -104,14 +107,17 @@ def check(browser, form, width, height):
         page.keyboard.press("Enter")
         expect(server).to_have_value("")
         expect(buttons.last).to_be_disabled()
-        paste(page, "http://example.test:8080/")
+        paste(page, "https://   ")
+        expect(server).to_have_value("")
+        expect(buttons.last).to_be_disabled()
+        paste(page, "http://https://example.test:8080/")
         expect(board.locator(".value")).to_have_text("http://example.test:8080/")
         expect(server).to_have_value("example.test:8080/")
         expect(protocol).to_have_text("http://")
         page.keyboard.press("Enter")
-        page.keyboard.type("example.test/")
-        expect(server).to_have_value("example.test/")
-        expect(board.locator(".value")).to_have_text("http://example.test/")
+        page.keyboard.type("example.test/live")
+        expect(server).to_have_value("example.test/live")
+        expect(board.locator(".value")).to_have_text("http://example.test/live")
         page.keyboard.press("Escape")
         expect(server).to_be_focused()
         page.keyboard.press("ArrowLeft")
@@ -152,6 +158,26 @@ def check(browser, form, width, height):
     buttons.last.click()
     expect(dialog).to_have_count(0)
     assert page.evaluate("window.kept")
+    if form == "tv":
+        assert page.evaluate("window.savedAddress") == "https://example.test/live"
+        fresh = page.locator(".side input[data-protocol]")
+        fresh.focus()
+        expect(fresh).to_be_focused()
+        paste(page, "http://example.test:8080")
+        expect(fresh).to_have_value("example.test:8080")
+        page.locator(".side form input").nth(2).focus()
+        page.keyboard.press("Enter")
+        page.keyboard.type("example")
+        page.keyboard.press("Escape")
+        page.locator(".side form input").last.evaluate("""el => {
+            el.value = crypto.randomUUID();
+            el.dispatchEvent(new Event('input', {bubbles:true}));
+        }""")
+        expect(page.locator(".side .connect")).to_be_enabled()
+        page.locator(".side .connect").click()
+        expect(fresh).to_have_value("")
+        expect(fresh).to_have_attribute("data-protocol", "https://")
+        assert page.evaluate("window.savedAddress") == "http://example.test:8080"
     page.close()
     print(form, "passed")
 
