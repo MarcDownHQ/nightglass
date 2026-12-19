@@ -178,8 +178,6 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             }
             true
         }
-        // The remote's Back is the page's Escape (close the player, leave a menu, go back from a page). With nothing
-        // left to close, on the menu or the Home screen, it leaves the app for the launcher, the video paused.
         (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
@@ -785,6 +783,14 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             if (tv) webView?.requestFocus()
             val insets = insetsJson(ViewCompat.getRootWindowInsets(activity.window.decorView))
             invoke.resolve(JSObject().put("tv", tv).put("insets", JSObject(insets.toString())))
+        }
+    }
+
+    @Command
+    fun exitApp(invoke: Invoke) {
+        onMain(invoke) {
+            player?.playWhenReady = false
+            activity.finishAndRemoveTask()
         }
     }
 

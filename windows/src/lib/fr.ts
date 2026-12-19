@@ -437,6 +437,7 @@ export const FR: Record<string, string> = {
   'Only install plugins you trust. Files with the same name will be replaced.': 'N’installez que des plugins de confiance. Les fichiers de même nom seront remplacés.',
   Install: 'Installer',
   'Install plugins?': 'Installer les plugins ?',
+  'Press Back again to exit': 'Appuyez à nouveau sur Retour pour quitter',
   'Check for updates': 'Rechercher des mises à jour',
   '{name} is up to date.': '{name} est à jour.',
   'Update {name} from {current} to {version}?': 'Mettre à jour {name} de la version {current} à la version {version} ?',

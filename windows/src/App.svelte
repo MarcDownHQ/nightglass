@@ -38,6 +38,14 @@
     tv: () => import('./tv/TvShell.svelte'),
   };
 
+  function cancelExit() {
+    device.cancelExit();
+  }
+
+  function cancelOnOtherKey(e: KeyboardEvent) {
+    if (!['Escape', 'GoBack', 'BrowserBack'].includes(e.key)) cancelExit();
+  }
+
   /** The mini player's window shows what plays; it asks once it opens. */
   function sendPip() {
     if (player.pip) void emitTo('pip', 'pip-info', { title: displayName(player.current?.title ?? ''), paused: player.paused });
@@ -61,7 +69,8 @@
   });
 </script>
 
-<svelte:window bind:innerWidth={W} bind:innerHeight={H} />
+<svelte:window bind:innerWidth={W} bind:innerHeight={H} onblur={cancelExit} onpointerdowncapture={cancelExit} onkeydowncapture={cancelOnOtherKey} />
+<svelte:document onvisibilitychange={cancelExit} />
 
 <div
   class="backdrop"
@@ -88,8 +97,8 @@
 <PlayPromptDialog />
 <NearbyDialog />
 
-{#if player.osd}
-  <div class="toast" role="status">{player.osd}</div>
+{#if device.exitPending || player.osd}
+  <div class="toast" role="status">{device.exitPending ? t('Press Back again to exit') : player.osd}</div>
 {/if}
 
 <style>

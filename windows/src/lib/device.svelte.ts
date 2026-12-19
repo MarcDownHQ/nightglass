@@ -15,7 +15,13 @@ interface Insets {
 
 const ANDROID = typeof navigator !== 'undefined' && navigator.userAgent.includes('Android');
 
+const EXIT_WINDOW = 3000;
+
 class Device {
+  exitPending = $state(false);
+  private exitDeadline = 0;
+  private exitTimer?: ReturnType<typeof setTimeout>;
+
   /** What the hardware is, as far as the app can tell. */
   detected = $state<Form>(ANDROID ? 'phone' : 'desktop');
   /** The user's own pick in Settings: a box Android takes for a tablet, a computer plugged into a television. */
@@ -50,15 +56,35 @@ class Device {
   }
 
   set(choice: FormChoice) {
+    this.cancelExit();
     this.choice = choice;
     prefs.setJson('interface', choice);
     this.mark();
   }
 
-  /** Android's Back: the interface closes something, or the app is left. */
+  cancelExit() {
+    clearTimeout(this.exitTimer);
+    this.exitPending = false;
+  }
+
   back(): boolean {
-    if (this.onBack) return this.onBack();
-    return !window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    if (!this.onBack) return !window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    if (this.onBack()) {
+      this.cancelExit();
+      return true;
+    }
+    const now = performance.now();
+    if (this.exitPending && now < this.exitDeadline) {
+      this.cancelExit();
+      if (!ANDROID) return false;
+      void invoke('android_exit').catch(e => console.warn(`exit: ${e}`));
+    } else {
+      this.cancelExit();
+      this.exitDeadline = now + EXIT_WINDOW;
+      this.exitPending = true;
+      this.exitTimer = setTimeout(() => this.cancelExit(), EXIT_WINDOW);
+    }
+    return true;
   }
 
   /** The phone's full-screen player: system bars hidden, the screen turned to landscape. */

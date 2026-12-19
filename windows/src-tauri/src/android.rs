@@ -223,6 +223,11 @@ pub fn device(player: State<'_, Player>) -> Result<Value, String> {
     player.0.run_mobile_plugin::<Value>("device", json!({})).map_err(|e| e.to_string())
 }
 
+#[tauri::command(async)]
+pub fn android_exit(player: State<'_, Player>) -> Result<(), String> {
+    player.call("exitApp", json!({}))
+}
+
 /// The phone's full-screen player: system bars hidden and, with `landscape`, the screen turned.
 #[tauri::command(async)]
 pub fn immersive(player: State<'_, Player>, on: bool, landscape: bool) -> Result<(), String> {

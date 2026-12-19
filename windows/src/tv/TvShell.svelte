@@ -63,8 +63,8 @@
 
   /** Back on a screen: to the menu first, then to Home, then out of the app. */
   function leave(): boolean {
-    if (!rail?.contains(document.activeElement)) return focusOn(rail?.querySelector<HTMLElement>('[aria-current=page]'));
     if (nav.section === 'home' && !panels.settings) return false;
+    if (!rail?.contains(document.activeElement) && focusOn(rail?.querySelector<HTMLElement>('[aria-current=page]'))) return true;
     panels.settings = false;
     nav.section = 'home';
     void tick().then(() => focusOn(rail?.querySelector<HTMLElement>('[aria-current=page]')));
@@ -89,7 +89,7 @@
     if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
       if (foreignOnTop()) return;
       e.preventDefault();
-      goBack();
+      if (!e.repeat && !device.back() && !ANDROID) void getCurrentWindow().close();
     } else if (e.key === 'MediaPlayPause' && player.current) player.togglePause();
     else if (e.key === 'MediaStop' && player.current) player.stop();
     else if (/^[0-9]$/.test(e.key) && !typing(e) && !editing && !foreignOnTop() && !tv.searching && !contextMenu.entries.length && !e.ctrlKey && !e.altKey && !e.metaKey) {
