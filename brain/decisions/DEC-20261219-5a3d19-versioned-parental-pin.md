@@ -14,7 +14,7 @@
 
 **Where** `windows/src/lib/pin.ts` `windows/src/lib/parental.ts` `windows/src/lib/library.svelte.ts` `windows/src/lib/TitleBar.svelte` `windows/src/lib/fr.ts`
 
-**Tests** `windows/src/lib/catalogRefresh.test.ts` covers visibility during handoff. Check unlock and cooldown through the title bar.
+**Tests** `windows/src/lib/pin.test.ts` exercises migration, random salts, wrong guesses, cooldowns and concurrent verification.
 
 **Evidence** The maintainer approved migration and throttling on 2026-12-19. Codex selected the Web Crypto parameters from OWASP password storage guidance.
 
