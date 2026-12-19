@@ -28,7 +28,8 @@ and fingerprints for matching. Each device uses its own credentials and stream U
    reconnect delay (three seconds by default) and checks that playback has not changed.
 3. Only a `stopped` reply matching the session, offer token and request can trigger playback.
    Resolving a stream URL earlier could consume a second provider connection. Test stale replies,
-   competing receivers and shutdown failures when changing either side.
+   competing receivers and shutdown failures when changing either side. The receiver checks the
+   local category lock and hidden channels even when matching outside the current source filter.
 
 ## When video and controls disagree
 

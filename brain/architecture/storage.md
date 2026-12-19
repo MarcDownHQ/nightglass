@@ -43,6 +43,14 @@ data in private storage. An interrupted transfer can resume from a completed sta
 keeps existing preferences, reloads plugins and restarts the page. Discovery consent, pairing
 identity and playback handoff state stay local.
 
+## Parental lock
+
+The [PIN verifier](../../windows/src/lib/pin.ts) uses a fresh 16-byte salt with PBKDF2-HMAC-SHA256
+and 600,000 iterations. The [library](../../windows/src/lib/library.svelte.ts) upgrades a legacy
+SHA-256 verifier on a successful unlock. After five failures the wait starts at 30 seconds and
+doubles up to five minutes. The attempt count and deadline survive a restart in WebView preferences.
+Anyone able to edit those preferences can remove this shared-screen lock. Source encryption is separate.
+
 ## Sources
 
 - [Desktop migration](../../windows/src-tauri/src/migration.rs), [Android transfer](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/MigrationProvider.kt),

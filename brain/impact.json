@@ -18,7 +18,10 @@
     "windows/plugin-host/src/storage.rs",
     "windows/src/lib/keychain.ts",
     "windows/src/lib/prefs.ts",
-    "windows/src/lib/settings.ts"
+    "windows/src/lib/settings.ts",
+    "windows/src/lib/pin.ts",
+    "windows/src/lib/parental.ts",
+    "windows/src/lib/library.svelte.ts"
   ],
   "brain/architecture/distribution.md": [
     ".github/workflows/release.yml",
@@ -28,7 +31,9 @@
     "windows/packaging/*",
     "windows/scripts/appimage.sh",
     "windows/scripts/arch-package.sh",
-    "windows/src-tauri/src/apk_update.rs"
+    "windows/src-tauri/src/apk_update.rs",
+    "windows/vite.config.ts",
+    "windows/src-tauri/gen/android/app/src/main/res/xml/file_paths.xml"
   ],
   "brain/architecture/testing.md": [
     ".repo/lint",

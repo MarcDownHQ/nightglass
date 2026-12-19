@@ -4,6 +4,12 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Security
+
+- Enter Xtream credentials in **Add source**. Builds no longer prefill them from local environment files.
+- Nightglass upgrades an existing parental PIN the next time you unlock a category. Repeated incorrect guesses trigger a short wait.
+- Android grants the installer access only to the downloaded update. The app restricts scripts to its own bundled code.
+
 ## [0.21.0] - 2026-12-18
 
 ### Added
