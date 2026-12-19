@@ -222,6 +222,11 @@ export const FR: Record<string, string> = {
 
   // Sources
   'Click to show only this source': 'Cliquer pour n’afficher que cette source',
+  'Edit source': 'Modifier la source',
+  'Save and refresh': 'Enregistrer et actualiser',
+  'Saving…': 'Enregistrement…',
+  'Could not save this source.': 'Impossible d’enregistrer cette source.',
+  'Check the source address.': 'Vérifiez l’adresse de la source.',
   Refresh: 'Actualiser',
   Remove: 'Supprimer',
   '{n} channel': '{n} chaîne',

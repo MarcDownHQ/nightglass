@@ -2,6 +2,7 @@
   import { ANDROID, dateLocale, plural, t } from './i18n.svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { device } from './device.svelte';
+  import EditSource from './EditSource.svelte';
   import AddSource from './AddSource.svelte';
   import HudPanel from './HudPanel.svelte';
   import CatalogProgress from './CatalogProgress.svelte';
@@ -47,6 +48,7 @@
     plugins?.drop(paths);
   }
 
+  let editing = $state.raw<Source | null>(null);
   let removeError = $state('');
 
   async function remove(s: Source) {
@@ -92,6 +94,9 @@
               {/if}
             </div>
             <button class="icon" title={t('Refresh')} aria-label={t('Refresh')} onclick={() => void store.refresh(s)}>&#xE72C;</button>
+            {#if store.provider(s) && !store.sourcesError}
+              <button class="icon edit" title={t('Edit source')} aria-label={t('Edit source')} onclick={() => editing = s}>&#xE70F;</button>
+            {/if}
             <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} onclick={() => void remove(s)}>&#xE74D;</button>
           </div>
         {/each}
@@ -116,6 +121,10 @@
     {#if device.form !== 'tv'}<Plugins bind:this={plugins} />{/if}
   </div>
 </div>
+
+{#if editing}
+  <EditSource source={editing} close={() => editing = null} />
+{/if}
 
 <style>
   .sources {
@@ -259,6 +268,9 @@
     font-size: 14px;
     padding: 6px;
     color: var(--dim);
+  }
+  .row:has(button.edit) {
+    gap: 8px;
   }
   .row button:hover {
     color: var(--text);

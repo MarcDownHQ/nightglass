@@ -27,6 +27,7 @@ import { errorText, promptOf, protectedOff } from './errors';
 import { playPrompt } from './playPrompt.svelte';
 import { ANDROID } from './i18n.svelte';
 import { prefs } from './prefs';
+import { sourceField } from './sourceField';
 import { locked, widevine } from './widevine.svelte';
 
 interface TuneOptions {
@@ -227,7 +228,7 @@ class Store {
         invoke<Catalog | null>('catalog_cached', { id: source.id }),
         invoke<Record<string, Programme[]> | null>('guide_cached', { id: source.id }),
       ]);
-      if (!this.sources.some((s) => s.id === source.id)) return;
+      if (!this.sources.includes(source)) return;
       if (catalog && !this.catalogs[source.id]) {
         this.catalogs = { ...this.catalogs, [source.id]: catalog };
         this.mergeProgrammes(catalog);
@@ -385,6 +386,47 @@ class Store {
     await this.save();
   }
 
+  async editSource(original: Source, name: string, fields: Record<string, string>) {
+    const failed = () => Error(t('Could not save this source.'));
+    const provider = this.provider(original);
+    if (!provider || !name.trim() || this.sourcesError || !this.sources.includes(original)) throw failed();
+    const config = { ...original.config };
+    for (const field of provider.fields) {
+      const raw = fields[field.key] ?? '';
+      if (!raw.trim()) {
+        if (field.required) throw failed();
+        delete config[field.key];
+      } else {
+        try {
+          config[field.key] = await sourceField(field, raw);
+        } catch {
+          throw Error(t('Check the source address.'));
+        }
+      }
+    }
+    const { id } = original;
+    const updated = { ...original, name: name.trim(), config };
+    try {
+      await this.writeSources(async () => {
+        if (!this.sources.includes(original) || this.provider(original) !== provider || this.sourcesError) throw failed();
+        const replace = (s: Source) => s === original ? updated : s;
+        await invoke('sources_save', { sources: this.sources.map(replace) });
+        if (!this.sources.includes(original)) return;
+        this.sources = this.sources.map(replace);
+        this.refreshes.delete(id);
+        this.guides.delete(id);
+        delete this.prompts[id];
+        delete this.progress[id];
+        const { [id]: _, ...rest } = this.catalogs;
+        this.catalogs = rest;
+        await invoke('cache_drop', { id }).catch(() => {});
+        if (this.sources.includes(updated)) void this.refresh(updated);
+      });
+    } catch {
+      throw failed();
+    }
+  }
+
   remove(source: Source) {
     this.refreshes.delete(source.id);
     this.guides.delete(source.id);
@@ -401,10 +443,20 @@ class Store {
     void this.save();
   }
 
+  private writing?: Promise<void>;
+
+  private writeSources(write: () => Promise<void>) {
+    const work = this.writing ? this.writing.then(write, write) : write();
+    this.writing = work;
+    const done = () => { if (this.writing === work) this.writing = undefined; };
+    void work.then(done, done);
+    return work;
+  }
+
   private async save() {
     if (this.sourcesError) return;
     try {
-      await invoke('sources_save', { sources: this.sources });
+      await this.writeSources(() => invoke<void>('sources_save', { sources: this.sources }));
     } catch (e) {
       console.error(`sources_save: ${e}`);
     }
