@@ -2,6 +2,8 @@
   import { nearby } from '../lib/nearby.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import TvStation from './TvStation.svelte';
+  import { onlineSubs } from '../lib/onlineSubtitles.svelte';
+  import OnlineCaptions from '../lib/OnlineCaptions.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { friendly } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
@@ -233,7 +235,7 @@
       {/if}
     </div>
   {:else}
-    <div class="picture" use:videoHole={0}></div>
+    <div class="picture" use:videoHole={0}><OnlineCaptions /></div>
   {/if}
   {#if hud==='banner' && !learned && item && !panel}
     <span class="coach">{t('← Channels   ↑ ↓ Switch   OK Controls')}</span>
@@ -397,6 +399,16 @@
             : feeds.map((v) => ({ id: v.id, name: `${v.channel.name} · ${v.source.name}`, selected: v.id === item?.id, act: () => store.chooseFeed(v, feeds) }))}
     <div class="panel right" role="menu" data-tv-back data-focus-group data-focus-wall="up down left right">
       <h2 class="display">{panel === 'audio' ? t('Audio') : panel === 'subtitles' ? t('Subtitles') : panel === 'quality' ? t('Quality') : t('Feeds')}</h2>
+      {#if vod && panel === 'subtitles'}
+        <button class="tv-row track" role="menuitemcheckbox" aria-checked={onlineSubs.enabled} onclick={() => onlineSubs.toggle(current?.media)}>
+          <span class="icon">{onlineSubs.enabled ? '' : ''}</span>
+          {t('Online subtitles')}
+        </button>
+        {#if onlineSubs.failed}
+          <button class="tv-pill" role="menuitem" onclick={() => { focusOn(root.querySelector<HTMLElement>('[role=menuitemcheckbox]')); onlineSubs.start(current?.media); }}>{t('Retry')}</button>
+        {/if}
+        <p class="hint">{onlineSubs.failed ? t('Could not load online subtitles') : t('Send titles to Cinemeta and IMDb IDs and episode numbers to OpenSubtitles via Stremio.')}</p>
+      {/if}
       <div class="rows">
         {#each rows as row (row.id)}
           <button class="tv-row track" role="menuitem" aria-current={row.selected ? 'true' : undefined} onclick={() => pick(row.act)}>
@@ -404,8 +416,8 @@
             <span class="name">{row.name}</span>
           </button>
         {:else}
-          <p>{player.loading ? t('Loading…') : panel === 'audio' ? t('No audio available') : panel === 'subtitles' ? t('No subtitles available') : t('Could not change quality')}</p>
-          <button class="tv-pill" role="menuitem" onclick={leave}>{t('Back')}</button>
+          <p>{player.loading || (panel === 'subtitles' && onlineSubs.loading) ? t('Loading…') : panel === 'audio' ? t('No audio available') : panel === 'subtitles' ? t('No subtitles available') : t('Could not change quality')}</p>
+          {#if !vod || panel !== 'subtitles'}<button class="tv-pill" role="menuitem" onclick={leave}>{t('Back')}</button>{/if}
         {/each}
       </div>
     </div>
@@ -656,6 +668,12 @@
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: none;
+  }
+  .hint {
+    margin: 0 14px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.4;
   }
   .track {
     min-height: 46px;

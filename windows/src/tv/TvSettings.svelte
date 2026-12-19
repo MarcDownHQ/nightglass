@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onlineSubs } from '../lib/onlineSubtitles.svelte';
+  import { player } from '../lib/player.svelte';
   import { ratings } from '../lib/ratings.svelte';
   import { nearby } from '../lib/nearby.svelte';
   import { getVersion } from '@tauri-apps/api/app';
@@ -67,6 +69,7 @@
     {@render line(t('Language'), '', i18n.choice === 'auto' ? t(LANGUAGES.auto) : LANGUAGES[i18n.choice], () => i18n.set(after<Language>(['auto', 'en', 'fr'], i18n.choice)))}
     {@render line(t('Reload catalogs and guides'), '', t(RELOADS[options.refreshHours] ?? RELOADS[12]), () => options.set('refreshHours', after([6, 12, 24, 0], options.refreshHours)))}
     {@render line(t('IMDb ratings'), t('Send movie and series titles or IMDb IDs to Cinemeta to look up ratings.'), ratings.enabled ? t('Turned on') : t('Turned off'), () => ratings.toggle())}
+    {@render line(t('Online subtitles'), t('Send titles to Cinemeta and IMDb IDs and episode numbers to OpenSubtitles via Stremio.'), onlineSubs.enabled ? t('Turned on') : t('Turned off'), () => onlineSubs.toggle(player.current?.media))}
     {@render line(t('Channel order'), '', t(SORTS[library.sort]), () => setLibrary('sort', after<SortMode>(['playlist', 'name', 'number', 'watched'], library.sort)))}
     {@render line(t('Merge HD, SD and backup feeds'), t('One line per channel, its feeds behind it.'), library.mergeDuplicates ? t('Turned on') : t('Turned off'), () =>
       setLibrary('mergeDuplicates', !library.mergeDuplicates),

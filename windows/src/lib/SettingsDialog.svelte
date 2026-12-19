@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onlineSubs } from './onlineSubtitles.svelte';
+  import { player } from './player.svelte';
   import { ratings } from './ratings.svelte';
   import { nearby } from './nearby.svelte';
   import { i18n, t, type Language } from './i18n.svelte';
@@ -64,6 +66,10 @@
       <label class="choice">
         <input type="checkbox" checked={ratings.enabled} onchange={() => ratings.toggle()} />
         <span><b>{t('IMDb ratings')}</b><small>{t('Send movie and series titles or IMDb IDs to Cinemeta to look up ratings.')}</small></span>
+      </label>
+      <label class="choice">
+        <input type="checkbox" checked={onlineSubs.enabled} onchange={() => onlineSubs.toggle(player.current?.media)} />
+        <span><b>{t('Online subtitles')}</b><small>{t('Send titles to Cinemeta and IMDb IDs and episode numbers to OpenSubtitles via Stremio.')}</small></span>
       </label>
       <label class="select">
         {t('Reload catalogs and guides')}

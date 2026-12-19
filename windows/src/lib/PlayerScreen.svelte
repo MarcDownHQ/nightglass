@@ -11,6 +11,7 @@
   import { store } from './store.svelte';
   import { clock, displayName, hm, qualityTag } from './theme';
   import TrackMenus from './TrackMenus.svelte';
+  import OnlineCaptions from './OnlineCaptions.svelte';
   import Menu from './Menu.svelte';
   import { videoHole } from './video.svelte';
   import ChannelPicker from './ChannelPicker.svelte';
@@ -153,6 +154,7 @@
   {onwheel}
   role="presentation"
 >
+  <OnlineCaptions />
   {#if player.loading || player.error}
     <div class="status" class:error={player.error}>
       {player.error ? friendly(player.error) : player.reconnecting ? t('Signal lost: reconnecting (attempt {n})…', { n: player.reconnecting }) : t('Loading {name}…', { name: displayName(player.current?.title ?? '') })}

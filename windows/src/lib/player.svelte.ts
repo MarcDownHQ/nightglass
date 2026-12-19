@@ -9,6 +9,7 @@ import type { Chapter, LiveItem, Playback } from './models';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
 import { qualityLabel, videoQualities, type Track } from './tracks';
 import { playPrompt } from './playPrompt.svelte';
+import { onlineSubs } from './onlineSubtitles.svelte';
 import { hole } from './video.svelte';
 
 /** What the player is showing. */
@@ -70,7 +71,8 @@ class Player {
   seekable = $state(!ANDROID);
   width = $state(0);
   height = $state(0);
-  tracks = $state<Track[]>([]);
+  private nativeTracks = $state<Track[]>([]);
+  tracks = $derived(onlineSubs.tracks(this.nativeTracks));
   error = $state<string | null>(null);
   /** End of what the cache holds, in the timeline of `time`: on live TV, the live edge. */
   cacheTime = $state(0);
@@ -152,7 +154,7 @@ class Player {
     if (!settings || !this.tracks.length) return;
     for (const [type, lang] of [['audio', settings.audio], ['sub', settings.subtitles]] as const) {
       if (!lang) continue;
-      const track = this.tracks.find(tr => tr.type === type && trackLanguage(tr.lang) === lang);
+      const track = this.nativeTracks.find(tr => tr.type === type && trackLanguage(tr.lang) === lang);
       const value = type === 'sub' && lang === 'off' ? 'no' : track?.id;
       if (value === undefined) continue;
       if (type === 'sub') this.subtitleChosen = true;
@@ -253,7 +255,8 @@ class Player {
   private load(p: Playable) {
     this.generation++;
     this.clearMove();
-    this.tracks = [];
+    this.nativeTracks = [];
+    onlineSubs.start(p.media);
     this.error = null;
     this.loading = true;
     this.started = false;
@@ -290,7 +293,8 @@ class Player {
     playPrompt.cancel();
     const generation = this.generation;
     this.current = null;
-    this.tracks = [];
+    this.nativeTracks = [];
+    onlineSubs.start();
     this.absoluteTime = null;
     try {
       await this.opening;
@@ -319,7 +323,8 @@ class Player {
     this.current = null;
     this.loading = false;
     this.error = null;
-    this.tracks = [];
+    this.nativeTracks = [];
+    onlineSubs.start();
     this.absoluteTime = null;
     void (this.pip ? invoke('pip_close') : this.leaveFullscreen());
   }
@@ -507,6 +512,17 @@ class Player {
   }
 
   selectTrack(type: 'audio' | 'sub', id: number | 'no') {
+    if (type === 'sub') {
+      if (typeof id === 'number' && id < 0) {
+        void onlineSubs.select(id, () => {
+          this.subtitleChosen = true;
+          void invoke('mpv_set', { name: 'sid', value: 'no' });
+          library.setSubtitles(subtitleChoice(this.tracks, id, library.subtitles));
+        }, () => this.notify(t('Could not load online subtitles')));
+        return;
+      }
+      onlineSubs.clear();
+    }
     void invoke('mpv_set', { name: type === 'audio' ? 'aid' : 'sid', value: String(id) });
     if (type === 'audio') {
       const lang = this.tracks.find((t) => t.type === 'audio' && t.id === id)?.lang;
@@ -671,7 +687,7 @@ class Player {
         this.height = n;
         break;
       case 'track-list':
-        this.tracks = Array.isArray(value) ? (value as Track[]) : [];
+        this.nativeTracks = Array.isArray(value) ? (value as Track[]) : [];
         this.applyQuality();
         this.applyCaptions();
         break;
