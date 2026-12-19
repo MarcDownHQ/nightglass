@@ -14,7 +14,7 @@
 
 **Where** `windows/src/assets/ng-icons.woff2` `windows/src/app.css` `windows/src/tv/tv.css` `windows/scripts/build-icons.py#ICONS`
 
-**Tests** No automated check. `windows/scripts/build-icons.py` rebuilds the font and needs a line for each new icon. No automated check that the table in `windows/scripts/build-icons.py` covers every code point the app uses.
+**Tests** `windows/scripts/check-source-controls.py` checks the pencil outline in the built font. Add a mapping to `windows/scripts/build-icons.py` and rebuild the font for each new icon.
 
 **Evidence** 48f9537 (2026-11-09) "macOS : icônes, barre de titre, raccourcis ⌘, plein écran dans la fenêtre" introduced NG Icons as the fallback when Segoe is missing. ed45e6f (2026-12-06) fixed each glyph's left bearing for FreeType. 319c88c (2026-12-06) "Icônes : sous Linux, NG Icons seule" (Linux uses NG Icons alone) explains the metrics problem, and 160118a (2026-12-13) extended it to Android. 3c075c9 (2026-12-13) set the TV interface to NG Icons. DESIGN.md, Icons. 48f9537 (2026-11-09) "macOS: icons, title bar, Cmd shortcuts, fullscreen in the window". ed45e6f (2026-12-06) gave each glyph its real left margin.
 

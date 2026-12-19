@@ -4,6 +4,14 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- Clear a provider field in one step and check a newly typed password with the eye button. On TV, use **Clear all** and **Show** on the keyboard. Saved passwords stay hidden.
+
+### Fixed
+
+- The source editor has a visible pencil icon. Cancel and Save stay in view when the fields scroll. Export and import buttons now fit longer labels.
+
 ## [0.22.0] - 2026-12-19
 
 ### Added

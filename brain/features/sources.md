@@ -13,6 +13,14 @@ the add forms. Saved passwords, MACs, playlist locations and URLs with credentia
 inputs. Blank protected fields retain the saved value unless explicitly cleared. A change of origin
 requires re-entering the password or MAC. Cancel and Back discard the draft.
 
+[Source inputs](../../windows/src/lib/SourceInput.svelte) offer Clear and temporary visibility for
+typed passwords. On TV those actions live on the [keyboard](../../windows/src/tv/TvKeyboard.svelte).
+Clearing a draft leaves a saved password in place. The editor keeps Cancel and Save below the
+scrolling fields. The [source controls check](../../windows/scripts/check-source-controls.py) runs
+against a production web build with mocked providers. From `windows/`, run `npm run build` and
+`uv run --no-project --with playwright --with fonttools --with brotli python scripts/check-source-controls.py`
+with Playwright’s headless Chromium shell installed.
+
 [The store](../../windows/src/lib/store.svelte.ts) serializes writes to encrypted source storage.
 A change to provider fields saves a fresh cache revision with the account. A failed save keeps the
 previous catalogue and guide available offline. A rename alone keeps the existing revision.

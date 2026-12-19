@@ -53,6 +53,10 @@ To change an account, choose the pencil beside the source on TV or desktop. On a
 enter the password or MAC address again. **Save and refresh**
 saves the changes before connecting. If sign-in fails, reopen the editor to correct the account.
 
+On desktop and phone, use the cross to clear a field or the eye to check a newly typed password.
+On TV, press OK on a field and use **Clear all** or **Show** above the keyboard. Closing the keyboard
+hides the password. Clearing a replacement password keeps the saved one.
+
 ### Settings backups
 
 Choose **Sources → Export settings** to save your sources, including Xtream credentials, working
