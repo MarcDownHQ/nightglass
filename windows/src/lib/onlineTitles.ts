@@ -3,6 +3,7 @@ import type { Movie, Series } from './models';
 
 export type Title = Movie | Series;
 export type Match = { id: string; rating: number | null };
+export type TitleChoice = { id: string; name: string; year: string };
 type Candidate = { id?: string; type?: string; name?: string; releaseInfo?: string };
 
 const root = 'https://v3-cinemeta.strem.io';
@@ -65,13 +66,29 @@ export function matchTitle(query: NonNullable<ReturnType<typeof identity>>, cand
   return matches.length === 1 ? matches[0].id ?? null : null;
 }
 
-export async function findTitle(query: NonNullable<ReturnType<typeof identity>>, rating: boolean, signal?: AbortSignal): Promise<Match | null> {
+export async function searchTitles(query: NonNullable<ReturnType<typeof identity>>, signal?: AbortSignal) {
   const { kind, name } = query;
-  let id = query.id;
-  if (!id) {
-    const results = JSON.parse(await readText(`${root}/catalog/${kind}/top/search=${encodeURIComponent(name)}.json`, 512_000, signal));
-    id = matchTitle(query, results.metas);
+  const url = `${root}/catalog/${kind}/top/search=${encodeURIComponent(name)}.json`;
+  const { metas }: { metas: Candidate[] } = JSON.parse(await readText(url, 512_000, signal));
+  if (!Array.isArray(metas)) throw Error('Unavailable');
+  const candidates = new Map<string, TitleChoice>();
+  for (const result of metas) {
+    if (result?.type !== kind || typeof result.id !== 'string' || !imdb.test(result.id) || candidates.has(result.id)) continue;
+    const label = typeof result.name === 'string' && result.name.trim();
+    if (!label || label.length > 200 || /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(label)) continue;
+    const year = String(result.releaseInfo ?? '').match(/^\d{4}\b/)?.[0] ?? '';
+    candidates.set(result.id, { id: result.id, name: label, year });
   }
+  const matches = [...candidates.values()];
+  const id = matchTitle(query, matches.map(m => ({ ...m, type: kind, releaseInfo: m.year })));
+  const priority = (choice: TitleChoice) => choice.id === id ? 2 : Number(+choice.year === query.year);
+  matches.sort((a, b) => priority(b) - priority(a));
+  return { id, matches: matches.slice(0, 10) };
+}
+
+export async function findTitle(query: NonNullable<ReturnType<typeof identity>>, rating: boolean, signal?: AbortSignal): Promise<Match | null> {
+  const { kind } = query;
+  const id = query.id ?? (await searchTitles(query, signal)).id;
   if (!id) return null;
   if (!rating) return { id, rating: null };
   const { meta } = JSON.parse(await readText(`${root}/meta/${kind}/${id}.json`, 2_000_000, signal));

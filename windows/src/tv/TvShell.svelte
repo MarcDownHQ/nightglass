@@ -236,7 +236,7 @@
   }
   .shared :global(.rows .row) {
     display: grid;
-    grid-template-columns: 1fr auto auto;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
     gap: 6px;
     padding: 12px 16px;
     border-radius: var(--r-m);

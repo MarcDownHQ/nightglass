@@ -43,6 +43,7 @@ function groupsOf(el: Element): Element[] {
 
 /** Shows the control, keeping what its scroller pads (a row's title above it, the next card peeking in). */
 function reveal(el: HTMLElement, smooth: boolean) {
+  if (el.closest('[data-focus-scroll=instant]')) smooth = false;
   let center = !!el.closest('[data-focus-scroll=center]');
   let target = el;
   const card = el.closest<HTMLElement>('[data-focus-scroll=cards] > *');

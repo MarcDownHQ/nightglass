@@ -1,6 +1,6 @@
 import type { Media } from './handoff';
 import { i18n, t } from './i18n.svelte';
-import { findTitle, identity, readText } from './onlineTitles';
+import { identity, readText, searchTitles, type TitleChoice } from './onlineTitles';
 import { prefs } from './prefs';
 import { ratings } from './ratings.svelte';
 import type { Track } from './tracks';
@@ -75,14 +75,29 @@ export function choices(results: Result[], season: number, episode: number, pref
   return [...languages.values()].sort((a, b) => Number(b.lang === preferred) - Number(a.lang === preferred) || a.lang.localeCompare(b.lang));
 }
 
+type Video = Extract<Media, { kind: 'movie' | 'episode' }>;
+type Lookup = { selectedId?: string; name?: string };
+
+function videoKey(media?: Media) {
+  if (media?.kind === 'movie') return JSON.stringify([media.kind, media.item.id, media.item.movie.name]);
+  if (media?.kind === 'episode') return JSON.stringify([media.kind, media.item.id, media.episode.id, media.episode.season, media.episode.number]);
+  return null;
+}
+
 class OnlineSubtitles {
   enabled = $state(prefs.json<boolean>('onlineSubtitles', false) === true);
   loading = $state(false);
   failed = $state(false);
+  unmatched = $state(false);
+  unnumbered = $state(false);
+  matches = $state.raw<TitleChoice[]>([]);
+  private current?: { key: string; options: Lookup };
   private results = $state.raw<Choice[]>([]);
-  private pending = $state<number | null>(null);
+  private pending = $state.raw<Choice | null>(null);
   cues = $state.raw<Cue[]>([]);
-  private selected = $state<number | null>(null);
+  private selected = $state.raw<Choice | null>(null);
+  private nextId = -1;
+  empty = $state(false);
   private search?: AbortController;
   private download?: AbortController;
 
@@ -92,58 +107,113 @@ class OnlineSubtitles {
     this.start(media);
   }
 
-  start(media?: Media) {
+  start(media?: Media, selectedId?: string) {
+    if (selectedId !== undefined && (this.current?.key !== videoKey(media) || !this.matches.some(match => match.id === selectedId))) return;
+    this.run(media, { selectedId });
+  }
+
+  searchTitle(media: Media | undefined, name: string) {
+    if (this.current?.key !== videoKey(media)) return;
+    this.run(media, { name });
+  }
+
+  retry(media?: Media) {
+    if (this.failed && this.current && this.current.key === videoKey(media)) this.run(media, this.current.options);
+  }
+
+  private run(media: Media | undefined, options: Lookup) {
     this.search?.abort();
-    this.clear();
-    this.results = [];
+    if (this.enabled && this.current?.key === videoKey(media) && (options.name !== undefined || options.selectedId)) {
+      this.cancelDownload();
+    } else {
+      this.clear();
+      this.results = [];
+      this.nextId = -1;
+    }
+    this.empty = false;
     this.loading = false;
     this.failed = false;
+    this.unmatched = false;
+    this.unnumbered = false;
+    this.matches = [];
+    this.current = undefined;
     if (!this.enabled || (media?.kind !== 'episode' && media?.kind !== 'movie')) return;
+    this.current = { key: videoKey(media)!, options };
     this.search = new AbortController();
     this.loading = true;
     const { signal } = this.search;
-    void this.lookup(media, signal).catch(() => {
+    void this.lookup(media, signal, options).catch(() => {
       if (!signal.aborted) this.failed = true;
     }).finally(() => {
       if (!signal.aborted) this.loading = false;
     });
   }
 
-  private async lookup(media: Extract<Media, { kind: 'movie' | 'episode' }>, signal: AbortSignal) {
+  private async lookup(media: Video, signal: AbortSignal, { selectedId, name }: Lookup) {
     const movie = media.kind === 'movie';
     const title = movie ? media.item.movie : media.item.series;
-    const query = identity(title);
-    if (!query) return;
     const season = movie ? 0 : media.episode.season;
     const episode = movie ? 0 : media.episode.number;
-    if (season === null || episode === null || !Number.isSafeInteger(season) || !Number.isSafeInteger(episode) || season < 0 || (!movie && episode < 1)) return;
-    const id = ratings.get(title)?.id ?? (await findTitle(query, false, signal))?.id;
-    if (!id || signal.aborted) return;
+    if (season === null || episode === null || !Number.isSafeInteger(season) || !Number.isSafeInteger(episode) || season < 0 || (!movie && episode < 1)) {
+      this.unnumbered = true;
+      return;
+    }
+    let id = selectedId ?? (name === undefined ? ratings.get(title)?.id : undefined);
+    if (!id) {
+      const query = identity(name === undefined ? title : { ...title, name, imdbId: null, year: null });
+      if (!query) {
+        this.unmatched = true;
+        return;
+      }
+      if (query.id) id = query.id;
+      else {
+        const result = await searchTitles(query, signal);
+        if (signal.aborted) return;
+        if (!result.id || name !== undefined) {
+          this.unmatched = true;
+          this.matches = result.matches;
+          return;
+        }
+        id = result.id;
+      }
+    }
     const key = movie ? id : `${id}:${season}:${episode}`;
-    const url = `https://opensubtitles-v3.strem.io/subtitles/${query.kind}/${key}.json`;
+    const url = `https://opensubtitles-v3.strem.io/subtitles/${movie ? 'movie' : 'series'}/${key}.json`;
     const data = JSON.parse(await readText(url, 1_000_000, signal));
-    if (!signal.aborted) this.results = choices(data.subtitles, season, episode, i18n.lang === 'fr' ? 'fra' : 'eng');
+    if (signal.aborted) return;
+    const found = choices(data.subtitles, season, episode, i18n.lang === 'fr' ? 'fra' : 'eng');
+    this.empty = !found.length;
+    const retained = [this.pending, this.selected];
+    this.results = found.map(choice => {
+      const existing = retained.find(track => track?.lang === choice.lang && track.urls.join() === choice.urls.join());
+      return existing ?? { ...choice, id: this.nextId-- };
+    });
   }
 
   tracks(native: Track[]): Track[] {
-    if (!this.results.length) return native;
+    if (!this.results.length && !this.selected) return native;
     const tracks = this.selected === null ? native : native.map(tr => tr.type === 'sub' && tr.selected ? { ...tr, selected: false } : tr);
-    return [...tracks, ...this.results.map(({ id, lang }): Track => ({
-      type: 'sub', id, lang, title: this.pending === id ? t('Loading…') : t('Online'), selected: this.selected === id,
+    const available = this.selected && !this.results.includes(this.selected) ? [...this.results, this.selected] : this.results;
+    return [...tracks, ...available.map(({ id, lang }): Track => ({
+      type: 'sub', id, lang, title: this.pending?.id === id ? t('Loading…') : t('Online'), selected: this.selected?.id === id,
     }))];
   }
 
-  clear() {
+  private cancelDownload() {
     this.download?.abort();
     this.pending = null;
+  }
+
+  clear() {
+    this.cancelDownload();
     this.cues = [];
     this.selected = null;
   }
 
   async select(id: number, ready: () => void, failed: () => void) {
     const choice = this.results.find(choice => choice.id === id);
-    if (!choice || this.pending === id) return;
-    this.pending = id;
+    if (!choice || this.pending?.id === id) return;
+    this.pending = choice;
     this.download?.abort();
     const controller = this.download = new AbortController();
     for (const url of choice.urls) {
@@ -153,7 +223,7 @@ class OnlineSubtitles {
         if (!cues.length) continue;
         this.pending = null;
         this.cues = cues;
-        this.selected = id;
+        this.selected = choice;
         ready();
         return;
       } catch {

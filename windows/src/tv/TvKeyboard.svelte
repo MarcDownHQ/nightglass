@@ -14,6 +14,7 @@
 
   let symbols = $state(false);
   let caps = $state(false);
+  let visible = $state(false);
   // svelte-ignore state_referenced_locally
   let value = $state(field.value);
 
@@ -23,17 +24,18 @@
   const label = field.labels?.[0]?.textContent?.trim() || field.getAttribute('aria-label') || field.placeholder || '';
   /** The end of a long address stays in view: that is where the typing goes. */
   const shown = $derived.by(() => {
-    const text = secret ? '•'.repeat(value.length) : value;
+    const text = secret && !visible ? '•'.repeat(value.length) : value;
     return text.length > 46 ? `…${text.slice(-45)}` : text;
   });
   let preview = $state<HTMLElement>();
   $effect(() => {
     void shown;
-    if (preview) preview.scrollLeft = preview.scrollWidth;
+    if (preview) preview.scrollLeft = value ? preview.scrollWidth : 0;
   });
   const rows = $derived((symbols ? SYMBOLS : LETTERS).map((row) => [...(caps && !symbols ? row.toUpperCase() : row)]));
 
   function write(next: string) {
+    if (!next) visible = false;
     value = next;
     field.value = next;
     field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -51,7 +53,16 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="scrim" role="dialog" data-tv-keyboard tabindex="-1" aria-label={label} use:takesFocus use:closes={close} {onkeydown}>
   <div class="board" data-focus-group data-focus-wall="up down left right">
-    {#if label}<p class="label">{label}</p>{/if}
+    <div class="entry">
+      <p class="label">{label}</p>
+      <button class="tv-key action" onclick={() => write('')}>{t('Clear all')}</button>
+      {#if secret && field.hasAttribute('data-reveal')}
+        <button class="tv-key action" aria-pressed={visible} onclick={() => visible = !visible}>
+          <span class="icon" aria-hidden="true">{visible ? '\uED1A' : '\uE7B3'}</span>
+          {visible ? t('Hide') : t('Show')}
+        </button>
+      {/if}
+    </div>
     <p bind:this={preview} class="value" class:empty={!value}>{value ? shown : field.placeholder}</p>
     <div class="keys" data-focus-nearest>
       {#each rows as row, r (r)}
@@ -88,11 +99,16 @@
     box-shadow: var(--shadow);
   }
   .label {
-    margin: 0 4px 8px;
+    margin: 0 4px;
+    flex: 1;
+    overflow-wrap: anywhere;
     font-size: 14px;
     font-weight: 600;
     color: var(--muted);
   }
+  .entry { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .tv-key.action { padding: 0 12px; font-size: 15px; }
+  .action .icon { margin-right: 4px; }
   .value {
     margin: 0 0 14px;
     min-height: 26px;
@@ -107,6 +123,7 @@
     overflow: hidden;
   }
   .value.empty {
+    text-overflow: ellipsis;
     font-weight: 500;
     color: var(--faint);
   }

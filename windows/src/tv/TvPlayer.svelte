@@ -2,7 +2,7 @@
   import { nearby } from '../lib/nearby.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import TvStation from './TvStation.svelte';
-  import { onlineSubs } from '../lib/onlineSubtitles.svelte';
+  import TvSubtitleLookup from './TvSubtitleLookup.svelte';
   import OnlineCaptions from '../lib/OnlineCaptions.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { friendly } from '../lib/errors';
@@ -160,7 +160,7 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || e.target instanceof HTMLInputElement) return;
     const top = layer();
     if (top !== root && !root.contains(top)) return;
     if ((e.key === 'MediaLast' || e.key === 'GoBackChannel') && live && !panel) {
@@ -397,27 +397,25 @@
           : panel === 'quality'
             ? video.map((v) => ({ ...v, act: () => player.selectQuality(v.id) }))
             : feeds.map((v) => ({ id: v.id, name: `${v.channel.name} · ${v.source.name}`, selected: v.id === item?.id, act: () => store.chooseFeed(v, feeds) }))}
+    {@const lookup = vod && panel === 'subtitles'}
     <div class="panel right" role="menu" data-tv-back data-focus-group data-focus-wall="up down left right">
       <h2 class="display">{panel === 'audio' ? t('Audio') : panel === 'subtitles' ? t('Subtitles') : panel === 'quality' ? t('Quality') : t('Feeds')}</h2>
-      {#if vod && panel === 'subtitles'}
-        <button class="tv-row track" role="menuitemcheckbox" aria-checked={onlineSubs.enabled} onclick={() => onlineSubs.toggle(current?.media)}>
-          <span class="icon">{onlineSubs.enabled ? '' : ''}</span>
-          {t('Online subtitles')}
-        </button>
-        {#if onlineSubs.failed}
-          <button class="tv-pill" role="menuitem" onclick={() => { focusOn(root.querySelector<HTMLElement>('[role=menuitemcheckbox]')); onlineSubs.start(current?.media); }}>{t('Retry')}</button>
+      <div class="rows" class:lookup={lookup}>
+        {#if lookup && current?.media}
+          {#key current.id}
+            <TvSubtitleLookup media={current.media} found={subs.some(track => track.id < 0)} />
+          {/key}
         {/if}
-        <p class="hint">{onlineSubs.failed ? t('Could not load online subtitles') : t('Send titles to Cinemeta and IMDb IDs and episode numbers to OpenSubtitles via Stremio.')}</p>
-      {/if}
-      <div class="rows">
         {#each rows as row (row.id)}
           <button class="tv-row track" role="menuitem" aria-current={row.selected ? 'true' : undefined} onclick={() => pick(row.act)}>
             <span class="icon">{row.selected ? '' : ''}</span>
             <span class="name">{row.name}</span>
           </button>
         {:else}
-          <p>{player.loading || (panel === 'subtitles' && onlineSubs.loading) ? t('Loading…') : panel === 'audio' ? t('No audio available') : panel === 'subtitles' ? t('No subtitles available') : t('Could not change quality')}</p>
-          {#if !vod || panel !== 'subtitles'}<button class="tv-pill" role="menuitem" onclick={leave}>{t('Back')}</button>{/if}
+          {#if !lookup}
+            <p>{player.loading ? t('Loading…') : panel === 'audio' ? t('No audio available') : panel === 'subtitles' ? t('No subtitles available') : t('Could not change quality')}</p>
+            <button class="tv-pill" role="menuitem" onclick={leave}>{t('Back')}</button>
+          {/if}
         {/each}
       </div>
     </div>
@@ -669,12 +667,7 @@
     overflow-y: auto;
     scrollbar-width: none;
   }
-  .hint {
-    margin: 0 14px;
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.4;
-  }
+  .rows.lookup { padding: 6px 6px var(--safe-y); scroll-padding-block: 6px var(--safe-y); }
   .track {
     min-height: 46px;
     font-size: 15px;

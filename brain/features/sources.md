@@ -13,6 +13,15 @@ the add forms. Saved passwords, MACs, playlist locations and URLs with credentia
 inputs. Blank protected fields retain the saved value unless explicitly cleared. A change of origin
 requires re-entering the password or MAC. Cancel and Back discard the draft.
 
+[Source inputs](../../windows/src/lib/SourceInput.svelte) offer Clear and temporary visibility for
+typed passwords. On TV those actions live on the [keyboard](../../windows/src/tv/TvKeyboard.svelte).
+Clearing a draft leaves a saved password in place. The editor keeps Cancel and Save below the
+scrolling fields. If the keyboard leaves too little room for a field, the whole editor scrolls and
+the focused field comes into view. The [source controls check](../../windows/scripts/check-source-controls.py) runs
+against a production web build with mocked providers. From `windows/`, run `npm run build` and
+`uv run --no-project --with playwright --with fonttools --with brotli python scripts/check-source-controls.py`
+with Playwright’s headless Chromium shell installed.
+
 [The store](../../windows/src/lib/store.svelte.ts) serializes writes to encrypted source storage.
 A change to provider fields saves a fresh cache revision with the account. A failed save keeps the
 previous catalogue and guide available offline. A rename alone keeps the existing revision.
@@ -43,7 +52,7 @@ return one catalogue.
 Xtream accepts ten-point ratings or doubles a five-point fallback. It also retains valid IMDb IDs
 and release years. With **IMDb ratings** enabled, the app checks visible posters, search results and title pages
 through Cinemeta. Without an ID it requires one matching name, media type and, when available,
-release year. Ambiguous results leave the source score in place. Matches stay in memory.
+release year. Ambiguous results leave the source score in place. A title chosen for [subtitles](playback.md) does not override this rule. Matches stay in memory.
 
 Rating controls apply to the current category or My list. A minimum score excludes unknown ratings.
 Otherwise they sort last in either direction. A rating filter or sort can check up to 40 distinct

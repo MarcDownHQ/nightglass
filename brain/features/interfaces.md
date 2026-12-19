@@ -21,7 +21,15 @@ the mini player and landscape full screen. On TV, use focusable controls. The to
 focus, and `data-focus-group` remembers the last control inside a row or column. Set a sensible
 `data-focus-default` for a new panel. Check that arrows can also leave it. Held OK opens a menu.
 The TV Back stack tries the last registered closer first. Shared dialogs handle Escape, and the on-screen
-keyboard takes precedence over the underlying dialog.
+[keyboard](../../windows/src/tv/TvKeyboard.svelte) takes precedence over the underlying dialog.
+Clear all empties the active field. Only protected source inputs offer Show on the keyboard.
+Closing the keyboard hides the preview. The [source controls check](../../windows/scripts/check-source-controls.py)
+exercises the remote keys, phone and desktop fields and the bundled pencil icon.
+
+The [TV series page](../../windows/src/tv/TvSeriesPage.svelte) shows the episode count for the selected
+season. Chevrons indicate more rows above or below. Episode rows use immediate scrolling, including
+when focus returns to a remembered row. Held arrows advance at most once every 110 ms.
+Run the [episode navigation check](../../windows/scripts/check-tv-episodes.py) after building the app.
 
 Desktop adapts to the available space in CSS pixels after zoom. At 900 px wide or less,
 a movie opens a full detail page. At 640 px or less the category button opens a searchable

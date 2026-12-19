@@ -168,17 +168,20 @@
   }
   .transfer {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
   }
   .transfer button {
-    flex: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    height: 39px;
+    min-height: 39px;
     box-sizing: border-box;
-    padding: 0 12px;
+    padding: 8px 12px;
     border-radius: 999px;
     border: 1px solid rgb(233 236 242 / 0.1);
     font-size: 15px;
@@ -296,14 +299,6 @@
     box-sizing: border-box;
     max-width: 100%;
     overflow-wrap: anywhere;
-  }
-  :global(.form-desktop) .transfer {
-    flex-wrap: wrap;
-  }
-  :global(.form-desktop) .transfer button {
-    flex-basis: 185px;
-    min-height: 39px;
-    height: auto;
   }
   @media (max-width: 920px) {
     :global(.form-desktop) .row {
