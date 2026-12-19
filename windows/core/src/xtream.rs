@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use url::Url;
 
 use crate::http::{double, int, objects, str, url};
@@ -66,6 +66,29 @@ fn keep_title(name: &str) -> bool {
     !name.chars().any(is_arabic) && language_ok(name)
 }
 
+fn imdb_id(row: &Map<String, Value>) -> Option<String> {
+    ["imdb_id", "imdb"].iter().find_map(|key| {
+        let value = row.get(*key)?.as_str()?.trim();
+        let digits = value.strip_prefix("tt")?;
+        ((7..=10).contains(&digits.len()) && digits.bytes().all(|c| c.is_ascii_digit())).then(|| value.to_owned())
+    })
+}
+
+fn release_year(row: &Map<String, Value>) -> Option<i64> {
+    ["year", "releaseDate", "releasedate", "release_date"].iter().find_map(|key| {
+        let date = str(row.get(*key))?;
+        let year = date.trim().split(['-', '/']).next()?;
+        if year.len() != 4 { return None; }
+        let year: i64 = year.parse().ok()?;
+        (1800..=2100).contains(&year).then_some(year)
+    })
+}
+
+fn rating(row: &Map<String, Value>) -> Option<f64> {
+    double(row.get("rating")).filter(|r| *r > 0.0 && *r <= 10.0)
+        .or_else(|| double(row.get("rating_5based")).filter(|r| *r > 0.0 && *r <= 5.0).map(|r| r * 2.0))
+}
+
 /// Panels spell the same fields differently (`plot` or `description`, `releasedate` or `releaseDate`…).
 fn parse_info(info: Option<&Value>) -> Info {
     let field = |names: &[&str]| names.iter().find_map(|n| str(info.and_then(|i| i.get(*n))).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()));
@@ -76,7 +99,7 @@ fn parse_info(info: Option<&Value>) -> Info {
         genre: field(&["genre"]),
         release: field(&["releasedate", "releaseDate", "release_date", "year"]),
         duration: field(&["duration", "episode_run_time"]),
-        rating: double(info.and_then(|i| i.get("rating"))).filter(|r| *r > 0.0),
+        rating: info.and_then(Value::as_object).and_then(rating),
         trailer: field(&["youtube_trailer", "trailer"]),
         backdrop: url(info.and_then(|i| i.get("backdrop_path")).and_then(|b| b.as_array().and_then(|a| a.first()).or(Some(b)))),
     }
@@ -162,11 +185,13 @@ impl XtreamClient {
         let ext = str(s.get("container_extension")).unwrap_or_else(|| "mp4".into());
         Some(Movie {
             added: int(s.get("added")),
+            imdb_id: imdb_id(s),
+            year: release_year(s),
             name: str(s.get("name"))?,
             group,
             poster: url(s.get("stream_icon")),
             stream: self.media("movie", &id, &ext).into(),
-            rating: double(s.get("rating")),
+            rating: rating(s),
             plot: str(s.get("plot")),
             duration: None,
             available_until: None,
@@ -178,11 +203,13 @@ impl XtreamClient {
     fn show(&self, s: &serde_json::Map<String, Value>, group: Option<String>) -> Option<Series> {
         Some(Series {
             added: int(s.get("added")),
+            imdb_id: imdb_id(s),
+            year: release_year(s),
             id: str(s.get("series_id"))?,
             name: str(s.get("name"))?,
             group,
             poster: url(s.get("cover")),
-            rating: double(s.get("rating")),
+            rating: rating(s),
             plot: str(s.get("plot")),
         })
     }
@@ -475,7 +502,7 @@ mod tests {
     #[tokio::test]
     async fn episodes_sorted_by_season() {
         let s = server(1).await;
-        let show = Series { added: None, id: "5".into(), name: "Show".into(), group: None, poster: None, rating: None, plot: None };
+        let show = Series { added: None, imdb_id: None, year: None, id: "5".into(), name: "Show".into(), group: None, poster: None, rating: None, plot: None };
         let eps = client(&s, "p").episodes(&show).await.unwrap();
         assert_eq!(eps.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["S1E1", "S2E1"]);
         assert_eq!(eps[0].stream.as_str(), format!("{}/series/u/p/901.mkv", s.uri()));

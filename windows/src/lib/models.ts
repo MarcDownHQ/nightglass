@@ -45,6 +45,8 @@ export interface Chapter {
 }
 
 export interface Movie {
+  imdbId?: string | null;
+  year?: number | null;
   added?: number | null;
   id: string;
   name: string;
@@ -62,6 +64,8 @@ export interface Movie {
 }
 
 export interface Series {
+  imdbId?: string | null;
+  year?: number | null;
   added?: number | null;
   id: string;
   name: string;
