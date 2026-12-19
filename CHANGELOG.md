@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-19
+
 ### Added
 
 - On TV, choose a movie or series by title and year when online subtitles cannot identify it automatically. Use **Search by title** to try another spelling or the original title.
