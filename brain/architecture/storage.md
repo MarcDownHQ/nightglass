@@ -38,7 +38,10 @@ Android uses document URIs or a confirmed file inside the app’s Downloads fold
 The native preview holds one parsed backup until the viewer confirms or cancels. Its single-use
 ID ensures that only the previewed components can be installed. Import accepts earlier files and
 asks separately before installing missing plugins. Existing providers and filenames take priority.
-Installation proceeds one plugin at a time. A later failure leaves earlier installations in place.
+The importer stages all missing plugins before publishing them and assigns a new filename on conflict.
+A failed preference write rolls back earlier writes before the source list changes. If a later settings
+step fails after successful plugin installation, the app refreshes the installed providers and reports it.
+If plugin collection fails during export, the viewer can approve a backup without plugins.
 
 ## Application ID migration
 

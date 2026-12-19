@@ -51,6 +51,7 @@ build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
 Choose **Sources → Export settings** to save your sources, including Xtream credentials, working
 provider plugins, favorites, lists and progress. **The JSON file contains passwords in plain text.
 Keep it private.** The confirmation after saving shows the number of sources and plugins included.
+If a plugin cannot be backed up, you can still choose to save your sources and settings without plugins.
 
 On Android TV without a document picker, confirm the path shown on screen. Nightglass saves
 `nightglass-settings.json` in its own Downloads folder. A new export replaces the previous copy.

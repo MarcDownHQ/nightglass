@@ -22,4 +22,4 @@
 
 **Alternatives** Relying exclusively on Android document creation would exclude pickerless TVs. Automatically running all embedded components would give a settings file authority to install code.
 
-**Consequences** The explicit export contains plaintext passwords. The fallback is removed on uninstall. Plugin-private data stays local. A later installation failure leaves earlier installations in place.
+**Consequences** The explicit export contains plaintext passwords. The fallback is removed on uninstall. Plugin-private data stays local. Missing plugins are staged as one batch. If settings persistence fails after that batch succeeds, the app reports the installed plugins. Export without plugins requires confirmation when collection fails.

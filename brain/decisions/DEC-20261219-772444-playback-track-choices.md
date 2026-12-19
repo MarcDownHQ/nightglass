@@ -8,7 +8,7 @@
 
 **When** 2026-12-19
 
-**What** Offer manual quality only for multiple playable video tracks. Apply the saved height when available. Auto clears the override. On Android attach supported separate provider tracks when preparing the item.
+**What** Offer manual quality only for multiple playable video tracks. Apply the saved height when available. Auto clears the override. On Android attach supported separate provider tracks when preparing the item. Restrict track headers to the declared track origin and retry once without separate tracks after a source failure.
 
 **Why** A saved track number can refer to another file or language on the next play. A height can be matched against the new video tracks.
 

@@ -23,13 +23,14 @@ return one catalogue.
 ## How movies and series get ratings
 
 Xtream accepts ten-point ratings or doubles a five-point fallback. It also retains valid IMDb IDs
-and release years. With **IMDb ratings** enabled, the app checks visible posters and title pages
+and release years. With **IMDb ratings** enabled, the app checks visible posters, search results and title pages
 through Cinemeta. Without an ID it requires one matching name, media type and, when available,
 release year. Ambiguous results leave the source score in place. Matches stay in memory.
 
 Rating controls apply to the current category or My list. A minimum score excludes unknown ratings.
-Otherwise they sort last in either direction. A rating filter or sort can check up to 40 missing
-scores at a time. The TV grid keeps its order while the remote is on a poster.
+Otherwise they sort last in either direction. A rating filter or sort can check up to 40 distinct
+unresolved IMDb matches at a time, including titles with provider scores. On TV while these lookups
+are active, press OK to switch category so you can move up to the controls without losing the genre. The TV grid keeps its order while the remote is on a poster.
 
 ## Why a channel appears or disappears
 

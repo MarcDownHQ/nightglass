@@ -8,7 +8,7 @@
 
 **When** 2026-12-19
 
-**What** Prefer valid IMDb IDs, otherwise require an unambiguous title and media type match and use the year when available. Fetch ratings from Cinemeta for visible titles and up to 40 missing scores per batch. For movies and numbered episodes, discover subtitle languages through the Stremio OpenSubtitles add-on and download captions on selection.
+**What** Prefer valid IMDb IDs, otherwise require an unambiguous title and media type match and use the year when available. Fetch ratings from Cinemeta for visible titles and up to 40 distinct unresolved IMDb matches per batch, even when a provider supplies its own score. For movies and numbered episodes, discover subtitle languages through the Stremio OpenSubtitles add-on and download captions on selection.
 
 **Why** Library names and viewing choices can be sensitive. Explicit device consent and bounded lookups avoid sending an entire catalogue. Render subtitle text as plain text.
 
