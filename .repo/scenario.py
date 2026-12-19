@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 from evidence import run
 
 PATHS = ("windows/src/", "windows/public/", "windows/index.html", "windows/vite.config.ts",
-         "windows/package", "windows/src-tauri/tauri.conf.json")
+         "windows/svelte.config.js", "windows/tsconfig.json", "windows/package", "windows/src-tauri/tauri.conf.json")
 NODE = True
 WORKLOAD = "Node startup and duplicate grouping for 20,000 synthetic channel feeds"
 SCENE = "Live channels on desktop, phone and TV"
@@ -15,7 +15,7 @@ SCENES = Path(__file__).parent / "scenes"
 
 
 def install():
-    run(sys.executable, "-m", "pip", "install", "playwright==1.58.0")
+    run(sys.executable, "-m", "pip", "install", "playwright==1.66.1")
     run(sys.executable, "-m", "playwright", "install", "--with-deps", "--only-shell", "chromium")
 
 
@@ -62,6 +62,14 @@ def capture(root):
             page.goto("https://app.invalid/")
             page.locator(f".form-{form}").get_by_text("North Coast", exact=False).first.wait_for(timeout=10000)
             page.evaluate("document.fonts.ready")
+            page.wait_for_function(
+                """() => [...document.images].every(img => {
+                    const box = img.getBoundingClientRect();
+                    return box.bottom <= 0 || box.top >= innerHeight || box.right <= 0 || box.left >= innerWidth
+                        || (img.complete && img.naturalWidth > 0);
+                })""", timeout=10000)
+            page.locator("img:visible").evaluate_all(
+                "images => Promise.all(images.filter(img => img.complete).map(img => img.decode()))")
             shot = root / f"{form}.png"
             page.screenshot(path=shot, animations="disabled")
             if errors or page.evaluate("window.violations.length"):
