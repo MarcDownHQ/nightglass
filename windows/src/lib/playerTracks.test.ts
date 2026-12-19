@@ -45,6 +45,22 @@ describe('Video quality', () => {
     expect(selected()).toEqual(['auto']);
   });
 
+  it('reapplies the requested variant when a new period reuses track IDs in a different order', () => {
+    player.play({ id: 'film', live: false, url: 'test:film', title: 'Film', subtitle: '' });
+    report(video);
+    player.selectQuality(1);
+    invoke.mockClear();
+    const reordered = [{ ...video[1], id: 1 }, { ...video[0], id: 2 }];
+    report(reordered);
+    expect(selected()).toEqual([2]);
+    expect(invoke).toHaveBeenCalledWith('mpv_set', { name: 'vid', value: '2' });
+    invoke.mockClear();
+    report(reordered);
+    expect(invoke).not.toHaveBeenCalledWith('mpv_set', { name: 'vid', value: '2' });
+    report(reordered.map((tr) => ({ ...tr, group: 77 })));
+    expect(invoke).toHaveBeenCalledWith('mpv_set', { name: 'vid', value: '2' });
+  });
+
   it('only reapplies a preferred height when it is offered and pins a single adaptive track', () => {
     library.videoHeight = 720;
     player.play({ id: 'film', live: false, url: 'test:film', title: 'Film', subtitle: '' });
