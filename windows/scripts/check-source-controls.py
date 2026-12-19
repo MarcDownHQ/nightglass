@@ -1,14 +1,12 @@
 """Run after npm run build with Playwright, Chromium headless shell, fonttools and brotli."""
 import json
-from pathlib import Path
-from urllib.parse import urlparse
 
 from fontTools.ttLib import TTFont
 from playwright.sync_api import expect, sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
-DIST = ROOT / "dist"
-SETUP = (ROOT.parent / ".repo/scenes/live.js").read_text() + """
+from built_app import DIST, SCENE, serve
+
+SETUP = SCENE + """
 replies.automation.NG_SECTION = 'SOURCES';
 replies.plugins = {dir: '', plugins: []};
 replies.providers = [{id:'xtream', name:'Xtream', presets:[], fields:[
@@ -19,15 +17,6 @@ replies.providers = [{id:'xtream', name:'Xtream', presets:[], fields:[
 replies.sources_load = [{id:'one',name:'Test',provider:'xtream',
   config:{server:'https://example.test/',username:'example',password:crypto.randomUUID()}}];
 """
-
-
-def serve(route):
-    url = urlparse(route.request.url)
-    path = (DIST / (url.path.lstrip("/") or "index.html")).resolve()
-    if url.netloc == "app.invalid" and path.is_relative_to(DIST) and path.is_file():
-        route.fulfill(path=path)
-    else:
-        route.abort()
 
 
 def check(browser, form, width, height):
