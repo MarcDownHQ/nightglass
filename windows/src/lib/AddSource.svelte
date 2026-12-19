@@ -8,17 +8,11 @@
   import NeonTab from './NeonTab.svelte';
   import { store } from './store.svelte';
 
-  /** An Xtream account a local build fills in (`VITE_XTREAM_*` in `.env.local`, never committed): Connect is all that's left. */
-  const env = import.meta.env;
-  const localXtream = env.VITE_XTREAM_SERVER
-    ? { server: env.VITE_XTREAM_SERVER as string, username: (env.VITE_XTREAM_USERNAME as string) ?? '', password: (env.VITE_XTREAM_PASSWORD as string) ?? '' }
-    : null;
-
-  let chosen = $state<string | null>(localXtream ? 'xtream' : null);
+  let chosen = $state<string | null>(null);
   const provider = $derived(store.availableProviders.find((p) => p.id === chosen) ?? store.availableProviders[0]);
-  let name = $state(localXtream ? ((env.VITE_XTREAM_NAME as string) ?? '') : '');
+  let name = $state('');
   /** What was typed, per provider and field. */
-  let typed = $state<Record<string, Record<string, string>>>(localXtream ? { xtream: localXtream } : {});
+  let typed = $state<Record<string, Record<string, string>>>({});
   let message = $state<{ text: string; error: boolean } | null>(null);
   let busy = $state(false);
   let generation = 0;

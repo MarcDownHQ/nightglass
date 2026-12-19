@@ -54,10 +54,22 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: windows/package-lock.json
+          package-manager-cache: false
       - run: npm ci && npm run check && npm test
         working-directory: windows
+      - name: Keep source presets out of production bundles
+        working-directory: windows
+        run: |
+          marker=nightglass-build-canary
+          VITE_XTREAM_SERVER="https://$marker.invalid" VITE_XTREAM_USERNAME="$marker" \
+            VITE_XTREAM_PASSWORD="$marker" VITE_XTREAM_NAME="$marker" npm run build
+          python3 - "$marker" <<'PYTHON'
+          import sys
+          from pathlib import Path
+          files = list(Path("dist").rglob("*.js"))
+          if not files or any(sys.argv[1].encode() in path.read_bytes() for path in files):
+              raise SystemExit("Missing app bundle or bundled source preset")
+          PYTHON
 
   windows:
     uses: ./.github/workflows/windows.yml

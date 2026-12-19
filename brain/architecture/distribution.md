@@ -8,6 +8,11 @@
 
 ## App
 
+The production WebView runs bundled scripts and connects to native IPC. Provider images may use
+HTTP or HTTPS. Vite only exposes environment variables prefixed with NIGHTGLASS_PUBLIC_ in addition
+to its built-ins. Enter provider credentials through the source form. The Android FileProvider shares
+only the updates directory and the native installer accepts the two expected APK names.
+
 `scripts/release.sh bump` dates the English Unreleased section and updates the Tauri, Cargo and
 npm versions and lockfiles. Review the diff on a release branch. The Release workflow runs the
 [app checks](testing.md#ci-builds-and-caches) on PRs and pushes to `master`. A packaging PR or
@@ -26,7 +31,7 @@ The release key signs the checksum list and the Arch package.
 
 Android has no Tauri updater. A copy installed outside a store (no installer, `adb`, a system package
 installer or Nightglass itself) reads the same `latest.json` version, downloads the release's
-`nightglass-<abi>.apk` into its cache and opens the system installer through the `FileProvider`.
+`nightglass-<abi>.apk` into the updates subdirectory of its cache and opens the system installer through the `FileProvider`.
 Android accepts it only with the installed app's signature. Store installs and the migration app never
 check. The first install asks the viewer to allow Nightglass to install apps.
 

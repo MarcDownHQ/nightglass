@@ -25,7 +25,9 @@ and simulated channels. It runs independently of the app.
    A provider sign-in prompt is structured data that the UI can act on. Converting it to text loses the retry path.
 3. For example, `catalog` gets the provider from the registry, loads the catalogue and writes its
    [cache](storage.md). The UI can render a channel before the service issues the short-lived URL used
-   for [playback](../features/playback.md).
+   for [playback](../features/playback.md). A progress message may carry live channels while movies
+   and series are still loading. The store keeps the earlier on-demand lists until the final catalogue
+   arrives and discards results from superseded requests.
 4. Long-lived state also travels back through events. The main player consumes `mpv` events, tiles consume
    `tile` events, and the session controller consumes `sync` events. Check both ends if a command succeeds
    but the view never updates.

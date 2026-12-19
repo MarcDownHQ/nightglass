@@ -410,7 +410,7 @@ async fn axinom_seeks_in_mpv() {
         let shot = |name: &str| {
             let (Some(dir), Ok(shoot)) = (std::env::var_os("NIGHTGLASS_MPV_SHOTS"), std::env::var("NIGHTGLASS_MPV_SHOOT")) else { return };
             let path = std::path::Path::new(&dir).join(format!("{name}.png"));
-            let status = std::process::Command::new("sh").arg("-c").arg(format!("{shoot} '{}'", path.display())).status().unwrap();
+            let status = std::process::Command::new(&shoot).arg(path).status().unwrap();
             assert!(status.success(), "{shoot}");
         };
         let started = Instant::now();
