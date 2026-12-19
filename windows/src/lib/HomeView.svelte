@@ -595,4 +595,17 @@
     .resume.withGuide { grid-template-columns: minmax(0, 1fr); }
     .shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
+  @media (max-width: 800px) {
+    .home { padding: 16px; gap: 20px; }
+    header { flex-wrap: wrap; gap: 8px; }
+    .resume, .resume.films { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hero, .now { grid-column: 1 / -1; }
+    h1 { font-size: 21px; }
+  }
+  @media (max-width: 615px) {
+    .today { display: none; }
+    .shelf, .posters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .hero-bottom { padding: 10px; }
+    .play { padding: 0 8px; }
+  }
 </style>
