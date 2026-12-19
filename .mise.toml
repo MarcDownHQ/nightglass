@@ -1,0 +1,4 @@
+[tools]
+node = "24.22.2"
+rust = { version = "1.97.1", components = "clippy,rustfmt,llvm-tools", targets = "wasm32-wasip2" }
+"cargo:cargo-llvm-cov" = "0.9.1"
