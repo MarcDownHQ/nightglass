@@ -518,6 +518,7 @@ class Player {
           this.subtitleChosen = true;
           void invoke('mpv_set', { name: 'sid', value: 'no' });
           library.setSubtitles(subtitleChoice(this.tracks, id, library.subtitles));
+          void this.applyLanguages();
         }, () => this.notify(t('Could not load online subtitles')));
         return;
       }

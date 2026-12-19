@@ -5,7 +5,7 @@ import { prefs } from './prefs';
 import { ratings } from './ratings.svelte';
 import type { Track } from './tracks';
 
-type Cue = { start: number; end: number; text: string };
+type Cue = { latestEnd: number; start: number; end: number; text: string };
 type Result = { url: string; lang: string; season?: number; episode?: number; g?: string };
 type Choice = { id: number; lang: string; urls: string[] };
 
@@ -21,12 +21,14 @@ export function parseSrt(file: string): Cue[] {
     const start = timestamp(timing[1], timing[2], timing[3], timing[4]);
     const end = timestamp(timing[5], timing[6], timing[7], timing[8]);
     const text = lines.join('\n').replace(/<\/?(?:i|b|u|font)\b[^>]*>|\{\\[^}]*\}/gi, '').trim();
-    if (text && text.length <= 1000 && end > start) cues.push({ start, end, text });
+    if (text && text.length <= 1000 && end > start) cues.push({ latestEnd: end, start, end, text });
   }
-  return cues.sort((a, b) => a.start - b.start);
+  cues.sort((a, b) => a.start - b.start);
+  for (let i = 1; i < cues.length; i++) cues[i].latestEnd = Math.max(cues[i - 1].latestEnd, cues[i].end);
+  return cues;
 }
 
-export function captionAt(cues: Cue[], time: number) {
+function frame(cues: Cue[], time: number) {
   let lo = 0;
   let hi = cues.length;
   while (lo < hi) {
@@ -34,8 +36,29 @@ export function captionAt(cues: Cue[], time: number) {
     if (cues[mid].start <= time) lo = mid + 1;
     else hi = mid;
   }
-  const cue = cues[lo - 1];
-  return cue && time < cue.end ? cue.text : '';
+  let next = cues[lo]?.start ?? Infinity;
+  const lines: string[] = [];
+  for (let i = lo - 1; i >= 0 && cues[i].latestEnd > time; i--) {
+    if (cues[i].end <= time) continue;
+    lines.push(cues[i].text);
+    next = Math.min(next, cues[i].end);
+  }
+  return { text: lines.reverse().join('\n'), next };
+}
+
+export function captionAt(cues: Cue[], time: number) {
+  return frame(cues, time).text;
+}
+
+export function followCaptions(cues: Cue[], time: number, running: boolean, display: (text: string) => void) {
+  let timer: ReturnType<typeof setTimeout>;
+  const draw = (position: number) => {
+    const { text, next } = frame(cues, position);
+    display(text);
+    if (running && next <= time + 0.5) timer = setTimeout(() => draw(next), (next - position) * 1000);
+  };
+  draw(time);
+  return () => clearTimeout(timer);
 }
 
 export function choices(results: Result[], season: number, episode: number, preferred: string): Choice[] {
@@ -57,7 +80,8 @@ class OnlineSubtitles {
   loading = $state(false);
   failed = $state(false);
   private results = $state.raw<Choice[]>([]);
-  private cues = $state.raw<Cue[]>([]);
+  private pending = $state<number | null>(null);
+  cues = $state.raw<Cue[]>([]);
   private selected = $state<number | null>(null);
   private search?: AbortController;
   private download?: AbortController;
@@ -105,19 +129,21 @@ class OnlineSubtitles {
     if (!this.results.length) return native;
     const tracks = this.selected === null ? native : native.map(tr => tr.type === 'sub' && tr.selected ? { ...tr, selected: false } : tr);
     return [...tracks, ...this.results.map(({ id, lang }): Track => ({
-      type: 'sub', id, lang, title: t('Online'), selected: this.selected === id,
+      type: 'sub', id, lang, title: this.pending === id ? t('Loading…') : t('Online'), selected: this.selected === id,
     }))];
   }
 
   clear() {
     this.download?.abort();
+    this.pending = null;
     this.cues = [];
     this.selected = null;
   }
 
   async select(id: number, ready: () => void, failed: () => void) {
     const choice = this.results.find(choice => choice.id === id);
-    if (!choice) return;
+    if (!choice || this.pending === id) return;
+    this.pending = id;
     this.download?.abort();
     const controller = this.download = new AbortController();
     for (const url of choice.urls) {
@@ -125,6 +151,7 @@ class OnlineSubtitles {
         const cues = parseSrt(await readText(url, 2_000_000, controller.signal));
         if (controller.signal.aborted) return;
         if (!cues.length) continue;
+        this.pending = null;
         this.cues = cues;
         this.selected = id;
         ready();
@@ -133,6 +160,7 @@ class OnlineSubtitles {
         if (controller.signal.aborted) return;
       }
     }
+    this.pending = null;
     failed();
   }
 

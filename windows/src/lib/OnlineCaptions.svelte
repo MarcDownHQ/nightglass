@@ -1,8 +1,16 @@
 <script lang="ts">
-  import { onlineSubs } from './onlineSubtitles.svelte';
+  import { followCaptions, onlineSubs } from './onlineSubtitles.svelte';
   import { player } from './player.svelte';
 
-  const text = $derived(onlineSubs.text(player.time));
+  let text = $state('');
+  $effect(() => {
+    if (!onlineSubs.cues.length) {
+      text = '';
+      return;
+    }
+    const running = !player.paused && !player.buffering && !player.loading && !player.error;
+    return followCaptions(onlineSubs.cues, player.time, running, line => text = line);
+  });
 </script>
 
 {#if text && !player.loading && !player.error}
