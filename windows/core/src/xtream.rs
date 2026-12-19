@@ -545,9 +545,98 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn provider_publishes_live_before_requesting_vod() {
+        use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+        let s = server(1).await;
+        let started = Arc::new(AtomicBool::new(false));
+        let flag = started.clone();
+        Mock::given(query_param("action", "get_vod_categories"))
+            .respond_with(move |_: &wiremock::Request| {
+                flag.store(true, Ordering::SeqCst);
+                ResponseTemplate::new(200).set_body_string("[]")
+            })
+            .with_priority(1)
+            .mount(&s).await;
+        let providers = crate::Providers::builtin(&Http::new());
+        let provider = providers.get("xtream").unwrap();
+        let config = [("server".into(), s.uri()), ("username".into(), "u".into()), ("password".into(), "p".into())].into();
+        let updates = Mutex::new(Vec::new());
+        let catalog = provider.catalog_with_progress(&config, &|update| {
+            if let Some(live) = &update.live {
+                assert!(!started.load(Ordering::SeqCst));
+                assert_eq!(live.channels.len(), 1);
+                assert!(live.account.is_some() && live.epg_url.is_some());
+                assert!(live.movies.is_empty() && live.series.is_empty());
+            }
+            updates.lock().unwrap().push(update);
+        }).await.unwrap();
+        assert!(started.load(Ordering::SeqCst));
+        let updates = updates.into_inner().unwrap();
+        assert!(updates.first().is_some_and(|update| update.live.is_some()));
+        assert_eq!(catalog.movies.len(), 1);
+        assert_eq!(catalog.channels, updates[0].live.as_ref().unwrap().channels);
+        let last = updates.last().unwrap();
+        assert_eq!((last.completed, last.movies, last.series), (last.total, 1, 0));
+    }
+
+    #[tokio::test]
+    async fn small_catalog_reports_each_kept_category_and_tolerates_one_failure() {
+        let s = server(1).await;
+        for (action, body) in [
+            ("get_live_categories", r#"[{"category_id":"1","category_name":"FR| NEWS"}]"#),
+            ("get_vod_categories", r#"[{"category_id":"2","category_name":"NETFLIX"},{"category_id":"3","category_name":"FR - CANAL+"},{"category_id":"4","category_name":"DE - DISNEY"}]"#),
+            ("get_series_categories", r#"[{"category_id":"5","category_name":"HBO"}]"#),
+        ] {
+            Mock::given(query_param("action", action)).respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .with_priority(1).mount(&s).await;
+        }
+        for (action, id, response) in [
+            ("get_vod_streams", "2", ResponseTemplate::new(200).set_body_string(r#"[{"name":"Movie","stream_id":1},{"name":"DE - Film","stream_id":2}]"#)),
+            ("get_vod_streams", "3", ResponseTemplate::new(502)),
+            ("get_series", "5", ResponseTemplate::new(200).set_body_string(r#"[{"name":"Show","series_id":1}]"#)),
+        ] {
+            Mock::given(query_param("action", action)).and(query_param("category_id", id))
+                .respond_with(response).with_priority(1).expect(1).mount(&s).await;
+        }
+        let mut c = client(&s, "p");
+        c.reduced = true;
+        let updates = std::sync::Mutex::new(Vec::new());
+        let catalog = c.load_catalog(true, Some(&|update| updates.lock().unwrap().push(update))).await.unwrap();
+        assert_eq!(catalog.channels.len(), 1);
+        assert_eq!(catalog.movies[0].group.as_deref(), Some("NETFLIX"));
+        assert_eq!(catalog.series[0].group.as_deref(), Some("HBO"));
+        let updates = updates.into_inner().unwrap();
+        assert!(updates[0].live.is_some());
+        assert!(updates[1..].iter().all(|u| u.live.is_none() && u.total == 3));
+        assert_eq!(updates[1..].iter().map(|u| u.completed).collect::<Vec<_>>(), [0, 1, 2, 3]);
+        assert_eq!((updates[4].movies, updates[4].series), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn returns_an_error_after_live_when_all_vod_requests_fail() {
+        let s = server(1).await;
+        Mock::given(query_param("action", "get_vod_categories"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"[{"category_id":"2","category_name":"NETFLIX"}]"#))
+            .with_priority(1).mount(&s).await;
+        Mock::given(query_param("action", "get_vod_streams"))
+            .respond_with(ResponseTemplate::new(503)).with_priority(1).mount(&s).await;
+        for by_category in [true, false] {
+            let ready = std::sync::Mutex::new(false);
+            let result = client(&s, "p").load_catalog(by_category, Some(&|update| {
+                if update.live.is_some() {
+                    *ready.lock().unwrap() = true;
+                }
+            })).await;
+            assert_eq!(result, Err(IptvError::Http(503)));
+            assert!(ready.into_inner().unwrap());
+        }
+    }
+
+    #[tokio::test]
     async fn rejects_bad_credentials() {
         let s = server(0).await;
-        assert_eq!(client(&s, "bad").catalog().await, Err(IptvError::AuthFailed));
+        let result = client(&s, "bad").catalog_with_progress(Some(&|_| panic!("unauthenticated catalogue"))).await;
+        assert_eq!(result, Err(IptvError::AuthFailed));
     }
 
     #[tokio::test]
