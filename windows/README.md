@@ -48,7 +48,8 @@ build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
   sources and settings as JSON. **The export contains plaintext passwords. Keep it private.**
 
 To change an account, choose the pencil beside the source on TV or desktop. On a phone, choose
-**More → Edit source**. You can keep the masked password when changing the address. **Save and refresh**
+**More → Edit source**. Leave a masked field blank to keep its value. When changing the server, port or protocol,
+enter the password or MAC address again. **Save and refresh**
 saves the changes before connecting. If sign-in fails, reopen the editor to correct the account.
 
 ### Watch and record

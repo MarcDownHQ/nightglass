@@ -9,12 +9,16 @@ until the viewer completes it. A refresh first replaces the catalogue, then fetc
 
 The [source editor](../../windows/src/lib/EditSource.svelte) opens from the pencil on desktop and TV
 or the phone’s More menu. It uses the installed provider’s fields and the same address parser as
-the add forms. A password stays masked. Cancel and Back discard the draft.
+the add forms. Saved passwords, MACs, playlist locations and URLs with credentials or query strings stay out of the
+inputs. Blank protected fields retain the saved value unless explicitly cleared. A change of origin
+requires re-entering the password or MAC. Cancel and Back discard the draft.
 
 [The store](../../windows/src/lib/store.svelte.ts) serializes writes to encrypted source storage.
+Before saving it drops the native caches and checks for any readable old catalogue or guide.
 It replaces the configuration under the same ID after a successful save, leaving favorites,
 watch progress, source order and the active selection intact. It invalidates pending requests and
-clears the old catalogue and native caches before refreshing. A failed sign-in leaves the updated
+clears the old catalogue and that source’s guide entries before refreshing. Movie and series
+metadata are tied to the source object. A failed sign-in leaves the updated
 account available for correction. [Tests](../../windows/src/lib/editSource.test.ts) cover failed saves,
 removal during validation and stale replies.
 

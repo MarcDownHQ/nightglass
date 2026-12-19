@@ -8,7 +8,7 @@
 
 **When** 2026-12-19
 
-**What** Edit a source under its current ID and provider. Use the existing encrypted save command and refresh the catalogue after saving, even if the old credentials no longer work.
+**What** Edit a source under its current ID and provider. Use the existing encrypted save command and refresh the catalogue after saving, even if the old credentials no longer work. Check cache removal before saving. Keep stored secrets out of the editor and require a fresh password or MAC for a different origin.
 
 **Why** Removing and adding a source would give it a new ID and detach the viewer’s favorites and progress.
 
