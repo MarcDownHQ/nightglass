@@ -279,4 +279,10 @@
   .link:disabled {
     opacity: 0.4;
   }
+  .select, .zoom, .row {
+    flex-wrap: wrap;
+  }
+  select {
+    max-width: 100%;
+  }
 </style>

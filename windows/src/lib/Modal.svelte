@@ -100,4 +100,18 @@
     scrollbar-width: thin;
     scrollbar-color: rgb(233 236 242 / 0.15) transparent;
   }
+  :global(.form-desktop) .dialog {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 640px), (max-height: 500px) {
+    :global(.form-desktop) .dialog {
+      max-height: calc(100vh - 56px);
+      padding: 14px 16px;
+      gap: 10px;
+    }
+    :global(.form-desktop) h2 {
+      font-size: 20px;
+    }
+  }
 </style>

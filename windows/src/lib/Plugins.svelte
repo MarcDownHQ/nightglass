@@ -365,4 +365,19 @@
   :global(.form-tv) .actions button { min-height: 42px; }
   :global(.form-phone) .scan { flex-direction: column; text-align: center; }
   :global(.form-phone) .scan img { width: min(232px, 70vw, 40vh); }
+  @media (max-width: 500px) {
+    :global(.form-desktop) .scan {
+      flex-direction: column;
+      text-align: center;
+    }
+    :global(.form-desktop) .row {
+      flex-wrap: wrap;
+    }
+    :global(.form-desktop) .details {
+      flex-basis: 100%;
+    }
+    :global(.form-desktop) .row .check {
+      max-width: none;
+    }
+  }
 </style>

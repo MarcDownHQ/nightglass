@@ -272,4 +272,54 @@
   .row .remove:hover {
     color: var(--magenta);
   }
+  :global(.form-desktop) .sources {
+    grid-template-columns: minmax(0, 1fr) min(48%, 460px);
+    gap: clamp(14px, 2vw, 32px);
+    padding: 14px clamp(12px, 2vw, 28px);
+  }
+  :global(.form-desktop) .text {
+    overflow-wrap: anywhere;
+  }
+  :global(.form-desktop) .kind :global(.tag) {
+    box-sizing: border-box;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  :global(.form-desktop) .transfer {
+    flex-wrap: wrap;
+  }
+  :global(.form-desktop) .transfer button {
+    flex-basis: 185px;
+    min-height: 39px;
+    height: auto;
+  }
+  @media (max-width: 920px) {
+    :global(.form-desktop) .row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      gap: 6px;
+      padding: 10px 14px;
+    }
+    :global(.form-desktop) .kind {
+      width: auto;
+    }
+    :global(.form-desktop) .text {
+      grid-area: 2 / 1 / 3 / -1;
+    }
+  }
+  @media (max-width: 735px) {
+    :global(.form-desktop) .sources {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: max-content max-content;
+      align-content: start;
+      overflow-y: auto;
+    }
+    :global(.form-desktop) .library > :global(.hud) {
+      max-height: clamp(180px, 46vh, 360px);
+    }
+    :global(.form-desktop) .side {
+      max-height: none;
+      overflow: visible;
+    }
+  }
 </style>

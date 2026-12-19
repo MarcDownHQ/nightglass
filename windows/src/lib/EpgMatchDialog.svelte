@@ -190,4 +190,24 @@
     font-size: 12px;
     color: var(--dim);
   }
+  .dialog {
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+  }
+  .hit b, .hit span {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (max-height: 500px) {
+    .dialog {
+      height: calc(100vh - 56px);
+      padding: 14px 16px;
+      gap: 8px;
+    }
+    .list {
+      min-height: 88px;
+    }
+  }
 </style>
