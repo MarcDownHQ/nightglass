@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-19
+
 ### Added
 
 - On Android and in TV mode, press Back twice within three seconds at Home to close Nightglass. The first press shows a reminder.
