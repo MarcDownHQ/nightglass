@@ -615,6 +615,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn keeps_live_when_one_category_is_empty_and_another_fails() {
+        let s = server(1).await;
+        Mock::given(query_param("action", "get_vod_categories"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"[{"category_id":"2","category_name":"NETFLIX"},{"category_id":"3","category_name":"HBO"}]"#))
+            .with_priority(1).mount(&s).await;
+        for (id, status) in [("2", 200), ("3", 503)] {
+            Mock::given(query_param("action", "get_vod_streams")).and(query_param("category_id", id))
+                .respond_with(ResponseTemplate::new(status).set_body_string("[]")).with_priority(1).expect(1).mount(&s).await;
+        }
+        let catalog = client(&s, "p").load_catalog(true, None).await.unwrap();
+        assert_eq!(catalog.channels.len(), 1);
+        assert!(catalog.movies.is_empty());
+    }
+
+    #[tokio::test]
     async fn returns_an_error_after_live_when_all_vod_requests_fail() {
         let s = server(1).await;
         Mock::given(query_param("action", "get_vod_categories"))
