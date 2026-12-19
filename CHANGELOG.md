@@ -13,6 +13,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Fixed
 
+- Desktop navigation, source forms, search, posters and playback controls now fit smaller tiled windows and larger interface scales. The guide shows two hours at a time in narrow windows. Video follows changes in display scale.
 - Xtream now makes live channels playable while movies and series load. Follow the remaining progress in **Sources**.
 - On TV, moving right in Sources skips disabled controls. Scrolling brings source cards and plugin rows into view.
 - TV movie and episode controls show **Audio** and **Subtitles** even when a track is unavailable. Android can now use supported separate audio and subtitle files supplied by a provider.

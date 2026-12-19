@@ -39,13 +39,20 @@ build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
 - **Favorites.** Each list has a tab, its own order and numbers starting at one. Use the number
   pad to tune within a list. Reorder by dragging, pressing `Alt+↑/↓` or right-clicking.
   **Organize** manages lists and category order, names and visibility.
-- **Guide** displays a paged three-hour grid. Use the arrows to move between programs and Enter
+- **Guide** shows three hours, or two in narrow windows. Use the arrows to move between programs and Enter
   to watch, replay or set a reminder. Right-click a channel and choose **Match the guide…** to
   correct a missing or incorrect match.
 - **Search** (`Ctrl+K`) finds channels, guide programs, movies and series. Choose Show all for
   more results of a given type.
 - **Sources** shows Xtream account expiration and connection details. You can import and export
   sources and settings as JSON. **The export contains plaintext passwords. Keep it private.**
+
+### Smaller desktop windows
+
+Use `Ctrl++` and `Ctrl+-` to adjust the interface size and `Ctrl+0` to reset it. On macOS use
+`Cmd` instead of `Ctrl`. In narrow windows, click a movie to open its details and press `Esc`
+to return to the posters. Click the category name above the posters to find a category when the
+sidebar is hidden. In Multi-view, small tiles group actions under **More**.
 
 ### Movie and series ratings
 
