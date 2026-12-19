@@ -16,6 +16,7 @@ async function load(userAgent: string, tv: boolean, choice = 'auto') {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -42,5 +43,48 @@ describe('interface selection', () => {
     const device = await load('Android', true, 'phone');
     expect(device.form).toBe('tv');
     expect(device.forms).not.toContain('phone');
+  });
+});
+
+describe('Back at Home', () => {
+  it('only closes the Android task on a second Back within three seconds', async () => {
+    const device = await load('Android', true);
+    vi.useFakeTimers();
+    device.onBack = () => false;
+    const back = (window as unknown as { __ngBack: () => string }).__ngBack;
+    expect(back()).toBe('page');
+    expect(device.exitPending).toBe(true);
+    vi.advanceTimersByTime(3000);
+    expect(device.exitPending).toBe(false);
+    expect(back()).toBe('page');
+    vi.advanceTimersByTime(2999);
+    expect(invoke).not.toHaveBeenCalledWith('android_exit');
+    expect(back()).toBe('page');
+    expect(invoke).toHaveBeenLastCalledWith('android_exit');
+    expect(device.exitPending).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('disarms when a layer takes Back or the viewer switches interface', async () => {
+    const device = await load('Android', false);
+    device.onBack = () => false;
+    device.back();
+    device.onBack = () => true;
+    device.back();
+    expect(device.exitPending).toBe(false);
+    device.onBack = () => false;
+    device.back();
+    device.set('tv');
+    expect(device.exitPending).toBe(false);
+    expect(invoke).not.toHaveBeenCalledWith('android_exit');
+  });
+
+  it('lets the TV window close on a computer after confirmation', async () => {
+    const device = await load('Linux', false, 'tv');
+    device.onBack = () => false;
+    expect(device.back()).toBe(true);
+    expect(device.back()).toBe(false);
+    expect(device.exitPending).toBe(false);
+    expect(invoke).not.toHaveBeenCalled();
   });
 });
