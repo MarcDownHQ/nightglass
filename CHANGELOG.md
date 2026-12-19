@@ -8,7 +8,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 - On Android and in TV mode, press Back twice within three seconds at Home to close Nightglass. The first press shows a reminder.
 - Use **Settings → Check for updates** on desktop and sideloaded Android builds at any time. Choose **Install** separately when an update is available.
-- TV keyboards wrap at all four edges. Choose **Results** above the Search keyboard to reach matches. Address fields have **https://** and **http://** shortcuts that keep the rest of the address.
+- TV keyboards wrap at all four edges. Choose **Results** above the Search keyboard to reach matches.
+- On TV, press OK on the **https://** or **http://** button before a server address to switch protocols. Pasting a full URL selects its protocol. Playlist fields that accept files keep both shortcuts on the keyboard.
 
 ## [0.23.0] - 2026-12-19
 

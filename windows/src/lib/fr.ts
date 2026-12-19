@@ -279,6 +279,7 @@ export const FR: Record<string, string> = {
   'Guide URL (XMLTV, optional)': 'URL du guide (XMLTV, facultatif)',
   'Use iptv-org France': 'Utiliser iptv-org France',
   Server: 'Serveur',
+  'Switch protocol ({protocol})': 'Changer de protocole ({protocol})',
   Username: 'Identifiant',
   Password: 'Mot de passe',
   'Portal URL': 'URL du portail',

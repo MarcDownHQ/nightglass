@@ -15,6 +15,11 @@ requires re-entering the password or MAC. Cancel and Back discard the draft.
 
 [Source inputs](../../windows/src/lib/SourceInput.svelte) offer Clear and temporary visibility for
 typed passwords. On TV those actions live on the [keyboard](../../windows/src/tv/TvKeyboard.svelte).
+A TV provider field of kind `url` shows the protocol beside the address. The
+[server address helper](../../windows/src/tv/serverAddress.ts) splits a full pasted address,
+keeps the host, port and path when the protocol changes, and leaves an empty draft empty.
+The [unit tests](../../windows/src/tv/serverAddress.test.ts) cover HTTPS defaults and switching.
+Fields of kind `location` can also take a path and keep the keyboard shortcuts.
 Clearing a draft leaves a saved password in place. The editor keeps Cancel and Save below the
 scrolling fields. If the keyboard leaves too little room for a field, the whole editor scrolls and
 the focused field comes into view. The [source controls check](../../windows/scripts/check-source-controls.py) runs

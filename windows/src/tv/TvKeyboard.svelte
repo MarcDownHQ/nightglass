@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { t } from '../lib/i18n.svelte';
   import { closes } from './back';
   import { wrapKeys } from './wrapKeys';
@@ -20,7 +21,8 @@
   let value = $state(field.value);
 
   // svelte-ignore state_referenced_locally
-  const url = field.type === 'url' || field.inputMode === 'url';
+  let protocol = $state(field.dataset.protocol);
+  const url = $derived(!protocol && (field.type === 'url' || field.inputMode === 'url'));
   // svelte-ignore state_referenced_locally
   const secret = field instanceof HTMLInputElement && field.type === 'password';
   // svelte-ignore state_referenced_locally
@@ -39,9 +41,18 @@
 
   function write(next: string) {
     if (!next) visible = false;
-    value = next;
     field.value = next;
     field.dispatchEvent(new Event('input', { bubbles: true }));
+    value = field.value;
+    if (protocol) void tick().then(() => protocol = field.dataset.protocol);
+  }
+
+  function onpaste(e: ClipboardEvent) {
+    if (!protocol) return;
+    const text = e.clipboardData?.getData('text/plain');
+    if (!text) return;
+    e.preventDefault();
+    write(text);
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -54,7 +65,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="scrim" role="dialog" data-tv-keyboard tabindex="-1" aria-label={label} use:takesFocus use:closes={close} {onkeydown}>
+<div class="scrim" role="dialog" data-tv-keyboard tabindex="-1" aria-label={label} use:takesFocus use:closes={close} {onkeydown} {onpaste}>
   <div class="board" use:wrapKeys data-focus-group data-focus-wall="up down left right">
     <div class="entry">
       <p class="label">{label}</p>
@@ -71,7 +82,7 @@
         </button>
       {/if}
     </div>
-    <p bind:this={preview} class="value" class:empty={!value}>{value ? shown : field.placeholder}</p>
+    <p bind:this={preview} class="value" class:empty={!value}>{protocol ?? ''}{value ? shown : field.placeholder}</p>
     <div class="keys" data-focus-nearest>
       {#each rows as row, r (r)}
         {#each row as key, i (i)}

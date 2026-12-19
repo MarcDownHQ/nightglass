@@ -192,7 +192,10 @@ selects the interface for the device. On a phone you can also choose Television 
 On Android and in TV mode, Back closes the current panel or page. At Home, press Back again
 within three seconds of the prompt to close Nightglass. Android also removes it from Recents.
 On a TV keyboard, arrows wrap at each edge. In Search, use **Results** above the keys to reach
-matches. In address fields, choose **https://** or **http://** to insert or replace the prefix.
+matches. On a provider server address, press OK on **https://** to switch to **http://** or back.
+Press Right to edit the host, port and path. Pasting a full URL sets the protocol too. Changing the
+server origin requires entering the password or MAC again. Fields that also accept local paths
+keep both shortcuts on the keyboard.
 
 Movie and series pages include a synopsis, cast and trailers that open in YouTube. The TV interface
 has been tested on a TCL television running Android 8 and on an emulator. The phone interface has

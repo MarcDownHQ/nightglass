@@ -25,8 +25,9 @@ The TV Back stack tries the last registered closer first. Shared dialogs handle 
 The [keyboard navigation action](../../windows/src/tv/wrapKeys.ts) wraps within each row and
 between top and bottom, retaining the column through wide keys. Search provides a Results button
 above the keys when matches exist. The [Search check](../../windows/scripts/check-tv-search.py)
-covers wrapping and moving to and from matches. Fields marked as URLs by type or input mode
-offer HTTP and HTTPS shortcuts that insert or replace the scheme.
+covers wrapping and moving to and from matches. On a [provider server field](sources.md), OK switches the
+protocol and Right enters the address. The keyboard shows the selected prefix in the preview.
+Other URL inputs, including playlist locations, keep the HTTP and HTTPS keyboard shortcuts.
 Clear all empties the active field. Only protected source inputs offer Show on the keyboard.
 Closing the keyboard hides the preview. The [source controls check](../../windows/scripts/check-source-controls.py)
 exercises the remote keys, phone and desktop fields and the bundled pencil icon.

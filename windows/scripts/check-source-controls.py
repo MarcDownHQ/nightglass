@@ -19,10 +19,21 @@ replies.sources_load = [{id:'one',name:'Test',provider:'xtream',
 const invoke = window.__TAURI_INTERNALS__.invoke;
 window.__TAURI_INTERNALS__.invoke = async (command, args) => {
   if (command === 'parse_location') return args.input;
-  if (command === 'sources_save') window.kept = args.sources[0].config.password === replies.sources_load[0].config.password;
+  if (command === 'sources_save') {
+    window.kept = args.sources[0].config.password === replies.sources_load[0].config.password;
+    window.savedAddress = args.sources.at(-1).config.server;
+  }
   return invoke(command, args);
 };
 """
+
+
+def paste(page, address):
+    page.evaluate("""address => {
+        const data = new DataTransfer();
+        data.setData("text/plain", address);
+        document.activeElement.dispatchEvent(new ClipboardEvent("paste", {clipboardData:data, bubbles:true, cancelable:true}));
+    }""", address)
 
 
 def check(browser, form, width, height):
@@ -43,6 +54,22 @@ def check(browser, form, width, height):
         expect(backup).to_have_count(2)
         assert backup.evaluate_all("""buttons => buttons.every(b =>
             b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight)""")
+        if form == "tv":
+            fresh = page.locator(".side input[data-protocol]")
+            expect(fresh).to_have_value("")
+            expect(fresh).to_have_attribute("data-protocol", "https://")
+            toggle = page.locator(".side .protocol")
+            toggle.focus()
+            page.keyboard.press("Enter")
+            expect(fresh).to_have_value("")
+            expect(fresh).to_have_attribute("data-protocol", "http://")
+            page.keyboard.press("ArrowRight")
+            expect(fresh).to_be_focused()
+            page.keyboard.press("Enter")
+            page.keyboard.type("https://example.test:9000/")
+            expect(fresh).to_have_value("example.test:9000/")
+            expect(toggle).to_have_text("https://")
+            page.keyboard.press("Escape")
         edit.click()
     dialog = page.locator('[role="dialog"]').filter(has=page.locator("fieldset"))
     buttons = dialog.locator("footer button")
@@ -54,28 +81,49 @@ def check(browser, form, width, height):
     if form == "tv":
         board = page.locator("[data-tv-keyboard]")
         server = dialog.locator('input[inputmode=url]')
+        protocol = dialog.locator(".protocol")
+        expect(protocol).to_have_text("https://")
+        expect(server).to_have_value("example.test/")
         page.keyboard.press("ArrowDown")
         expect(server).to_be_focused()
+        page.keyboard.press("ArrowLeft")
+        expect(protocol).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(protocol).to_have_text("http://")
+        expect(server).to_have_value("example.test/")
+        page.keyboard.press("ArrowRight")
+        expect(server).to_be_focused()
+        paste(page, "HTTPS://http://example.test:8080/path")
+        expect(protocol).to_have_text("https://")
+        expect(server).to_have_value("example.test:8080/path")
         page.keyboard.press("Enter")
         expect(board.locator("[data-focus-default]")).to_be_focused()
-        for direction, text in [("Left", "p"), ("Right", "q"), ("Up", "1"), ("Up", "https://"),
-                                ("Up", "abc"), ("Left", "Terminé"), ("Right", "abc"), ("Down", "https://")]:
+        expect(board.locator(".value")).to_have_text("https://example.test:8080/path")
+        expect(board.get_by_text("https://", exact=True)).to_have_count(0)
+        for direction, text in [("Left", "p"), ("Right", "q"), ("Up", "1"), ("Up", "Tout effacer"),
+                                ("Up", "abc"), ("Left", "Terminé"), ("Right", "abc"), ("Down", "Tout effacer")]:
             page.keyboard.press("Arrow" + direction)
             expect(board.locator("button:focus")).to_have_text(text)
-        page.keyboard.press("ArrowRight")
-        page.keyboard.press("Enter")
-        expect(server).to_have_value("http://example.test/")
-        page.keyboard.press("Enter")
-        expect(server).to_have_value("http://example.test/")
-        page.keyboard.press("ArrowRight")
         page.keyboard.press("Enter")
         expect(server).to_have_value("")
-        page.keyboard.press("ArrowRight")
+        expect(buttons.last).to_be_disabled()
+        paste(page, "https://   ")
+        expect(server).to_have_value("")
+        expect(buttons.last).to_be_disabled()
+        paste(page, "http://https://example.test:8080/")
+        expect(board.locator(".value")).to_have_text("http://example.test:8080/")
+        expect(server).to_have_value("example.test:8080/")
+        expect(protocol).to_have_text("http://")
         page.keyboard.press("Enter")
-        expect(server).to_have_value("https://")
-        page.keyboard.type("example.test/")
-        expect(server).to_have_value("https://example.test/")
+        page.keyboard.type("example.test/live")
+        expect(server).to_have_value("example.test/live")
+        expect(board.locator(".value")).to_have_text("http://example.test/live")
         page.keyboard.press("Escape")
+        expect(server).to_be_focused()
+        page.keyboard.press("ArrowLeft")
+        page.keyboard.press("Enter")
+        expect(protocol).to_have_text("https://")
+        page.keyboard.press("ArrowRight")
         expect(server).to_be_focused()
         for _ in range(2):
             page.keyboard.press("ArrowDown")
@@ -90,6 +138,8 @@ def check(browser, form, width, height):
         for key in ["ArrowLeft", "Enter", "Escape"]:
             page.keyboard.press(key)
     else:
+        expect(dialog.locator(".protocol")).to_have_count(0)
+        expect(dialog.locator('input[inputmode=url]')).to_have_value("https://example.test/")
         password.fill("q")
         dialog.get_by_role("button", name="Afficher le mot de passe").click()
         expect(password).to_have_attribute("type", "text")
@@ -108,8 +158,60 @@ def check(browser, form, width, height):
     buttons.last.click()
     expect(dialog).to_have_count(0)
     assert page.evaluate("window.kept")
+    if form == "tv":
+        assert page.evaluate("window.savedAddress") == "https://example.test/live"
+        fresh = page.locator(".side input[data-protocol]")
+        fresh.focus()
+        expect(fresh).to_be_focused()
+        paste(page, "http://example.test:8080")
+        expect(fresh).to_have_value("example.test:8080")
+        page.locator(".side form input").nth(2).focus()
+        page.keyboard.press("Enter")
+        page.keyboard.type("example")
+        page.keyboard.press("Escape")
+        page.locator(".side form input").last.evaluate("""el => {
+            el.value = crypto.randomUUID();
+            el.dispatchEvent(new Event('input', {bubbles:true}));
+        }""")
+        expect(page.locator(".side .connect")).to_be_enabled()
+        page.locator(".side .connect").click()
+        expect(fresh).to_have_value("")
+        expect(fresh).to_have_attribute("data-protocol", "https://")
+        assert page.evaluate("window.savedAddress") == "http://example.test:8080"
     page.close()
     print(form, "passed")
+
+
+def check_protected_fields(browser):
+    page = browser.new_page(viewport=dict(width=960, height=540), locale="fr-FR", user_agent="Android")
+    page.route("**/*", serve)
+    page.add_init_script(SETUP + """
+    localStorage.interface = '"tv"';
+    replies.providers[0].fields.push({key:'playlist',kind:'location',label:'Playlist',required:false});
+    replies.sources_load[0].config.server = 'https://example.test/?q=' + crypto.randomUUID();
+    """)
+    page.goto("https://app.invalid/")
+    mixed = page.locator('.side input[inputmode=url]:not([data-protocol])')
+    mixed.focus()
+    page.keyboard.press("Enter")
+    board = page.locator("[data-tv-keyboard]")
+    expect(board.get_by_text("https://", exact=True)).to_be_visible()
+    expect(board.get_by_text("http://", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Modifier la source").click()
+    dialog = page.locator('[role="dialog"]').filter(has=page.locator("fieldset"))
+    server = dialog.locator("input[data-protocol]")
+    expect(server).to_have_value("")
+    expect(server).to_have_attribute("type", "password")
+    dialog.locator(".protocol").click()
+    expect(server).to_have_value("")
+    server.focus()
+    page.keyboard.press("Enter")
+    paste(page, "https://example.test/")
+    expect(board.locator(".value")).not_to_contain_text("example.test")
+    expect(server).to_have_value("example.test/")
+    page.close()
+    print("TV mixed and protected fields passed")
 
 
 with TTFont(next((DIST / "assets").glob("ng-icons-*.woff2"))) as font:
@@ -118,4 +220,5 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch(headless=True)
     for screen in [("tv", 960, 540), ("desktop", 500, 350), ("phone", 360, 720)]:
         check(browser, *screen)
+    check_protected_fields(browser)
     browser.close()
