@@ -2,6 +2,7 @@
   import { friendly } from '../lib/errors';
   import { dateLocale, plural, t } from '../lib/i18n.svelte';
   import type { Account, Source } from '../lib/models';
+  import EditSource from '../lib/EditSource.svelte';
   import CatalogProgress from '../lib/CatalogProgress.svelte';
   import Plugins from '../lib/Plugins.svelte';
   import SignInPrompt from '../lib/SignInPrompt.svelte';
@@ -22,12 +23,17 @@
 
   const ending = (a: Account) => (!!a.expires && a.expires - store.now < 14 * 86_400) || (!!a.status && a.status !== 'Active');
 
+  let editing = $state.raw<Source | null>(null);
+
   function more(s: Source) {
     const only = store.activeSource === s.id;
     phone.sheet = {
       title: s.name,
       subtitle: store.provider(s)?.name ?? s.provider,
       entries: [
+        ...(store.provider(s) && !store.sourcesError
+          ? [{ label: t('Edit source'), icon: '', action: () => { editing = s; } }]
+          : []),
         { label: t('Refresh'), icon: '', action: () => void store.refresh(s) },
         ...(store.sources.length > 1
           ? [{ label: only ? t('Show every source') : t('Show only this source'), icon: only ? '' : '', action: () => store.setActive(only ? null : s.id) }]
@@ -102,6 +108,10 @@
 
   <div class="plugins"><Plugins /></div>
 </PhonePage>
+
+{#if editing}
+  <EditSource source={editing} close={() => editing = null} />
+{/if}
 
 <style>
   .trouble {

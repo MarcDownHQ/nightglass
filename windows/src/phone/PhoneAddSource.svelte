@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { invoke } from '@tauri-apps/api/core';
+  import { sourceField } from '../lib/sourceField';
   import { friendly, promptOf } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
   import type { Field, Preset, ProviderInfo, Source } from '../lib/models';
@@ -39,8 +39,7 @@
     const fields = p.fields.map((f) => ({ f, raw: value(p, f) }));
     for (const { f, raw } of fields) {
       if (!raw.trim()) continue;
-      config[f.key] =
-        f.kind === 'url' || f.kind === 'location' ? await invoke<string>('parse_location', { input: raw, files: f.kind === 'location' }) : f.kind === 'mac' ? raw.trim() : raw;
+      config[f.key] = await sourceField(f, raw);
     }
     return config;
   }
