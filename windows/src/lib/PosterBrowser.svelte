@@ -13,7 +13,7 @@ export interface ContinueCard {
 </script>
 
 <script lang="ts" generics="T extends { id: string }">
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import Modal from './Modal.svelte';
   import { ANDROID, plural, t } from './i18n.svelte';
@@ -75,6 +75,8 @@ export interface ContinueCard {
   const MINE = 'mine';
   let category = $state(ALL);
   let width = $state(0);
+  let grid = $state<HTMLElement>();
+  let list = $state<{ reveal: (index: number) => void }>();
   let picked = $state.raw<T | null>(null);
 
   const groups = $derived.by(() => {
@@ -108,6 +110,16 @@ export interface ContinueCard {
   const rows = $derived(
     Array.from({ length: Math.ceil(shown.length / columns) }, (_, r) => ({ r, cells: shown.slice(r * columns, (r + 1) * columns) })),
   );
+
+  export async function focusItem(id: string) {
+    const index = shown.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    picked = shown[index];
+    const row = Math.floor(index / columns);
+    list?.reveal(row);
+    await tick();
+    grid?.querySelector<HTMLElement>(`[data-row="${row}"] > :nth-child(${index % columns + 1})`)?.focus();
+  }
 
   $effect(() => {
     if (!compact.current) choosing = false;
@@ -166,9 +178,9 @@ export interface ContinueCard {
         <RatingControls bind:order bind:minimum items={selected} {info} />
       </header>
       {#if shown.length}
-        <div class="grid" bind:clientWidth={width}>
+        <div class="grid" bind:this={grid} bind:clientWidth={width}>
           {#key [category, order, minimum].join(':')}
-            <VirtualList items={rows} {rowHeight} key={(row) => String(row.r)} row={posterRow} header={header ? continueRow : undefined} headerHeight={header} />
+            <VirtualList bind:this={list} items={rows} {rowHeight} key={(row) => String(row.r)} row={posterRow} header={header ? continueRow : undefined} headerHeight={header} />
           {/key}
         </div>
       {:else}
@@ -190,8 +202,8 @@ export interface ContinueCard {
   </div>
 {/snippet}
 
-{#snippet posterRow(row: { cells: T[] })}
-  <div class="cells" style:grid-template-columns="repeat({columns}, {card}px)" style:gap="{GAP}px">
+{#snippet posterRow(row: { r: number; cells: T[] })}
+  <div class="cells" data-row={row.r} style:grid-template-columns="repeat({columns}, {card}px)" style:gap="{GAP}px">
     {#each row.cells as item (item.id)}
       {@const i = info(item)}
       {@const s = status?.(item)}

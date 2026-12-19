@@ -17,10 +17,14 @@
   let play = $state<HTMLButtonElement>();
 
   $effect(() => {
+    const movie = item.movie;
+    if (ratings.enabled) void untrack(() => ratings.load(movie));
+  });
+
+  $effect(() => {
     const current = item;
     loading = true;
     info = null;
-    void untrack(() => ratings.load(current.movie));
     store
       .movieInfo(current)
       .then((i) => {
@@ -37,7 +41,7 @@
   const meta = $derived(metaParts(info));
   const backdrop = $derived(info?.backdrop ?? item.movie.poster);
 
-  onMount(() => play?.focus({ preventScroll: true }));
+  onMount(() => play?.focus());
 
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && !e.defaultPrevented && !player.expanded && !nav.searching) {

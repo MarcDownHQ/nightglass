@@ -1,6 +1,5 @@
 <script lang="ts">
   import { ratings } from './ratings.svelte';
-  import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { ANDROID, t } from './i18n.svelte';
   import { contextMenu } from './menuState.svelte';
@@ -15,17 +14,14 @@
   const narrow = new MediaQuery('(max-width: 900px)');
   const fullPage = $derived(ANDROID || narrow.current);
   let opened = $state.raw<MovieItem | null>(null);
-  let returnTo: HTMLElement | null = null;
-
-  function open(i: MovieItem) {
-    returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    opened = i;
-  }
+  let browser: { focusItem: (id: string) => Promise<void> };
 
   /** Back puts the focus on the poster it left, so the D-pad carries on from there. */
   function closeDetail() {
+    if (!opened) return;
+    const id = opened.id;
     opened = null;
-    void tick().then(() => returnTo?.focus());
+    void browser.focusItem(id);
   }
 
   function status(i: MovieItem) {
@@ -71,12 +67,13 @@
 </script>
 
 <!-- The grid stays mounted under the page, so Back returns to the same category and scroll. -->
-<div class="movies" class:covered={!!opened}>
+<div class="movies" inert={!!opened}>
 <PosterBrowser
+  bind:this={browser}
   items={store.movies}
   info={(i) => i.movie}
   empty={t('No movies. M3U playlists don’t carry any; add an Xtream account.')}
-  onpick={(i) => (fullPage ? open(i) : void store.playMovie(i))}
+  onpick={(i) => { if (fullPage) opened = i; else void store.playMovie(i); }}
   {menu}
   {status}
   {continuing}
@@ -119,8 +116,8 @@
     display: flex;
     flex-direction: column;
   }
-  .covered {
-    visibility: hidden;
+  .movies[inert] {
+    opacity: 0;
   }
   .detail {
     overflow-wrap: anywhere;

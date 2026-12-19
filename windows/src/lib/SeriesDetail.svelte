@@ -21,6 +21,7 @@
   let loading = $state(true);
   let error = $state<string | null>(null);
   let info = $state.raw<Info | null>(null);
+  let body: HTMLDivElement;
   const plot = $derived(info?.plot ?? item.series.plot);
   const rating = $derived(ratings.value(item.series, info?.rating));
   const meta = $derived(metaParts(info));
@@ -29,6 +30,16 @@
   const bySeason = (a: number | null, b: number | null) => (a ?? Infinity) - (b ?? Infinity);
   const seasons = $derived([...new Set(episodes.map((e) => e.season))].sort(bySeason));
   const list = $derived(episodes.filter((e) => e.season === season));
+
+  $effect(() => {
+    void item.id;
+    body.scrollTop = 0;
+  });
+
+  $effect(() => {
+    const series = item.series;
+    if (ratings.enabled) void untrack(() => ratings.load(series));
+  });
 
   $effect(() => {
     const current = item;
@@ -60,7 +71,6 @@
   $effect(() => {
     const current = item;
     info = null;
-    void untrack(() => ratings.load(current.series));
     store
       .seriesInfo(current)
       .then((i) => {
@@ -106,7 +116,7 @@
 
 <div class="detail" transition:fade={{ duration: 200 }}>
   {#if item.series.poster}<img class="blur" src={item.series.poster} alt="" referrerpolicy="no-referrer" />{/if}
-  <div class="body">
+  <div class="body" bind:this={body}>
     <div class="cover">
       {#if item.series.poster}<img src={item.series.poster} alt="" referrerpolicy="no-referrer" />{/if}
     </div>
