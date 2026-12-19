@@ -12,7 +12,7 @@
 
 **Why** Use the app CI Node major and the compiler used to validate the existing workspace. The shared fleet compares these versions with its inventory.
 
-**Where** `.mise.toml` `rust-toolchain.toml`
+**Where** `.github/workflows/android.yml` `.github/workflows/windows.yml` `.github/workflows/macos.yml` `.github/workflows/linux.yml` `.github/workflows/contract.yml` `.mise.toml` `rust-toolchain.toml`
 
 **Tests** The fleet checker reads both files and `mise-tasks/gate` exercises the toolchain.
 
