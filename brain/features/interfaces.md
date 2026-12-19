@@ -23,12 +23,19 @@ focus, and `data-focus-group` remembers the last control inside a row or column.
 The TV Back stack tries the last registered closer first. Shared dialogs handle Escape, and the on-screen
 keyboard takes precedence over the underlying dialog.
 
+On TV, Live, Movies and Series open the letter grid with a section filter. Live includes guide
+programmes. Home and the side menu search the whole library. Back returns to the Search button.
+In Sources the remote reveals a whole card when it fits, then individual rows for taller lists.
+A remembered target must still be a focusable candidate in its group.
+
 Use `t` with the English string as the key. Keep named placeholders in the French translation.
 Check translated text at TV size and in phone portrait. The [design guide](../../DESIGN.md) covers
 the shared style and how each interface uses it.
 
 ## Sources
 
+- [TV search](../../windows/src/tv/TvSearch.svelte), [search index](../../windows/src/lib/searcher.svelte.ts),
+  [sources](../../windows/src/lib/SourcesView.svelte), [plugins](../../windows/src/lib/Plugins.svelte)
 - [Device selection](../../windows/src/lib/device.svelte.ts), [shell loader](../../windows/src/App.svelte),
   [desktop](../../windows/src/lib/DesktopShell.svelte), [gamepad](../../windows/src/lib/gamepad.ts)
 - [Phone shell](../../windows/src/phone/PhoneShell.svelte), [phone state](../../windows/src/phone/state.svelte.ts)
