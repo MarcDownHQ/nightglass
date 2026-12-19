@@ -8,7 +8,7 @@
 
 **When** 2026-12-19
 
-**What** Keep the edit actions outside the scrolling fields. Group fields for remote navigation. Clear resets the draft. Only an explicit action removes an optional saved secret. Show reveals newly entered text until focus leaves the control or the TV keyboard closes. Use the available width for translated backup actions.
+**What** Keep the edit actions outside the scrolling fields. Below 260 CSS pixels of dialog height, scroll the whole dialog so that the keyboard cannot hide the active field. Group fields for remote navigation. Clear resets the draft. Only an explicit action removes an optional saved secret. Show reveals newly entered text until focus leaves the control or the TV keyboard closes. Use the available width for translated backup actions.
 
 **Why** Remote users need to replace a long address and verify what they entered. Saved passwords should stay out of the editor. A fixed button height clipped French labels.
 
