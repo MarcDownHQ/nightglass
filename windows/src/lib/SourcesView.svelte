@@ -61,7 +61,7 @@
 </script>
 
 <div class="sources">
-  <div class="library" class:tv={device.form === 'tv'} data-focus-group data-focus-wall="up down">
+  <div class="library" class:tv={device.form === 'tv'} data-focus-group data-focus-wall="up down" data-focus-scroll="cards">
     <HudPanel caption={t('Sources')} trailing={String(store.sources.length)}>
       <div class="rows">
         {#if removeError}<p class="empty unreadable" role="alert">{removeError}</p>{/if}
@@ -71,7 +71,7 @@
         {#each store.sources as s (s.id)}
           {@const kind = store.provider(s)?.name ?? s.provider}
           {@const cat = store.catalogs[s.id]}
-          <div class="row" class:on={store.activeSource === s.id}>
+          <div class="row" data-focus-row class:on={store.activeSource === s.id}>
             <span class="kind"><Tag text={kind} color={neon(kind)} /></span>
             <div class="text">
               <button class="toggle" aria-pressed={store.activeSource === s.id} title={t('Click to show only this source')} onclick={() => toggle(s)}>{s.name}</button>
@@ -99,7 +99,7 @@
     </HudPanel>
     {#if device.form === 'tv'}<Plugins />{/if}
   </div>
-  <div class="side" data-focus-group data-focus-wall="up down">
+  <div class="side" data-focus-group data-focus-wall="up down" data-focus-scroll="cards">
     <AddSource />
     {#if ANDROID}
       <label class="reduced">
@@ -130,7 +130,13 @@
   }
   .library:not(.tv) > :global(.hud) { max-height: 100%; }
   .library { display: contents; }
-  .library.tv { display: flex; flex-direction: column; gap: 14px; max-height: 100%; overflow-y: auto; padding: 5px; scrollbar-width: none; }
+  .library.tv {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-height: 100%;
+    overflow-y: auto;
+  }
   .library.tv :global(.hud) { flex-shrink: 0; }
   .side > :global(*) { flex-shrink: 0; }
   .side {

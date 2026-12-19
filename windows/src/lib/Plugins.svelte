@@ -181,7 +181,7 @@
 <HudPanel caption={t('Plugins')} trailing={String(plugins.length)}>
   <div class="plugins" bind:this={list}>
     {#each plugins as p (p.file)}
-      <div class="row" class:error={p.error}>
+      <div class="row" data-focus-row class:error={p.error}>
         <div class="details">
           <b>{p.provider ?? p.file}</b>
           <small title={p.error ?? p.file}>{p.error ?? p.file}{p.update ? ' · ' + p.update.version : ''}</small>
