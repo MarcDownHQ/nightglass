@@ -430,6 +430,20 @@ mod tests {
     }
 
     #[test]
+    fn source_cache_revision_survives_storage_without_changing_the_account_id() {
+        let mut source = Source::new("Test", "xtream", Config::new());
+        assert_eq!(source.cache_key(), source.id.to_string());
+        assert!(serde_json::to_value(&source).unwrap().get("cacheRevision").is_none());
+        let revision = Uuid::new_v4();
+        source.cache_revision = Some(revision);
+        let json = serde_json::to_value(&source).unwrap();
+        assert_eq!(json["cacheRevision"], revision.to_string());
+        let saved: Source = serde_json::from_value(json).unwrap();
+        assert_eq!(saved.id, source.id);
+        assert_eq!(saved.cache_key(), format!("{}-{revision}", source.id));
+    }
+
+    #[test]
     fn reads_sources_saved_by_older_versions() {
         let old = r#"{"id":"6f1c6c2e-8f4e-4f7e-9d3a-1b2c3d4e5f60","name":"P","kind":{"m3u":{"url":"http://x.test/a.m3u","epg":null}}}"#;
         let source: Source = serde_json::from_str(old).unwrap();

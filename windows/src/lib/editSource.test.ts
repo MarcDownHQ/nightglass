@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sourceCacheKey } from './models';
 import type { Catalog, MovieItem, ProviderInfo, Source } from './models';
 
 const invoke = vi.hoisted(() => vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => null));
@@ -107,6 +108,36 @@ describe('editing a saved source', () => {
     });
     await expect(store.editSource(original, 'Changed', input())).rejects.toThrow();
     expect(store.sources[0]).toBe(original);
+    expect(invoke.mock.calls.map(([cmd]) => cmd)).not.toContain('cache_drop');
+  });
+
+  it('cannot restore locked files from a previous configuration after an offline edit', async () => {
+    invoke.mockImplementation(async (command, args) => {
+      if (command === 'parse_location') return 'https://example.test/';
+      if (command === 'cache_drop') throw Error('Locked');
+      if (command === 'catalog') throw Error('Offline');
+      if (command === 'catalog_cached' && (args as { id: string }).id === original.id) return empty;
+    });
+    await store.editSource(original, 'Updated', input());
+    const saved = store.sources[0];
+    const id = sourceCacheKey(saved);
+    expect(id).toBe(original.id + '-' + saved.cacheRevision);
+    expect(invoke).toHaveBeenCalledWith('cache_drop', { id: original.id });
+    await store['restore'](saved);
+    expect(invoke).toHaveBeenCalledWith('catalog_cached', { id });
+    expect(invoke).toHaveBeenCalledWith('guide_cached', { id });
+    expect(store.catalogs.first).toBeUndefined();
+    await store.editSource(saved, 'Updated again', input());
+    expect(invoke).toHaveBeenCalledWith('cache_drop', { id });
+    expect(sourceCacheKey(store.sources[0])).not.toBe(id);
+  });
+
+  it('retains the original cache when only the name changes', async () => {
+    const saved = { ...original, config: { server: 'https://example.test/', password: crypto.randomUUID() } };
+    store.sources = [saved];
+    await store.editSource(saved, 'Renamed', { server: saved.config.server });
+    expect(sourceCacheKey(store.sources[0])).toBe(original.id);
+    expect(store.sources[0].name).toBe('Renamed');
     expect(invoke.mock.calls.map(([cmd]) => cmd)).not.toContain('cache_drop');
   });
 
