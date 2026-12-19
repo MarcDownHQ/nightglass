@@ -40,8 +40,8 @@ describe('editing a saved source', () => {
   it('updates the encrypted list in place and refreshes the same source with the new credentials', async () => {
     const fields = input();
     await store.editSource(original, ' Updated ', fields);
-    const updated = { ...original, name: 'Updated', config: { server: 'https://example.test/', password: fields.password, retained: 'yes' } };
-    expect(invoke.mock.calls.map(([command]) => command)).toEqual(['parse_location', 'cache_drop', 'catalog_cached', 'guide_cached', 'sources_save', 'catalog']);
+    const updated = { ...original, cacheRevision: expect.any(String), name: 'Updated', config: { server: 'https://example.test/', password: fields.password, retained: 'yes' } };
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual(['parse_location', 'sources_save', 'cache_drop', 'catalog']);
     expect(invoke).toHaveBeenCalledWith('sources_save', { sources: [updated, second] });
     expect(invoke).toHaveBeenCalledWith('catalog', expect.objectContaining({ source: updated }));
     expect(store.sources).toEqual([updated, second]);
@@ -100,13 +100,14 @@ describe('editing a saved source', () => {
     expect(store.guide.tv.map(p => p.title)).toEqual(['Second']);
   });
 
-  it('refuses to reuse a source ID while its old disk cache is still readable', async () => {
+  it('keeps the previous offline cache when saving the edited account fails', async () => {
     invoke.mockImplementation(async command => {
       if (command === 'parse_location') return 'https://example.test/';
-      if (command === 'catalog_cached') return empty;
+      if (command === 'sources_save') throw Error('Read-only storage');
     });
     await expect(store.editSource(original, 'Changed', input())).rejects.toThrow();
     expect(store.sources[0]).toBe(original);
+    expect(invoke.mock.calls.map(([cmd]) => cmd)).not.toContain('cache_drop');
   });
 
   it('discards a late response from the old URL', async () => {

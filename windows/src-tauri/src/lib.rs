@@ -443,7 +443,7 @@ impl From<IptvError> for Failure {
 /// `reduced` turns the small catalog (known platforms, US/FR/ES) on or off; only Xtream filters, and it is on by
 /// default on Android.
 async fn catalog(app: AppHandle, registry: State<'_, Registry>, source: Source, reduced: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Catalog, Failure> {
-    let mut refresh = cache::Refresh::start(source.id.to_string(), "catalog");
+    let mut refresh = cache::Refresh::start(source.cache_key(), "catalog");
     let mut config = source.config.clone();
     if let Some(on) = reduced {
         config.insert(nightglass_core::REDUCED.into(), on.to_string());
@@ -609,7 +609,7 @@ fn open_url(url: Url) -> Result<(), String> {
 }
 
 /// Programmes from 3 days ago (for replay) to 24 h ahead, grouped by `xmltv::epg_key` and sorted. Only `keys` are kept when given.
-/// `cache` is the source id to keep the guide under for the next launch.
+/// `cache` is the source cache key to keep the guide under for the next launch.
 #[tauri::command]
 async fn guide(app: AppHandle, http: State<'_, Http>, url: Url, keys: Vec<String>, cache: Option<String>) -> Result<Guide, String> {
     let refresh = cache.map(|id| cache::Refresh::start(id, "guide"));

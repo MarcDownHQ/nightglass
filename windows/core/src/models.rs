@@ -330,6 +330,8 @@ pub struct Account {
 #[serde(from = "StoredSource")]
 pub struct Source {
     pub id: Uuid,
+    #[serde(rename = "cacheRevision", skip_serializing_if = "Option::is_none")]
+    pub cache_revision: Option<Uuid>,
     pub name: String,
     /// A `ProviderInfo::id`.
     pub provider: String,
@@ -337,8 +339,15 @@ pub struct Source {
 }
 
 impl Source {
+    pub fn cache_key(&self) -> String {
+        match self.cache_revision {
+            Some(revision) => format!("{}-{revision}", self.id),
+            None => self.id.to_string(),
+        }
+    }
+
     pub fn new(name: impl Into<String>, provider: impl Into<String>, config: Config) -> Self {
-        Source { id: Uuid::new_v4(), name: name.into(), provider: provider.into(), config }
+        Source { id: Uuid::new_v4(), cache_revision: None, name: name.into(), provider: provider.into(), config }
     }
 }
 
@@ -346,18 +355,25 @@ impl Source {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum StoredSource {
-    Current { id: Uuid, name: String, provider: String, config: Config },
+    Current {
+        id: Uuid,
+        #[serde(rename = "cacheRevision")]
+        cache_revision: Option<Uuid>,
+        name: String,
+        provider: String,
+        config: Config,
+    },
     Legacy { id: Uuid, name: String, kind: BTreeMap<String, BTreeMap<String, Option<String>>> },
 }
 
 impl From<StoredSource> for Source {
     fn from(stored: StoredSource) -> Self {
         match stored {
-            StoredSource::Current { id, name, provider, config } => Source { id, name, provider, config },
+            StoredSource::Current { id, cache_revision, name, provider, config } => Source { id, cache_revision, name, provider, config },
             StoredSource::Legacy { id, name, kind } => {
                 let (provider, fields) = kind.into_iter().next().unwrap_or_default();
                 let config = fields.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
-                Source { id, name, provider, config }
+                Source { id, cache_revision: None, name, provider, config }
             }
         }
     }

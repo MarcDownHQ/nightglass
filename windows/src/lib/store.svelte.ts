@@ -5,6 +5,7 @@ import { episodeKey, episodeLabel, episodeLine, library } from './library.svelte
 import { categoryKey, categoryLabel, channelKey, fold, groupDuplicates, splitCountry } from './lineup';
 import {
   epgKey,
+  sourceCacheKey,
   type Catalog,
   type CatalogProgress,
   type Channel,
@@ -227,8 +228,8 @@ class Store {
   private async restore(source: Source) {
     try {
       const [catalog, guide] = await Promise.all([
-        invoke<Catalog | null>('catalog_cached', { id: source.id }),
-        invoke<Record<string, Programme[]> | null>('guide_cached', { id: source.id }),
+        invoke<Catalog | null>('catalog_cached', { id: sourceCacheKey(source) }),
+        invoke<Record<string, Programme[]> | null>('guide_cached', { id: sourceCacheKey(source) }),
       ]);
       if (!this.sources.includes(source)) return;
       if (catalog && !this.catalogs[source.id]) {
@@ -310,7 +311,7 @@ class Store {
         this.errors[id] = String(e);
       }
     } finally {
-      if (pending && current() && !pending.active() && !this.sources.some((s) => s.id === id)) void invoke('cache_drop', { id });
+      if (pending && current() && !pending.active() && !this.sources.some((s) => s.id === id)) void invoke('cache_drop', { id: sourceCacheKey(source) });
       pending?.resolve();
       if (current()) {
         this.refreshes.delete(id);
@@ -348,7 +349,7 @@ class Store {
     const request = Symbol();
     this.guides.set(source.id, request);
     try {
-      const guide = await invoke<Record<string, Programme[]>>('guide', { url, keys, cache: source.id });
+      const guide = await invoke<Record<string, Programme[]>>('guide', { url, keys, cache: sourceCacheKey(source) });
       if (this.guides.get(source.id) === request) this.mergeGuide(source.id, guide);
     } catch (e) {
       console.warn(`guide ${source.name}: ${e}`);
@@ -437,25 +438,27 @@ class Store {
       if (kept) throw Error(t('Re-enter {field} for the new server.', { field: t(kept.label) }));
     }
     const { id } = original;
+    const changed = provider.fields.some(f => original.config[f.key] !== config[f.key]);
     const updated = { ...original, name: name.trim(), config };
+    if (changed) updated.cacheRevision = crypto.randomUUID();
     try {
       await this.writeSources(async () => {
         if (!this.sources.includes(original) || this.provider(original) !== provider || this.sourcesError) throw failed();
         this.editing.add(original);
-        await invoke('cache_drop', { id });
-        const [catalog, guide] = await Promise.all([invoke('catalog_cached', { id }), invoke('guide_cached', { id })]);
-        if (catalog || guide || !this.sources.includes(original)) throw failed();
         const replace = (s: Source) => s === original ? updated : s;
         await invoke('sources_save', { sources: this.sources.map(replace) });
         if (!this.sources.includes(original)) return;
         this.sources = this.sources.map(replace);
         this.refreshes.delete(id);
         this.guides.delete(id);
-        this.forgetGuide(id);
         delete this.prompts[id];
         delete this.progress[id];
-        const { [id]: _, ...rest } = this.catalogs;
-        this.catalogs = rest;
+        if (changed) {
+          this.forgetGuide(id);
+          const { [id]: _, ...rest } = this.catalogs;
+          this.catalogs = rest;
+          void invoke('cache_drop', { id: sourceCacheKey(original) }).catch(() => {});
+        }
         void this.refresh(updated);
       });
     } catch {
@@ -478,7 +481,7 @@ class Store {
     delete this.prompts[source.id];
     if (this.activeSource === source.id) this.setActive(null);
     if (player.current?.item?.source.id === source.id) player.stop();
-    void invoke('cache_drop', { id: source.id });
+    void invoke('cache_drop', { id: sourceCacheKey(source) });
     void this.save();
   }
 
