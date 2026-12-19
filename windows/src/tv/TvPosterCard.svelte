@@ -1,10 +1,13 @@
 <script lang="ts">
+  import RatingBadge from '../lib/RatingBadge.svelte';
+  import type { Title } from '../lib/onlineTitles';
   /** A film or a series as a poster; `wide` for what is carried on with, its progress under the picture. */
   const TONES = ['#3a2b3f', '#24403c', '#2b354f', '#4a3428', '#33303f', '#2a3f4a', '#40302f', '#283a2e'];
 
   let {
     title,
     url,
+    media,
     subtitle,
     progress = 0,
     wide = false,
@@ -17,6 +20,7 @@
   }: {
     title: string;
     url: string | null;
+    media?: Title;
     subtitle?: string;
     /** Share already watched, 0…1. */
     progress?: number;
@@ -41,6 +45,7 @@
     {:else}
       <span class="fallback">{title}</span>
     {/if}
+    {#if media}<RatingBadge title={media} />{/if}
     {#if watched}<span class="mark icon">&#xE73E;</span>{:else if saved}<span class="mark icon">&#xEB52;</span>{/if}
     {#if progress > 0}<span class="tv-progress"><span style:width="{progress * 100}%"></span></span>{/if}
   </span>

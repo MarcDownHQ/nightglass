@@ -329,4 +329,24 @@
     font-size: 12px;
     color: var(--dim);
   }
+  @media (max-width: 790px), (max-height: 500px) {
+    .dialog {
+      padding: 14px 16px;
+      max-height: calc(100vh - 56px);
+    }
+    .columns {
+      overflow-y: auto;
+      grid-auto-rows: max-content;
+    }
+  }
+  @media (max-width: 790px) {
+    .columns {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 20px;
+    }
+    .title {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  }
 </style>

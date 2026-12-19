@@ -18,7 +18,9 @@
     "windows/plugin-host/src/storage.rs",
     "windows/src/lib/keychain.ts",
     "windows/src/lib/prefs.ts",
-    "windows/src/lib/settings.ts"
+    "windows/src/lib/settings.ts",
+    "windows/src-tauri/src/settings.rs",
+    "windows/src-tauri/src/settings_plugins.rs"
   ],
   "brain/architecture/distribution.md": [
     ".github/workflows/release.yml",
@@ -43,17 +45,23 @@
     "windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt",
     "windows/src/lib/player.svelte.ts",
     "windows/src/lib/video.svelte.ts",
-    "windows/src/lib/handoff.ts"
+    "windows/src/lib/handoff.ts",
+    "windows/src/lib/onlineSubtitles.svelte.ts",
+    "windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/ProviderTrack.kt"
   ],
   "brain/features/interfaces.md": [
     "windows/src/lib/device.svelte.ts",
     "windows/src/tv/focus.ts",
-    "windows/src/tv/back.ts"
+    "windows/src/tv/back.ts",
+    "windows/src/tv/TvSearchButton.svelte",
+    "windows/src/lib/PosterBrowser.svelte"
   ],
   "brain/features/sources.md": [
     "windows/core/src/xtream.rs",
     "windows/core/src/xmltv.rs",
-    "windows/core/src/builtin.rs"
+    "windows/core/src/builtin.rs",
+    "windows/src/lib/onlineTitles.ts",
+    "windows/src/lib/ratings.svelte.ts"
   ],
   "brain/features/sync.md": [
     "windows/sync/src/*",

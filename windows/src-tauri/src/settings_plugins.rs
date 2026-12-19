@@ -1,0 +1,208 @@
+use std::collections::HashSet;
+use std::io::ErrorKind;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use tokio::{fs, io::AsyncReadExt};
+
+use crate::{Install, Registry, plugin_transfer::LIMIT};
+
+const TOTAL: usize = 32 << 20;
+const INVALID: &str = "Invalid plugin in settings.";
+const TOO_LARGE: &str = "Settings support up to 16 MB per plugin and 32 MB of plugins in total.";
+const READ_FAILED: &str = "Could not read the installed plugin.";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BackupPlugin {
+    file: String,
+    id: String,
+    #[serde(with = "binary")]
+    wasm: Vec<u8>,
+}
+
+mod binary {
+    use base64::{Engine, display::Base64Display, engine::general_purpose::STANDARD};
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&Base64Display::new(bytes, &STANDARD))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        if text.len() > super::LIMIT.div_ceil(3) * 4 {
+            return Err(D::Error::custom(super::TOO_LARGE));
+        }
+        STANDARD.decode(text).map_err(|_| D::Error::custom(super::INVALID))
+    }
+}
+
+fn check_file(file: &str) -> Result<(), String> {
+    if file.len() > 200 || file.starts_with('.') || !file.ends_with(".wasm")
+        || file.contains(['/', '\\', ':']) || file.chars().any(char::is_control)
+    {
+        return Err(INVALID.into());
+    }
+    Ok(())
+}
+
+pub(super) fn validate(plugins: &[BackupPlugin]) -> Result<Vec<String>, String> {
+    let mut files = HashSet::new();
+    let mut ids = HashSet::new();
+    let mut total = 0;
+    for plugin in plugins {
+        check_file(&plugin.file)?;
+        if plugin.wasm.len() > LIMIT || total + plugin.wasm.len() > TOTAL {
+            return Err(TOO_LARGE.into());
+        }
+        total += plugin.wasm.len();
+        if plugin.id.is_empty() || !plugin.id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            || !files.insert(plugin.file.to_lowercase()) || !ids.insert(&plugin.id)
+            || !plugin.wasm.starts_with(b"\0asm\r\0\x01\0")
+        {
+            return Err(INVALID.into());
+        }
+    }
+    Ok(plugins.iter().map(|p| p.file.clone()).collect())
+}
+
+async fn check_directory(dir: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(dir).await {
+        Ok(meta) if meta.is_dir() => Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        _ => Err("Invalid plugins folder.".into()),
+    }
+}
+
+pub(super) async fn collect(registry: &Registry) -> Result<Vec<BackupPlugin>, String> {
+    let loaded = registry.loaded.read().await;
+    let mut plugins = Vec::new();
+    let mut remaining = TOTAL;
+    for status in &loaded.plugins {
+        let Some(id) = &status.id else { continue };
+        check_directory(&registry.dir).await?;
+        check_file(&status.file)?;
+        let path = registry.dir.join(&status.file);
+        let meta = fs::symlink_metadata(&path).await.map_err(|_| READ_FAILED)?;
+        if !meta.is_file() {
+            return Err(READ_FAILED.into());
+        }
+        let limit = remaining.min(LIMIT);
+        if meta.len() > limit as u64 {
+            return Err(TOO_LARGE.into());
+        }
+        let file = fs::File::open(path).await.map_err(|_| READ_FAILED)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let opened = file.metadata().await.map_err(|_| READ_FAILED)?;
+            if (opened.dev(), opened.ino()) != (meta.dev(), meta.ino()) {
+                return Err(READ_FAILED.into());
+            }
+        }
+        let mut wasm = Vec::with_capacity(meta.len() as usize);
+        file.take(limit as u64 + 1).read_to_end(&mut wasm).await.map_err(|_| READ_FAILED)?;
+        if wasm.len() > limit {
+            return Err(TOO_LARGE.into());
+        }
+        remaining -= wasm.len();
+        plugins.push(BackupPlugin { file: status.file.clone(), id: id.clone(), wasm });
+    }
+    validate(&plugins)?;
+    Ok(plugins)
+}
+
+pub(super) async fn restore(registry: &Registry, plugins: Vec<BackupPlugin>) -> Result<(), String> {
+    validate(&plugins)?;
+    for plugin in plugins {
+        check_directory(&registry.dir).await?;
+        if registry.loaded.read().await.providers.get(&plugin.id).is_ok() {
+            continue;
+        }
+        match fs::symlink_metadata(registry.dir.join(&plugin.file)).await {
+            Ok(_) => continue,
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(_) => return Err(READ_FAILED.into()),
+        }
+        registry.install(Path::new(&plugin.file), &plugin.wasm, Install::Restore(&plugin.id))
+            .await.map_err(|_| "Could not restore a plugin from settings.")?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    const COMPONENT: &[u8] = include_bytes!("../../plugin-host/tests/fixtures/example-0.6.0.wasm");
+
+    fn plugin(file: &str, id: &str) -> BackupPlugin {
+        BackupPlugin { file: file.into(), id: id.into(), wasm: COMPONENT.to_vec() }
+    }
+
+    #[test]
+    fn rejects_paths_duplicates_invalid_data_and_oversize_plugins() {
+        for file in ["../other.wasm", r"..\other.wasm", "D:test.wasm", ".x.wasm", "x.js", "bad\n.wasm"] {
+            assert!(validate(&[plugin(file, "json-list")]).is_err());
+        }
+        let first = || plugin("a.wasm", "one");
+        assert!(validate(&[first(), plugin("A.wasm", "two")]).is_err());
+        assert!(validate(&[first(), plugin("b.wasm", "one")]).is_err());
+        assert!(validate(&[plugin("a.wasm", "bad/id")]).is_err());
+        assert!(serde_json::from_str::<BackupPlugin>(r#"{"file":"p.wasm","id":"p","wasm":"!"}"#).is_err());
+        let mut a = first();
+        a.wasm.clear();
+        assert!(validate(&[a]).is_err());
+        let mut a = first();
+        a.wasm.resize(LIMIT + 1, 0);
+        assert!(validate(std::slice::from_ref(&a)).is_err());
+        a.wasm.pop();
+        let mut b = plugin("b.wasm", "two");
+        b.wasm.resize(LIMIT, 0);
+        assert!(validate(&[a, b, plugin("c.wasm", "three")]).is_err());
+    }
+
+    #[tokio::test]
+    async fn only_working_binaries_round_trip_and_restore_never_replaces_a_plugin() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("plugins");
+        let data = root.path().join("data");
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(&data).unwrap();
+        fs::write(data.join("state"), b"private").unwrap();
+        fs::write(dir.join("broken.wasm"), b"broken").unwrap();
+        let path = dir.join("renamed.wasm");
+        fs::write(&path, COMPONENT).unwrap();
+        let registry = crate::load_plugins(dir.clone(), data, &nightglass_core::Http::new());
+        let backup = collect(&registry).await.unwrap();
+        assert_eq!(validate(&backup).unwrap(), ["renamed.wasm"]);
+        let json = serde_json::to_vec(&backup).unwrap();
+        let decode = || serde_json::from_slice::<Vec<BackupPlugin>>(&json).unwrap();
+        registry.reload(Some("renamed.wasm")).await.unwrap();
+        let mut wrong = decode();
+        wrong[0].id = "other".into();
+        assert!(restore(&registry, wrong).await.is_err());
+        assert!(!path.exists());
+        fs::write(&path, b"existing").unwrap();
+        restore(&registry, decode()).await.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"existing");
+        fs::remove_file(&path).unwrap();
+        restore(&registry, decode()).await.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), COMPONENT);
+        assert!(registry.get("json-list").await.is_ok());
+        let mut renamed = decode();
+        renamed[0].file = "duplicate.wasm".into();
+        restore(&registry, renamed).await.unwrap();
+        assert!(!dir.join("duplicate.wasm").exists());
+        #[cfg(unix)]
+        {
+            fs::remove_file(&path).unwrap();
+            let outside = root.path().join("outside.wasm");
+            fs::write(&outside, COMPONENT).unwrap();
+            std::os::unix::fs::symlink(outside, &path).unwrap();
+            assert!(collect(&registry).await.is_err());
+        }
+    }
+}

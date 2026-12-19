@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { ratings } from './ratings.svelte';
   import { tick } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { ANDROID, t } from './i18n.svelte';
   import { contextMenu } from './menuState.svelte';
   import { library } from './library.svelte';
@@ -10,7 +12,8 @@
   import { clock } from './theme';
 
   const byId = $derived(new Map(store.movies.map((m) => [m.id, m])));
-  /** TV: a film opens its own page (plot, cast, trailer) before it plays. */
+  const narrow = new MediaQuery('(max-width: 900px)');
+  const fullPage = $derived(ANDROID || narrow.current);
   let opened = $state.raw<MovieItem | null>(null);
   let returnTo: HTMLElement | null = null;
 
@@ -56,6 +59,7 @@
           id,
           title: m.movie.name,
           subtitle: t('{time} left', { time: clock(p.duration - p.position) }),
+          media: m.movie,
           poster: m.movie.poster,
           progress: p.position / p.duration,
           play: () => void store.playMovie(m),
@@ -72,11 +76,11 @@
   items={store.movies}
   info={(i) => i.movie}
   empty={t('No movies. M3U playlists don’t carry any; add an Xtream account.')}
-  onpick={(i) => (ANDROID ? open(i) : void store.playMovie(i))}
+  onpick={(i) => (fullPage ? open(i) : void store.playMovie(i))}
   {menu}
   {status}
   {continuing}
-  details={ANDROID ? undefined : details}
+  details={fullPage ? undefined : details}
 />
 </div>
 {#if opened}
@@ -85,13 +89,14 @@
 
 {#snippet details(i: MovieItem)}
   {@const p = library.progress[i.id]}
+  {@const rating = ratings.value(i.movie)}
   {@const started = library.startAt(i.id) > 0}
   {@const saved = library.myList.has(i.id)}
   <div class="detail">
     <div class="cover">{#if i.movie.poster}<img src={i.movie.poster} alt="" referrerpolicy="no-referrer" />{:else}<span>{i.movie.name}</span>{/if}</div>
     <h2>{i.movie.name}</h2>
     <div class="meta">
-      {#if i.movie.rating && i.movie.rating > 0}<span class="mono">★ {i.movie.rating.toFixed(1)}</span>{/if}
+      {#if rating}<span class="mono">★ {rating.toFixed(1)}</span>{/if}
       {#if i.movie.group}<span>{i.movie.group}</span>{/if}
       {#if p?.watched}<span>{t('Watched')}</span>{/if}
     </div>
@@ -118,6 +123,7 @@
     visibility: hidden;
   }
   .detail {
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -159,6 +165,7 @@
     color: var(--muted);
   }
   .actions {
+    flex-wrap: wrap;
     display: flex;
     gap: 10px;
   }

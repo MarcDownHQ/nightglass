@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Title } from '../lib/onlineTitles';
+  import { ratings } from '../lib/ratings.svelte';
   import Highlights from '../lib/Highlights.svelte';
   import { nearby } from '../lib/nearby.svelte';
   import TvHandoff from './TvHandoff.svelte';
@@ -20,7 +22,7 @@
   /** Home: rows to walk through, and above them what the focus is on, in full. */
   type Stage =
     | { kind: 'channel'; item: LiveItem }
-    | { kind: 'title'; station?: LiveItem; name: string; line: string; plot: string | null; art: string | null; rating: number | null };
+    | { kind: 'title'; station?: LiveItem; name: string; line: string; plot: string | null; art: string | null; media?: Title };
 
   const feed = new HomeFeed();
   let stage = $state.raw<Stage | null>(null);
@@ -38,12 +40,12 @@
 
   function showTitle(x: MovieItem | SeriesItem) {
     const a = about(x);
-    stage = { kind: 'title', name: a.name, line: [x.source.name,a.group].filter(Boolean).join(' · '), plot: a.plot, art: a.poster, rating: a.rating };
+    stage = { kind: 'title', name: a.name, line: [x.source.name,a.group].filter(Boolean).join(' · '), plot: a.plot, art: a.poster, media: a };
   }
 
   function showContinuing(c: Continuing) {
     const a = c.movie?.movie ?? c.series?.series;
-    stage = { kind: 'title', name: c.title, line: c.subtitle, plot: a?.plot ?? null, art: c.poster, rating: a?.rating ?? null };
+    stage = { kind: 'title', name: c.title, line: c.subtitle, plot: a?.plot ?? null, art: c.poster, media: a };
   }
 
   const offer = $derived(nearby.idle && !nearby.panel && !stage ? nearby.offers[0] : undefined);
@@ -90,9 +92,10 @@
         <div class="brand"><ChannelLogo channel={item.channel} size={110}/></div>
       {/if}
     {:else if stage?.kind === 'title'}
+      {@const rating = stage.media && ratings.value(stage.media)}
       <div class="about">
         <p class="line">
-          {#if stage.rating && stage.rating > 0}<span class="mono rating">★ {stage.rating.toFixed(1)}</span>{/if}
+          {#if rating}<span class="mono rating">★ {rating.toFixed(1)}</span>{/if}
           <span>{stage.line}</span>
         </p>
         <h1 class="display">{stage.name}</h1>
@@ -123,7 +126,7 @@
           <span class="icon">&#xE768;</span> {t('Play')} · {displayName(last.channel.name)}
         </button>
       {/if}
-      <button class="tv-pill" onfocus={() => (stage = null)} onclick={() => (tv.searching = true)}>{t('Search')}</button>
+      <button class="tv-pill" onfocus={() => (stage = null)} onclick={() => (tv.searching = 'all')}>{t('Search')}</button>
       <button class="tv-pill" onfocus={() => (stage = null)} onclick={() => (nav.section = 'sources')}>{t('Sources')}</button>
       <button class="tv-pill" onfocus={() => (stage = null)} onclick={() => (sync.joinOpen = true)}>{t('Watch together')}</button>
     </div>
@@ -135,6 +138,7 @@
             wide
             title={c.title}
             subtitle={c.subtitle}
+            media={c.movie?.movie ?? c.series?.series}
             url={c.poster}
             progress={c.progress}
             onclick={c.play}
@@ -165,6 +169,7 @@
             <div class="cell">
               <TvPosterCard
                 title={about(x).name}
+                media={about(x)}
                 url={about(x).poster}
                 saved={library.myList.has(x.id)}
                 dimmed={isMovie(x) && locked(x.movie)}
@@ -183,12 +188,12 @@
     {@render channelRow(t('Recent channels'), recent)}
     {#if !channels.length}{@render channelRow(t('On now'), airing)}{/if}
     {@render channelRow(t('Channels'), channels, () => (nav.section = 'live'))}
-    <Highlights {feed} onfocus={(item,p)=>stage={kind:'title',station:item,name:p.title,line:displayName(item.channel.name)+' · '+hm(p.start)+' – '+hm(p.end),art:p.artwork ?? null,rating:null,plot:p.desc}} />
+    <Highlights {feed} onfocus={(item,p)=>stage={kind:'title',station:item,name:p.title,line:displayName(item.channel.name)+' · '+hm(p.start)+' – '+hm(p.end),art:p.artwork ?? null,plot:p.desc}} />
     {#if feed.upcoming.length}
       <h2>{t('Your reminders')}</h2>
       <div class="strip" data-focus-group>
         {#each feed.upcoming as r (r.channel + r.start)}
-          <button class="tv-pill" onfocus={() => stage = {kind:'title', name:r.title,line:r.channelName,art:null,rating:null,plot:t('Cancel the reminder')}}
+          <button class="tv-pill" onfocus={() => stage = {kind:'title', name:r.title,line:r.channelName,art:null,plot:t('Cancel the reminder')}}
             onclick={() => library.toggleReminder(r)}>{hm(r.start)} · {r.title}</button>
         {/each}
       </div>

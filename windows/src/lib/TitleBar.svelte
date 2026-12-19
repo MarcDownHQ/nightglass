@@ -42,7 +42,7 @@
       onclick={() => updater.install()}
     >
       <span class="icon">&#xE896;</span>
-      {updater.progress === null ? t('Update {version}', { version: updater.available.version }) : t('Updating {percent}%', { percent: Math.round(updater.progress * 100) })}
+      <span class="version">{updater.progress === null ? t('Update {version}', { version: updater.available.version }) : t('Updating {percent}%', { percent: Math.round(updater.progress * 100) })}</span>
     </button>
   {/if}
   {#if library.pinHash && library.lockedGroups.size}
@@ -57,7 +57,7 @@
       {/snippet}
     </Menu>
   {/if}
-  <button class="pill search" onclick={() => (nav.searching = true)}>
+  <button class="pill search" aria-label={t('Search')} title={t('Search')} onclick={() => (nav.searching = true)}>
     <span class="icon">&#xE721;</span><span class="hint">{t('Channels, programmes, movies, series')}</span><kbd>{t('Ctrl K')}</kbd>
   </button>
   {#if !MAC}<div class="controls">
@@ -124,6 +124,7 @@
     font-size: 14px;
   }
   .square {
+    flex: none;
     width: 36px;
     padding: 0;
     justify-content: center;
@@ -134,7 +135,7 @@
   }
   .search {
     width: min(390px, 36vw);
-    min-width: 0;
+    min-width: 42px;
     color: var(--muted);
   }
   .search .hint {
@@ -190,7 +191,31 @@
     .name { max-width: 104px; }
     .controls { margin-left: 0; }
     .controls button { width: 36px; }
-    .loading, kbd { display: none; }
     .search { width: min(200px, 24vw); }
+  }
+  @media (max-width: 1080px) {
+    .version, .loading, kbd { display: none; }
+    .update { justify-content: center; padding: 0; width: 36px; }
+  }
+  @media (max-width: 700px) {
+    header { gap: 4px; padding-left: 8px; height: 44px; }
+    .search .hint { display: none; }
+    .search, .square, .update {
+      flex: none;
+      width: 32px;
+      min-width: 0;
+      height: 32px;
+      justify-content: center;
+      padding: 0;
+    }
+    .controls button { width: 30px; }
+    .pill { gap: 5px; }
+    .name { max-width: 16vw; }
+  }
+  @media (max-width: 550px) {
+    h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .name { display: none; }
+    .pill:has(.name) { padding: 0 8px; }
+    header.mac { padding-left: 36px; }
   }
 </style>

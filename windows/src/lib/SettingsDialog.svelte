@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { onlineSubs } from './onlineSubtitles.svelte';
+  import { player } from './player.svelte';
+  import { ratings } from './ratings.svelte';
   import { nearby } from './nearby.svelte';
   import { i18n, t, type Language } from './i18n.svelte';
   import { getVersion } from '@tauri-apps/api/app';
@@ -60,6 +63,14 @@
 
     <section>
       <h3 class="mono">{t('Sources')}</h3>
+      <label class="choice">
+        <input type="checkbox" checked={ratings.enabled} onchange={() => ratings.toggle()} />
+        <span><b>{t('IMDb ratings')}</b><small>{t('Send movie and series titles or IMDb IDs to Cinemeta to look up ratings.')}</small></span>
+      </label>
+      <label class="choice">
+        <input type="checkbox" checked={onlineSubs.enabled} onchange={() => onlineSubs.toggle(player.current?.media)} />
+        <span><b>{t('Online subtitles')}</b><small>{t('Send titles to Cinemeta and IMDb IDs and episode numbers to OpenSubtitles via Stremio.')}</small></span>
+      </label>
       <label class="select">
         {t('Reload catalogs and guides')}
         <select value={options.refreshHours} onchange={(e) => options.set('refreshHours', Number(e.currentTarget.value))}>
@@ -160,7 +171,7 @@
         <button class="link" onclick={exportSettings}>{t('Export…')}</button>
         <button class="link" onclick={importSettings}>{t('Import…')}</button>
       </div>
-      <small class="hint">{t('Sources, favourites, lists, hidden categories, progress: to move to another computer.')}</small>
+      <small class="hint">{t('Back up sources, plugins, favourites, lists, hidden categories and progress.')}</small>
     </section>
 
     <section>
@@ -267,5 +278,11 @@
   }
   .link:disabled {
     opacity: 0.4;
+  }
+  .select, .zoom, .row {
+    flex-wrap: wrap;
+  }
+  select {
+    max-width: 100%;
   }
 </style>

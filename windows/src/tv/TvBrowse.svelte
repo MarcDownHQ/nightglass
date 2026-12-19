@@ -1,8 +1,11 @@
 <script lang="ts">
+  import TvSearchButton from './TvSearchButton.svelte';
   import { t } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import type { MovieItem, SeriesItem } from '../lib/models';
   import { store } from '../lib/store.svelte';
+  import { rated, type RatingOrder } from '../lib/ratings.svelte';
+  import RatingControls from '../lib/RatingControls.svelte';
   import VirtualList from '../lib/VirtualList.svelte';
   import { locked } from '../lib/widevine.svelte';
   import { tv, type TvPage } from './state.svelte';
@@ -34,13 +37,23 @@
     return [...counts];
   });
   const mine = $derived(items.filter((i) => library.myList.has(i.id)));
-  const shown = $derived(category === ALL ? items : category === MINE ? mine : items.filter((i) => `cat:${about(i).group}` === category));
+  let order = $state<RatingOrder>('source');
+  let minimum = $state(0);
+  const selected = $derived(category === ALL ? items : category === MINE ? mine : items.filter((i) => `cat:${about(i).group}` === category));
+  let browsing = $state.raw<{ source: Item[]; rows: Item[] } | null>(null);
+  const shown = $derived(browsing?.source === selected ? browsing.rows : rated(selected, about, order, minimum));
   const card = $derived(Math.max(60, Math.floor((width - 16 - GAP * (COLUMNS - 1)) / COLUMNS)));
   const rowHeight = $derived(Math.round(card * 1.5 + 6 + 20 + 18));
   const rows = $derived(Array.from({ length: Math.ceil(shown.length / COLUMNS) }, (_, r) => ({ r, cells: shown.slice(r * COLUMNS, (r + 1) * COLUMNS) })));
 
   $effect(() => {
     if (category.startsWith('cat:') && !groups.some(([g]) => 'cat:' + g === category)) open(ALL);
+  });
+
+  $effect(() => {
+    void order;
+    void minimum;
+    list?.reveal(0);
   });
 
   function open(id: string) {
@@ -56,9 +69,11 @@
 </script>
 
 <section class="browse">
-  <div class="tabs" data-focus-group>
+  <div class="tabs" data-focus-group onfocusin={() => browsing = null}>
     <h1 class="tv-screen-title display">{kind === 'movies' ? t('Movies') : t('Series')}</h1>
+    <TvSearchButton scope={kind} />
     <div class="scroll">
+      <RatingControls bind:order bind:minimum items={selected} info={about} tv />
       {#snippet tab(id: string, label: string, count: number)}
         <button class="tv-row tab" aria-current={category === id ? 'true' : undefined} onfocus={() => open(id)} onclick={() => open(id)}>
           <span class="name">{label}</span>
@@ -74,7 +89,7 @@
 
   <div class="wall" bind:clientWidth={width} data-focus-group data-focus-nearest data-focus-default>
     {#if !shown.length}
-      <p class="none">{category === MINE ? t('Nothing in your list yet. Hold OK on a poster to add it.') : t('Nothing here yet.')}</p>
+      <p class="none">{minimum ? t('Nothing matches.') : category === MINE ? t('Nothing in your list yet. Hold OK on a poster to add it.') : t('Nothing here yet.')}</p>
     {:else if width}
       <VirtualList bind:this={list} items={rows} {rowHeight} key={(row) => String(row.r)} row={posters} />
     {/if}
@@ -88,11 +103,15 @@
       <div class="cell">
         <TvPosterCard
           title={about(x).name}
+          media={about(x)}
           url={about(x).poster}
           saved={library.myList.has(x.id)}
           progress={s.progress}
           watched={s.watched}
           dimmed={'movie' in x && locked(x.movie)}
+          onfocus={() => {
+            if ((order !== 'source' || minimum) && browsing?.source !== selected) browsing = { source: selected, rows: shown };
+          }}
           onclick={() => (tv.page = page(x))}
           oncontextmenu={(e) => tv.titleMenu(e, page(x))}
         />

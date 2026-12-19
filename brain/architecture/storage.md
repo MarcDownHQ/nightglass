@@ -27,6 +27,19 @@ refreshes in the background. The store tracks the current catalogue and guide re
 source so that a late response cannot replace a newer request's result. Check those guards when
 changing source removal, reconnects or manual guide matching.
 
+## Settings backups
+
+Version 3 JSON exports take the current sources from the store, including credentials, even when
+the page has no preferences. They include working provider components as Base64, up to 16 MiB each
+and 32 MiB combined. The file limit is 64 MiB. Plugin storage, nearby discovery, playback handoff
+state and consent to online lookups stay local. Desktop writes replace the selected file atomically.
+Android uses document URIs or a confirmed file inside the app’s Downloads folder on pickerless TVs.
+
+The native preview holds one parsed backup until the viewer confirms or cancels. Its single-use
+ID ensures that only the previewed components can be installed. Import accepts earlier files and
+asks separately before installing missing plugins. Existing providers and filenames take priority.
+Installation proceeds one plugin at a time. A later failure leaves earlier installations in place.
+
 ## Application ID migration
 
 Desktop uses `dev.marcdown.nightglass`. A Tauri plugin runs before window creation and moves
@@ -50,6 +63,8 @@ identity and playback handoff state stay local.
   [preference transfer](../../windows/src/lib/androidMigration.ts)
 - [Main window startup](../../windows/src/main.ts), [Keychain warning](../../windows/src/lib/keychain.ts),
   [permission tests](../../windows/src/lib/keychain.test.ts)
+- [Backup format and preview](../../windows/src-tauri/src/settings.rs), [plugin restore](../../windows/src-tauri/src/settings_plugins.rs),
+  [Android documents](../../windows/src-tauri/src/android.rs), [backup tests](../../windows/src/lib/settings.test.ts)
 - [Source protection and recovery](../../windows/src-tauri/src/sources.rs), [cache](../../windows/src-tauri/src/cache.rs)
 - [Store](../../windows/src/lib/store.svelte.ts), [preferences](../../windows/src/lib/prefs.ts),
   [library](../../windows/src/lib/library.svelte.ts), [import and export](../../windows/src/lib/settings.ts)

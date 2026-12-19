@@ -225,14 +225,10 @@
     gap: 18px;
     padding: 6px 6px var(--safe-y);
   }
-  .shared :global(.sources > .hud) {
-    max-height: 100%;
-  }
-  .shared :global(.sources > .side) {
-    max-height: 100%;
-    overflow-y: auto;
+  .shared :global(.sources > [data-focus-scroll='cards']) {
+    box-sizing: border-box;
     scrollbar-width: none;
-    scroll-padding: 42px 0;
+    scroll-padding: 76px 0;
     padding: 5px;
   }
   .shared :global(.side > *) {

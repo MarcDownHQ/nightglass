@@ -62,7 +62,7 @@
 
 <!-- Closes when Tab takes the focus out of it. Not on a blur to nowhere: WebKit (macOS) clicks blur without focusing. -->
 <div class="menu" role="presentation" bind:this={root} {onkeydown} onfocusout={(e) => open && e.relatedTarget && !root.contains(e.relatedTarget as Node) && (open = false)}>
-  <button bind:this={button} class="trigger" class:custom={trigger} aria-expanded={open} {title} onclick={() => (open = !open)}>
+  <button bind:this={button} class="trigger" class:custom={trigger} aria-label={trigger ? label : undefined} aria-expanded={open} {title} onclick={() => (open = !open)}>
     {#if trigger}{@render trigger()}{:else}{label}{/if}
   </button>
   {#if open}
@@ -97,7 +97,9 @@
   ul {
     position: fixed;
     z-index: 10;
+    box-sizing: border-box;
     min-width: 200px;
+    max-width: calc(100vw - 16px);
     overflow-y: auto;
     margin: 0;
     padding: 6px;
@@ -115,7 +117,7 @@
     /* 33 px rows: an odd height puts the capitals exactly in the middle. */
     line-height: 19px;
     color: var(--dim);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   li button:hover {
     background: rgb(233 236 242 / 0.07);

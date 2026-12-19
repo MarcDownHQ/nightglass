@@ -5,6 +5,7 @@ import { contextMenu, type MenuEntry } from '../lib/menuState.svelte';
 import type { LiveItem, MovieItem, SeriesItem } from '../lib/models';
 import { nav } from '../lib/nav.svelte';
 import { player } from '../lib/player.svelte';
+import type { SearchScope } from '../lib/searcher.svelte';
 import { store } from '../lib/store.svelte';
 
 /** A film's or a series' own page, over the screen it was picked on. */
@@ -12,7 +13,7 @@ export type TvPage = { kind: 'movie'; item: MovieItem } | { kind: 'series'; item
 
 class Tv {
   page = $state.raw<TvPage | null>(null);
-  searching = $state(false);
+  searching = $state<SearchScope | null>(null);
 
   /** A channel picked anywhere: played on the whole screen. */
   origin = $state.raw<{ title: string; ids: string[] } | null>(null);
@@ -47,7 +48,7 @@ class Tv {
         icon: '',
         action: () => {
           this.page = null;
-          this.searching = false;
+          this.searching = null;
           void player.collapse();
           panels.settings = false;
           nav.guideChannel = item.id;

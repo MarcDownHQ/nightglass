@@ -1,4 +1,6 @@
 <script lang="ts">
+  import RatingBadge from '../lib/RatingBadge.svelte';
+  import type { Title } from '../lib/onlineTitles';
   import { longpress } from './press';
 
   /** A film's or a series' poster with its title under it. Without artwork, a muted tile carrying the title. */
@@ -6,6 +8,7 @@
   let {
     title,
     url,
+    media,
     subtitle,
     progress = 0,
     watched = false,
@@ -16,6 +19,7 @@
   }: {
     title: string;
     url: string | null;
+    media?: Title;
     subtitle?: string;
     /** Share already watched, 0 to 1. */
     progress?: number;
@@ -38,6 +42,7 @@
     {:else}
       <span class="fallback">{title}</span>
     {/if}
+    {#if media}<RatingBadge title={media} />{/if}
     {#if watched}<span class="mark icon">&#xE73E;</span>{:else if saved}<span class="mark saved icon">&#xEB52;</span>{/if}
     {#if progress > 0}<span class="bar"><span style:width="{Math.min(1, progress) * 100}%"></span></span>{/if}
   </span>

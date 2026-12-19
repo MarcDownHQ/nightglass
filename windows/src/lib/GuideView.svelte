@@ -13,22 +13,22 @@
   import { locked } from './widevine.svelte';
 
   /**
-   * EPG grid. A 3-hour window fitted to the width and paged with ←/→, so the only scroll is vertical
+   * EPG grid. A time window fitted to the width and paged with ←/→, so the only scroll is vertical
    * and the rows stay virtual. A click picks a programme for the action bar; a double-click acts.
    */
   const ROW = 66;
-  const LABEL = 228;
-  const WINDOW = 3 * 3600;
   const HALF = 1800;
 
   let shift = $state(0);
   let width = $state(0);
+  const labelWidth = $derived(Math.min(228, Math.max(108, Math.round(width * 0.3))));
+  const span = $derived((width < 680 ? 2 : 3) * 3600);
   let favoritesOnly = $state(false);
 
   /** Half an hour before now, on the half hour, moved by the paging. */
   const start = $derived((Math.floor((store.now - HALF) / HALF) + shift) * HALF);
-  const end = $derived(start + WINDOW);
-  const perSecond = $derived(Math.max(0, width - LABEL) / WINDOW);
+  const end = $derived(start + span);
+  const perSecond = $derived(Math.max(0, width - labelWidth) / span);
   let extra = $state<string | null>(null);
   const lineup = $derived.by(() => {
     const id = extra;
@@ -185,15 +185,15 @@
 
 <svelte:window {onkeydown} />
 
-<div class="guide">
+<div class="guide" bind:clientWidth={width}>
   <div class="toolbar">
     <button class="chip icon-only" title={t('Earlier (Page ↑)')} aria-label={t('Earlier (Page ↑)')} onclick={() => (shift -= 2)}><span class="icon">&#xE76B;</span></button>
     <button class="chip" class:on={shift === 0} onclick={() => (shift = 0)}>{t('Now')}</button>
     <button class="chip icon-only" title={t('Later (Page ↓)')} aria-label={t('Later (Page ↓)')} onclick={() => (shift += 2)}><span class="icon">&#xE76C;</span></button>
     <span class="day">{day}</span>
     <span class="spacer"></span>
-    <button class="chip" class:on={favoritesOnly} aria-pressed={favoritesOnly} onclick={() => (favoritesOnly = !favoritesOnly)}>
-      <span class="icon star">&#xE735;</span>{t('Favorites only')}
+    <button class="chip favorites" aria-label={t('Favorites only')} title={t('Favorites only')} class:on={favoritesOnly} aria-pressed={favoritesOnly} onclick={() => (favoritesOnly = !favoritesOnly)}>
+      <span class="icon star">&#xE735;</span><span class="caption">{t('Favorites only')}</span>
     </button>
   </div>
 
@@ -206,11 +206,11 @@
           : t('No programme guide yet. Add an XMLTV URL to a source, or wait for it to load.')}
     </p>
   {:else}
-    <div class="grid" bind:clientWidth={width}>
+    <div class="grid">
       <div class="ruler">
-        <div style:width="{LABEL}px"></div>
+        <div style:width="{labelWidth}px"></div>
         <div class="times">
-          {#each { length: WINDOW / HALF } as _, i (i)}
+          {#each { length: span / HALF } as _, i (i)}
             <span class="mono" style:left="{i * HALF * perSecond + 2}px">{hm(start + i * HALF)}</span>
           {/each}
         </div>
@@ -218,8 +218,8 @@
       <div class="rows">
         <VirtualList items={rows} rowHeight={ROW} key={(c) => c.id} row={guideRow} bind:this={listView} />
         {#if store.now > start && store.now < end}
-          <span class="line" style:left="{LABEL + (store.now - start) * perSecond - 1}px"></span>
-          <span class="now-tag mono" style:left="{LABEL + (store.now - start) * perSecond}px">{hm(store.now)}</span>
+          <span class="line" style:left="{labelWidth + (store.now - start) * perSecond - 1}px"></span>
+          <span class="now-tag mono" style:left="{labelWidth + (store.now - start) * perSecond}px">{hm(store.now)}</span>
         {/if}
       </div>
     </div>
@@ -235,7 +235,8 @@
       <ChannelLogo channel={item.channel} size={56} />
       <div class="info">
         <div class="meta">
-          {#if item.channel.number}<span class="mono">{item.channel.number}</span>{' · '}{/if}{displayName(item.channel.name)} · <span class="mono">{hm(p.start)} – {hm(p.end)}</span> · {duration(p)}
+          <span class="channel-name">{#if item.channel.number}<span class="mono">{item.channel.number}</span>{' · '}{/if}{displayName(item.channel.name)}</span>
+          <span class="mono">{hm(p.start)} – {hm(p.end)} · {duration(p)}</span>
         </div>
         <h2>{p.title}</h2>
         <div class="state">
@@ -261,7 +262,7 @@
 {#snippet guideRow(item: LiveItem)}
   {@const now = store.now}
   <div class="row" class:marked={marked === item.id} class:locked={locked(item.channel)}>
-    <div class="label" style:width="{LABEL}px" oncontextmenu={(e) => openChannelMenu(e, item)} role="presentation">
+    <div class="label" style:width="{labelWidth}px" oncontextmenu={(e) => openChannelMenu(e, item)} role="presentation">
       <span class="num mono">{item.channel.number ?? ''}</span>
       <ChannelLogo channel={item.channel} size={40} />
       <b>{displayName(item.channel.name)}</b>
@@ -277,7 +278,7 @@
           class:past={p.end <= now}
           class:live={p.start <= now && p.end > now}
           class:on={shown?.item === item && shown.p === p}
-          style:left="{x0 + 2}px"
+          style:left="{Math.min(x0 + 2, width - labelWidth - 2)}px"
           style:width="{Math.max(x1 - x0 - 4, 2)}px"
           title={p.desc ? `${p.title}\n\n${p.desc}` : p.title}
           onclick={() => choose(item, p)}
@@ -298,6 +299,7 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+    container-type: inline-size;
   }
   .toolbar {
     flex: none;
@@ -472,7 +474,6 @@
     flex-direction: column;
     justify-content: center;
     gap: 3px;
-    padding: 0 12px;
     border-radius: 9px;
     text-align: left;
     background: var(--raised);
@@ -494,6 +495,7 @@
   }
   .programme b,
   .programme small {
+    margin-inline: min(12px, 10%);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -515,8 +517,12 @@
   }
   .details {
     flex: none;
+    max-height: 44vh;
+    box-sizing: border-box;
+    overflow-y: auto;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-auto-rows: max-content;
     align-items: center;
     column-gap: 22px;
     padding: 18px 28px;
@@ -527,8 +533,15 @@
     min-width: 0;
   }
   .meta {
+    display: flex;
+    gap: 8px;
+    white-space: nowrap;
     font-size: 13px;
     color: var(--muted);
+  }
+  .channel-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   h2 {
     margin: 6px 0 0;
@@ -546,6 +559,7 @@
   }
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
   }
   .desc {
@@ -562,5 +576,42 @@
   }
   .row.locked .label {
     opacity: 0.4;
+  }
+  @container (max-width: 930px) {
+    .toolbar { padding: 8px 12px; gap: 5px; }
+    .day { margin-left: 4px; font-size: 13px; }
+    .label { gap: 7px; padding: 0 8px; }
+    .programme b, .programme small { margin-inline: min(5px, 10%); }
+    .details { padding: 10px 14px; gap: 8px 12px; grid-template-columns: minmax(0, 1fr) auto; }
+    .details :global(.logo) { display: none; }
+    .actions { gap: 6px; }
+    .chip.big { padding: 0 10px; height: 34px; font-size: 13px; }
+    .chip.big.icon-only { width: 34px; }
+    h2 { font-size: 17px; margin-top: 2px; }
+    .state { margin-top: 2px; }
+    .desc { grid-column: 1 / -1; margin: 0; }
+  }
+  @container (max-width: 680px) {
+    .details { grid-template-columns: minmax(0, 1fr); }
+    .label :global(.logo) { display: none; }
+    .favorites .caption { display: none; }
+    .favorites { width: 34px; padding: 0; }
+    .toolbar .chip { flex: none; }
+    .day { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .ruler { height: 30px; }
+    .times span { top: 7px; }
+  }
+  @media (max-height: 430px) {
+    .details { max-height: 36vh; row-gap: 4px; padding-block: 6px; }
+  }
+  @media (max-height: 320px) {
+    .toolbar { padding: 4px 8px; }
+    .chip, .chip.big { height: 28px; font-size: 12px; padding-inline: 6px; }
+    .chip.big.icon-only { width: 28px; }
+    .ruler { height: 23px; }
+    .times span { top: 3px; }
+    .details { row-gap: 3px; padding: 4px 8px; max-height: 31vh; }
+    h2 { font-size: 15px; }
+    .state { display: none; }
   }
 </style>

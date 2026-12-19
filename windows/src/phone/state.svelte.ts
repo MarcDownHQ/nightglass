@@ -10,7 +10,7 @@ import { player } from '../lib/player.svelte';
 import { store } from '../lib/store.svelte';
 import { isCaption } from '../lib/subtitles';
 import { displayName } from '../lib/theme';
-import { qualityLabel, trackName } from '../lib/tracks';
+import { trackName } from '../lib/tracks';
 
 export type Tab = 'library' | 'home' | 'live' | 'guide' | 'movies' | 'series';
 
@@ -155,9 +155,9 @@ class Phone {
 export function tracksSheet() {
   const entries: MenuEntry[] = [];
   const named = (name: string, id: number) => name || t('Track {n}', { n: id });
-  const video = player.videoTracks;
-  if (video.length > 1) {
-    entries.push({ heading: t('Quality') }, ...video.map((tr) => ({ label: named(qualityLabel(tr), tr.id), checked: tr.selected, action: () => player.selectTrack('video', tr.id) })));
+  const video = player.qualityOptions;
+  if (video.length) {
+    entries.push({ heading: t('Quality') }, ...video.map((tr) => ({ label: tr.name, checked: tr.selected, action: () => player.selectQuality(tr.id) })));
   }
   const audio = player.audioTracks;
   if (audio.length > 1) {
@@ -175,12 +175,12 @@ export function tracksSheet() {
       })),
     );
   }
-  phone.sheet = { title: t('Audio and subtitles'), entries };
+  phone.sheet = { title: t('Quality, audio and subtitles'), entries };
 }
 
 /** Whether what plays has anything to choose: several qualities or languages, or subtitles. */
 export function hasTracks(): boolean {
-  return player.videoTracks.length > 1 || player.audioTracks.length > 1 || player.tracks.some((tr) => tr.type === 'sub');
+  return player.qualityOptions.length > 0 || player.audioTracks.length > 1 || player.tracks.some((tr) => tr.type === 'sub');
 }
 
 /** The same lineup row: the channel itself, or the merged row holding its feed. */

@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { ratings } from './ratings.svelte';
+  import { untrack, onMount } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { ANDROID, t } from './i18n.svelte';
+  import { t } from './i18n.svelte';
   import { library } from './library.svelte';
   import type { Info, MovieItem } from './models';
   import { nav } from './nav.svelte';
-  import NeonText from './NeonText.svelte';
   import { player } from './player.svelte';
   import { store } from './store.svelte';
   import { metaParts, openTrailer } from './titleInfo';
@@ -20,6 +20,7 @@
     const current = item;
     loading = true;
     info = null;
+    void untrack(() => ratings.load(current.movie));
     store
       .movieInfo(current)
       .then((i) => {
@@ -32,11 +33,11 @@
   const started = $derived(library.startAt(item.id) > 0);
   const saved = $derived(library.myList.has(item.id));
   const plot = $derived(info?.plot ?? item.movie.plot);
-  const rating = $derived(info?.rating ?? item.movie.rating);
+  const rating = $derived(ratings.value(item.movie, info?.rating));
   const meta = $derived(metaParts(info));
   const backdrop = $derived(info?.backdrop ?? item.movie.poster);
 
-  onMount(() => play?.focus());
+  onMount(() => play?.focus({ preventScroll: true }));
 
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && !e.defaultPrevented && !player.expanded && !nav.searching) {
@@ -48,13 +49,13 @@
 
 <svelte:window {onkeydown} />
 
-<div class="detail" class:tv={ANDROID} transition:fade={{ duration: 200 }}>
+<div class="detail" transition:fade={{ duration: 200 }}>
   {#if backdrop}<img class="blur" src={backdrop} alt="" referrerpolicy="no-referrer" />{/if}
   <div class="body">
     <div class="cover">{#if item.movie.poster}<img src={item.movie.poster} alt="" referrerpolicy="no-referrer" />{/if}</div>
     <div class="info">
       <button class="back" onclick={close}><span class="icon">&#xE76B;</span> {t('Back')}</button>
-      <NeonText text={item.movie.name} size={44} lines={2} />
+      <h1 class="display">{item.movie.name}</h1>
       <div class="meta">
         {#if rating && rating > 0}<span class="mono">★ {rating.toFixed(1)}</span>{/if}
         {#each meta as part (part)}<span>{part}</span>{/each}
@@ -76,11 +77,9 @@
 <style>
   .detail {
     position: absolute;
-    inset: 61px 0 0 85px;
+    inset: 0;
+    container-type: size;
     overflow: hidden;
-  }
-  .detail.tv {
-    inset: 0 0 0 85px;
   }
   .blur {
     position: absolute;
@@ -105,12 +104,16 @@
     box-sizing: border-box;
     display: flex;
     align-items: flex-start;
-    gap: 40px;
-    padding: 24px 40px 32px;
+    gap: clamp(16px, 4cqw, 40px);
+    padding: clamp(12px, 3cqw, 24px) clamp(14px, 4cqw, 40px);
+    overflow-y: auto;
+    scroll-padding-block: 12px;
   }
   .cover {
     flex: none;
-    width: 240px;
+    position: sticky;
+    top: 0;
+    width: min(26cqw, calc(64cqh - 36px), 240px);
     aspect-ratio: 2 / 3;
     border-radius: 8px;
     overflow: hidden;
@@ -124,12 +127,19 @@
   .info {
     flex: 1;
     min-width: 0;
-    max-height: 100%;
-    overflow-y: auto;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 14px;
-    scrollbar-width: none;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(23px, 5cqw, 44px);
+    line-height: 1.15;
+  }
+  @container (max-width: 530px) or (max-height: 300px) {
+    .cover { display: none; }
+    .info { gap: 10px; }
   }
   .back {
     align-self: flex-start;
@@ -156,9 +166,9 @@
     gap: 10px;
   }
   .act {
-    height: 40px;
+    min-height: 40px;
     box-sizing: border-box;
-    padding: 0 18px;
+    padding: 4px clamp(10px, 2cqw, 18px);
     display: inline-flex;
     align-items: center;
     gap: 8px;

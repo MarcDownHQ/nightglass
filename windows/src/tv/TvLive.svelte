@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TvSearchButton from './TvSearchButton.svelte';
   import { tick, untrack } from 'svelte';
   import { focusOn, layer } from './focus';
   import TvStation from './TvStation.svelte';
@@ -73,6 +74,7 @@
 <section class="screen" bind:this={root}>
   <div class="tabs" data-focus-group>
     <h1 class="tv-screen-title display">{t('Live')}</h1>
+    <TvSearchButton scope="live" />
     <button class="tv-row source" aria-haspopup="menu" onclick={(e) => tv.sourceMenu(e)}>
       <span class="name"><small>{t('Switch source')}</small>{store.sourceLabel}</span>
       <span class="icon">&#xE70D;</span>

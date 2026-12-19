@@ -127,10 +127,14 @@
     display: flex;
     justify-content: center;
     align-items: flex-start;
-    padding-top: 120px;
+    padding: min(120px, 12vh) 0 16px;
     background: rgb(10 12 17 / 0.6);
   }
   .palette {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    max-height: 100%;
     width: 760px;
     max-width: calc(100% - 32px);
     background: var(--ink);
@@ -139,6 +143,7 @@
     overflow: hidden;
   }
   .field {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 12px;

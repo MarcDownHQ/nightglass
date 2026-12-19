@@ -161,6 +161,7 @@
   }
   .preview {
     position: relative;
+    container-type: inline-size;
     flex: none;
     height: min(100cqh, calc(100cqw * 9 / 16));
     border-radius: 14px;
@@ -203,7 +204,10 @@
     transform: translate(-50%, -50%);
     margin: 0;
     padding: 10px 18px;
+    width: max-content;
     max-width: 80%;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
     border-radius: 10px;
     background: rgb(10 12 17 / 0.75);
     font-size: 15px;
@@ -284,5 +288,22 @@
   @container (max-width: 332px) {
     .controls :global(.volume input) { display: none; }
     .ctl { width: 27px; }
+  }
+  @container (max-width: 300px) {
+    .live-badge { top: 6px; left: 6px; font-size: 10px; padding-inline: 6px; }
+    .corner { top: 4px; right: 4px; gap: 5px; }
+    .controls { padding: 12px 4px 3px; }
+    .status { padding: 5px; font-size: 12px; }
+  }
+  @media (max-width: 640px) {
+    .right { padding: 8px; gap: 12px; }
+  }
+  @media (max-width: 480px) {
+    .right { padding: 5px; }
+  }
+  @container (max-width: 220px) {
+    .live-badge { font-size: 0; gap: 0; padding: 0 8px; }
+    .ctl { width: 22px; height: 28px; font-size: 13px; }
+    .controls :global(.volume button) { padding: 3px; }
   }
 </style>

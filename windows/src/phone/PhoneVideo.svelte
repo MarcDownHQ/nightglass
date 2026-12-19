@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OnlineCaptions from '../lib/OnlineCaptions.svelte';
   import { player } from '../lib/player.svelte';
   import { videoHole } from '../lib/video.svelte';
 
@@ -18,7 +19,7 @@
     <div class="bar" style:flex-basis="{(H - h) / 2}px"></div>
     <div class="row" style:height="{h}px">
       <div class="bar" style:flex-basis="{(W - w) / 2}px"></div>
-      <div class="video" use:videoHole={0} style:width="{w}px"></div>
+      <div class="video" use:videoHole={0} style:width="{w}px"><OnlineCaptions /></div>
       <div class="bar" style:flex-basis="{(W - w) / 2}px"></div>
     </div>
     <div class="bar" style:flex-basis="{(H - h) / 2}px"></div>
@@ -37,6 +38,7 @@
     display: flex;
   }
   .video {
+    position: relative;
     flex: none;
   }
   .bar {

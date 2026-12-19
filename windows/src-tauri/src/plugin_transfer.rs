@@ -14,7 +14,7 @@ use tokio::{net::TcpListener, sync::oneshot, task::JoinSet, time::timeout};
 use url::Url;
 use uuid::Uuid;
 
-use crate::{Plugins, Registry};
+use crate::{Install, Plugins, Registry};
 
 pub(super) const LIMIT: usize = 16 << 20;
 const LIFETIME: Duration = Duration::from_secs(300);
@@ -43,7 +43,7 @@ impl File {
     }
 
     async fn install(self, registry: &Registry) -> Result<Plugins, String> {
-        registry.install(std::path::Path::new(&self.name), &self.bytes, None).await
+        registry.install(std::path::Path::new(&self.name), &self.bytes, Install::Add).await
     }
 }
 

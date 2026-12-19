@@ -1,6 +1,7 @@
 <script module lang="ts">
 /** A card of the Continue row: a film or an episode left unfinished. */
 export interface ContinueCard {
+  media: import('./onlineTitles').Title;
   id: string;
   title: string;
   subtitle: string;
@@ -13,6 +14,8 @@ export interface ContinueCard {
 
 <script lang="ts" generics="T extends { id: string }">
   import type { Snippet } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import Modal from './Modal.svelte';
   import { ANDROID, plural, t } from './i18n.svelte';
   import CategorySidebar from './CategorySidebar.svelte';
   import type { SideEntry } from './liveTabs.svelte';
@@ -21,6 +24,8 @@ export interface ContinueCard {
   import { contextMenu } from './menuState.svelte';
   import { toggleCategoryLock } from './parental';
   import Poster from './Poster.svelte';
+  import { rated, type RatingOrder } from './ratings.svelte';
+  import RatingControls from './RatingControls.svelte';
   import VirtualList from './VirtualList.svelte';
   import { locked } from './widevine.svelte';
 
@@ -39,7 +44,7 @@ export interface ContinueCard {
     continuing = [],
   }: {
     items: T[];
-    info: (item: T) => { name: string; group: string | null; poster: string | null; rating: number | null; protected?: boolean };
+    info: (item: T) => import('./onlineTitles').Title;
     empty: string;
     onpick: (item: T) => void;
     menu?: (e: MouseEvent, item: T) => void;
@@ -62,7 +67,9 @@ export interface ContinueCard {
     first.focus();
   }
 
-  const MIN = 150;
+  const compact = new MediaQuery('(max-width: 640px)');
+  let choosing = $state(false);
+  const short = new MediaQuery('(max-height: 460px)');
   const GAP = 18;
   const ALL = 'all';
   const MINE = 'mine';
@@ -85,18 +92,26 @@ export interface ContinueCard {
   ]);
   const categories = $derived([...groups].map(([g, count]): SideEntry => ({ id: `cat:${g}`, label: g, count })));
 
-  const shown = $derived(category === ALL ? items : category === MINE ? mine : items.filter((i) => `cat:${info(i).group}` === category));
+  let order = $state<RatingOrder>('source');
+  let minimum = $state(0);
+  const selected = $derived(category === ALL ? items : category === MINE ? mine : items.filter((i) => `cat:${info(i).group}` === category));
+  const shown = $derived(rated(selected, info, order, minimum));
   const caption = $derived(category === ALL ? t('All') : category === MINE ? t('My list') : category.slice(4));
   // Room for the scrollbar and the hover zoom at the edges.
   const inner = $derived(width - 20 - 14);
-  const columns = $derived(Math.max(1, Math.floor((inner + GAP) / (MIN + GAP))));
-  const card = $derived(Math.floor(Math.max(MIN, (inner - GAP * (columns - 1)) / columns)));
+  const minimumWidth = $derived(width < 360 || short.current ? 120 : 150);
+  const columns = $derived(Math.max(1, Math.floor((inner + GAP) / (minimumWidth + GAP))));
+  const card = $derived(Math.floor(Math.max(minimumWidth, (inner - GAP * (columns - 1)) / columns)));
   // Poster (2:3), two lines of title, then the gap to the next row.
   const rowHeight = $derived(Math.round(card * 1.5 + 8 + 44 + GAP));
-  const header = $derived(category === ALL && continuing.length ? 40 + rowHeight : 0);
+  const header = $derived(category === ALL && !minimum && order === 'source' && continuing.length ? 40 + rowHeight : 0);
   const rows = $derived(
     Array.from({ length: Math.ceil(shown.length / columns) }, (_, r) => ({ r, cells: shown.slice(r * columns, (r + 1) * columns) })),
   );
+
+  $effect(() => {
+    if (!compact.current) choosing = false;
+  });
 
   $effect(() => {
     if (category !== ALL && category !== MINE && !groups.has(category.slice(4))) category = ALL;
@@ -104,7 +119,7 @@ export interface ContinueCard {
 
   // The first poster is the one the panel shows until another is picked.
   $effect(() => {
-    if (details && (!picked || !items.includes(picked))) picked = shown[0] ?? null;
+    if (details && (!picked || !shown.includes(picked))) picked = shown[0] ?? null;
   });
 
   function sideMenu(e: MouseEvent, entry: SideEntry) {
@@ -123,24 +138,41 @@ export interface ContinueCard {
 
 <svelte:window {onkeydown} />
 
+{#snippet sidebar()}
+  <CategorySidebar {lists} pinned={[]} {categories} selected={category} onpick={(id) => { category = id; choosing = false; }} onmenu={sideMenu} listsTitle={t('Library')} />
+{/snippet}
+
 <div class="browser">
   {#if !items.length}
     <p class="empty">{empty}</p>
   {:else}
-    <CategorySidebar {lists} pinned={[]} {categories} selected={category} onpick={(id) => (category = id)} onmenu={sideMenu} listsTitle={t('Library')} />
+    {#if !compact.current}
+      {@render sidebar()}
+    {:else if choosing}
+      <Modal title={t('Categories')} width={360} close={() => choosing = false}>
+        <div class="chooser">{@render sidebar()}</div>
+      </Modal>
+    {/if}
     <section class="catalog">
       <header>
-        <h2>{caption}</h2>
+        {#if compact.current}
+          <button class="choose" aria-haspopup="dialog" title={t('Categories')} onclick={() => choosing = true}>
+            <span>{caption}</span><span class="icon">&#xE70D;</span>
+          </button>
+        {:else}
+          <h2>{caption}</h2>
+        {/if}
         <span class="count mono">{plural(shown.length, '{n} title', '{n} titles')}</span>
+        <RatingControls bind:order bind:minimum items={selected} {info} />
       </header>
       {#if shown.length}
         <div class="grid" bind:clientWidth={width}>
-          {#key category}
+          {#key [category, order, minimum].join(':')}
             <VirtualList items={rows} {rowHeight} key={(row) => String(row.r)} row={posterRow} header={header ? continueRow : undefined} headerHeight={header} />
           {/key}
         </div>
       {:else}
-        <p class="none">{category === MINE ? t('Your list is empty. Use “My list” on a title to keep it here.') : t('Nothing matches.')}</p>
+        <p class="none">{!minimum && category === MINE ? t('Your list is empty. Use “My list” on a title to keep it here.') : t('Nothing matches.')}</p>
       {/if}
     </section>
     {#if details && picked}
@@ -153,7 +185,7 @@ export interface ContinueCard {
   <h3>{t('Continue watching')}</h3>
   <div class="strip" style:gap="{GAP}px" style:grid-auto-columns="{card}px">
     {#each continuing as c (c.id)}
-      <Poster title={c.title} subtitle={c.subtitle} url={c.poster} rating={null} progress={c.progress} onclick={c.play} oncontextmenu={c.menu} />
+      <Poster title={c.title} subtitle={c.subtitle} url={c.poster} media={c.media} progress={c.progress} onclick={c.play} oncontextmenu={c.menu} />
     {/each}
   </div>
 {/snippet}
@@ -166,12 +198,12 @@ export interface ContinueCard {
       <Poster
         title={i.name}
         url={i.poster}
-        rating={i.rating}
+        media={i}
         progress={s?.progress}
         watched={s?.watched}
         saved={library.myList.has(item.id)}
         selected={!!details && picked === item}
-        dimmed={locked(i)}
+        dimmed={'stream' in i && locked(i)}
         onclick={() => (details ? (picked = item) : onpick(item))}
         ondblclick={details ? () => onpick(item) : undefined}
         oncontextmenu={menu && ((e) => menu(e, item))}
@@ -186,6 +218,28 @@ export interface ContinueCard {
     min-height: 0;
     display: flex;
   }
+  .chooser :global(.side) {
+    width: 100%;
+    border: 0;
+    max-height: 60vh;
+  }
+  .choose {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 6px 10px;
+    background: var(--raised);
+    border-radius: 7px;
+  }
+  .choose span:first-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .choose .icon { font-size: 11px; }
   .empty {
     margin: auto;
     padding-bottom: 64px;
@@ -201,7 +255,9 @@ export interface ContinueCard {
   }
   header {
     flex: none;
-    height: 62px;
+    min-height: 62px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
     display: flex;
     align-items: baseline;
     gap: 10px;
@@ -217,6 +273,7 @@ export interface ContinueCard {
     text-overflow: ellipsis;
   }
   .count {
+    white-space: nowrap;
     font-size: 13px;
     color: var(--muted);
   }
@@ -261,11 +318,25 @@ export interface ContinueCard {
     border-left: 1px solid var(--border);
     background: #0d1016;
   }
-  /* A small window (1024 px, the smallest): a narrower panel, so the grid keeps two columns. */
   @media (max-width: 1100px) {
     .details {
       width: 232px;
       padding: 18px;
     }
+  }
+  @media (max-width: 960px), (max-height: 550px) {
+    .catalog { padding-left: 14px; }
+    header {
+      gap: 6px;
+      padding: 8px 0 2px;
+      min-height: 0;
+      align-items: center;
+    }
+  }
+  @media (max-height: 400px) {
+    .count { display: none; }
+    header :global(.filters) { font-size: 12px; }
+    header :global(.filters button) { padding: 6px; }
+    header { max-height: 38vh; overflow-y: auto; }
   }
 </style>

@@ -1,5 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { devicePixelRatio as scale } from 'svelte/reactivity/window';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { contextMenu, type MenuEntry } from './menuState.svelte';
+  import { isCaption } from './subtitles';
+  import { trackName } from './tracks';
   import { t } from './i18n.svelte';
   import ChannelPicker from './ChannelPicker.svelte';
   import { friendly } from './errors';
@@ -17,10 +22,17 @@
   let { live }: { live: LiveTabs } = $props();
   /** The place whose tile goes where the next click lands. */
   let swapping = $state<number | null>(null);
-  let collapsed = $state(prefs.json<boolean>('multiviewSideCollapsed', false));
+  const narrow = new MediaQuery('(max-width: 760px)');
+  let drawer = $state(false);
+  let folded = $state(prefs.json<boolean>('multiviewSideCollapsed', false));
+  const collapsed = $derived(narrow.current ? !drawer : folded);
 
   function setCollapsed(on: boolean) {
-    collapsed = on;
+    if (narrow.current) {
+      drawer = !on;
+      return;
+    }
+    folded = on;
     prefs.setJson('multiviewSideCollapsed', on);
   }
 
@@ -44,6 +56,7 @@
   $effect(() => {
     if (!grid) return;
     void shape;
+    void scale.current;
     const observer = new ResizeObserver(measure);
     observer.observe(grid);
     addEventListener('resize', measure);
@@ -81,8 +94,38 @@
     }
   }
 
+  function more(e: MouseEvent, i: number, place: number) {
+    const tile = multiview.tiles[i];
+    const item = tile.item;
+    if (!item) return;
+    const entries: MenuEntry[] = [
+      { label: t('Watch alone'), action: () => void multiview.watchAlone(item) },
+    ];
+    if (multiview.arrangement === 'main' && place > 0) {
+      entries.push({ label: t('Make it the main tile'), action: () => { swapping = null; multiview.swap(0, place); } });
+    }
+    entries.push(
+      { label: t('Swap with another tile'), checked: swapping === place, action: () => swapping = swapping === place ? null : place },
+      { label: t('Empty this tile'), action: () => void multiview.clear(i) },
+    );
+    const subs = tile.tracks.filter((track) => track.type === 'sub');
+    if (subs.length) {
+      entries.push({ heading: t('Subtitles') },
+        { label: t('Off'), checked: !subs.some((tr) => tr.selected), action: () => multiview.selectSubtitle(i, 'no') },
+        ...subs.map((tr) => ({
+          label: isCaption(tr) ? t('Closed captions') : trackName(tr) || t('Track {n}', { n: tr.id }),
+          checked: tr.selected,
+          action: () => multiview.selectSubtitle(i, tr.id),
+        })));
+    }
+    contextMenu.open(e, entries);
+  }
+
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !e.defaultPrevented && swapping !== null) {
+    if (e.key === 'Escape' && !e.defaultPrevented && narrow.current && drawer) {
+      e.preventDefault();
+      drawer = false;
+    } else if (e.key === 'Escape' && !e.defaultPrevented && swapping !== null) {
       e.preventDefault();
       swapping = null;
     } else if (e.key === 'Escape' && !e.defaultPrevented) {
@@ -128,12 +171,15 @@
         {live}
         tile={multiview.slots.indexOf(multiview.active) + 1}
         selected={multiview.tiles[multiview.active].item?.id}
-        onpick={(item) => void multiview.assign(multiview.active, item)}
+        onpick={(item) => {
+          drawer = false;
+          void multiview.assign(multiview.active, item);
+        }}
       />
     </div>
   {/if}
 
-  <div class="grid" class:swapping={swapping !== null} style:grid-template-columns={shape.columns} style:grid-template-rows={shape.rows} bind:this={grid}>
+  <div class="grid" inert={narrow.current && drawer} class:swapping={swapping !== null} style:grid-template-columns={shape.columns} style:grid-template-rows={shape.rows} bind:this={grid}>
     {#each multiview.shown as i, place (place)}
       {@const tile = multiview.tiles[i]}
       <div
@@ -178,7 +224,8 @@
                 void multiview.toggleSound(i);
               }}>{multiview.active === i && !library.muted ? '\uE767' : '\uE74F'}</button
             >
-            <b>{displayName(tile.item.channel.name)}</b>
+            <b title={tile.item.channel.name}>{displayName(tile.item.channel.name)}</b>
+            <button class="icon more" class:on={swapping === place} title={t('More')} aria-label={t('More')} onclick={(e) => more(e, i, place)}>&#xE712;</button>
             <button
               title={t('Watch alone')}
               aria-label={t('Watch alone')}
@@ -229,6 +276,7 @@
 
 <style>
   .multiview {
+    position: relative;
     flex: 1;
     min-height: 0;
     display: grid;
@@ -246,6 +294,29 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    overflow-y: auto;
+  }
+  .side :global(.channels.multi) {
+    min-height: 270px;
+  }
+  @media (max-width: 760px) {
+    .multiview, .multiview.collapsed {
+      grid-template-columns: 33px minmax(0, 1fr);
+      gap: 8px;
+      padding: 6px 8px;
+    }
+    .grid {
+      grid-column: 2;
+    }
+    .side:not(.rail) {
+      position: absolute;
+      inset: 0 auto 0 0;
+      z-index: 1;
+      width: min(320px, 100%);
+      padding-block: 6px;
+      background: var(--bg);
+      border-right: 1px solid var(--border);
+    }
   }
   .rail {
     gap: 8px;
@@ -313,6 +384,7 @@
   }
   .tile {
     position: relative;
+    min-width: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
@@ -335,6 +407,7 @@
     min-height: 0;
     display: grid;
     place-items: center;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     border-radius: 12px 12px 0 0;
   }
   /* No picture yet: black, not the page. */
@@ -346,6 +419,11 @@
   }
   .hint {
     margin: 0;
+    max-width: 100%;
+    max-height: 100%;
+    box-sizing: border-box;
+    overflow: auto;
+    overflow-wrap: anywhere;
     padding: 8px 14px;
     border-radius: 8px;
     background: rgb(10 12 17 / 0.7);
@@ -375,6 +453,17 @@
     padding: 6px 10px;
     border-radius: 0 0 12px 12px;
     background: var(--ink);
+  }
+  .caption .more { display: none; }
+  @container (max-width: 260px) {
+    .caption button:not(.sound, .more), .caption :global(.menu) { display: none; }
+    .caption .more { display: block; }
+    .caption b { font-size: 13px; }
+  }
+  @media (max-width: 760px), (max-height: 420px) {
+    .grid { gap: 6px; }
+    .caption { gap: 2px; padding: 2px 3px; }
+    .hint { padding: 3px; font-size: 12px; }
   }
   @container (max-width: 325px) {
     .solo { display: none; }

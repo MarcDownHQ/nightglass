@@ -297,7 +297,7 @@ class Library {
     prefs.setJson('audioLang', lang);
   }
 
-  setVideoHeight(height: number) {
+  setVideoHeight(height: number | null) {
     this.videoHeight = height;
     prefs.setJson('videoHeight', height);
   }
