@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ratings } from './ratings.svelte';
   import { tick } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { ANDROID, t } from './i18n.svelte';
   import { contextMenu } from './menuState.svelte';
   import { library } from './library.svelte';
@@ -11,7 +12,8 @@
   import { clock } from './theme';
 
   const byId = $derived(new Map(store.movies.map((m) => [m.id, m])));
-  /** TV: a film opens its own page (plot, cast, trailer) before it plays. */
+  const narrow = new MediaQuery('(max-width: 900px)');
+  const fullPage = $derived(ANDROID || narrow.current);
   let opened = $state.raw<MovieItem | null>(null);
   let returnTo: HTMLElement | null = null;
 
@@ -74,11 +76,11 @@
   items={store.movies}
   info={(i) => i.movie}
   empty={t('No movies. M3U playlists don’t carry any; add an Xtream account.')}
-  onpick={(i) => (ANDROID ? open(i) : void store.playMovie(i))}
+  onpick={(i) => (fullPage ? open(i) : void store.playMovie(i))}
   {menu}
   {status}
   {continuing}
-  details={ANDROID ? undefined : details}
+  details={fullPage ? undefined : details}
 />
 </div>
 {#if opened}
@@ -121,6 +123,7 @@
     visibility: hidden;
   }
   .detail {
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -162,6 +165,7 @@
     color: var(--muted);
   }
   .actions {
+    flex-wrap: wrap;
     display: flex;
     gap: 10px;
   }

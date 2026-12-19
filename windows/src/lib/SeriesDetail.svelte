@@ -9,7 +9,6 @@
   import { episodeKey, episodeLabel, library } from './library.svelte';
   import type { Episode, Info, SeriesItem } from './models';
   import { nav } from './nav.svelte';
-  import NeonText from './NeonText.svelte';
   import { player } from './player.svelte';
   import { store } from './store.svelte';
   import { metaParts, openTrailer } from './titleInfo';
@@ -105,7 +104,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="detail" class:tv={ANDROID} transition:fade={{ duration: 200 }}>
+<div class="detail" transition:fade={{ duration: 200 }}>
   {#if item.series.poster}<img class="blur" src={item.series.poster} alt="" referrerpolicy="no-referrer" />{/if}
   <div class="body">
     <div class="cover">
@@ -113,7 +112,7 @@
     </div>
     <div class="info">
       <button class="back" onclick={close}><span class="icon">&#xE76B;</span> {t('Back')}</button>
-      <NeonText text={item.series.name} size={48} lines={2} />
+      <h1 class="display">{item.series.name}</h1>
       <div class="meta">
         {#if rating}<span class="mono">★ {rating.toFixed(1)}</span>{/if}
         {#each meta as part (part)}<span>{part}</span>{/each}
@@ -121,7 +120,13 @@
       </div>
       {#if plot}<p class="plot">{plot}</p>{/if}
       {#if info?.cast}<p class="credit"><b>{t('Cast')}</b> {info.cast}</p>{/if}
-      {#if seasons.length > 1}
+      {#if seasons.length > 4}
+        <select aria-label={t('Seasons')} bind:value={season}>
+          {#each seasons as s (s)}
+            <option value={s}>{s == null ? t('Other episodes') : t('Season {n}', { n: s })}</option>
+          {/each}
+        </select>
+      {:else if seasons.length > 1}
         <div class="seasons">
           {#each seasons as s (s)}
             <button class:on={s === season} onclick={() => (season = s)}>{s == null ? t('Other episodes') : t('Season {n}', { n: s })}</button>
@@ -162,11 +167,9 @@
 <style>
   .detail {
     position: absolute;
-    inset: 61px 0 0 85px;
+    inset: 0;
+    container-type: size;
     overflow: hidden;
-  }
-  .detail.tv {
-    inset: 0 0 0 85px;
   }
   .blur {
     position: absolute;
@@ -191,12 +194,16 @@
     box-sizing: border-box;
     display: flex;
     align-items: flex-start;
-    gap: 40px;
-    padding: 24px 40px 32px;
+    gap: clamp(16px, 4cqw, 40px);
+    padding: clamp(12px, 3cqw, 24px) clamp(14px, 4cqw, 40px);
+    overflow-y: auto;
+    scroll-padding-block: 12px;
   }
   .cover {
     flex: none;
-    width: 260px;
+    position: sticky;
+    top: 0;
+    width: min(26cqw, calc(64cqh - 36px), 260px);
     aspect-ratio: 2 / 3;
     border-radius: 8px;
     overflow: hidden;
@@ -210,10 +217,19 @@
   .info {
     flex: 1;
     min-width: 0;
-    max-height: 100%;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 16px;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(23px, 5cqw, 48px);
+    line-height: 1.15;
+  }
+  @container (max-width: 530px) or (max-height: 300px) {
+    .cover { display: none; }
+    .info { gap: 10px; }
   }
   .back {
     align-self: flex-start;
@@ -272,6 +288,10 @@
     line-clamp: 4;
     overflow: hidden;
   }
+  select {
+    align-self: flex-start;
+    max-width: 100%;
+  }
   .seasons {
     display: flex;
     flex-wrap: wrap;
@@ -296,15 +316,7 @@
     border-color: var(--magenta);
   }
   .info :global(.episodes) {
-    flex: 0 1 auto;
     max-width: 900px;
-  }
-  .list {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: rgb(233 236 242 / 0.15) transparent;
   }
   .note {
     margin: 0;
@@ -324,8 +336,8 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 10px 16px;
+    gap: clamp(6px, 2cqw, 14px);
+    padding: 10px clamp(8px, 2cqw, 16px);
     text-align: left;
   }
   .episode:hover,

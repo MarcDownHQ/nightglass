@@ -14,6 +14,8 @@ export interface ContinueCard {
 
 <script lang="ts" generics="T extends { id: string }">
   import type { Snippet } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import Modal from './Modal.svelte';
   import { ANDROID, plural, t } from './i18n.svelte';
   import CategorySidebar from './CategorySidebar.svelte';
   import type { SideEntry } from './liveTabs.svelte';
@@ -65,7 +67,9 @@ export interface ContinueCard {
     first.focus();
   }
 
-  const MIN = 150;
+  const compact = new MediaQuery('(max-width: 640px)');
+  let choosing = $state(false);
+  const short = new MediaQuery('(max-height: 460px)');
   const GAP = 18;
   const ALL = 'all';
   const MINE = 'mine';
@@ -95,14 +99,19 @@ export interface ContinueCard {
   const caption = $derived(category === ALL ? t('All') : category === MINE ? t('My list') : category.slice(4));
   // Room for the scrollbar and the hover zoom at the edges.
   const inner = $derived(width - 20 - 14);
-  const columns = $derived(Math.max(1, Math.floor((inner + GAP) / (MIN + GAP))));
-  const card = $derived(Math.floor(Math.max(MIN, (inner - GAP * (columns - 1)) / columns)));
+  const minimumWidth = $derived(width < 360 || short.current ? 120 : 150);
+  const columns = $derived(Math.max(1, Math.floor((inner + GAP) / (minimumWidth + GAP))));
+  const card = $derived(Math.floor(Math.max(minimumWidth, (inner - GAP * (columns - 1)) / columns)));
   // Poster (2:3), two lines of title, then the gap to the next row.
   const rowHeight = $derived(Math.round(card * 1.5 + 8 + 44 + GAP));
   const header = $derived(category === ALL && !minimum && order === 'source' && continuing.length ? 40 + rowHeight : 0);
   const rows = $derived(
     Array.from({ length: Math.ceil(shown.length / columns) }, (_, r) => ({ r, cells: shown.slice(r * columns, (r + 1) * columns) })),
   );
+
+  $effect(() => {
+    if (!compact.current) choosing = false;
+  });
 
   $effect(() => {
     if (category !== ALL && category !== MINE && !groups.has(category.slice(4))) category = ALL;
@@ -129,14 +138,30 @@ export interface ContinueCard {
 
 <svelte:window {onkeydown} />
 
+{#snippet sidebar()}
+  <CategorySidebar {lists} pinned={[]} {categories} selected={category} onpick={(id) => { category = id; choosing = false; }} onmenu={sideMenu} listsTitle={t('Library')} />
+{/snippet}
+
 <div class="browser">
   {#if !items.length}
     <p class="empty">{empty}</p>
   {:else}
-    <CategorySidebar {lists} pinned={[]} {categories} selected={category} onpick={(id) => (category = id)} onmenu={sideMenu} listsTitle={t('Library')} />
+    {#if !compact.current}
+      {@render sidebar()}
+    {:else if choosing}
+      <Modal title={t('Categories')} width={360} close={() => choosing = false}>
+        <div class="chooser">{@render sidebar()}</div>
+      </Modal>
+    {/if}
     <section class="catalog">
       <header>
-        <h2>{caption}</h2>
+        {#if compact.current}
+          <button class="choose" aria-haspopup="dialog" title={t('Categories')} onclick={() => choosing = true}>
+            <span>{caption}</span><span class="icon">&#xE70D;</span>
+          </button>
+        {:else}
+          <h2>{caption}</h2>
+        {/if}
         <span class="count mono">{plural(shown.length, '{n} title', '{n} titles')}</span>
         <RatingControls bind:order bind:minimum items={selected} {info} />
       </header>
@@ -193,6 +218,28 @@ export interface ContinueCard {
     min-height: 0;
     display: flex;
   }
+  .chooser :global(.side) {
+    width: 100%;
+    border: 0;
+    max-height: 60vh;
+  }
+  .choose {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 6px 10px;
+    background: var(--raised);
+    border-radius: 7px;
+  }
+  .choose span:first-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .choose .icon { font-size: 11px; }
   .empty {
     margin: auto;
     padding-bottom: 64px;
@@ -271,11 +318,25 @@ export interface ContinueCard {
     border-left: 1px solid var(--border);
     background: #0d1016;
   }
-  /* A small window (1024 px, the smallest): a narrower panel, so the grid keeps two columns. */
   @media (max-width: 1100px) {
     .details {
       width: 232px;
       padding: 18px;
     }
+  }
+  @media (max-width: 960px), (max-height: 550px) {
+    .catalog { padding-left: 14px; }
+    header {
+      gap: 6px;
+      padding: 8px 0 2px;
+      min-height: 0;
+      align-items: center;
+    }
+  }
+  @media (max-height: 400px) {
+    .count { display: none; }
+    header :global(.filters) { font-size: 12px; }
+    header :global(.filters button) { padding: 6px; }
+    header { max-height: 38vh; overflow-y: auto; }
   }
 </style>
