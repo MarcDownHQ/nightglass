@@ -99,7 +99,9 @@ to check another batch of up to 40 unrated titles.
 - **Settings → Online subtitles** automatically searches for movies and numbered episodes.
   Nightglass uses Cinemeta to match titles and sends IMDb IDs and episode numbers to the
   OpenSubtitles add-on through Stremio. Choose a language marked **Online** under Subtitles
-  to download and display captions. Use **Off** to hide them. Timing can vary between cuts.
+  to download and display captions. On TV, if several films share a name or the title is translated,
+  choose the correct title and year. Use **Search by title** to try another spelling or the original title.
+  This choice applies only to the current video. Use **Off** to hide captions. Timing can vary between cuts.
   Online captions appear in the main player. Both online options start off on each device.
 - **Movies and Series** show posters, seasons and episodes. Resume where you left off from
   Continue watching. Mark a title as watched manually or let the app do it at 92%. Start the

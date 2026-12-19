@@ -54,6 +54,7 @@
     "windows/src/lib/video.svelte.ts",
     "windows/src/lib/handoff.ts",
     "windows/src/lib/onlineSubtitles.svelte.ts",
+    "windows/src/tv/TvSubtitleLookup.svelte",
     "windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/ProviderTrack.kt"
   ],
   "brain/features/interfaces.md": [

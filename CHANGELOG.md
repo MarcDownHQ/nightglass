@@ -6,6 +6,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Added
 
+- On TV, choose a movie or series by title and year when online subtitles cannot identify it automatically. Use **Search by title** to try another spelling or the original title.
 - Clear a provider field in one step and check a newly typed password with the eye button. On TV, use **Clear all** and **Show** on the keyboard. Saved passwords stay hidden.
 
 ### Fixed

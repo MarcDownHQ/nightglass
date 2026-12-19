@@ -27,6 +27,13 @@ Media3 retries at the same position without that track and keeps the remaining a
 **Online subtitles** is a separate, device-local opt-in from [IMDb ratings](sources.md#how-movies-and-series-get-ratings).
 For a movie or numbered episode it resolves the IMDb ID and searches the OpenSubtitles add-on
 through Stremio. Lookup uses only a title or ID and, for series, season and episode numbers.
+When the catalogue title has no unique match, the [TV subtitle menu](../../windows/src/tv/TvSubtitleLookup.svelte)
+offers up to ten candidates of the same kind with release years. Viewers can also search by an alternate
+title. A manual search requires an explicit selection. The choice lasts for the current video and does
+not change catalogue ratings. Retry repeats the failed lookup. The menu distinguishes unidentified titles,
+missing episode numbers, failed requests and empty subtitle lists.
+[Tests](../../windows/src/lib/onlineSubtitles.test.ts) cover localized titles, remakes and cancelled lookups.
+
 Choosing an online language downloads a bounded SRT file from a Stremio subtitle host. The main
 player renders plain text against the native playback clock. Negative track IDs stay in the
 interface. Switching files cancels the search and download. Choosing Off or a native subtitle
