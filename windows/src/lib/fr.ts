@@ -330,6 +330,8 @@ export const FR: Record<string, string> = {
   'Type the PIN again': 'Saisissez à nouveau le PIN',
   'The two PINs differ': 'Les deux PIN diffèrent',
   'Try again in {seconds} seconds': 'Réessayez dans {seconds} secondes',
+  'Could not save the PIN': 'Impossible d’enregistrer le PIN',
+  'Could not verify the PIN': 'Impossible de vérifier le PIN',
   'Wrong PIN': 'PIN incorrect',
   'Locked: hidden until the PIN is typed': 'Protégée : cachée jusqu’à la saisie du PIN',
   Unlocked: 'Déverrouillée',

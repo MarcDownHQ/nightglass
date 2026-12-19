@@ -17,3 +17,14 @@ export async function verifyPin(pin: string, saved: string) {
   const salt = Uint8Array.from(match[1].match(/../g)!, (byte) => Number.parseInt(byte, 16));
   return (await encodePin(pin, salt)) === saved ? saved : null;
 }
+
+export function pinAttempts(value: unknown) {
+  if (value && typeof value === 'object' && 'failures' in value && 'retryAt' in value) {
+    const { failures, retryAt } = value;
+    if (typeof failures === 'number' && Number.isSafeInteger(failures) && failures >= 0 &&
+        typeof retryAt === 'number' && Number.isSafeInteger(retryAt) && retryAt >= 0) {
+      return { failures, retryAt };
+    }
+  }
+  return { failures: 0, retryAt: 0 };
+}
