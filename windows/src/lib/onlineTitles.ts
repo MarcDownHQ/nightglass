@@ -80,8 +80,10 @@ export async function searchTitles(query: NonNullable<ReturnType<typeof identity
     candidates.set(result.id, { id: result.id, name: label, year });
   }
   const matches = [...candidates.values()];
-  if (query.year) matches.sort((a, b) => Number(+b.year === query.year) - Number(+a.year === query.year));
-  return { id: matchTitle(query, metas), matches: matches.slice(0, 10) };
+  const id = matchTitle(query, matches.map(m => ({ ...m, type: kind, releaseInfo: m.year })));
+  const priority = (choice: TitleChoice) => choice.id === id ? 2 : Number(+choice.year === query.year);
+  matches.sort((a, b) => priority(b) - priority(a));
+  return { id, matches: matches.slice(0, 10) };
 }
 
 export async function findTitle(query: NonNullable<ReturnType<typeof identity>>, rating: boolean, signal?: AbortSignal): Promise<Match | null> {
