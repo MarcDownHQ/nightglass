@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-19
+
 ### Added
 
 - **Enter your password or MAC address again when switching servers.** Choose **Edit source** in Sources to update a server address, username, password or source name without removing the account. On a phone, open the source’s **More** menu. Favorites and playback progress stay linked to the same source. If saving fails, the previous offline catalogue stays available.
