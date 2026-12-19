@@ -46,6 +46,13 @@ build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
   more results of a given type.
 - **Sources** shows Xtream account expiration, connection details and [backup controls](#settings-backups).
 
+### Edit a source
+
+To change an account, choose the pencil beside the source on TV or desktop. On a phone, choose
+**More → Edit source**. Leave a masked field blank to keep its value. When changing the server, port or protocol,
+enter the password or MAC address again. **Save and refresh**
+saves the changes before connecting. If sign-in fails, reopen the editor to correct the account.
+
 ### Settings backups
 
 Choose **Sources → Export settings** to save your sources, including Xtream credentials, working
@@ -77,11 +84,6 @@ A star on a poster shows the source score. **Settings → IMDb ratings** lets Ni
 titles or IMDb IDs to Cinemeta. Matched scores are labeled IMDb. Unmatched titles keep their
 source scores. Lookups run as you browse. When sorting or filtering, use **Find more ratings**
 to check another batch of up to 40 unrated titles.
-
-To change an account, choose the pencil beside the source on TV or desktop. On a phone, choose
-**More → Edit source**. Leave a masked field blank to keep its value. When changing the server, port or protocol,
-enter the password or MAC address again. **Save and refresh**
-saves the changes before connecting. If sign-in fails, reopen the editor to correct the account.
 
 ### Watch and record
 
