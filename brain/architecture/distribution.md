@@ -8,7 +8,10 @@
 
 ## App
 
-The production WebView runs bundled scripts and connects to native IPC. Provider images may use
+The production WebView runs bundled scripts and connects to native IPC. Its connection policy also allows HTTPS
+on Stremio subdomains for the separately opted-in ratings and subtitle services. The client
+uses fixed metadata and discovery hosts, checks download hosts and paths, and rejects redirects.
+Provider images may use
 HTTP or HTTPS. Vite only exposes environment variables prefixed with NIGHTGLASS_PUBLIC_ in addition
 to its built-ins. Enter provider credentials through the source form. The Android FileProvider shares
 only the updates directory and the native installer accepts the two expected APK names.

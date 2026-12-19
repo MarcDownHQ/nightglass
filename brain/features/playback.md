@@ -21,8 +21,8 @@ The player lists **Quality** for two or more playable video tracks. Choosing a h
 preference. **Auto** clears it and lets the backend choose. Android clears Media3 video overrides
 for Auto and resets all overrides between files. Media3 merges supported separate audio sources
 and recognizes subtitle files by extension or response type. Provider headers follow the declared
-track origin and are omitted on redirects to other origins. A source error with separate tracks
-triggers one retry at the same position with the main stream alone. Desktop opens provider tracks together in an mpv EDL.
+track origin and are omitted on redirects to other origins. When a separate track fails to load,
+Media3 retries at the same position without that track and keeps the remaining audio and captions. Desktop opens provider tracks together in an mpv EDL.
 
 **Online subtitles** is a separate, device-local opt-in from [IMDb ratings](sources.md#how-movies-and-series-get-ratings).
 For a movie or numbered episode it resolves the IMDb ID and searches the OpenSubtitles add-on
