@@ -4,7 +4,7 @@
   import { library } from '../lib/library.svelte';
   import type { MovieItem, SeriesItem } from '../lib/models';
   import { store } from '../lib/store.svelte';
-  import { rated, type RatingOrder } from '../lib/ratings.svelte';
+  import { rated, ratings, type RatingOrder } from '../lib/ratings.svelte';
   import RatingControls from '../lib/RatingControls.svelte';
   import VirtualList from '../lib/VirtualList.svelte';
   import { locked } from '../lib/widevine.svelte';
@@ -75,7 +75,7 @@
     <div class="scroll">
       <RatingControls bind:order bind:minimum items={selected} info={about} tv />
       {#snippet tab(id: string, label: string, count: number)}
-        <button class="tv-row tab" aria-current={category === id ? 'true' : undefined} onfocus={() => open(id)} onclick={() => open(id)}>
+        <button class="tv-row tab" aria-current={category === id ? 'true' : undefined} onfocus={() => { if (!ratings.enabled || (!minimum && order === 'source')) open(id); }} onclick={() => open(id)}>
           <span class="name">{label}</span>
           <span class="mono count">{count}</span>
         </button>

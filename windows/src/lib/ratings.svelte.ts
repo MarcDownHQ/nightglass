@@ -40,6 +40,19 @@ class Ratings {
     return this.get(title)?.rating ?? score(detail) ?? score(title.rating);
   }
 
+  batch<T>(items: T[], info: (item: T) => Title, attempted: Set<string>) {
+    const chunk: Title[] = [];
+    for (const item of items) {
+      const title = info(item);
+      const key = this.key(title);
+      if (attempted.has(key) || this.matches.has(key)) continue;
+      if (chunk.length === 40) return { chunk, remaining: true };
+      attempted.add(key);
+      chunk.push(title);
+    }
+    return { chunk, remaining: false };
+  }
+
   async load(title: Title, visible: () => boolean = () => true) {
     if (!this.enabled) return;
     const key = this.key(title);

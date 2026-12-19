@@ -10,6 +10,7 @@ const imdb = /^tt\d{7,10}$/;
 const normalized = (name: string) => fold(name).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 export function score(value: unknown) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
   const n = Number(value);
   return n > 0 && n <= 10 ? n : null;
 }

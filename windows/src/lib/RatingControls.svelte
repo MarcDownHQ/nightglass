@@ -13,26 +13,20 @@
   } = $props();
 
   const active = $derived(order !== 'source' || minimum > 0);
+  const selection = $derived(active && ratings.enabled ? { items, attempted: new Set<string>() } : null);
   let count = $state(0);
   let more = $state(false);
   let batch = $state(0);
   let threshold: HTMLButtonElement;
   $effect(() => {
-    const list = items;
+    const current = selection;
     const run = batch;
     count = 0;
     more = false;
-    if (!active || !ratings.enabled) return;
+    if (!current) return;
     let cancelled = false;
-    async function check() {
-      const chunk: Title[] = [];
-      for (const item of list) {
-        const title = info(item);
-        if (!ratings.value(title) && ratings.get(title) === undefined) chunk.push(title);
-        if (chunk.length > 40) break;
-      }
-      const remaining = chunk.length > 40;
-      if (remaining) chunk.pop();
+    const check = async () => {
+      const { chunk, remaining } = ratings.batch(current.items, info, current.attempted);
       count = chunk.length;
       for (const title of chunk) {
         if (cancelled || run !== batch) return;
@@ -42,7 +36,7 @@
         await new Promise(resolve => setTimeout(resolve, 250));
       }
       if (!cancelled) more = remaining;
-    }
+    };
     void untrack(check);
     return () => { cancelled = true; };
   });
