@@ -16,6 +16,12 @@ replies.providers = [{id:'xtream', name:'Xtream', presets:[], fields:[
 ]}];
 replies.sources_load = [{id:'one',name:'Test',provider:'xtream',
   config:{server:'https://example.test/',username:'example',password:crypto.randomUUID()}}];
+const invoke = window.__TAURI_INTERNALS__.invoke;
+window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+  if (command === 'parse_location') return args.input;
+  if (command === 'sources_save') window.kept = args.sources[0].config.password === replies.sources_load[0].config.password;
+  return invoke(command, args);
+};
 """
 
 
@@ -67,6 +73,16 @@ def check(browser, form, width, height):
     expect(password).to_have_value("")
     expect(password).to_have_attribute("type", "password")
     expect(buttons.last).to_be_enabled()
+    if form == "phone":
+        page.evaluate("document.documentElement.style.setProperty('--inset-keyboard', '560px')")
+        page.wait_for_function("""() => {
+            const dialog = document.querySelector('[role=dialog]').getBoundingClientRect();
+            const field = document.activeElement.getBoundingClientRect();
+            return dialog.bottom <= 160 && field.top >= dialog.top && field.bottom <= dialog.bottom;
+        }""", timeout=2500)
+    buttons.last.click()
+    expect(dialog).to_have_count(0)
+    assert page.evaluate("window.kept")
     page.close()
     print(form, "passed")
 

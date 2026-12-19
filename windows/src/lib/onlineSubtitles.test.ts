@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { captionAt, choices, followCaptions, onlineSubs, parseSrt } from './onlineSubtitles.svelte';
 import type { Media } from './handoff';
+import { searchTitles } from './onlineTitles';
 
 const valid = 'https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1';
 const sub = { url: valid, lang: 'eng', season: 1, episode: 3 };
@@ -179,5 +180,60 @@ describe('Online subtitle tracks', () => {
     await work;
     expect(ready).not.toHaveBeenCalled();
     expect(onlineSubs.text(1.5)).toBe('');
+  });
+});
+
+describe('Changing the title for this playback', () => {
+  const match = { type: 'series', id: 'tt0000003', name: 'Alternative', releaseInfo: '2021' };
+  const query = { name: match.name, kind: 'series', year: null, id: null };
+
+  it('keeps captions through a failed search and a failed replacement download', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ subtitles: [sub] }))
+      .mockResolvedValueOnce(new Response(srt))
+      .mockRejectedValueOnce(Error('offline'))
+      .mockResolvedValueOnce(Response.json({ metas: [match] }))
+      .mockResolvedValueOnce(Response.json({ subtitles: [{ ...sub, url: valid + '2', lang: 'fra' }] }))
+      .mockRejectedValueOnce(Error('offline'))
+      .mockResolvedValueOnce(new Response(srt.replace('One', 'Un')));
+    vi.stubGlobal('fetch', fetch);
+    onlineSubs.toggle(episode);
+    await vi.waitFor(() => expect(onlineSubs.loading).toBe(false));
+    await onlineSubs.select(-1, vi.fn(), vi.fn());
+    onlineSubs.searchTitle(episode, match.name);
+    await vi.waitFor(() => expect(onlineSubs.failed).toBe(true));
+    expect(onlineSubs.text(1.5)).toContain('One');
+    expect(onlineSubs.tracks([])).toMatchObject([{ lang: 'eng', selected: true }]);
+    onlineSubs.retry(episode);
+    await vi.waitFor(() => expect(onlineSubs.matches).toHaveLength(1));
+    onlineSubs.start(episode, match.id);
+    await vi.waitFor(() => expect(onlineSubs.loading).toBe(false));
+    const replacement = onlineSubs.tracks([]).find(track => track.lang === 'fra')!;
+    expect(replacement.selected).toBe(false);
+    const failed = vi.fn();
+    await onlineSubs.select(replacement.id, vi.fn(), failed);
+    expect(failed).toHaveBeenCalledOnce();
+    expect(onlineSubs.text(1.5)).toContain('One');
+    expect(onlineSubs.tracks([]).filter(track => track.selected)).toMatchObject([{ lang: 'eng' }]);
+    await onlineSubs.select(replacement.id, vi.fn(), failed);
+    expect(onlineSubs.text(1.5)).toContain('Un');
+    expect(onlineSubs.tracks([])).toMatchObject([{ lang: 'fra', selected: true }]);
+    onlineSubs.start();
+    expect(onlineSubs.cues).toHaveLength(0);
+  });
+
+  it('offers an exact title even after ten other results', async () => {
+    const others = Array.from({ length: 10 }, (_, i) => ({ ...match, name: 'Other', id: 'tt123456' + i }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ metas: [...others, match] })));
+    const result = await searchTitles(query);
+    expect(result.matches).toHaveLength(10);
+    expect(result.matches[0].id).toBe(match.id);
+  });
+
+  it('matches each validated IMDb ID only once and ignores hidden controls', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ metas: [match, match] }))
+      .mockResolvedValueOnce(Response.json({ metas: [{ ...match, name: match.name + '\u202e' }] })));
+    expect.soft((await searchTitles(query)).id).toBe(match.id);
+    expect((await searchTitles(query)).id).toBeNull();
   });
 });
