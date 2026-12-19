@@ -31,7 +31,8 @@ The release key signs the checksum list and the Arch package.
 
 The desktop bundles include [Rust notices](../../windows/licenses/rust-crates.html).
 The Release workflow regenerates them with cargo-about 0.9.3 and the locked dependency graph
-for Windows, macOS and Linux. A difference fails the frontend job before publication.
+for Windows, macOS and Linux. A missing or changed report fails the frontend job before publication.
+The generator adds upstream credits from the locked AWS-LC, curve25519-dalek and sha1_smol crates.
 The template omits the app’s own version so a release bump alone leaves the notices unchanged.
 
 Android has no Tauri updater. A copy installed outside a store (no installer, `adb`, a system package
