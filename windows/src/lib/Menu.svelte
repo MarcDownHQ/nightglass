@@ -21,6 +21,7 @@
   let root: HTMLElement;
   let button: HTMLButtonElement;
   let list: HTMLElement | undefined = $state();
+  const selected = $derived(trigger && items.find((item) => item.selected)?.name);
 
   // Placed against the window, not its pane: a scrolling pane would clip it. Above the label when there is no room below.
   // Then the focus goes on the chosen entry: the arrows start from there.
@@ -62,7 +63,7 @@
 
 <!-- Closes when Tab takes the focus out of it. Not on a blur to nowhere: WebKit (macOS) clicks blur without focusing. -->
 <div class="menu" role="presentation" bind:this={root} {onkeydown} onfocusout={(e) => open && e.relatedTarget && !root.contains(e.relatedTarget as Node) && (open = false)}>
-  <button bind:this={button} class="trigger" class:custom={trigger} aria-label={trigger ? label : undefined} aria-expanded={open} {title} onclick={() => (open = !open)}>
+  <button bind:this={button} class="trigger" class:custom={trigger} aria-label={selected ? `${label} · ${selected}` : trigger ? label : undefined} aria-expanded={open} {title} onclick={() => (open = !open)}>
     {#if trigger}{@render trigger()}{:else}{label}{/if}
   </button>
   {#if open}

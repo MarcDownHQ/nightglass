@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { devicePixelRatio as scale } from 'svelte/reactivity/window';
   import { MediaQuery } from 'svelte/reactivity';
   import { contextMenu, type MenuEntry } from './menuState.svelte';
@@ -26,10 +26,12 @@
   let drawer = $state(false);
   let folded = $state(prefs.json<boolean>('multiviewSideCollapsed', false));
   const collapsed = $derived(narrow.current ? !drawer : folded);
+  let toggle = $state<HTMLButtonElement>();
 
   function setCollapsed(on: boolean) {
     if (narrow.current) {
       drawer = !on;
+      void tick().then(() => toggle?.focus());
       return;
     }
     folded = on;
@@ -124,7 +126,7 @@
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && !e.defaultPrevented && narrow.current && drawer) {
       e.preventDefault();
-      drawer = false;
+      setCollapsed(true);
     } else if (e.key === 'Escape' && !e.defaultPrevented && swapping !== null) {
       e.preventDefault();
       swapping = null;
@@ -143,13 +145,13 @@
 <div class="multiview" class:collapsed>
   {#if collapsed}
     <div class="side rail">
-      <button class="icon" title={t('Show the channels')} aria-label={t('Show the channels')} onclick={() => setCollapsed(false)}>&#xE76C;</button>
+      <button class="icon" bind:this={toggle} title={t('Show the channels')} aria-label={t('Show the channels')} onclick={() => setCollapsed(false)}>&#xE76C;</button>
       <button class="icon close" title={t('Close multi-view (Esc)')} aria-label={t('Close multi-view (Esc)')} onclick={() => multiview.close()}>&#xE8BB;</button>
     </div>
   {:else}
     <div class="side">
       <div class="tools">
-        <button class="fold" onclick={() => setCollapsed(true)} title={t('Hide the channels')} aria-label={t('Hide the channels')}><span class="icon">&#xE76B;</span></button>
+        <button class="fold" bind:this={toggle} onclick={() => setCollapsed(true)} title={t('Hide the channels')} aria-label={t('Hide the channels')}><span class="icon">&#xE76B;</span></button>
         <button class:on={multiview.layout === 2} onclick={() => multiview.setLayout(2)} title={t('Two channels')}><span class="icon">&#xE745;</span> 2</button>
         <button class:on={multiview.layout === 4} onclick={() => multiview.setLayout(4)} title={t('Four channels')}><span class="icon">&#xF0E2;</span> 4</button>
         <span class="spacer"></span>
@@ -172,7 +174,7 @@
         tile={multiview.slots.indexOf(multiview.active) + 1}
         selected={multiview.tiles[multiview.active].item?.id}
         onpick={(item) => {
-          drawer = false;
+          if (narrow.current) setCollapsed(true);
           void multiview.assign(multiview.active, item);
         }}
       />

@@ -12,6 +12,8 @@
 
   const win = getCurrentWindow();
   const ALL = '';
+  const percent = $derived(updater.progress === null ? null : Math.round(updater.progress * 100));
+  const updating = $derived(percent === null ? undefined : t('Updating {percent}%', { percent }));
 
   const title = $derived(multiview.open ? t('Multi-view') : t(SECTIONS.find((s) => s.id === nav.section)?.title ?? ''));
   const choices = $derived([
@@ -38,11 +40,13 @@
   {#if updater.available}
     <button
       class="pill update"
-      title={updater.error ?? t('Install version {version}; Nightglass restarts', { version: updater.available.version })}
+      aria-label={updating ?? t('Update {version}', { version: updater.available.version })}
+      title={updater.error ?? updating ?? t('Install version {version}; Nightglass restarts', { version: updater.available.version })}
       onclick={() => updater.install()}
     >
-      <span class="icon">&#xE896;</span>
-      <span class="version">{updater.progress === null ? t('Update {version}', { version: updater.available.version }) : t('Updating {percent}%', { percent: Math.round(updater.progress * 100) })}</span>
+      <span class="icon" class:installing={updating}>&#xE896;</span>
+      <span class="version">{updating ?? t('Update {version}', { version: updater.available.version })}</span>
+      {#if percent !== null}<span class="percent mono">{percent}%</span>{/if}
     </button>
   {/if}
   {#if library.pinHash && library.lockedGroups.size}
@@ -193,8 +197,10 @@
     .controls button { width: 36px; }
     .search { width: min(200px, 24vw); }
   }
+  .percent { display: none; }
   @media (max-width: 1080px) {
-    .version, .loading, kbd { display: none; }
+    .version, .loading, kbd, .installing { display: none; }
+    .percent { display: inline; font-size: 11px; }
     .update { justify-content: center; padding: 0; width: 36px; }
   }
   @media (max-width: 700px) {

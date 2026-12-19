@@ -203,8 +203,10 @@
   }
   :global(.form-desktop) .kinds :global(button) {
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    height: auto;
+    min-height: 34px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   :global(.form-desktop) form {
     overflow-wrap: anywhere;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { ANDROID, dateLocale, t } from './i18n.svelte';
   import ChannelLogo from './ChannelLogo.svelte';
   import { openChannelMenu } from './channelMenu';
@@ -90,6 +91,11 @@
   let cursorRow = $state(0);
   let cursorTime = $state(0);
   let keyboard = $state(false);
+  let previousSpan = 0;
+  $effect(() => {
+    if (span < previousSpan && keyboard) untrack(() => follow(cursorTime));
+    previousSpan = span;
+  });
 
   const cursorProgramme = $derived.by(() => {
     const row = rows[cursorRow];

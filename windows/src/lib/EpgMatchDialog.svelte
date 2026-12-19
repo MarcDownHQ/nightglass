@@ -87,7 +87,7 @@
 {/if}
 
 {#snippet hit([id, name]: [string, string])}
-  <button class="hit" class:on={id === current} onclick={() => choose(id)}>
+  <button class="hit" class:on={id === current} title={id === name ? name : `${name} · ${id}`} onclick={() => choose(id)}>
     <b>{name}</b>
     {#if id !== name}<span class="mono">{id}</span>{/if}
   </button>
@@ -187,6 +187,7 @@
     font-weight: 600;
   }
   .hit span {
+    direction: rtl;
     font-size: 12px;
     color: var(--dim);
   }

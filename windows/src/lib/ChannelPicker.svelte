@@ -227,7 +227,7 @@
   >
     <button
       class="main"
-      title={slim ? `${ch.number ?? ''} ${displayName(ch.name)}`.trim() : undefined}
+      title={`${ch.number ?? ''} ${ch.name}`.trim()}
       draggable={!!listId}
       onclick={() => onpick(item)}
       ondblclick={onexpand}
@@ -550,8 +550,7 @@
   @media (max-width: 480px) {
     .channels:not(.drawer, .multi, .slim) { width: 38vw; }
     .channels:not(.drawer, .multi) .count,
-    .channels:not(.drawer, .multi) .num,
-    .name :global(.tag) { display: none; }
+    .channels:not(.drawer, .multi) .num { display: none; }
     .side { flex-direction: column; gap: 0; }
     .feeds { padding: 2px; }
     .pick { padding-inline: 5px; gap: 4px; }
