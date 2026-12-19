@@ -61,7 +61,8 @@ jobs:
         working-directory: windows
         run: |
           marker=nightglass-build-canary
-          VITE_XTREAM_SERVER=https://example.invalid VITE_XTREAM_USERNAME="$marker" npm run build
+          VITE_XTREAM_SERVER="https://$marker.invalid" VITE_XTREAM_USERNAME="$marker" \
+            VITE_XTREAM_PASSWORD="$marker" VITE_XTREAM_NAME="$marker" npm run build
           python3 - "$marker" <<'PYTHON'
           import sys
           from pathlib import Path
