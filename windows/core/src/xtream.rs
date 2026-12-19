@@ -300,6 +300,7 @@ impl XtreamClient {
         }).buffer_unordered(6).enumerate();
 
         let mut last_error = None;
+        let mut succeeded = false;
         while let Some((index, (section, id, rows))) = batches.next().await {
             let categories = match section {
                 Section::Movies => &vc,
@@ -308,6 +309,7 @@ impl XtreamClient {
             let category = id.as_ref().and_then(|id| categories.get(id));
             match rows {
                 Ok(rows) => {
+                    succeeded = true;
                     for row in rows {
                         if self.reduced && !str(row.get("name")).is_some_and(|n| keep_title(&n)) {
                             continue;
@@ -324,7 +326,7 @@ impl XtreamClient {
             }
             progress(&catalog, index + 1);
         }
-        if let Some(error) = last_error && catalog.movies.is_empty() && catalog.series.is_empty() {
+        if let Some(error) = last_error && !succeeded {
             return Err(error);
         }
         Ok(catalog)
