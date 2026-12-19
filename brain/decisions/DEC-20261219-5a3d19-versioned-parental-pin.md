@@ -12,9 +12,9 @@
 
 **Why** Slow, salted verification makes guesses costlier. A shared pause covers the title bar and category controls. This remains a convenience lock for a shared screen because local settings can be edited.
 
-**Where** `windows/src/lib/pin.ts` `windows/src/lib/parental.ts` `windows/src/lib/library.svelte.ts` `windows/src/lib/TitleBar.svelte` `windows/src/lib/fr.ts`
+**Where** `windows/src/lib/pin.ts` `windows/src/lib/parental.ts` `windows/src/lib/OrganizeDialog.svelte` `windows/src/lib/library.svelte.ts` `windows/src/lib/TitleBar.svelte` `windows/src/lib/fr.ts`
 
-**Tests** `windows/src/lib/pin.test.ts` exercises migration, random salts, wrong guesses, cooldowns and concurrent verification.
+**Tests** `windows/src/lib/pin.test.ts` exercises migration, random salts, wrong guesses, cooldowns and concurrent verification, malformed preferences and overlapping PIN changes.
 
 **Evidence** The maintainer approved migration and throttling on 2026-12-19. Codex selected the Web Crypto parameters from OWASP password storage guidance.
 
