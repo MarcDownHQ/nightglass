@@ -20,7 +20,7 @@ the app's lineup code. The timings include starting Node. Each side gets a warm-
 Treat the median, p95, peak memory and pixel differences as review evidence. Unrelated paths skip it.
 
 For a local comparison use Linux with GNU time at /usr/bin/time and a Python environment containing
-Pillow 12.2.0 and Playwright 1.58.0 with Chromium headless shell. Set BASE and HEAD to commit IDs,
+Pillow 12.2.0 and Playwright 1.66.1 with Chromium headless shell. Set BASE and HEAD to commit IDs,
 then run `python3 -B .repo/evidence.py compare`. The output is comparison.json.
 
 ## Documentation
