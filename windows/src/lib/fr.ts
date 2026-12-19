@@ -215,6 +215,7 @@ export const FR: Record<string, string> = {
   'Episode {n}': 'Épisode {n}',
 
   // Search
+  'Channels and programmes': 'Chaînes et programmes',
   'Channels, programmes, movies, series': 'Chaînes, programmes, films, séries',
   'Nothing matches.': 'Aucun résultat.',
   'This device cannot decode this video format. Try another feed.': 'Cet appareil ne peut pas décoder ce format vidéo. Essayez un autre flux.',

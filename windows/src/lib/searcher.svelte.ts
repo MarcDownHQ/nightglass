@@ -16,8 +16,19 @@ interface Index {
   series: Column<SeriesItem>;
 }
 let cached: Index | null = null;
-function inputs() {
-  return [store.channels, store.lineup, store.movies, store.series, store.guide] as const;
+export type SearchScope = 'all' | 'live' | 'movies' | 'series';
+const EMPTY: never[] = [];
+const NO_GUIDE: Record<string, Programme[]> = {};
+
+function inputs(scope: SearchScope) {
+  const live = scope === 'all' || scope === 'live';
+  return [
+    live ? store.channels : EMPTY,
+    live ? store.lineup : EMPTY,
+    scope === 'all' || scope === 'movies' ? store.movies : EMPTY,
+    scope === 'all' || scope === 'series' ? store.series : EMPTY,
+    live ? store.guide : NO_GUIDE,
+  ] as const;
 }
 type Inputs = ReturnType<typeof inputs>;
 const same = (a: Inputs, b: Inputs) => a.every((value, i) => value === b[i]);
@@ -76,6 +87,8 @@ function programmeDetail(p: Programme, now: number) {
 
 /** One field across channels, guide programmes, movies and series. Typing never waits for the search. */
 export class Searcher {
+  constructor(readonly scope: SearchScope = 'all') {}
+
   query = $state('');
   /** The kinds the user asked to see in full. */
   expanded = $state<Kind[]>([]);
@@ -108,7 +121,7 @@ export class Searcher {
       return;
     }
     // Read before the debounce so a new catalogue or guide retriggers the effect.
-    const current = inputs();
+    const current = inputs(this.scope);
     if (!this.sources || !same(this.sources, current)) {
       this.sources = current;
       this.building = undefined;

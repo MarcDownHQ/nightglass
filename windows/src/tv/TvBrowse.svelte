@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TvSearchButton from './TvSearchButton.svelte';
   import { t } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import type { MovieItem, SeriesItem } from '../lib/models';
@@ -58,6 +59,7 @@
 <section class="browse">
   <div class="tabs" data-focus-group>
     <h1 class="tv-screen-title display">{kind === 'movies' ? t('Movies') : t('Series')}</h1>
+    <TvSearchButton scope={kind} />
     <div class="scroll">
       {#snippet tab(id: string, label: string, count: number)}
         <button class="tv-row tab" aria-current={category === id ? 'true' : undefined} onfocus={() => open(id)} onclick={() => open(id)}>

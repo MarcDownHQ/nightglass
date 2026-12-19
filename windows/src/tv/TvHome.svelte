@@ -123,7 +123,7 @@
           <span class="icon">&#xE768;</span> {t('Play')} · {displayName(last.channel.name)}
         </button>
       {/if}
-      <button class="tv-pill" onfocus={() => (stage = null)} onclick={() => (tv.searching = true)}>{t('Search')}</button>
+      <button class="tv-pill" onfocus={() => (stage = null)} onclick={() => (tv.searching = 'all')}>{t('Search')}</button>
       <button class="tv-pill" onfocus={() => (stage = null)} onclick={() => (nav.section = 'sources')}>{t('Sources')}</button>
       <button class="tv-pill" onfocus={() => (stage = null)} onclick={() => (sync.joinOpen = true)}>{t('Watch together')}</button>
     </div>

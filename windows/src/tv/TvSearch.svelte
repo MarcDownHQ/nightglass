@@ -11,7 +11,13 @@
   const KEYS = [...'abcdefghijklmnopqrstuvwxyz1234567890'];
   const HEADINGS = { Live: 'Channels', TV: 'Programmes', Movie: 'Movies', Series: 'Series' } as const;
 
-  const search = new Searcher();
+  const search = new Searcher(tv.searching ?? 'all');
+  const placeholder = $derived({
+    all: t('Channels, programmes, movies, series'),
+    live: t('Channels and programmes'),
+    movies: t('Movies'),
+    series: t('Series'),
+  }[search.scope]);
   $effect(() => search.watch());
   onDestroy(() => search.close());
 
@@ -56,10 +62,10 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="page" role="search" data-layer use:takesFocus use:closes={() => { tv.searching = false; }} {onkeydown}>
+<div class="page" role="search" data-layer use:takesFocus use:closes={() => { tv.searching = null; }} {onkeydown}>
   <div class="entry">
     <h1 class="tv-screen-title display">{t('Search')}</h1>
-    <p class="query" class:empty={!search.query} aria-live="polite">{search.query || t('Channels, programmes, movies, series')}</p>
+    <p class="query" class:empty={!search.query} aria-live="polite">{search.query || placeholder}</p>
     <div class="keys" data-focus-group data-focus-nearest data-focus-wall="left up down">
       {#each KEYS as key, i (key)}
         <button class="tv-key" data-focus-default={i === 0 ? '' : undefined} onclick={() => (search.query += key)}>{key}</button>
