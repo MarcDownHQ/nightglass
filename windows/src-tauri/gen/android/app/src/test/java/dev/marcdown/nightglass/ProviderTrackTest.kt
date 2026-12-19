@@ -102,4 +102,21 @@ class ProviderTrackTest {
             assertEquals(listOf(12345L), starts)
         }
     }
+
+    @Test
+    fun failedExtensionlessCaptionsKeepTheOnlyAudioAndItsLanguage() {
+        val audio = track("https://media.test/audio.m4a").apply { language = "fr" }
+        val captions = track("https://media.test/captions/42")
+        val starts = mutableListOf<Long>()
+        val tracks = ProviderTracks(listOf(captions, audio)) { starts.add(it) }
+        val failure = IOException(TrackFailure(captions, IOException("HTTP 403")))
+        assertFalse(tracks.retry(IOException("Main stream"), 0))
+        assertTrue(tracks.retry(failure, 12000))
+        assertEquals(listOf(audio), tracks.items)
+        assertSame(audio, mergedAudio(tracks.items, "1:0"))
+        assertEquals(0, tracks.preferredAudioIndex(listOf("fr"), null, "fr"))
+        assertFalse(tracks.retry(failure, 0))
+        assertFalse(tracks.retry(TrackFailure(track(captions.url), IOException()), 0))
+        assertEquals(listOf(12000L), starts)
+    }
 }
