@@ -11,6 +11,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Fixed
 
+- TV seasons show the episode count and arrows when more episodes are above or below. The highlighted episode stays in view when you hold Up or Down.
 - The source editor has a visible pencil icon. Cancel and Save stay in view when the fields scroll. Export and import buttons now fit longer labels.
 
 ## [0.22.0] - 2026-12-19

@@ -61,6 +61,7 @@
     "windows/src/lib/device.svelte.ts",
     "windows/src/tv/focus.ts",
     "windows/src/tv/back.ts",
+    "windows/src/tv/TvSeriesPage.svelte",
     "windows/src/tv/TvSearchButton.svelte",
     "windows/src/tv/TvKeyboard.svelte",
     "windows/src/lib/PosterBrowser.svelte"
