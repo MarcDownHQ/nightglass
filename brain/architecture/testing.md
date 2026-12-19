@@ -11,6 +11,18 @@ findings. `mise run audit` scans the whole history and every tracked file. The
 [Repository checks workflow](../../.github/workflows/baseline.yml) runs the same checks on PRs and the
 audit weekly. The keyring sandbox, Android, packaging and install checks stay in the platform workflows.
 
+## Pull request comparisons
+
+The [workload](../../.repo/scenario.py) builds both versions of the app from Git archives. A headless
+Chromium session loads each build with a synthetic catalogue and intercepted requests. It captures
+the desktop, TV and phone Live screens at a fixed time. Separately, Node groups 20,000 feeds using
+the app's lineup code. The timings include starting Node. Each side gets a warm-up and eleven samples.
+Treat the median, p95, peak memory and pixel differences as review evidence. Unrelated paths skip it.
+
+For a local comparison use Linux with GNU time at /usr/bin/time and a Python environment containing
+Pillow 12.2.0 and Playwright 1.58.0 with Chromium headless shell. Set BASE and HEAD to commit IDs,
+then run `python3 -B .repo/evidence.py compare`. The output is comparison.json.
+
 ## Documentation
 
 Run `python3 scripts/check-docs.py` from the repository root for documentation and skills.
@@ -20,7 +32,7 @@ article. Verify heading fragments and claims against the implementation during r
 
 ## App
 
-Use Node 24 and stable Rust with Clippy. See the [app guide](../../windows/README.md) for native
+Use `mise install` for the pinned Node 24, Rust, Wasm, Clippy and coverage tools. See the [app guide](../../windows/README.md) for native
 prerequisites. On Linux, check WebKitGTK 4.1, libmpv, CMake and libclang.
 Use rustup's Cargo and Rust compiler together. The plugin-host tests invoke Cargo again to compile
 the example for Wasm, so a distribution Cargo earlier on PATH can break an otherwise native test run.
