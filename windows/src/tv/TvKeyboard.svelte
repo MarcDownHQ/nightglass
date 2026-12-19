@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte';
   import { closes } from './back';
+  import { wrapKeys } from './wrapKeys';
   import { takesFocus } from './focus';
 
   /**
@@ -52,7 +53,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="scrim" role="dialog" data-tv-keyboard tabindex="-1" aria-label={label} use:takesFocus use:closes={close} {onkeydown}>
-  <div class="board" data-focus-group data-focus-wall="up down left right">
+  <div class="board" use:wrapKeys data-focus-group data-focus-wall="up down left right">
     <div class="entry">
       <p class="label">{label}</p>
       <button class="tv-key action" onclick={() => write('')}>{t('Clear all')}</button>
