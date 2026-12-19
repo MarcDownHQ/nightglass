@@ -130,3 +130,79 @@ pub(super) async fn restore(registry: &Registry, plugins: Vec<BackupPlugin>) -> 
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    const COMPONENT: &[u8] = include_bytes!("../../plugin-host/tests/fixtures/example-0.6.0.wasm");
+
+    fn plugin(file: &str, id: &str) -> BackupPlugin {
+        BackupPlugin { file: file.into(), id: id.into(), wasm: COMPONENT.to_vec() }
+    }
+
+    #[test]
+    fn rejects_paths_duplicates_invalid_data_and_oversize_plugins() {
+        for file in ["../other.wasm", r"..\other.wasm", "D:test.wasm", ".x.wasm", "x.js", "bad\n.wasm"] {
+            assert!(validate(&[plugin(file, "json-list")]).is_err());
+        }
+        let first = || plugin("a.wasm", "one");
+        assert!(validate(&[first(), plugin("A.wasm", "two")]).is_err());
+        assert!(validate(&[first(), plugin("b.wasm", "one")]).is_err());
+        assert!(validate(&[plugin("a.wasm", "bad/id")]).is_err());
+        assert!(serde_json::from_str::<BackupPlugin>(r#"{"file":"p.wasm","id":"p","wasm":"!"}"#).is_err());
+        let mut a = first();
+        a.wasm.clear();
+        assert!(validate(&[a]).is_err());
+        let mut a = first();
+        a.wasm.resize(LIMIT + 1, 0);
+        assert!(validate(std::slice::from_ref(&a)).is_err());
+        a.wasm.pop();
+        let mut b = plugin("b.wasm", "two");
+        b.wasm.resize(LIMIT, 0);
+        assert!(validate(&[a, b, plugin("c.wasm", "three")]).is_err());
+    }
+
+    #[tokio::test]
+    async fn only_working_binaries_round_trip_and_restore_never_replaces_a_plugin() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("plugins");
+        let data = root.path().join("data");
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(&data).unwrap();
+        fs::write(data.join("state"), b"private").unwrap();
+        fs::write(dir.join("broken.wasm"), b"broken").unwrap();
+        let path = dir.join("renamed.wasm");
+        fs::write(&path, COMPONENT).unwrap();
+        let registry = crate::load_plugins(dir.clone(), data, &nightglass_core::Http::new());
+        let backup = collect(&registry).await.unwrap();
+        assert_eq!(validate(&backup).unwrap(), ["renamed.wasm"]);
+        let json = serde_json::to_vec(&backup).unwrap();
+        let decode = || serde_json::from_slice::<Vec<BackupPlugin>>(&json).unwrap();
+        registry.reload(Some("renamed.wasm")).await.unwrap();
+        let mut wrong = decode();
+        wrong[0].id = "other".into();
+        assert!(restore(&registry, wrong).await.is_err());
+        assert!(!path.exists());
+        fs::write(&path, b"existing").unwrap();
+        restore(&registry, decode()).await.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"existing");
+        fs::remove_file(&path).unwrap();
+        restore(&registry, decode()).await.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), COMPONENT);
+        assert!(registry.get("json-list").await.is_ok());
+        let mut renamed = decode();
+        renamed[0].file = "duplicate.wasm".into();
+        restore(&registry, renamed).await.unwrap();
+        assert!(!dir.join("duplicate.wasm").exists());
+        #[cfg(unix)]
+        {
+            fs::remove_file(&path).unwrap();
+            let outside = root.path().join("outside.wasm");
+            fs::write(&outside, COMPONENT).unwrap();
+            std::os::unix::fs::symlink(outside, &path).unwrap();
+            assert!(collect(&registry).await.is_err());
+        }
+    }
+}

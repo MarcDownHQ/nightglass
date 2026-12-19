@@ -144,3 +144,43 @@ pub(super) async fn settings_finish(
     }
     Ok(Some((backup.sources, backup.prefs)))
 }
+
+#[cfg(all(test, not(target_os = "android")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backup_round_trips_xtream_even_without_page_preferences() {
+        let config = ["username", "password"].map(|key| (key.to_owned(), Uuid::new_v4().to_string()));
+        let source = Source::new("Panel", "xtream", config.into());
+        let doc = Backup {
+            app: "Nightglass".into(), version: 3, sources: vec![source.clone()],
+            prefs: Some(Preferences::new()), plugins: Vec::new(),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("nightglass-settings.json");
+        let path = file.to_str().unwrap();
+        std::fs::write(path, vec![b'x'; 8192]).unwrap();
+        write_file(path, &doc.encode().unwrap()).unwrap();
+        let parsed = Backup::decode(&read_file(path).unwrap()).unwrap();
+        let pending = Pending::default();
+        let preview = pending.preview(parsed).unwrap();
+        assert_eq!(preview.sources, 1);
+        assert!(preview.plugins.is_empty());
+        assert_eq!(pending.take(&preview.id).unwrap().sources, [source]);
+        assert!(pending.take(&preview.id).is_err());
+    }
+
+    #[test]
+    fn imports_previous_files_and_never_uses_another_previews_plugins() {
+        let old = br#"{"app":"Nightglass","version":2,"sources":[],"prefs":{"language":"fr"}}"#;
+        let pending = Pending::default();
+        let a = pending.preview(Backup::decode(old).unwrap()).unwrap();
+        let b = pending.preview(Backup::decode(old).unwrap()).unwrap();
+        assert!(pending.take(&a.id).is_err());
+        assert_eq!(pending.take(&b.id).unwrap().prefs.unwrap()["language"], "fr");
+        assert!(Backup::decode(br#"{"app":"Other","sources":[]}"#).is_err());
+        assert!(Backup::decode(br#"{"app":"Nightglass","version":999,"sources":[]}"#).is_err());
+        assert!(Backup::decode(br#"{"app":"Nightglass","sources":[{}]}"#).is_err());
+    }
+}
