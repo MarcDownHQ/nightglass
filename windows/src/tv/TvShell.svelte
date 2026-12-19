@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount, tick } from 'svelte';
@@ -89,7 +90,10 @@
     if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
       if (foreignOnTop()) return;
       e.preventDefault();
-      if (!e.repeat && !device.back() && !ANDROID) void getCurrentWindow().close();
+      if (!e.repeat && !device.back()) {
+        const exit = ANDROID ? invoke('android_exit') : getCurrentWindow().close();
+        void exit.catch(() => player.notify(t('Could not close Nightglass. Try again.')));
+      }
     } else if (e.key === 'MediaPlayPause' && player.current) player.togglePause();
     else if (e.key === 'MediaStop' && player.current) player.stop();
     else if (/^[0-9]$/.test(e.key) && !typing(e) && !editing && !foreignOnTop() && !tv.searching && !contextMenu.entries.length && !e.ctrlKey && !e.altKey && !e.metaKey) {

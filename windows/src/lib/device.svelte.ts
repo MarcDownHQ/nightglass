@@ -40,9 +40,9 @@ class Device {
   /** Before the first paint: the page must not flash the wrong interface. */
   async init() {
     if (ANDROID) {
-      const page = window as unknown as { __ngInsets?: (i: Insets) => void; __ngBack?: () => 'page' | 'leave' };
+      const page = window as unknown as { __ngInsets?: (i: Insets) => void; __ngBack?: () => 'page' | 'exit' | 'leave' };
       page.__ngInsets = (i) => this.applyInsets(i);
-      page.__ngBack = () => (this.back() ? 'page' : 'leave');
+      page.__ngBack = () => (this.back() ? 'page' : this.onBack ? 'exit' : 'leave');
       try {
         const d = await invoke<{ tv: boolean; insets: Insets | null }>('device');
         this.detected = d.tv ? 'tv' : 'phone';
@@ -76,14 +76,12 @@ class Device {
     const now = performance.now();
     if (this.exitPending && now < this.exitDeadline) {
       this.cancelExit();
-      if (!ANDROID) return false;
-      void invoke('android_exit').catch(e => console.warn(`exit: ${e}`));
-    } else {
-      this.cancelExit();
-      this.exitDeadline = now + EXIT_WINDOW;
-      this.exitPending = true;
-      this.exitTimer = setTimeout(() => this.cancelExit(), EXIT_WINDOW);
+      return false;
     }
+    this.cancelExit();
+    this.exitDeadline = now + EXIT_WINDOW;
+    this.exitPending = true;
+    this.exitTimer = setTimeout(() => this.cancelExit(), EXIT_WINDOW);
     return true;
   }
 

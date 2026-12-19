@@ -42,8 +42,8 @@
   <h1 class="tv-screen-title display">{t('Settings')}</h1>
   <div class="list" data-focus-group>
     <button class="tv-row line" onclick={() => nearby.open('devices')}>{t('Nearby devices')}</button>
-    {#snippet line(label: string, hint: string, value: string, act: () => void, first = false)}
-      <button class="tv-row line" data-focus-default={first ? '' : undefined} onclick={act}>
+    {#snippet line(label: string, hint: string, value: string, act: () => void, first = false, busy = false)}
+      <button class="tv-row line" aria-disabled={busy} data-focus-default={first ? '' : undefined} onclick={act}>
         <span class="text"><b>{label}</b><small>{hint}</small></span>
         <span class="value">{value}</span>
       </button>
@@ -94,6 +94,8 @@
         updater.error ?? '',
         updater.progress === null ? '' : t('Updating {percent}%', { percent: Math.round(updater.progress * 100) }),
         () => updater.install(),
+        false,
+        updater.busy,
       )}
     {/if}
   </div>
@@ -124,6 +126,9 @@
     min-height: 58px;
     padding: 8px 16px;
     gap: 20px;
+  }
+  .line[aria-disabled='true']:not(:focus) {
+    opacity: 0.6;
   }
   .text {
     flex: 1;

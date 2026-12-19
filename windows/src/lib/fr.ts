@@ -12,6 +12,7 @@ export const FR: Record<string, string> = {
   'Nightglass could not access the Keychain. Your saved sources are unchanged.':
     'Nightglass n’a pas pu accéder au trousseau. Vos sources enregistrées restent intactes.',
   Continue: 'Continuer',
+  'Could not close Nightglass. Try again.': 'Impossible de fermer Nightglass. Réessayez.',
   'Quit Nightglass': 'Quitter Nightglass',
   'Copy data': 'Copier les données',
   'Your settings and plugins are ready. Open the new Nightglass app to copy them.': 'Vos réglages et plugins sont prêts. Ouvrez la nouvelle application Nightglass pour les copier.',

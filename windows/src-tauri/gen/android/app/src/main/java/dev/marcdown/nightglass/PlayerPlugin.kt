@@ -116,10 +116,6 @@ class ImmersiveArgs {
     var landscape: Boolean = false
 }
 
-/**
- * Run by Back (the remote's, the phone's gesture): the page closes what is open and answers "page", or "leave" when
- * nothing is left to close (see `src/lib/device.svelte.ts`).
- */
 private const val BACK = """(() => (window.__ngBack ? window.__ngBack() : 'leave'))()"""
 
 /**
@@ -182,9 +178,12 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     webView.evaluateJavascript(BACK) { result ->
-                        if (result == "\"leave\"") {
-                            player?.playWhenReady = false
-                            activity.moveTaskToBack(true)
+                        when (result) {
+                            "\"exit\"" -> finishTask()
+                            "\"leave\"" -> {
+                                player?.playWhenReady = false
+                                activity.moveTaskToBack(true)
+                            }
                         }
                     }
                 }
@@ -786,12 +785,14 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    private fun finishTask() {
+        player?.playWhenReady = false
+        activity.finishAndRemoveTask()
+    }
+
     @Command
     fun exitApp(invoke: Invoke) {
-        onMain(invoke) {
-            player?.playWhenReady = false
-            activity.finishAndRemoveTask()
-        }
+        onMain(invoke) { finishTask() }
     }
 
     /** The phone's full-screen player: the system bars out of the way and, with `landscape`, the screen turned. */

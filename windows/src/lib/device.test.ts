@@ -59,8 +59,8 @@ describe('Back at Home', () => {
     expect(back()).toBe('page');
     vi.advanceTimersByTime(2999);
     expect(invoke).not.toHaveBeenCalledWith('android_exit');
-    expect(back()).toBe('page');
-    expect(invoke).toHaveBeenLastCalledWith('android_exit');
+    expect(back()).toBe('exit');
+    expect(invoke).not.toHaveBeenCalledWith('android_exit');
     expect(device.exitPending).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   });

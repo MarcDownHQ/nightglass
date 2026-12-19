@@ -54,9 +54,11 @@ def check(browser, form, android, width, height):
         expect(install).to_be_focused()
         expect(install).to_be_in_viewport(ratio=1)
 
-    def back():
+    def back(expected="page"):
         if android:
-            assert page.evaluate("window.__ngBack()") == "page"
+            result = page.evaluate("window.__ngBack()")
+            if result != expected:
+                raise AssertionError(f"Expected {expected}, received {result}")
         else:
             page.keyboard.press("Escape")
 
@@ -77,9 +79,9 @@ def check(browser, form, android, width, height):
         expect(pill).to_be_visible()
         close = "android_exit" if android else "plugin:window|close"
         assert not page.evaluate("key => calls.includes(key)", close)
-        back()
+        back("exit")
         expect(pill).to_have_count(0)
-        assert page.evaluate("key => calls.filter(c => c === key).length", close) == 1
+        assert page.evaluate("key => calls.filter(c => c === key).length", close) == (0 if android else 1)
     page.close()
     print(form, "Android" if android else "Linux", "passed")
 
