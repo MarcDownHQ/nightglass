@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpUtil
 import androidx.media3.extractor.Extractor
@@ -63,12 +64,29 @@ internal fun mergedAudio(audio: List<ProviderTrack>, groupId: String): ProviderT
     return audio.getOrNull(index - 1)
 }
 
+internal class TrackFailure(val track: ProviderTrack, cause: IOException) : IOException("Provider track failed", cause)
+
+internal class IdentifiedTrackSource(
+    private val track: ProviderTrack,
+    private val upstream: DataSource,
+) : DataSource by upstream {
+    private inline fun <T> identify(load: () -> T): T = try {
+        load()
+    } catch (e: IOException) {
+        throw TrackFailure(track, e)
+    }
+
+    override fun open(dataSpec: DataSpec) = identify { upstream.open(dataSpec) }
+    override fun read(buffer: ByteArray, offset: Int, length: Int) = identify { upstream.read(buffer, offset, length) }
+}
+
 internal class ProviderTracks(
-    val items: List<ProviderTrack>,
-    private val openPrimary: (Long) -> Unit,
+    tracks: List<ProviderTrack>,
+    private val reopen: (Long) -> Unit,
 ) {
+    var items = tracks
+        private set
     private var preferAudio = items.any { it.language != null }
-    private var retried = false
 
     fun audioPicked() {
         preferAudio = false
@@ -81,10 +99,12 @@ internal class ProviderTracks(
         return languages.indexOfFirst { preferred.equals(it, true) }.takeIf { it >= 0 }
     }
 
-    fun retry(position: Long): Boolean {
-        if (retried || items.isEmpty()) return false
-        retried = true
-        openPrimary(position)
+    fun retry(error: Throwable, position: Long): Boolean {
+        val failed = generateSequence(error) { it.cause }.filterIsInstance<TrackFailure>().firstOrNull()?.track ?: return false
+        if (failed !in items) return false
+        items = items - failed
+        preferAudio = items.any { it.language != null }
+        reopen(position)
         return true
     }
 }

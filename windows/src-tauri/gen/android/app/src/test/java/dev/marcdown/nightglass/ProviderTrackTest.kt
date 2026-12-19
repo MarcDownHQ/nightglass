@@ -95,8 +95,10 @@ class ProviderTrackTest {
             val request = server.serve("403 Forbidden")
             assertThrows(IOException::class.java) { trackConnection(expired, expired, emptyMap(), null) }
             assertTrue(request.get().single().contains("/expired.m3u8"))
-            assertTrue(tracks.retry(12345))
-            assertFalse(tracks.retry(0))
+            val failure = TrackFailure(tracks.items.single(), IOException())
+            assertTrue(tracks.retry(failure, 12345))
+            assertTrue(tracks.items.isEmpty())
+            assertFalse(tracks.retry(failure, 0))
             assertEquals(listOf(12345L), starts)
         }
     }

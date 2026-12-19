@@ -39,6 +39,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -310,7 +311,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
         override fun onPlayerError(error: PlaybackException) {
             if (error is ExoPlaybackException && error.type == ExoPlaybackException.TYPE_SOURCE &&
-                sidecars?.retry(player?.currentPosition ?: 0L) == true
+                sidecars?.retry(error, player?.currentPosition ?: 0L) == true
             ) return
             releaseError = error
             send(
@@ -471,20 +472,24 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             }
             val factory = DefaultMediaSourceFactory(activity, extractors).setDataSourceFactory(http)
             val primary = item.build()
-            val video = factory.createMediaSource(primary)
             val tracks = args.tracks.filter { it.isHttp() }
-            val sources = tracks.map { track ->
-                val data = if (args.headers.isNullOrEmpty()) http else DataSource.Factory {
-                    TrackDataSource(java.net.URL(track.url), headers + ("User-Agent" to agent))
+            fun mediaSource(): MediaSource {
+                val video = factory.createMediaSource(primary)
+                val sources = sidecars?.items.orEmpty().map { track ->
+                    val data = DataSource.Factory {
+                        val upstream = if (args.headers.isNullOrEmpty()) http.createDataSource() else
+                            TrackDataSource(java.net.URL(track.url), headers + ("User-Agent" to agent))
+                        IdentifiedTrackSource(track, upstream)
+                    }
+                    val sidecar = MediaItem.fromUri(track.url)
+                    if (track.isPlaylist()) {
+                        DefaultMediaSourceFactory(activity, extractors).setDataSourceFactory(data).createMediaSource(sidecar)
+                    } else {
+                        ProgressiveMediaSource.Factory(data, track.extractors(extractors)).createMediaSource(sidecar)
+                    }
                 }
-                val sidecar = MediaItem.fromUri(track.url)
-                if (track.isPlaylist()) {
-                    DefaultMediaSourceFactory(activity, extractors).setDataSourceFactory(data).createMediaSource(sidecar)
-                } else {
-                    ProgressiveMediaSource.Factory(data, track.extractors(extractors)).createMediaSource(sidecar)
-                }
+                return if (sources.isEmpty()) video else MergingMediaSource(video, *sources.toTypedArray())
             }
-            val source = if (sources.isEmpty()) video else MergingMediaSource(video, *sources.toTypedArray())
 
             // Per-file options, written as mpv's: `start=93,aid=auto,sid=no`.
             val options = (args.options ?: "").split(',').filter { it.contains('=') }.associate {
@@ -498,9 +503,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, options["sid"] == "no")
             }
             sidecars = if (tracks.isEmpty()) null else ProviderTracks(tracks) { position ->
-                sidecars = null
                 picks.clear()
-                p.setMediaSource(factory.createMediaSource(primary), position)
+                p.setMediaSource(mediaSource(), position)
                 p.prepare()
             }
             picks.clear()
@@ -509,6 +513,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             lastDuration = Double.NEGATIVE_INFINITY
             lastCache = Double.NEGATIVE_INFINITY
             val start = options["start"]?.toDoubleOrNull()
+            val source = mediaSource()
             if (start != null && start > 0) p.setMediaSource(source, (start * 1000).toLong()) else p.setMediaSource(source)
             p.prepare()
             p.playWhenReady = canPlay
