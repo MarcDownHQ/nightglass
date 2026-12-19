@@ -13,7 +13,7 @@
     "fetch-libmpv": "powershell -ExecutionPolicy Bypass -File scripts/fetch-libmpv.ps1",
     "android": "sh scripts/android.sh",
     "fetch-libmpv:mac": "sh scripts/fetch-libmpv.sh",
-    "licenses": "cargo about generate -m src-tauri/Cargo.toml about.hbs -o licenses/rust-crates.html"
+    "licenses": "cargo about generate --locked -m src-tauri/Cargo.toml about.hbs -o licenses/rust-crates.html && node scripts/normalize-notices.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",

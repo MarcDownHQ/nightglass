@@ -138,7 +138,10 @@ selects the interface for the device. On a phone you can also choose Television 
 Movie and series pages include a synopsis, cast and trailers that open in YouTube. The TV interface
 has been tested on a TCL television running Android 8 and on an emulator. The phone interface has
 been tested on an emulator. Android requires API 24 (Android 7) or later. System picture-in-picture
-and in-app updates of Nightglass itself are unavailable. See the [three interface designs](../DESIGN.md#three-interfaces).
+is unavailable. A sideloaded GitHub APK offers updates in **Settings**. Nightglass downloads the
+APK for the installed architecture and opens Android’s installer. Allow installation from Nightglass
+when Android prompts you. Store installations update through the store. The migration APK skips
+updates. See the [three interface designs](../DESIGN.md#three-interfaces).
 
 ### Moving an existing Android installation
 
@@ -818,5 +821,6 @@ GPL-3.0 texts for libmpv and FFmpeg, the exact libmpv version in `libmpv-version
 `fetch-libmpv`, Rust crate notices in `rust-crates.html` and
 [THIRD-PARTY-NOTICES.txt](licenses/THIRD-PARTY-NOTICES.txt).
 
-When Rust dependencies change, regenerate notices with `npm run licenses`.
-Install the tool with `cargo install cargo-about --features cli`.
+Run `cargo install cargo-about --features cli --locked --version 0.9.3` once. When Rust
+dependencies change, run `npm run licenses` in `windows/` and commit the regenerated file.
+CI compares it with a fresh report for Windows, both Mac architectures and Linux.
