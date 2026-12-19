@@ -14,10 +14,11 @@ inputs. Blank protected fields retain the saved value unless explicitly cleared.
 requires re-entering the password or MAC. Cancel and Back discard the draft.
 
 [The store](../../windows/src/lib/store.svelte.ts) serializes writes to encrypted source storage.
-Before saving it drops the native caches and checks for any readable old catalogue or guide.
-It replaces the configuration under the same ID after a successful save, leaving favorites,
-watch progress, source order and the active selection intact. It invalidates pending requests and
-clears the old catalogue and that source’s guide entries before refreshing. Movie and series
+A change to provider fields saves a fresh cache revision with the account. A failed save keeps the
+previous catalogue and guide available offline. A rename alone keeps the existing revision.
+After a successful configuration change the store discards stale requests and guide entries,
+retires the old cache and refreshes under the new key. The source ID, favorites, watch progress,
+source order and active selection stay intact. Movie and series
 metadata are tied to the source object. A failed sign-in leaves the updated
 account available for correction. [Tests](../../windows/src/lib/editSource.test.ts) cover failed saves,
 removal during validation and stale replies.
