@@ -9,7 +9,7 @@
   import { openTrailer } from '../lib/titleInfo';
   import { SeriesPage } from '../lib/titlePage.svelte';
   import { closes } from './back';
-  import { focusStart, layer, takesFocus } from './focus';
+  import { focusOn, focusStart, layer, takesFocus } from './focus';
   import { tv } from './state.svelte';
 
   /** A series' own page: carry on where it was left, or pick a season and an episode. */
@@ -19,6 +19,41 @@
   const page = new SeriesPage(item);
   const art = $derived(page.backdrop ?? item.series.poster);
   let root: HTMLElement;
+  let above = $state(false);
+  let below = $state(false);
+  let lastArrow = '';
+  let lastMove = 0;
+  const repeatInterval = 110;
+
+  function watchList(list: HTMLElement) {
+    function update() {
+      above = list.scrollTop > 1;
+      below = list.scrollHeight - list.clientHeight - list.scrollTop > 1;
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(list);
+    list.addEventListener('scroll', update);
+    return {
+      destroy() {
+        observer.disconnect();
+        list.removeEventListener('scroll', update);
+      },
+    };
+  }
+
+  function step(event: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
+    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    const row = event.currentTarget;
+    const next = event.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+    if (!next && event.key === 'ArrowUp') return;
+    event.preventDefault();
+    if (!(next instanceof HTMLButtonElement)) return;
+    if (event.repeat && event.key === lastArrow && event.timeStamp - lastMove < repeatInterval) return;
+    lastArrow = event.key;
+    lastMove = event.timeStamp;
+    focusOn(next);
+  }
 
   // The episode to carry on with is only known once the list came: the focus goes to it then.
   $effect(() => {
@@ -85,11 +120,18 @@
           {/each}
         </div>
       {/if}
+      <div class="summary">
+        {t('Episodes')} <span class="mono">{page.list.length}</span>
+        <span class="directions icon" aria-hidden="true">
+          {#if above}<span class="up">&#xE70E;</span>{/if}
+          {#if below}<span class="down">&#xE70D;</span>{/if}
+        </span>
+      </div>
       {#key page.season}
-      <div class="list" data-focus-group>
+      <div class="list" data-focus-group data-focus-scroll="instant" use:watchList>
         {#each page.list as e (e.id)}
           {@const p = page.progress(e)}
-          <button class="tv-row episode" aria-current={page.next?.id === e.id ? 'true' : undefined} onclick={() => page.play(e)} oncontextmenu={(ev) => menu(ev, e)}>
+          <button class="tv-row episode" onkeydown={step} aria-current={page.next?.id === e.id ? 'true' : undefined} onclick={() => page.play(e)} oncontextmenu={(ev) => menu(ev, e)}>
             <span class="mono number">{e.number ?? ''}</span>
             <span class="text">
               <b>{e.title || episodeLabel(e)}</b>
@@ -208,15 +250,35 @@
     height: 36px;
     font-size: 14px;
   }
+  .summary {
+    min-height: 23px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .summary .mono {
+    color: var(--muted);
+  }
+  .directions {
+    display: flex;
+    margin-left: auto;
+    gap: 10px;
+    color: var(--accent);
+    font-size: 19px;
+  }
   .list {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: none;
     scroll-padding: 56px 0;
-    padding-bottom: 30px;
+    margin-bottom: var(--safe-y);
   }
-  .episode {
+  :global(:root.form-tv) .episode {
+    transition: none;
     height: 56px;
     gap: 14px;
   }
