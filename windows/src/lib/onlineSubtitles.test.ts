@@ -221,6 +221,57 @@ describe('Changing the title for this playback', () => {
     expect(onlineSubs.cues).toHaveLength(0);
   });
 
+  it('removes previous choices after an empty result but keeps playing the selected captions', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ subtitles: [sub, { ...sub, lang: 'fra', url: valid + '2' }] }))
+      .mockResolvedValueOnce(new Response(srt))
+      .mockResolvedValueOnce(Response.json({ metas: [match] }))
+      .mockResolvedValueOnce(Response.json({ subtitles: [] }));
+    vi.stubGlobal('fetch', fetch);
+    onlineSubs.toggle(episode);
+    await vi.waitFor(() => expect(onlineSubs.tracks([])).toHaveLength(2));
+    await onlineSubs.select(-1, vi.fn(), vi.fn());
+    onlineSubs.searchTitle(episode, match.name);
+    await vi.waitFor(() => expect(onlineSubs.matches).toHaveLength(1));
+    onlineSubs.start(episode, match.id);
+    await vi.waitFor(() => expect(onlineSubs.empty).toBe(true));
+    expect(onlineSubs.tracks([])).toMatchObject([{ lang: 'eng', selected: true }]);
+    expect(onlineSubs.text(1.5)).toContain('One');
+    onlineSubs.clear();
+    expect(onlineSubs.tracks([])).toEqual([]);
+    await onlineSubs.select(-2, vi.fn(), vi.fn());
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(['different', 'same', 'empty'])('finishes a selection made during lookup with %s results', async result => {
+    const subtitles = result === 'empty' ? [] : result === 'same' ? [sub] : [{ ...sub, lang: 'fra', url: valid + '2' }];
+    let finish!: (response: Response) => void;
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ subtitles: [sub] }))
+      .mockResolvedValueOnce(Response.json({ metas: [match] }))
+      .mockResolvedValueOnce(Response.json({ subtitles }))
+      .mockReturnValueOnce(new Promise<Response>(resolve => (finish = resolve)));
+    vi.stubGlobal('fetch', fetch);
+    onlineSubs.toggle(episode);
+    await vi.waitFor(() => expect(onlineSubs.tracks([])).toHaveLength(1));
+    onlineSubs.searchTitle(episode, match.name);
+    await vi.waitFor(() => expect(onlineSubs.matches).toHaveLength(1));
+    onlineSubs.start(episode, match.id);
+    expect(onlineSubs.loading).toBe(true);
+    const ready = vi.fn();
+    const failed = vi.fn();
+    const download = onlineSubs.select(-1, ready, failed);
+    await vi.waitFor(() => expect(onlineSubs.loading).toBe(false));
+    finish(new Response(srt));
+    await download;
+    expect(ready).toHaveBeenCalledOnce();
+    expect(failed).not.toHaveBeenCalled();
+    expect(onlineSubs.text(1.5)).toContain('One');
+    const tracks = onlineSubs.tracks([]);
+    expect(tracks.filter(track => track.selected)).toMatchObject([{ id: -1, lang: 'eng' }]);
+    expect(tracks.filter(track => !track.selected).map(track => track.lang)).toEqual(result === 'different' ? ['fra'] : []);
+  });
+
   it('offers an exact title even after ten other results', async () => {
     const others = Array.from({ length: 10 }, (_, i) => ({ ...match, name: 'Other', id: 'tt123456' + i }));
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ metas: [...others, match] })));
