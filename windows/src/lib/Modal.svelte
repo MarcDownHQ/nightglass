@@ -4,7 +4,7 @@
   import { dialogFocus } from './dialogs.svelte';
 
   /** A window over the app: Esc or a click outside closes it. */
-  let { title, close, width = 640, feature = false, children }: { title: string; close: () => void; width?: number; feature?: boolean; children: Snippet } = $props();
+  let { title, close, width = 640, feature = false, actions, children }: { title: string; close: () => void; width?: number; feature?: boolean; actions?: Snippet; children: Snippet } = $props();
 
   let dialog: HTMLElement;
 
@@ -25,7 +25,8 @@
       <h2 class="display">{title}</h2>
       <button class="icon close" title={t('Close (Esc)')} onclick={close}>&#xE8BB;</button>
     </header>{/if}
-    <div class="body">{@render children()}</div>
+    <div class="body" class:scrolling={!!actions}>{@render children()}</div>
+    {@render actions?.()}
   </div>
 </div>
 
@@ -94,6 +95,7 @@
     padding: 6px;
     margin: -6px;
   }
+  .body.scrolling { scroll-padding-block: 6px; }
   .body {
     min-height: 0;
     overflow-y: auto;

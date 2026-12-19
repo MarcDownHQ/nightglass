@@ -7,6 +7,7 @@
   import { store } from './store.svelte';
 
   let { source, close }: { source: Source; close: () => void } = $props();
+  const formId = $props.id();
   const provider = $derived(store.provider(source));
   let name = $state(untrack(() => source.name));
   const hidden = (field: Field) => hiddenField(field, source.config[field.key]);
@@ -37,7 +38,7 @@
 </script>
 
 <Modal title={t('Edit source')} width={500} close={() => { if (!busy) close(); }}>
-  <form onsubmit={e => { e.preventDefault(); void save(); }}>
+  <form id={formId} onsubmit={e => { e.preventDefault(); void save(); }}>
     <fieldset disabled={busy}>
       <legend>{provider?.name ?? source.provider}</legend>
       <label>{t('Name')}
@@ -57,11 +58,13 @@
       {/each}
     </fieldset>
     {#if error}<p role="alert">{error}</p>{/if}
+  </form>
+  {#snippet actions()}
     <footer>
       <button type="button" disabled={busy} onclick={close}>{t('Cancel')}</button>
-      <button type="submit" disabled={busy || missing}>{busy ? t('Saving…') : t('Save and refresh')}</button>
+      <button form={formId} type="submit" disabled={busy || missing}>{busy ? t('Saving…') : t('Save and refresh')}</button>
     </footer>
-  </form>
+  {/snippet}
 </Modal>
 
 <style>
@@ -87,7 +90,7 @@
   }
   input:focus { border-color: var(--cyan); }
   p { color: var(--live); }
-  footer { margin-top: 20px; display: flex; flex-wrap: wrap-reverse; gap: 8px; justify-content: flex-end; }
+  footer { flex: none; display: flex; flex-wrap: wrap-reverse; gap: 8px; justify-content: flex-end; }
   button { border-radius: 999px; padding: 10px 16px; font-weight: 600; }
   .clear { justify-self: start; color: var(--cyan); }
   button[type=submit] { background: var(--magenta); color: var(--ink); }
