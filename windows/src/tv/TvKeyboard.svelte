@@ -20,6 +20,8 @@
   let value = $state(field.value);
 
   // svelte-ignore state_referenced_locally
+  const url = field.type === 'url' || field.inputMode === 'url';
+  // svelte-ignore state_referenced_locally
   const secret = field instanceof HTMLInputElement && field.type === 'password';
   // svelte-ignore state_referenced_locally
   const label = field.labels?.[0]?.textContent?.trim() || field.getAttribute('aria-label') || field.placeholder || '';
@@ -56,6 +58,11 @@
   <div class="board" use:wrapKeys data-focus-group data-focus-wall="up down left right">
     <div class="entry">
       <p class="label">{label}</p>
+      {#if url}
+        {#each ['https://', 'http://'] as prefix}
+          <button class="tv-key action" onclick={() => write(prefix + value.trimStart().replace(/^(?:https?:)?\/\//i, ''))}>{prefix}</button>
+        {/each}
+      {/if}
       <button class="tv-key action" onclick={() => write('')}>{t('Clear all')}</button>
       {#if secret && field.hasAttribute('data-reveal')}
         <button class="tv-key action" aria-pressed={visible} onclick={() => visible = !visible}>
