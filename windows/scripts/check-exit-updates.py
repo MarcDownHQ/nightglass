@@ -35,7 +35,13 @@ def check(browser, form, android, width, height):
     action = page.get_by_role("button", name="Rechercher des mises à jour")
     expect(page.get_by_text("Nightglass est à jour.", exact=True)).to_be_visible()
     if form == "tv":
-        action.focus()
+        expect(page.locator(".settings button:focus")).to_be_visible()
+        for _ in range(page.locator(".settings .line").count()):
+            if action.evaluate("button => document.activeElement === button"):
+                break
+            page.keyboard.press("ArrowDown")
+        expect(action).to_be_focused()
+        expect(action).to_be_in_viewport(ratio=1)
         page.keyboard.press("Enter")
         expect(action).to_be_focused()
     else:
