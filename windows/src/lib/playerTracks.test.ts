@@ -1,0 +1,83 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Track } from './tracks';
+import type { Episode, MovieItem, SeriesItem } from './models';
+
+const { invoke, listen } = vi.hoisted(() => ({
+  invoke: vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => null),
+  listen: vi.fn(),
+}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke }));
+vi.mock('@tauri-apps/api/event', () => ({ listen }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ isFullscreen: async () => true }) }));
+
+import { player } from './player.svelte';
+import { library } from './library.svelte';
+import { store } from './store.svelte';
+
+const receive = listen.mock.calls.find(([name]) => name === 'mpv')![1];
+const report = (value: Track[]) => receive({ payload: { event: 'property', name: 'track-list', value } });
+const video: Track[] = [
+  { type: 'video', id: 1, 'demux-h': 720, selected: true },
+  { type: 'video', id: 2, 'demux-h': 1080, selected: true },
+];
+const selected = () => player.qualityOptions.filter((option) => option.selected).map((option) => option.id);
+
+afterEach(() => {
+  player.stop();
+  library.videoHeight = null;
+  invoke.mockReset();
+});
+
+describe('Video quality', () => {
+  it('starts on Auto even when Media3 selects several adaptive variants, and can clear a manual choice', () => {
+    player.play({ id: 'live', live: true, url: 'test:live', title: 'Live', subtitle: '' });
+    report(video);
+    expect(selected()).toEqual(['auto']);
+    expect(player.qualityOptions.map((option) => option.name)).toEqual(['Auto', '1080p', '720p']);
+    player.selectQuality(1);
+    expect(selected()).toEqual([1]);
+    expect(invoke).toHaveBeenCalledWith('mpv_set', { name: 'vid', value: '1' });
+    player.selectQuality('auto');
+    expect(selected()).toEqual(['auto']);
+    expect(invoke).toHaveBeenCalledWith('mpv_set', { name: 'vid', value: 'auto' });
+    expect(library.videoHeight).toBeNull();
+    report(video);
+    expect(selected()).toEqual(['auto']);
+  });
+
+  it('only reapplies a preferred height when it is offered and pins a single adaptive track', () => {
+    library.videoHeight = 720;
+    player.play({ id: 'film', live: false, url: 'test:film', title: 'Film', subtitle: '' });
+    report([video[1], { type: 'video', id: 3, image: true, selected: false }]);
+    expect(player.qualityOptions).toEqual([]);
+    report(video);
+    expect(selected()).toEqual([1]);
+    expect(invoke).toHaveBeenCalledWith('mpv_set', { name: 'vid', value: '1' });
+  });
+});
+
+describe('Provider tracks', () => {
+  it.each(['movie', 'episode'])('keeps alternate %s tracks through native playback and lets the viewer switch', async (kind) => {
+    const tracks = [{ url: 'test:fr', language: 'fr', title: 'French' }];
+    invoke.mockImplementation(async (name) => name === kind + '_url' ? { url: 'test:video', tracks } : null);
+    const source = { name: 'Source', provider: 'p', id: 'src', config: {} };
+    if (kind === 'movie') {
+      await store.playMovie({ source, id: 'movie', movie: { name: 'Film' } } as MovieItem);
+    } else {
+      const episode = { id: 'ep', title: 'Episode', season: 1, number: 2 } as Episode;
+      await store.playEpisode({ source, id: 'series', series: { name: 'Show' } } as SeriesItem, episode, [episode]);
+    }
+    expect(invoke).toHaveBeenCalledWith('mpv_play', expect.objectContaining({ tracks }));
+    report([
+      { type: 'audio', id: 1, lang: 'en', selected: true },
+      { type: 'audio', id: 2, lang: 'fr', selected: false },
+      { type: 'sub', id: 1, lang: 'fr', selected: false },
+    ]);
+    player.selectTrack('audio', 2);
+    player.selectTrack('sub', 1);
+    expect(invoke).toHaveBeenCalledWith('mpv_set', { name: 'aid', value: '2' });
+    expect(invoke).toHaveBeenCalledWith('mpv_set', { name: 'sid', value: '1' });
+    expect(library.audioLang).toBe('fr');
+    expect(library.subLang).toBe('fr');
+  });
+});
