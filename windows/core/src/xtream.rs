@@ -464,6 +464,42 @@ mod tests {
     }
 
     #[test]
+    fn titles_carry_valid_imdb_ids_years_and_ten_point_ratings() {
+        let c = XtreamClient::new(Url::parse("https://panel.test/").unwrap(), "u", "p", Http::new());
+        let film = serde_json::json!({
+            "stream_id": 1, "name": "Film", "imdb_id": " tt1234567 ", "year": 2024,
+            "rating": "0", "rating_5based": "3.75"
+        });
+        let movie = c.movie(film.as_object().unwrap(), None).unwrap();
+        assert_eq!((movie.imdb_id.as_deref(), movie.year, movie.rating), (Some("tt1234567"), Some(2024), Some(7.5)));
+        let show = serde_json::json!({
+            "series_id": 2, "name": "Show", "imdb_id": "tt123", "imdb": "tt7654321",
+            "releaseDate": "2018-06-07", "rating": "8.3", "rating_5based": 1
+        });
+        let series = c.show(show.as_object().unwrap(), None).unwrap();
+        assert_eq!((series.imdb_id.as_deref(), series.year, series.rating), (Some("tt7654321"), Some(2018), Some(8.3)));
+        assert_eq!(serde_json::to_value(series).unwrap()["imdbId"], "tt7654321");
+        assert_eq!(serde_json::to_value(movie).unwrap()["imdbId"], "tt1234567");
+    }
+
+    #[test]
+    fn rejects_provider_links_and_unknown_or_invalid_scores() {
+        let invalid = serde_json::json!({
+            "imdb_id": "https://example.test/title/tt1234567", "imdb": "tt1234567/", "tmdb": "tt7654321",
+            "year": 0, "releasedate": "2021-10-12", "rating": "NaN", "rating_5based": 6
+        });
+        let row = invalid.as_object().unwrap();
+        assert_eq!(imdb_id(row), None);
+        assert_eq!(release_year(row), Some(2021));
+        assert_eq!(rating(row), None);
+        assert_eq!(release_year(&Map::new()), None);
+        let old: Series = serde_json::from_str(r#"{"id":"s","name":"Show"}"#).unwrap();
+        assert_eq!((old.imdb_id.as_deref(), old.year), (None, None));
+        let stored = serde_json::to_value(old).unwrap();
+        assert!(stored.get("imdbId").is_none() && stored.get("year").is_none());
+    }
+
+    #[test]
     fn titles_in_other_languages_are_dropped() {
         for kept in ["Dune", "FR - Le Parrain", "EN - The Godfather", "ES| El Padrino", "Spider-Man: No Way Home"] {
             assert!(keep_title(kept), "{kept}");
