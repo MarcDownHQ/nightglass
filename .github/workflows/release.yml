@@ -74,6 +74,7 @@ jobs:
         working-directory: windows
         run: |
           cargo install cargo-about --features cli --locked --version 0.9.3
+          git ls-files --error-unmatch -- licenses/rust-crates.html
           npm run licenses
           git diff --exit-code --stat -- licenses/rust-crates.html
 
