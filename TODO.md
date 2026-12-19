@@ -37,6 +37,8 @@ The following issues remain for HLS.
 
 ## Testing
 
-- [ ] Measure line coverage across the project, excluding only test infrastructure. Add tests to reach
-  98% and enforce that floor in CI. The [current checks](brain/architecture/testing.md) do not yet
-  measure project-wide coverage.
+- [x] Measure lines in the Linux Rust workspace and TypeScript/Svelte app. Enforce separate
+  [initial floors](brain/architecture/testing.md#coverage) in CI.
+- [ ] Extend coverage to the other native targets, standalone Wasm projects and the site. Separate
+  inline Rust test code from production lines. Add tests and raise the floors to 98%, excluding only
+  test infrastructure.
