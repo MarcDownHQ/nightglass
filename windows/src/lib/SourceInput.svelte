@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { serverAddress } from '../tv/serverAddress';
   import { device } from './device.svelte';
   import { t } from './i18n.svelte';
   import type { Field } from './models';
@@ -17,11 +18,36 @@
   const label = $derived(field ? t(field.label) : t('Name'));
   const password = $derived(field?.kind === 'secret');
   const phone = $derived(device.form === 'phone');
+  const hint = $derived(placeholder ?? field?.placeholder ?? (field || editing ? '' : t('My provider')));
+  let selected = $state('https://');
+  const server = $derived(device.form === 'tv' && field?.kind === 'url' ? serverAddress(value, selected) : null);
   let input: HTMLInputElement;
   let visible = $state(false);
   const reveal = $derived(visible
     ? (password ? t('Hide password') : t('Hide value'))
     : (password ? t('Show password') : t('Show value')));
+
+  function toggleProtocol() {
+    if (!server) return;
+    selected = server.prefix === 'https://' ? 'http://' : 'https://';
+    if (server.address) change(serverAddress(server.address, selected).value);
+  }
+
+  function update(text: string) {
+    if (!server) return change(text);
+    const next = serverAddress(text, server.prefix);
+    selected = next.prefix;
+    if (input.value !== next.address) input.value = next.address;
+    change(next.value);
+  }
+
+  function paste(e: ClipboardEvent) {
+    if (!server) return;
+    const text = e.clipboardData?.getData('text/plain');
+    if (!text || (!input.readOnly && !/^\s*https?:\/\//i.test(text))) return;
+    e.preventDefault();
+    update(text);
+  }
 
   $effect(() => {
     if (!value) visible = false;
@@ -34,10 +60,15 @@
     {#if phone && !editing && field && !field.required && !field.label.includes('optional')}<i>{t('optional')}</i>{/if}
   </label>
   <div class="entry" onfocusout={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) visible = false; }}>
-    <input bind:this={input} {id} {value} {required} type={masked && !visible ? 'password' : 'text'}
+    {#if server}
+      <button type="button" class="protocol" aria-controls={id} aria-label={t('Switch protocol ({protocol})', { protocol: server.prefix })}
+        onclick={toggleProtocol}>{server.prefix}</button>
+    {/if}
+    <input bind:this={input} {id} value={server?.address ?? value} {required} type={masked && !visible ? 'password' : 'text'}
       data-reveal={masked ? '' : undefined}
-      placeholder={placeholder ?? field?.placeholder ?? (field || editing ? '' : t('My provider'))}
-      oninput={e => change(e.currentTarget.value)}
+      data-protocol={server?.prefix}
+      placeholder={server ? serverAddress(hint).address : hint}
+      oninput={e => update(e.currentTarget.value)} onpaste={paste}
       inputmode={field?.kind === 'url' || field?.kind === 'location' ? 'url' : undefined}
       autocomplete="off" autocapitalize={field ? 'off' : 'words'} spellcheck="false"
       enterkeyhint={phone && !field ? 'next' : undefined} />
@@ -80,6 +111,16 @@
   input::placeholder { color: var(--faint); }
   button { width: 34px; font-size: 16px; border-radius: 6px; color: var(--muted); }
   button:hover, button:focus-visible { background: var(--hover); color: var(--text); }
+  .protocol {
+    flex: none;
+    width: 90px;
+    background: var(--accent-wash);
+    color: var(--accent);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .protocol:focus { background: var(--lit); color: var(--ink); }
+  .protocol + input:focus { outline: 2px solid var(--lit); }
   .editing label { font-size: 15px; font-weight: 400; }
   .editing .entry, .touch .entry { background: var(--raised); }
   .editing input, .touch input { padding: 10px 12px; font-size: 16px; }
