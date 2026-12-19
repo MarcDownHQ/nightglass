@@ -2,7 +2,7 @@
   import { onDestroy } from 'svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { t } from '../lib/i18n.svelte';
-  import { Searcher, type Hit } from '../lib/searcher.svelte';
+  import { rateHit, Searcher, type Hit } from '../lib/searcher.svelte';
   import { closes } from './back';
   import { focusOn, layer, takesFocus } from './focus';
   import { tv } from './state.svelte';
@@ -86,7 +86,7 @@
         {#if hit.kind !== 'More' && search.hits[i - 1]?.kind !== hit.kind}
           <p class="heading">{t(HEADINGS[hit.kind])}</p>
         {/if}
-        <button class="tv-row hit" data-hit={i} class:more={hit.kind === 'More'} onclick={() => pick(hit)} oncontextmenu={(e) => menu(e, hit)}>
+        <button class="tv-row hit" {@attach rateHit(hit)} data-hit={i} class:more={hit.kind === 'More'} onclick={() => pick(hit)} oncontextmenu={(e) => menu(e, hit)}>
           {#if hit.kind === 'Live' || hit.kind === 'TV'}<ChannelLogo channel={hit.item.channel} size={34} />{/if}
           <span class="text">
             <b>{hit.title}</b>

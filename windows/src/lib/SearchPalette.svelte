@@ -6,7 +6,7 @@
   import { nav } from './nav.svelte';
   import { multiview } from './tilesState.svelte';
   import { player } from './player.svelte';
-  import { Searcher, type Hit, type Kind } from './searcher.svelte';
+  import { rateHit, Searcher, type Hit, type Kind } from './searcher.svelte';
   import { store } from './store.svelte';
   import Tag from './Tag.svelte';
 
@@ -100,7 +100,7 @@
       <ul bind:this={listEl} role="listbox">
         {#each hits as hit, i (hit.kind + hit.key)}
           <li role="option" aria-selected={i === index}>
-            <button class:on={i === index} class:more={hit.kind === 'More'} onclick={() => open(hit)} onmousemove={() => (index = i)}>
+            <button class:on={i === index} {@attach rateHit(hit)} class:more={hit.kind === 'More'} onclick={() => open(hit)} onmousemove={() => (index = i)}>
               <span class="kind">{#if hit.kind !== 'More'}<Tag text={hit.kind === 'Live' ? t('Live') : hit.kind === 'Movie' ? t('Movie') : hit.kind === 'Series' ? t('Series') : t('TV')} color={COLORS[hit.kind]} />{/if}</span>
               {#if hit.kind === 'Live' || hit.kind === 'TV'}<ChannelLogo channel={hit.item.channel} size={34} />{/if}
               <span class="text">

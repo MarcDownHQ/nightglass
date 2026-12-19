@@ -64,6 +64,23 @@ export type Hit = { key: string; title: string; detail?: string; sub?: string; b
   | { kind: 'More'; of: Kind; count: number }
 );
 
+export function rateHit(hit: Hit) {
+  const title = hit.kind === 'Movie' ? hit.item.movie : hit.kind === 'Series' ? hit.item.series : null;
+  if (!title || !ratings.enabled) return;
+  return (node: HTMLElement) => {
+    let visible = false;
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      if (visible) void ratings.load(title, () => visible);
+    });
+    observer.observe(node);
+    return () => {
+      visible = false;
+      observer.disconnect();
+    };
+  };
+}
+
 const LIMITS: Record<Kind, number> = { Live: 12, TV: 8, Movie: 10, Series: 10 };
 /** "Show all": a long list still stays bounded. */
 const ALL = 400;
