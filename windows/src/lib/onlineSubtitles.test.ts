@@ -74,6 +74,94 @@ describe('Online subtitle tracks', () => {
     expect(onlineSubs.tracks([])).toEqual([]);
   });
 
+  it('offers the original and the remake for a French title, without guessing by year alone', async () => {
+    const movie = { kind: 'movie', item: { id: 'm', movie: { name: 'Le Roi Lion (1994)', stream: 'test:local' } } } as Media;
+    const original = { type: 'movie', name: 'The Lion King', releaseInfo: '1994', id: 'tt0110357' };
+    const remake = { ...original, releaseInfo: '2019', id: 'tt6105098' };
+    const metas = [
+      remake, original, original, { ...original, type: 'series', id: 'tt0000001' },
+      { ...original, id: 'invalid' }, { ...original, id: 'tt0000002', name: '' },
+    ];
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ metas }))
+      .mockRejectedValueOnce(Error('offline'))
+      .mockResolvedValueOnce(Response.json({ subtitles: [{ url: valid, lang: 'fra', season: 0, episode: 0 }] }));
+    vi.stubGlobal('fetch', fetch);
+    onlineSubs.toggle(movie);
+    await vi.waitFor(() => expect(onlineSubs.loading).toBe(false));
+    expect(onlineSubs.unmatched).toBe(true);
+    expect(onlineSubs.failed).toBe(false);
+    expect(onlineSubs.matches).toEqual([
+      { id: original.id, name: original.name, year: '1994' },
+      { id: remake.id, name: remake.name, year: '2019' },
+    ]);
+    onlineSubs.start(movie, 'tt0000001');
+    onlineSubs.start(episode, original.id);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    onlineSubs.start(movie, original.id);
+    await vi.waitFor(() => expect(onlineSubs.failed).toBe(true));
+    expect(onlineSubs.unmatched).toBe(false);
+    expect(onlineSubs.matches).toEqual([]);
+    onlineSubs.retry(movie);
+    await vi.waitFor(() => expect(onlineSubs.tracks([])).toMatchObject([{ lang: 'fra' }]));
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      'https://v3-cinemeta.strem.io/catalog/movie/top/search=Le%20Roi%20Lion.json',
+      'https://opensubtitles-v3.strem.io/subtitles/movie/tt0110357.json',
+      'https://opensubtitles-v3.strem.io/subtitles/movie/tt0110357.json',
+    ]);
+  });
+
+  it('uses only a safe manual title for a series search and requires selection even for an exact match', async () => {
+    const match = { type: 'series', id: 'tt0000003', name: 'Alternative', releaseInfo: '2021–2023' };
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ subtitles: [] }))
+      .mockRejectedValueOnce(Error('offline'))
+      .mockResolvedValueOnce(Response.json({ metas: [match] }))
+      .mockResolvedValueOnce(Response.json({ subtitles: [sub] }));
+    vi.stubGlobal('fetch', fetch);
+    onlineSubs.searchTitle(episode, match.name);
+    expect(fetch).not.toHaveBeenCalled();
+    onlineSubs.toggle(episode);
+    await vi.waitFor(() => expect(onlineSubs.loading).toBe(false));
+    expect(onlineSubs.unmatched).toBe(false);
+    onlineSubs.searchTitle(episode, 'https://unrelated.test/');
+    await vi.waitFor(() => expect(onlineSubs.loading).toBe(false));
+    expect(onlineSubs.unmatched).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    onlineSubs.searchTitle(episode, match.name);
+    await vi.waitFor(() => expect(onlineSubs.failed).toBe(true));
+    onlineSubs.retry(episode);
+    await vi.waitFor(() => expect(onlineSubs.matches).toEqual([{ id: match.id, name: match.name, year: '2021' }]));
+    expect(fetch).toHaveBeenCalledTimes(3);
+    onlineSubs.start(episode, match.id);
+    await vi.waitFor(() => expect(onlineSubs.tracks([])).toHaveLength(1));
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      'https://opensubtitles-v3.strem.io/subtitles/series/tt0000002:1:3.json',
+      'https://v3-cinemeta.strem.io/catalog/series/top/search=Alternative.json',
+      'https://v3-cinemeta.strem.io/catalog/series/top/search=Alternative.json',
+      'https://opensubtitles-v3.strem.io/subtitles/series/tt0000003:1:3.json',
+    ]);
+  });
+
+  it('ignores a late movie lookup and offers no series search for an unnumbered episode', async () => {
+    const movie = { kind: 'movie', item: { movie: { name: 'Film', stream: 'test:local' } } } as Media;
+    const unnumbered = { ...episode, episode: { season: null, number: null } } as Media;
+    let resolve!: (response: Response) => void;
+    const fetch = vi.fn().mockReturnValueOnce(new Promise<Response>(done => (resolve = done)));
+    vi.stubGlobal('fetch', fetch);
+    onlineSubs.toggle(movie);
+    onlineSubs.start(unnumbered);
+    expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    resolve(Response.json({ metas: [{ type: 'movie', id: 'tt0000001', name: 'Film' }] }));
+    onlineSubs.searchTitle(movie, 'Other');
+    onlineSubs.searchTitle(unnumbered, 'Other');
+    await vi.waitFor(() => expect(onlineSubs.loading).toBe(false));
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(onlineSubs.unnumbered).toBe(true);
+    expect(onlineSubs.unmatched).toBe(false);
+    expect(onlineSubs.matches).toEqual([]);
+    onlineSubs.start();
+    expect(onlineSubs.unnumbered).toBe(false);
+  });
+
   it('discards late subtitle downloads when an episode changes', async () => {
     let resolve!: (response: Response) => void;
     const pending = new Promise<Response>(done => (resolve = done));
