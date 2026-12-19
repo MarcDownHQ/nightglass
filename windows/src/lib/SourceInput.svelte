@@ -19,8 +19,8 @@
   const password = $derived(field?.kind === 'secret');
   const phone = $derived(device.form === 'phone');
   const hint = $derived(placeholder ?? field?.placeholder ?? (field || editing ? '' : t('My provider')));
-  let selected = $state('https://');
-  const server = $derived(device.form === 'tv' && field?.kind === 'url' ? serverAddress(value, selected) : null);
+  let emptyProtocol = $state('https://');
+  const server = $derived(device.form === 'tv' && field?.kind === 'url' ? serverAddress(value, emptyProtocol) : null);
   let input: HTMLInputElement;
   let visible = $state(false);
   const reveal = $derived(visible
@@ -29,14 +29,15 @@
 
   function toggleProtocol() {
     if (!server) return;
-    selected = server.prefix === 'https://' ? 'http://' : 'https://';
-    if (server.address) change(serverAddress(server.address, selected).value);
+    const next = server.prefix === 'https://' ? 'http://' : 'https://';
+    if (server.address) change(serverAddress(server.address, next).value);
+    else emptyProtocol = next;
   }
 
   function update(text: string) {
     if (!server) return change(text);
     const next = serverAddress(text, server.prefix);
-    selected = next.prefix;
+    emptyProtocol = next.address ? 'https://' : next.prefix;
     if (input.value !== next.address) input.value = next.address;
     change(next.value);
   }
