@@ -38,11 +38,17 @@ for Windows, macOS and Linux. A missing or changed report fails the frontend job
 The generator adds upstream credits from the locked AWS-LC, curve25519-dalek and sha1_smol crates.
 The template omits the app’s own version so a release bump alone leaves the notices unchanged.
 
+Release builds check at launch. Settings can repeat the check even after a current version or
+a network error. Checks and installs are mutually exclusive. Only Install starts a download.
+The [updater tests](../../windows/src/lib/updater.test.ts) exercise retries and overlapping requests.
+
 Android has no Tauri updater. A copy installed outside a store (no installer, `adb`, a system package
 installer or Nightglass itself) reads the same `latest.json` version, downloads the release's
 `nightglass-<abi>.apk` into the updates subdirectory of its cache and opens the system installer through the `FileProvider`.
 Android accepts it only with the installed app's signature. Store installs and the migration app never
-check. The first install asks the viewer to allow Nightglass to install apps.
+check. The native check returns null for an unsupported installation and an empty offer for a
+current APK. Only startup clears old downloads so a manual check leaves an installer in progress
+alone. The first install asks the viewer to allow Nightglass to install apps.
 
 The [release skill](../../.claude/skills/release/SKILL.md) covers verification and publication.
 The [site](../../site/README.md) reads the latest published release from GitHub at page load.

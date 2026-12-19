@@ -34,6 +34,7 @@
     "windows/scripts/appimage.sh",
     "windows/scripts/arch-package.sh",
     "windows/src-tauri/src/apk_update.rs",
+    "windows/src/lib/updater.svelte.ts",
     "windows/vite.config.ts",
     "windows/src-tauri/gen/android/app/src/main/res/xml/file_paths.xml"
   ],
@@ -64,6 +65,8 @@
     "windows/src/tv/TvSeriesPage.svelte",
     "windows/src/tv/TvSearchButton.svelte",
     "windows/src/tv/TvKeyboard.svelte",
+    "windows/src/tv/wrapKeys.ts",
+    "windows/src/tv/TvSearch.svelte",
     "windows/src/lib/PosterBrowser.svelte"
   ],
   "brain/features/sources.md": [

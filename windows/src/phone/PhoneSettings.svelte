@@ -145,9 +145,17 @@
     </button>
   </section>
 
+  {#if updater.canCheck}
+    <section>
+      <button class="ph-setting ph-row" disabled={updater.busy} onclick={() => updater.check()}>
+        <span><b>{t('Check for updates')}</b><small role="status">{updater.status}</small></span>
+        <span class="icon" aria-hidden="true">&#xE72C;</span>
+      </button>
+    </section>
+  {/if}
   {#if updater.available}
     <section>
-      <button class="ph-setting ph-row" disabled={updater.progress !== null} onclick={() => updater.install()}>
+      <button class="ph-setting ph-row" disabled={updater.busy} onclick={() => updater.install()}>
         <span>
           <b>{updater.progress === null ? t('Install {version}', { version: updater.available.version }) : t('Updating {percent}%', { percent: Math.round(updater.progress * 100) })}</b>
           {#if updater.error}<small>{updater.error}</small>{/if}

@@ -8,7 +8,7 @@
 
 **When** 2026-12-13
 
-**What** Each closable TV element registers a closer while it is shown, and Back calls the most recently registered one first. A closer can return false to pass Back on. A dialog shared with the other interfaces gets Escape instead. With nothing left open, Back moves focus to the side menu, then to Home, then lets the app exit.
+**What** Each closable TV element registers a closer while it is shown, and Back calls the most recently registered one first. A closer can return false to pass Back on. A dialog shared with the other interfaces gets Escape instead. With nothing left open, Back moves focus to the side menu, then to Home, then asks for confirmation at Home under DEC-20261219-50a820.
 
 **Why** A remote's Back is the only way out of anything on TV, so it must undo exactly one step and never leave the viewer stuck or quit unexpectedly. Shared dialogs already close on Escape on desktop and phone, and keep that handling inside the TV shell.
 

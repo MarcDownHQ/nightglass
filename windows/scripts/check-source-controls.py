@@ -52,11 +52,36 @@ def check(browser, form, width, height):
     password = dialog.locator("input").last
     expect(password).to_have_value("")
     if form == "tv":
-        for _ in range(3):
+        board = page.locator("[data-tv-keyboard]")
+        server = dialog.locator('input[inputmode=url]')
+        page.keyboard.press("ArrowDown")
+        expect(server).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(board.locator("[data-focus-default]")).to_be_focused()
+        for direction, text in [("Left", "p"), ("Right", "q"), ("Up", "1"), ("Up", "https://"),
+                                ("Up", "abc"), ("Left", "Terminé"), ("Right", "abc"), ("Down", "https://")]:
+            page.keyboard.press("Arrow" + direction)
+            expect(board.locator("button:focus")).to_have_text(text)
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("Enter")
+        expect(server).to_have_value("http://example.test/")
+        page.keyboard.press("Enter")
+        expect(server).to_have_value("http://example.test/")
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("Enter")
+        expect(server).to_have_value("")
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("Enter")
+        expect(server).to_have_value("https://")
+        page.keyboard.type("example.test/")
+        expect(server).to_have_value("https://example.test/")
+        page.keyboard.press("Escape")
+        expect(server).to_be_focused()
+        for _ in range(2):
             page.keyboard.press("ArrowDown")
         expect(password).to_be_focused()
         page.keyboard.press("Enter")
-        board = page.locator("[data-tv-keyboard]")
+        expect(board.get_by_text("https://", exact=True)).to_have_count(0)
         expect(board.locator("[data-focus-default]")).to_be_focused()
         for key in ["Enter", "ArrowUp", "ArrowUp", "ArrowRight", "Enter"]:
             page.keyboard.press(key)

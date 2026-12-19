@@ -15,6 +15,9 @@
    Protected content uses the desktop helper or Android MediaDrm. It never enters a shared
    [segment pool](sync.md).
 
+On [Home](interfaces.md), a confirmed native Back returns `exit` directly to Android. A TV keyboard
+can also request exit through `android_exit`. Both paths pause Media3 and finish the task. Activity destruction releases the player, ticker and multicast lock.
+
 ## Audio, subtitles and picture quality
 
 The player lists **Quality** for two or more playable video tracks. Choosing a height saves that

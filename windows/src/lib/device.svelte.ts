@@ -15,7 +15,13 @@ interface Insets {
 
 const ANDROID = typeof navigator !== 'undefined' && navigator.userAgent.includes('Android');
 
+const EXIT_WINDOW = 3000;
+
 class Device {
+  exitPending = $state(false);
+  private exitDeadline = 0;
+  private exitTimer?: ReturnType<typeof setTimeout>;
+
   /** What the hardware is, as far as the app can tell. */
   detected = $state<Form>(ANDROID ? 'phone' : 'desktop');
   /** The user's own pick in Settings: a box Android takes for a tablet, a computer plugged into a television. */
@@ -34,9 +40,9 @@ class Device {
   /** Before the first paint: the page must not flash the wrong interface. */
   async init() {
     if (ANDROID) {
-      const page = window as unknown as { __ngInsets?: (i: Insets) => void; __ngBack?: () => 'page' | 'leave' };
+      const page = window as unknown as { __ngInsets?: (i: Insets) => void; __ngBack?: () => 'page' | 'exit' | 'leave' };
       page.__ngInsets = (i) => this.applyInsets(i);
-      page.__ngBack = () => (this.back() ? 'page' : 'leave');
+      page.__ngBack = () => (this.back() ? 'page' : this.onBack ? 'exit' : 'leave');
       try {
         const d = await invoke<{ tv: boolean; insets: Insets | null }>('device');
         this.detected = d.tv ? 'tv' : 'phone';
@@ -50,15 +56,33 @@ class Device {
   }
 
   set(choice: FormChoice) {
+    this.cancelExit();
     this.choice = choice;
     prefs.setJson('interface', choice);
     this.mark();
   }
 
-  /** Android's Back: the interface closes something, or the app is left. */
+  cancelExit() {
+    clearTimeout(this.exitTimer);
+    this.exitPending = false;
+  }
+
   back(): boolean {
-    if (this.onBack) return this.onBack();
-    return !window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    if (!this.onBack) return !window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    if (this.onBack()) {
+      this.cancelExit();
+      return true;
+    }
+    const now = performance.now();
+    if (this.exitPending && now < this.exitDeadline) {
+      this.cancelExit();
+      return false;
+    }
+    this.cancelExit();
+    this.exitDeadline = now + EXIT_WINDOW;
+    this.exitPending = true;
+    this.exitTimer = setTimeout(() => this.cancelExit(), EXIT_WINDOW);
+    return true;
   }
 
   /** The phone's full-screen player: system bars hidden, the screen turned to landscape. */

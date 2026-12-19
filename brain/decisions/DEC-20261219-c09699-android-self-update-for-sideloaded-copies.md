@@ -8,7 +8,7 @@
 
 **When** 2026-12-18
 
-**What** A copy installed without a store reads the same latest.json as the desktop, ignores pre-releases, downloads `nightglass-<abi>.apk` for its installed ABI (aarch64 or armv7) within a size limit into the private updates cache directory, the only path the installer may share, and opens the system installer through the FileProvider. Store installs and the migration build never check.
+**What** A copy installed without a store reads the same latest.json as the desktop, ignores pre-releases, downloads `nightglass-<abi>.apk` for its installed ABI (aarch64 or armv7) within a size limit into the private updates cache directory, the only path the installer may share, and opens the system installer through the FileProvider. Store installs and the migration build never check. Since the viewer requested manual checks on 2026-12-19, only startup clears downloaded APKs. A manual check must preserve an APK that Android may still be installing.
 
 **Why** Android has no Tauri updater, and the system installer accepts the APK only with the installed app's signature. A store keeps its own installs current. e023cf1 keeps a 32-bit APK on a 64-bit phone 32-bit and reads the feed in bounded chunks.
 

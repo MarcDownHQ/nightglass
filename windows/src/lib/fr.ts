@@ -12,6 +12,7 @@ export const FR: Record<string, string> = {
   'Nightglass could not access the Keychain. Your saved sources are unchanged.':
     'Nightglass n’a pas pu accéder au trousseau. Vos sources enregistrées restent intactes.',
   Continue: 'Continuer',
+  'Could not close Nightglass. Try again.': 'Impossible de fermer Nightglass. Réessayez.',
   'Quit Nightglass': 'Quitter Nightglass',
   'Copy data': 'Copier les données',
   'Your settings and plugins are ready. Open the new Nightglass app to copy them.': 'Vos réglages et plugins sont prêts. Ouvrez la nouvelle application Nightglass pour les copier.',
@@ -437,6 +438,9 @@ export const FR: Record<string, string> = {
   'Only install plugins you trust. Files with the same name will be replaced.': 'N’installez que des plugins de confiance. Les fichiers de même nom seront remplacés.',
   Install: 'Installer',
   'Install plugins?': 'Installer les plugins ?',
+  'Press Back again to exit': 'Appuyez à nouveau sur Retour pour quitter',
+  'Checking for updates…': 'Recherche de mises à jour…',
+  'Could not check for updates. Try again.': 'Impossible de rechercher des mises à jour. Réessayez.',
   'Check for updates': 'Rechercher des mises à jour',
   '{name} is up to date.': '{name} est à jour.',
   'Update {name} from {current} to {version}?': 'Mettre à jour {name} de la version {current} à la version {version} ?',

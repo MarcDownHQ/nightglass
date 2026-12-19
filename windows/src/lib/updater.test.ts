@@ -21,6 +21,7 @@ describe('updater', () => {
     platform.ANDROID = false;
     invoke.mockReset();
     check.mockReset();
+    updater.state = 'idle';
     updater.available = null;
     updater.progress = null;
     updater.error = null;
@@ -32,7 +33,7 @@ describe('updater', () => {
       onEvent({ event: 'Progress', data: { chunkLength: 10 } });
       onEvent({ event: 'Finished' });
     });
-    check.mockResolvedValueOnce({ version: '9.9.9', downloadAndInstall });
+    check.mockResolvedValueOnce({ version: '9.9.9', downloadAndInstall, close: vi.fn().mockResolvedValue(undefined) });
     await updater.check();
     expect(updater.available).toEqual({ version: '9.9.9' });
     await updater.install();
@@ -44,7 +45,7 @@ describe('updater', () => {
     const downloadAndInstall = vi.fn(async () => {
       throw new Error('signature');
     });
-    check.mockResolvedValueOnce({ version: '9.9.9', downloadAndInstall });
+    check.mockResolvedValueOnce({ version: '9.9.9', downloadAndInstall, close: vi.fn().mockResolvedValue(undefined) });
     await updater.check();
     await updater.install();
     expect(invoke).not.toHaveBeenCalled();
@@ -52,18 +53,60 @@ describe('updater', () => {
     expect(updater.progress).toBeNull();
   });
 
-  it('asks the app on Android, never the desktop updater', async () => {
+  it('lets an up-to-date desktop retry a failed manual check and releases an old offer', async () => {
+    const close = vi.fn().mockResolvedValue(undefined);
+    check.mockResolvedValueOnce(null).mockRejectedValueOnce('offline').mockResolvedValueOnce({ version: '2', close }).mockResolvedValueOnce(null);
+    await updater.check('launch');
+    expect(updater.status).toBe('{name} is up to date.');
+    await updater.check();
+    expect(updater.status).toBe('Could not check for updates. Try again.');
+    await updater.check();
+    expect(updater.available).toEqual({ version: '2' });
+    await updater.check();
+    expect(updater.available).toBeNull();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks a sideloaded APK again without launching the installer or repeating startup cleanup', async () => {
+    platform.ANDROID = true;
+    invoke.mockResolvedValueOnce({ offer: null }).mockResolvedValueOnce({ offer: { version: '2' } });
+    await updater.check('launch');
+    expect(updater.canCheck).toBe(true);
+    expect(updater.state).toBe('checked');
+    await Promise.all([updater.check(), updater.check()]);
+    expect(updater.available).toEqual({ version: '2' });
+    expect(invoke.mock.calls).toEqual([
+      ['apk_update_check', { startup: true }],
+      ['apk_update_check', { startup: false }],
+    ]);
+  });
+
+  it('keeps checks and installs mutually exclusive', async () => {
+    platform.ANDROID = true;
+    updater.available = { version: '2' };
+    invoke.mockResolvedValueOnce({ offer: { version: '2' } });
+    await Promise.all([updater.check(), updater.install()]);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    await Promise.all([updater.install(), updater.check()]);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls[1][0]).toBe('apk_update_install');
+  });
+
+  it('hides further checks for Android copies managed elsewhere', async () => {
     platform.ANDROID = true;
     invoke.mockResolvedValueOnce(null);
     await updater.check();
+    expect(updater.canCheck).toBe(false);
+    await updater.check();
+    expect(invoke).toHaveBeenCalledTimes(1);
     expect(check).not.toHaveBeenCalled();
-    expect(invoke).toHaveBeenCalledWith('apk_update_check');
+    expect(invoke).toHaveBeenCalledWith('apk_update_check', { startup: false });
     expect(updater.available).toBeNull();
   });
 
   it('hands the offered APK to the Android installer and keeps the offer', async () => {
     platform.ANDROID = true;
-    invoke.mockResolvedValueOnce({ version: '9.9.9' });
+    invoke.mockResolvedValueOnce({ offer: { version: '9.9.9' } });
     await updater.check();
     invoke.mockResolvedValueOnce(undefined);
     await updater.install();

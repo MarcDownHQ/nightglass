@@ -22,9 +22,20 @@ focus, and `data-focus-group` remembers the last control inside a row or column.
 `data-focus-default` for a new panel. Check that arrows can also leave it. Held OK opens a menu.
 The TV Back stack tries the last registered closer first. Shared dialogs handle Escape, and the on-screen
 [keyboard](../../windows/src/tv/TvKeyboard.svelte) takes precedence over the underlying dialog.
+The [keyboard navigation action](../../windows/src/tv/wrapKeys.ts) wraps within each row and
+between top and bottom, retaining the column through wide keys. Search provides a Results button
+above the keys when matches exist. The [Search check](../../windows/scripts/check-tv-search.py)
+covers wrapping and moving to and from matches. Fields marked as URLs by type or input mode
+offer HTTP and HTTPS shortcuts that insert or replace the scheme.
 Clear all empties the active field. Only protected source inputs offer Show on the keyboard.
 Closing the keyboard hides the preview. The [source controls check](../../windows/scripts/check-source-controls.py)
 exercises the remote keys, phone and desktop fields and the bundled pencil icon.
+
+At Home on Android or in TV mode, [Back](../../windows/src/lib/device.svelte.ts) shows a
+three-second confirmation pill. A second press finishes the Android task or closes the TV window.
+Other navigation or a loss of focus cancels the prompt. See the [timer tests](../../windows/src/lib/device.test.ts)
+and the [built UI check](../../windows/scripts/check-exit-updates.py), which also exercises manual
+[update checks](../architecture/distribution.md) in Settings across the three interfaces.
 
 The [TV series page](../../windows/src/tv/TvSeriesPage.svelte) shows the episode count for the selected
 season. Chevrons indicate more rows above or below. Episode rows use immediate scrolling, including

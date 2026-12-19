@@ -4,6 +4,7 @@
   import { t } from '../lib/i18n.svelte';
   import { rateHit, Searcher, type Hit } from '../lib/searcher.svelte';
   import { closes } from './back';
+  import { wrapKeys } from './wrapKeys';
   import { focusOn, layer, takesFocus } from './focus';
   import { tv } from './state.svelte';
 
@@ -63,8 +64,13 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="page" role="search" data-layer use:takesFocus use:closes={() => { tv.searching = null; }} {onkeydown}>
-  <div class="entry">
-    <h1 class="tv-screen-title display">{t('Search')}</h1>
+  <div class="entry" use:wrapKeys>
+    <div class="title">
+      <h1 class="tv-screen-title display">{t('Search')}</h1>
+      {#if search.hits.length}
+        <button class="tv-pill" onclick={() => focusOn(layer().querySelector<HTMLElement>('[data-hit="0"]'))}>{t('Results')} →</button>
+      {/if}
+    </div>
     <p class="query" class:empty={!search.query} aria-live="polite">{search.query || placeholder}</p>
     <div class="keys" data-focus-group data-focus-nearest data-focus-wall="left up down">
       {#each KEYS as key, i (key)}
@@ -115,6 +121,12 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+  }
+  .title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 42px;
   }
   .query {
     margin: 0;

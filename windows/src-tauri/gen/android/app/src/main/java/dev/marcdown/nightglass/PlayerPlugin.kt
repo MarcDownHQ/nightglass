@@ -116,10 +116,6 @@ class ImmersiveArgs {
     var landscape: Boolean = false
 }
 
-/**
- * Run by Back (the remote's, the phone's gesture): the page closes what is open and answers "page", or "leave" when
- * nothing is left to close (see `src/lib/device.svelte.ts`).
- */
 private const val BACK = """(() => (window.__ngBack ? window.__ngBack() : 'leave'))()"""
 
 /**
@@ -178,15 +174,16 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             }
             true
         }
-        // The remote's Back is the page's Escape (close the player, leave a menu, go back from a page). With nothing
-        // left to close, on the menu or the Home screen, it leaves the app for the launcher, the video paused.
         (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     webView.evaluateJavascript(BACK) { result ->
-                        if (result == "\"leave\"") {
-                            player?.playWhenReady = false
-                            activity.moveTaskToBack(true)
+                        when (result) {
+                            "\"exit\"" -> finishTask()
+                            "\"leave\"" -> {
+                                player?.playWhenReady = false
+                                activity.moveTaskToBack(true)
+                            }
                         }
                     }
                 }
@@ -786,6 +783,16 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             val insets = insetsJson(ViewCompat.getRootWindowInsets(activity.window.decorView))
             invoke.resolve(JSObject().put("tv", tv).put("insets", JSObject(insets.toString())))
         }
+    }
+
+    private fun finishTask() {
+        player?.playWhenReady = false
+        activity.finishAndRemoveTask()
+    }
+
+    @Command
+    fun exitApp(invoke: Invoke) {
+        onMain(invoke) { finishTask() }
     }
 
     /** The phone's full-screen player: the system bars out of the way and, with `landscape`, the screen turned. */

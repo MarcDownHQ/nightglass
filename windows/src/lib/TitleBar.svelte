@@ -36,6 +36,7 @@
   {#if updater.available}
     <button
       class="pill update"
+      disabled={updater.busy}
       aria-label={updating ?? t('Update {version}', { version: updater.available.version })}
       title={updater.error ?? updating ?? t('Install version {version}; Nightglass restarts', { version: updater.available.version })}
       onclick={() => updater.install()}

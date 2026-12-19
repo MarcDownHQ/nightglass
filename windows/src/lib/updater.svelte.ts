@@ -7,7 +7,7 @@ interface Offer {
 }
 
 /**
- * New versions are offered, never forced: a check at launch, then a button in the title bar or the settings.
+ * New versions are offered, never forced: check at launch or from Settings.
  * On Windows the NSIS installer closes the app and starts the new version; macOS and Linux relaunch once it is in place.
  * On Android only a sideloaded APK is offered updates, and the system installer takes over once it is downloaded.
  */
@@ -18,24 +18,51 @@ class Updater {
   error = $state<string | null>(null);
   #desktop: Update | null = null;
 
-  async check() {
-    // Dev builds have no release to compare with.
-    if (import.meta.env.DEV) return;
+  state = $state<'idle' | 'checking' | 'checked' | 'failed' | 'unsupported'>('idle');
+
+  get canCheck() {
+    return !import.meta.env.DEV && this.state !== 'unsupported';
+  }
+
+  get busy() {
+    return this.state === 'checking' || this.progress !== null;
+  }
+
+  get status() {
+    if (this.state === 'checking') return t('Checking for updates…');
+    if (this.state === 'failed') return t('Could not check for updates. Try again.');
+    if (this.available) return t('Update {version}', { version: this.available.version });
+    if (this.state === 'checked') return t('{name} is up to date.', { name: 'Nightglass' });
+    return '';
+  }
+
+  async check(source: 'launch' | 'manual' = 'manual') {
+    if (!this.canCheck || this.busy) return;
+    this.state = 'checking';
+    this.error = null;
     try {
-      if (ANDROID) this.available = await invoke<Offer | null>('apk_update_check');
-      else {
-        this.#desktop = await check();
+      if (ANDROID) {
+        const result = await invoke<{ offer: Offer | null } | null>('apk_update_check', { startup: source === 'launch' });
+        this.available = result?.offer ?? null;
+        if (!result) {
+          this.state = 'unsupported';
+          return;
+        }
+      } else {
+        const previous = this.#desktop;
+        this.#desktop = await check({ timeout: 30_000 });
         this.available = this.#desktop && { version: this.#desktop.version };
+        if (previous && previous !== this.#desktop) await previous.close().catch(() => {});
       }
-    } catch (e) {
-      // Offline, or no release published yet: try again next launch.
-      console.warn(`update check: ${e}`);
+      this.state = 'checked';
+    } catch {
+      this.state = 'failed';
     }
   }
 
   async install() {
     const offer = this.available;
-    if (!offer || this.progress !== null) return;
+    if (!offer || this.busy) return;
     this.error = null;
     this.progress = 0;
     try {

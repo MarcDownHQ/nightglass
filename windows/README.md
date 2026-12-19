@@ -189,6 +189,11 @@ selects the interface for the device. On a phone you can also choose Television 
   the displayed code. The same interface works on a computer connected to a TV with a keyboard or
   gamepad (A to select, B to go back, Y for the selected item's menu).
 
+On Android and in TV mode, Back closes the current panel or page. At Home, press Back again
+within three seconds of the prompt to close Nightglass. Android also removes it from Recents.
+On a TV keyboard, arrows wrap at each edge. In Search, use **Results** above the keys to reach
+matches. In address fields, choose **https://** or **http://** to insert or replace the prefix.
+
 Movie and series pages include a synopsis, cast and trailers that open in YouTube. The TV interface
 has been tested on a TCL television running Android 8 and on an emulator. The phone interface has
 been tested on an emulator. Android requires API 24 (Android 7) or later. System picture-in-picture
@@ -731,6 +736,9 @@ Follow the [release skill](../.claude/skills/release/SKILL.md) or use these step
 4. Submit the published installer to Microsoft as described under [Defender](#defender-submissions).
 
 ### Updates and checksums
+
+Nightglass checks at launch. On desktop and sideloaded Android builds, use **Settings → Check for updates**
+to check again without restarting. If a new version appears, choose **Install** when ready.
 
 The desktop title bar offers **Update** when `releases/latest/download/latest.json` lists a newer
 version. One release covers all platforms so the manifest always describes the same version.
