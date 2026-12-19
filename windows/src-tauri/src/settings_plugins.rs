@@ -113,22 +113,56 @@ pub(super) async fn collect(registry: &Registry) -> Result<Vec<BackupPlugin>, St
     Ok(plugins)
 }
 
-pub(super) async fn restore(registry: &Registry, plugins: Vec<BackupPlugin>) -> Result<(), String> {
-    validate(&plugins)?;
-    for plugin in plugins {
-        check_directory(&registry.dir).await?;
-        if registry.loaded.read().await.providers.get(&plugin.id).is_ok() {
-            continue;
+const RESTORE_FAILED: &str = "Could not restore a plugin from settings.";
+
+fn publish(stage: &Path, dir: &Path, files: &[String]) -> Result<(), String> {
+    for (i, file) in files.iter().enumerate() {
+        let saved = tempfile::TempPath::try_from_path(stage.join(file))
+            .and_then(|path| path.persist_noclobber(dir.join(file)).map_err(Into::into));
+        if saved.is_err() {
+            for previous in &files[..i] {
+                let _ = std::fs::remove_file(dir.join(previous));
+            }
+            return Err(RESTORE_FAILED.into());
         }
-        match fs::symlink_metadata(registry.dir.join(&plugin.file)).await {
-            Ok(_) => continue,
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(_) => return Err(READ_FAILED.into()),
-        }
-        registry.install(Path::new(&plugin.file), &plugin.wasm, Install::Restore(&plugin.id))
-            .await.map_err(|_| "Could not restore a plugin from settings.")?;
     }
     Ok(())
+}
+
+pub(super) async fn restore(registry: &Registry, mut plugins: Vec<BackupPlugin>) -> Result<Vec<String>, String> {
+    validate(&plugins)?;
+    let mut loaded = registry.loaded.write().await;
+    plugins.retain(|p| loaded.providers.get(&p.id).is_err());
+    if plugins.is_empty() {
+        return Ok(Vec::new());
+    }
+    check_directory(&registry.dir).await?;
+    fs::create_dir_all(&registry.dir).await.map_err(|_| RESTORE_FAILED)?;
+    let stage = tempfile::tempdir_in(&registry.dir).map_err(|_| RESTORE_FAILED)?;
+    let staged = Registry {
+        dir: stage.path().to_owned(), http: registry.http.clone(), host: registry.host.clone(),
+        loaded: std::sync::Arc::new(tauri::async_runtime::RwLock::new(crate::Loaded {
+            providers: loaded.providers.clone(), plugins: loaded.plugins.clone(),
+        })),
+    };
+    let mut files = Vec::new();
+    let mut installed = Vec::new();
+    for plugin in plugins {
+        let occupied = match fs::symlink_metadata(registry.dir.join(&plugin.file)).await {
+            Ok(_) => true,
+            Err(e) if e.kind() == ErrorKind::NotFound => loaded.plugins.iter().any(|p| p.file == plugin.file),
+            Err(_) => return Err(READ_FAILED.into()),
+        };
+        let file = if occupied { format!("restored-{}.wasm", uuid::Uuid::new_v4()) } else { plugin.file };
+        staged.install(Path::new(&file), &plugin.wasm, Install::Restore(&plugin.id))
+            .await.map_err(|_| RESTORE_FAILED)?;
+        files.push(file);
+        installed.push(plugin.id);
+    }
+    let mut prepared = staged.loaded.write().await;
+    publish(stage.path(), &registry.dir, &files)?;
+    std::mem::swap(&mut *loaded, &mut *prepared);
+    Ok(installed)
 }
 
 #[cfg(test)]
@@ -185,10 +219,6 @@ mod tests {
         wrong[0].id = "other".into();
         assert!(restore(&registry, wrong).await.is_err());
         assert!(!path.exists());
-        fs::write(&path, b"existing").unwrap();
-        restore(&registry, decode()).await.unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"existing");
-        fs::remove_file(&path).unwrap();
         restore(&registry, decode()).await.unwrap();
         assert_eq!(fs::read(&path).unwrap(), COMPONENT);
         assert!(registry.get("json-list").await.is_ok());

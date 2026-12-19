@@ -14,7 +14,7 @@ const LIMIT: usize = 64 << 20;
 const TOO_LARGE: &str = "The settings file exceeds 64 MB.";
 const INVALID: &str = "Not a Nightglass settings file.";
 type Preferences = BTreeMap<String, String>;
-type Imported = (Vec<Source>, Option<Preferences>);
+type Imported = (Vec<Source>, Option<Preferences>, Vec<String>);
 
 #[derive(Serialize, Deserialize)]
 struct Backup {
@@ -66,18 +66,27 @@ fn read_file(path: &str) -> std::io::Result<Vec<u8>> {
 }
 
 #[derive(Serialize)]
-pub(super) struct Counts {
-    sources: usize,
-    plugins: usize,
+#[serde(untagged, rename_all_fields = "camelCase")]
+pub(super) enum Export {
+    Saved { sources: usize, plugins: usize },
+    Missing { plugin_error: String },
+}
+
+async fn backup(registry: &Registry, sources: Vec<Source>, prefs: Preferences, skip_plugins: bool) -> Result<Backup, String> {
+    let plugins = if skip_plugins { Vec::new() } else { settings_plugins::collect(registry).await? };
+    Ok(Backup { app: "Nightglass".into(), version: 3, sources, prefs: Some(prefs), plugins })
 }
 
 #[tauri::command]
 pub(super) async fn settings_export(
     _app: AppHandle, registry: State<'_, Registry>, path: String, sources: Vec<Source>, prefs: Preferences,
-) -> Result<Counts, String> {
-    let plugins = settings_plugins::collect(&registry).await?;
-    let counts = Counts { sources: sources.len(), plugins: plugins.len() };
-    let backup = Backup { app: "Nightglass".into(), version: 3, sources, prefs: Some(prefs), plugins };
+    skip_plugins: Option<bool>,
+) -> Result<Export, String> {
+    let backup = match backup(&registry, sources, prefs, skip_plugins.unwrap_or_default()).await {
+        Ok(doc) => doc,
+        Err(plugin_error) => return Ok(Export::Missing { plugin_error }),
+    };
+    let counts = Export::Saved { sources: backup.sources.len(), plugins: backup.plugins.len() };
     let data = backup.encode()?;
     #[cfg(target_os = "android")]
     _app.state::<crate::android::Player>().settings_export(&_app, &path, &data)?;
@@ -137,12 +146,12 @@ pub(super) async fn settings_finish(
     registry: State<'_, Registry>, pending: State<'_, Pending>, id: String, choice: Choice,
 ) -> Result<Option<Imported>, String> {
     let backup = pending.take(&id)?;
-    match choice {
+    let installed = match choice {
         Choice::Cancel => return Ok(None),
         Choice::WithPlugins => settings_plugins::restore(&registry, backup.plugins).await?,
-        Choice::Settings => {}
-    }
-    Ok(Some((backup.sources, backup.prefs)))
+        Choice::Settings => Vec::new(),
+    };
+    Ok(Some((backup.sources, backup.prefs, installed)))
 }
 
 #[cfg(all(test, not(target_os = "android")))]

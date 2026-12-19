@@ -10,7 +10,8 @@ const filters = () => [{ name: t('Nightglass settings'), extensions: ['json'] }]
 const localOnly = new Set(['nearby', 'movedAway', 'imdbRatings', 'onlineSubtitles']);
 type Inbox = { dir?: string; picker: boolean; savePicker: boolean; settingsFile: boolean };
 type Preview = { id: string; sources: number; plugins: string[] };
-type Imported = [Source[], Record<string, string> | null];
+type Imported = [Source[], Record<string, string> | null, string[]];
+type Counts = { sources: number; plugins: number };
 
 function pagePrefs(): Record<string, string> {
   const out: Record<string, string> = {};
@@ -48,7 +49,15 @@ export async function exportSettings() {
     checkSources();
     const path = await destination();
     if (!path) return;
-    const counts = await invoke<{ sources: number; plugins: number }>('settings_export', { path, sources: store.sources, prefs: pagePrefs() });
+    const args = { path, sources: store.sources, prefs: pagePrefs() };
+    let counts = await invoke<Counts | { pluginError: string }>('settings_export', args);
+    if ('pluginError' in counts) {
+      const confirmed = await ask(t(counts.pluginError) + '\n\n' + t('Export sources and settings without plugins?'), {
+        title: t('Export the settings'), kind: 'warning', okLabel: t('Export'), cancelLabel: t('Cancel'),
+      });
+      if (!confirmed) return;
+      counts = await invoke<Counts>('settings_export', { ...args, skipPlugins: true });
+    }
     player.notify(t('Backup saved · {sources} source(s) · {plugins} plugin(s)', counts), 4500);
   } catch (e) {
     player.notify(t('Export failed: {error}', { error: t(String(e)) }), 5000);
@@ -89,20 +98,43 @@ async function confirmImport({ id, sources, plugins }: Preview) {
   return choice === 'cancel' ? null : invoke<Imported>('settings_finish', { id, choice });
 }
 
+async function applySettings(sources: Source[], prefs: Record<string, string> | null) {
+  const changed: [string, string | null][] = [];
+  try {
+    for (const [key, value] of Object.entries(prefs ?? {})) {
+      if (localOnly.has(key)) continue;
+      const previous = localStorage.getItem(key);
+      localStorage.setItem(key, value);
+      changed.push([key, previous]);
+    }
+    await store.importSources(sources);
+  } catch (error) {
+    for (const [key, previous] of changed.reverse()) {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    }
+    throw error;
+  }
+}
+
 export async function importSettings() {
+  let installed: string[] = [];
   try {
     checkSources();
     const path = await chooseBackup();
     if (!path) return;
     const result = await confirmImport(await invoke<Preview>('settings_import', { path }));
     if (!result) return;
-    const [sources, prefs] = result;
-    await store.importSources(sources);
-    for (const [key, value] of Object.entries(prefs ?? {})) {
-      if (!localOnly.has(key)) localStorage.setItem(key, value);
-    }
+    const [sources, prefs, plugins] = result;
+    installed = plugins;
+    await applySettings(sources, prefs);
     location.reload();
   } catch (e) {
-    player.notify(t('Import failed: {error}', { error: t(String(e)) }), 5000);
+    if (installed.length) {
+      await store.pluginsChanged(new Set(installed));
+      player.notify(t('Plugins installed. Settings import failed: {error}', { error: t(String(e)) }), 5000);
+    } else {
+      player.notify(t('Import failed: {error}', { error: t(String(e)) }), 5000);
+    }
   }
 }

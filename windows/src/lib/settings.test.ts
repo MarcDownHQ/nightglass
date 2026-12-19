@@ -30,7 +30,7 @@ describe('settings backups', () => {
     mocks.android = false;
     i18n.set('en');
     vi.spyOn(player, 'notify').mockImplementation(mocks.notify);
-    vi.stubGlobal('localStorage', { length: 0, setItem });
+    vi.stubGlobal('localStorage', { length: 0, getItem: () => null, setItem, removeItem: vi.fn() });
     vi.stubGlobal('location', { reload: mocks.reload });
     store.loadingSources = false;
     store.sourcesError = null;
@@ -96,7 +96,7 @@ describe('settings backups', () => {
     const updated = { ...source, name: 'Restored' };
     mocks.ask.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(install);
     mocks.invoke.mockResolvedValueOnce(inbox).mockResolvedValueOnce(preview)
-      .mockResolvedValueOnce([[updated], { language: 'fr', nearby: '1', imdbRatings: 'true', onlineSubtitles: 'true' }]);
+      .mockResolvedValueOnce([[updated], { language: 'fr', nearby: '1', imdbRatings: 'true', onlineSubtitles: 'true' }, install ? ['test'] : []]);
     await importSettings();
     expect(mocks.invoke).toHaveBeenCalledWith('settings_import', { path: fallback });
     expect(mocks.ask).toHaveBeenLastCalledWith(expect.stringContaining('test.wasm'), expect.objectContaining({ kind: 'warning' }));
@@ -109,7 +109,7 @@ describe('settings backups', () => {
   it('does not reload or change the current sources if saving fails', async () => {
     mocks.open.mockResolvedValue('/backup.json');
     mocks.invoke.mockResolvedValueOnce({ ...preview, plugins: [] })
-      .mockResolvedValueOnce([[{ ...source, name: 'Change' }], null]).mockRejectedValueOnce('No space');
+      .mockResolvedValueOnce([[{ ...source, name: 'Change' }], null, []]).mockRejectedValueOnce('No space');
     await importSettings();
     expect(store.sources).toEqual([source]);
     expect(mocks.reload).not.toHaveBeenCalled();

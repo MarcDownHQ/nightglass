@@ -275,6 +275,8 @@ export const FR: Record<string, string> = {
 
   // Settings file
   'Export the settings': 'Exporter les réglages',
+  'Export sources and settings without plugins?': 'Exporter les sources et les réglages sans les extensions ?',
+  'Plugins installed. Settings import failed: {error}': 'Extensions installées. Échec de l’import des réglages : {error}',
   'Import the settings': 'Importer les réglages',
   Export: 'Exporter',
   Import: 'Importer',
