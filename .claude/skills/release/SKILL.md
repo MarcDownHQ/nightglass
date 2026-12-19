@@ -45,8 +45,12 @@ wt switch --create "release-${version:?set the app version}" --base origin/maste
 ```sh
 scripts/release.sh bump "$version"
 git diff --stat
-git commit -am "[release-$version] Version $version"
+git commit -a -m "[release-$version] Version $version" -m "Decision: DEC-20261219-fed5e7"
 ```
+
+The `Decision:` line cites the [versioning record](../../../brain/decisions/DEC-20261219-fed5e7-one-version-across-app-manifests.md),
+which lists every file the bump writes, so the decision check accepts the release commit. If the bump
+touches a file the record does not list, add it to the record in the same commit.
 
 Open the PR titled `[release-<x.y.z>] Version <x.y.z>` with the changelog section as its body. The Release
 workflow runs the frontend checks, Windows, macOS, Linux and Android builds and a packaging dry run.
