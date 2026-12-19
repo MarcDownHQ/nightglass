@@ -4,6 +4,12 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- On Android and in TV mode, press Back twice within three seconds at Home to close Nightglass. The first press shows a reminder.
+- Use **Settings → Check for updates** on desktop and sideloaded Android builds at any time. Choose **Install** separately when an update is available.
+- TV keyboards wrap at all four edges. Choose **Results** above the Search keyboard to reach matches. Address fields have **https://** and **http://** shortcuts that keep the rest of the address.
+
 ## [0.23.0] - 2026-12-19
 
 ### Added
