@@ -2,25 +2,31 @@
   import { untrack } from 'svelte';
   import { t } from './i18n.svelte';
   import Modal from './Modal.svelte';
-  import type { Source } from './models';
+  import { hiddenField } from './sourceField';
+  import type { Field, Source } from './models';
   import { store } from './store.svelte';
 
   let { source, close }: { source: Source; close: () => void } = $props();
   const provider = $derived(store.provider(source));
   let name = $state(untrack(() => source.name));
+  const hidden = (field: Field) => hiddenField(field, source.config[field.key]);
+  const cleared = $state<Record<string, boolean>>({});
+  const keep = (field: Field) => hidden(field) && !!source.config[field.key] && !fields[field.key] && !cleared[field.key];
   const fields = $state<Record<string, string>>(untrack(() =>
-    Object.fromEntries((provider?.fields ?? []).map(f => [f.key, source.config[f.key] ?? f.default ?? '']))
+    Object.fromEntries((provider?.fields ?? []).map(f => [f.key, hidden(f) ? '' : source.config[f.key] ?? f.default ?? '']))
   ));
   let busy = $state(false);
   let error = $state('');
-  const missing = $derived(!provider || !name.trim() || provider.fields.some(f => f.required && !fields[f.key]?.trim()));
+  const missing = $derived(!provider || !name.trim() || provider.fields.some(f => f.required && !keep(f) && !fields[f.key]?.trim()));
 
   async function save() {
     if (busy || missing) return;
     busy = true;
     error = '';
     try {
-      await store.editSource(source, name.trim(), { ...fields });
+      const draft = { ...fields };
+      for (const field of provider?.fields ?? []) if (keep(field)) delete draft[field.key];
+      await store.editSource(source, name.trim(), draft);
       close();
     } catch (e) {
       error = e instanceof Error ? e.message : t('Could not save this source.');
@@ -39,10 +45,15 @@
       </label>
       {#each provider?.fields ?? [] as field (field.key)}
         <label>{t(field.label)}
-          <input type={field.kind === 'secret' ? 'password' : 'text'} bind:value={fields[field.key]}
-            required={field.required} placeholder={field.placeholder ?? ''} autocomplete="off"
+          <input type={hidden(field) ? 'password' : 'text'} bind:value={fields[field.key]}
+            required={field.required && !keep(field)} placeholder={keep(field) ? t('Leave blank to keep saved value') : field.placeholder ?? ''} autocomplete="off"
             autocapitalize="off" spellcheck="false" inputmode={field.kind === 'url' ? 'url' : 'text'} />
         </label>
+        {#if !field.required && hidden(field) && source.config[field.key] && !fields[field.key]}
+          <button type="button" class="clear" onclick={() => cleared[field.key] = !cleared[field.key]}>
+            {cleared[field.key] ? t('Keep saved value') : t('Clear')}
+          </button>
+        {/if}
       {/each}
     </fieldset>
     {#if error}<p role="alert">{error}</p>{/if}
@@ -78,6 +89,7 @@
   p { color: var(--live); }
   footer { margin-top: 20px; display: flex; flex-wrap: wrap-reverse; gap: 8px; justify-content: flex-end; }
   button { border-radius: 999px; padding: 10px 16px; font-weight: 600; }
+  .clear { justify-self: start; color: var(--cyan); }
   button[type=submit] { background: var(--magenta); color: var(--ink); }
   button:disabled { opacity: 0.5; }
 </style>

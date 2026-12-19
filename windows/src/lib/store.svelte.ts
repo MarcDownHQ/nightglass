@@ -27,7 +27,7 @@ import { errorText, promptOf, protectedOff } from './errors';
 import { playPrompt } from './playPrompt.svelte';
 import { ANDROID } from './i18n.svelte';
 import { prefs } from './prefs';
-import { sourceField } from './sourceField';
+import { hiddenField, sameOrigin, sourceField } from './sourceField';
 import { locked, widevine } from './widevine.svelte';
 
 interface TuneOptions {
@@ -392,6 +392,7 @@ class Store {
     if (!provider || !name.trim() || this.sourcesError || !this.sources.includes(original)) throw failed();
     const config = { ...original.config };
     for (const field of provider.fields) {
+      if (!Object.hasOwn(fields, field.key) && original.config[field.key] && hiddenField(field, original.config[field.key])) continue;
       const raw = fields[field.key] ?? '';
       if (!raw.trim()) {
         if (field.required) throw failed();
@@ -403,6 +404,11 @@ class Store {
           throw Error(t('Check the source address.'));
         }
       }
+    }
+    const moved = provider.fields.some(f => (f.kind === 'url' || f.kind === 'location') && !sameOrigin(original.config[f.key], config[f.key]));
+    if (moved) {
+      const kept = provider.fields.find(f => (f.kind === 'secret' || f.kind === 'mac') && config[f.key] && !Object.hasOwn(fields, f.key));
+      if (kept) throw Error(t('Re-enter {field} for the new server.', { field: t(kept.label) }));
     }
     const { id } = original;
     const updated = { ...original, name: name.trim(), config };

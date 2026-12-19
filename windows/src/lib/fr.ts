@@ -222,6 +222,9 @@ export const FR: Record<string, string> = {
 
   // Sources
   'Click to show only this source': 'Cliquer pour n’afficher que cette source',
+  'Leave blank to keep saved value': 'Laisser vide pour conserver la valeur',
+  'Keep saved value': 'Conserver la valeur enregistrée',
+  'Re-enter {field} for the new server.': 'Saisissez à nouveau le champ « {field} » pour le nouveau serveur.',
   'Edit source': 'Modifier la source',
   'Save and refresh': 'Enregistrer et actualiser',
   'Saving…': 'Enregistrement…',
