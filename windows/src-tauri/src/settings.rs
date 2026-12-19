@@ -158,6 +158,24 @@ pub(super) async fn settings_finish(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn exporting_without_plugins_is_explicit_when_collection_fails() {
+        let root = tempfile::tempdir().unwrap();
+        let registry = crate::load_plugins(root.path().join("plugins"), root.path().join("data"), &nightglass_core::Http::new());
+        let component = include_bytes!("../../plugin-host/tests/fixtures/example-0.6.0.wasm");
+        registry.install(std::path::Path::new(".panel.wasm"), component, crate::Install::Add).await.unwrap();
+        assert!(registry.get("json-list").await.is_ok());
+        let sources = vec![Source::new("Panel", "xtream", Default::default())];
+        let prefs = Preferences::from([("language".to_owned(), "fr".to_owned())]);
+        let error = backup(&registry, sources.clone(), prefs.clone(), false).await.err().unwrap();
+        let response = serde_json::to_value(Export::Missing { plugin_error: error }).unwrap();
+        assert_eq!(response["pluginError"], "Invalid plugin in settings.");
+        let doc = backup(&registry, sources.clone(), prefs.clone(), true).await.unwrap();
+        assert!(doc.plugins.is_empty());
+        assert_eq!(doc.sources, sources);
+        assert_eq!(doc.prefs, Some(prefs));
+    }
+
     #[test]
     fn backup_round_trips_xtream_even_without_page_preferences() {
         let config = ["username", "password"].map(|key| (key.to_owned(), Uuid::new_v4().to_string()));

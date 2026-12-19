@@ -198,6 +198,50 @@ mod tests {
         assert!(validate(&[a, b, plugin("c.wasm", "three")]).is_err());
     }
 
+    #[test]
+    fn a_conflict_during_publication_removes_only_new_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let stage = tempfile::tempdir_in(dir.path()).unwrap();
+        let files = ["a.wasm".to_owned(), "b.wasm".to_owned()];
+        for name in &files {
+            fs::write(stage.path().join(name), b"new").unwrap();
+        }
+        fs::write(dir.path().join("b.wasm"), b"existing").unwrap();
+        assert!(publish(stage.path(), dir.path(), &files).is_err());
+        assert!(!dir.path().join("a.wasm").exists());
+        assert_eq!(fs::read(dir.path().join("b.wasm")).unwrap(), b"existing");
+    }
+
+    #[tokio::test]
+    async fn a_broken_second_plugin_does_not_leave_the_first_installed() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("plugins");
+        let registry = crate::load_plugins(dir.clone(), root.path().join("data"), &nightglass_core::Http::new());
+        let mut bad = plugin("bad.wasm", "incompatible");
+        bad.wasm.truncate(8);
+        let batch = vec![plugin("first.wasm", "json-list"), bad];
+        assert!(validate(&batch).is_ok());
+        assert!(restore(&registry, batch).await.is_err());
+        assert!(!dir.join("first.wasm").exists());
+        assert!(registry.get("json-list").await.is_err());
+        assert!(registry.loaded.read().await.plugins.is_empty());
+    }
+
+    #[tokio::test]
+    async fn missing_provider_is_restored_even_when_its_filename_is_taken() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("panel.wasm");
+        fs::write(&path, b"existing").unwrap();
+        let registry = crate::load_plugins(root.path().to_owned(), root.path().join("data"), &nightglass_core::Http::new());
+        let batch = || vec![plugin("panel.wasm", "json-list")];
+        assert_eq!(restore(&registry, batch()).await.unwrap(), ["json-list"]);
+        assert!(restore(&registry, batch()).await.unwrap().is_empty());
+        assert_eq!(fs::read(&path).unwrap(), b"existing");
+        assert!(registry.get("json-list").await.is_ok());
+        registry.reload(None).await.unwrap();
+        assert!(registry.get("json-list").await.is_ok());
+    }
+
     #[tokio::test]
     async fn only_working_binaries_round_trip_and_restore_never_replaces_a_plugin() {
         let root = tempfile::tempdir().unwrap();

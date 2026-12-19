@@ -51,6 +51,19 @@ describe('settings backups', () => {
     expect(mocks.notify).toHaveBeenCalledWith(expect.stringContaining('1 source(s) · 2 plugin(s)'), expect.any(Number));
   });
 
+  it.each([true, false])('only exports without unreadable plugins after confirmation (%s)', async (confirm) => {
+    mocks.save.mockResolvedValue('/backup.json');
+    mocks.ask.mockResolvedValueOnce(true).mockResolvedValueOnce(confirm);
+    mocks.invoke.mockResolvedValueOnce({ pluginError: 'Invalid plugin in settings.' }).mockResolvedValueOnce({ sources: 1, plugins: 0 });
+    await exportSettings();
+    expect(mocks.ask).toHaveBeenLastCalledWith(expect.stringContaining('without plugins'), expect.objectContaining({ kind: 'warning' }));
+    expect(mocks.invoke).toHaveBeenCalledTimes(confirm ? 2 : 1);
+    if (confirm) {
+      expect(mocks.invoke).toHaveBeenLastCalledWith('settings_export', { path: '/backup.json', sources: [source], prefs: {}, skipPlugins: true });
+      expect(mocks.notify).toHaveBeenCalledWith(expect.stringContaining('1 source(s) · 0 plugin(s)'), expect.any(Number));
+    } else expect(mocks.notify).not.toHaveBeenCalled();
+  });
+
   it('checks create-document support separately from opening files and confirms the TV fallback', async () => {
     mocks.android = true;
     mocks.invoke.mockResolvedValueOnce({ ...inbox, picker: true }).mockResolvedValueOnce({ sources: 1, plugins: 1 });
@@ -104,6 +117,39 @@ describe('settings backups', () => {
     expect(mocks.invoke).toHaveBeenCalledWith('sources_save', { sources: [updated] });
     expect(setItem.mock.calls).toEqual([['language', 'fr']]);
     expect(mocks.reload).toHaveBeenCalledOnce();
+  });
+
+  it('rolls back earlier preferences and leaves sources untouched if a later write fails', async () => {
+    const saved = new Map([['language', 'en']]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (key === 'volume') throw Error('Quota exceeded');
+        saved.set(key, value);
+      },
+    });
+    mocks.open.mockResolvedValue('/backup.json');
+    mocks.invoke.mockResolvedValueOnce({ ...preview, plugins: [] })
+      .mockResolvedValueOnce([[{ ...source, name: 'Change' }], { language: 'fr', volume: '70' }, []]);
+    await importSettings();
+    expect(saved.get('language')).toBe('en');
+    expect(store.sources).toEqual([source]);
+    expect(mocks.invoke.mock.calls.map(([cmd]) => cmd)).not.toContain('sources_save');
+    expect(mocks.reload).not.toHaveBeenCalled();
+    expect(mocks.notify).toHaveBeenCalledWith(expect.stringContaining('Quota exceeded'), expect.any(Number));
+  });
+
+  it('removes new preferences and refreshes successfully installed providers if saving sources fails', async () => {
+    const changed = vi.spyOn(store, 'pluginsChanged').mockResolvedValue();
+    mocks.open.mockResolvedValue('/backup.json');
+    mocks.invoke.mockResolvedValueOnce(preview)
+      .mockResolvedValueOnce([[{ ...source, name: 'Change' }], { language: 'fr' }, ['test']]).mockRejectedValueOnce('No space');
+    await importSettings();
+    expect(localStorage.removeItem).toHaveBeenCalledWith('language');
+    expect(store.sources).toEqual([source]);
+    expect(changed).toHaveBeenCalledWith(new Set(['test']));
+    expect(mocks.reload).not.toHaveBeenCalled();
+    expect(mocks.notify).toHaveBeenCalledWith(expect.stringContaining('Plugins installed. Settings import failed: No space'), expect.any(Number));
   });
 
   it('does not reload or change the current sources if saving fails', async () => {
