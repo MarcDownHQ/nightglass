@@ -44,8 +44,22 @@ build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
   correct a missing or incorrect match.
 - **Search** (`Ctrl+K`) finds channels, guide programs, movies and series. Choose Show all for
   more results of a given type.
-- **Sources** shows Xtream account expiration and connection details. You can import and export
-  sources and settings as JSON. **The export contains plaintext passwords. Keep it private.**
+- **Sources** shows Xtream account expiration, connection details and [backup controls](#settings-backups).
+
+### Settings backups
+
+Choose **Sources → Export settings** to save your sources, including Xtream credentials, working
+provider plugins, favorites, lists and progress. **The JSON file contains passwords in plain text.
+Keep it private.** The confirmation after saving shows the number of sources and plugins included.
+
+On Android TV without a document picker, confirm the path shown on screen. Nightglass saves
+`nightglass-settings.json` in its own Downloads folder. A new export replaces the previous copy.
+Move the file somewhere private before uninstalling Nightglass, since Android deletes that folder.
+
+Use **Import settings** to restore the file. On a TV without a picker, place it at the same path
+shown by Nightglass. Older backups still work. Matching source IDs are replaced. Other sources
+and installed plugins stay in place. Only approve missing plugins from a backup you trust.
+Plugins may require a new sign-in because their private storage stays on the original device.
 
 ### Smaller desktop windows
 
