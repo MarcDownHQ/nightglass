@@ -58,6 +58,30 @@ describe('IMDb matching', () => {
     expect(fetch.mock.calls[0][0]).toBe('https://v3-cinemeta.strem.io/meta/movie/tt0000001.json');
   });
 
+  it('checks provider scores before filtering and advances past failed and duplicate lookups', async () => {
+    const title = { ...movie('Film', 6), imdbId: first.id };
+    const repeated = Array.from({ length: 40 }, () => ({ ...title }));
+    const rows = [...repeated, ...Array.from({ length: 40 }, (_, i) => movie('Other ' + i))];
+    const attempted = new Set<string>();
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ meta: { ...first, imdbRating: '8.4' } }))
+      .mockRejectedValue(Error('offline'));
+    vi.stubGlobal('fetch', fetch);
+    ratings.toggle();
+    expect(rated([title], i => i, 'source', 8)).toEqual([]);
+    const page = ratings.batch(rows, i => i, attempted);
+    expect(page.chunk).toHaveLength(40);
+    expect(page.remaining).toBe(true);
+    await Promise.all(page.chunk.map(t => ratings.load(t)));
+    expect(fetch).toHaveBeenCalledTimes(40);
+    expect(rated([title], i => i, 'source', 8)).toEqual([title]);
+    expect(ratings.batch(rows, i => i, attempted)).toEqual({ chunk: [rows.at(-1)], remaining: false });
+    expect(ratings.batch(rows, i => i, new Set()).chunk).toHaveLength(40);
+  });
+
+  it('ignores malformed score types', () => {
+    expect([true, [8], { value: 8 }].map(score)).toEqual([null, null, null]);
+  });
+
   it('bounds response size', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('abcd')));
     await expect(readText('https://invalid.test', 3)).rejects.toThrow('too large');
