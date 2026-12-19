@@ -169,11 +169,11 @@ fn channel(c: wit::Channel) -> Option<Channel> {
 }
 
 pub fn movie(m: wit::Movie, resolves: bool) -> Option<Movie> {
-    Some(Movie { added: None, stream: vod_stream(m.stream, resolves)?, id: m.id, name: m.name, group: m.group, poster: optional_url(m.poster), rating: m.rating, plot: m.plot, duration: m.duration, available_until: m.available_until, protected: m.protected })
+    Some(Movie { added: None, imdb_id: None, year: None, stream: vod_stream(m.stream, resolves)?, id: m.id, name: m.name, group: m.group, poster: optional_url(m.poster), rating: m.rating, plot: m.plot, duration: m.duration, available_until: m.available_until, protected: m.protected })
 }
 
 pub fn series(s: wit::Series) -> Series {
-    Series { added: None, id: s.id, name: s.name, group: s.group, poster: optional_url(s.poster), rating: s.rating, plot: s.plot }
+    Series { added: None, imdb_id: None, year: None, id: s.id, name: s.name, group: s.group, poster: optional_url(s.poster), rating: s.rating, plot: s.plot }
 }
 
 pub fn episode(e: wit::Episode, resolves: bool) -> Option<Episode> {

@@ -33,10 +33,15 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -63,6 +68,7 @@ class PlayArgs {
     var options: String? = null
     var licenseUrl: String? = null
     var manifest: String? = null
+    var tracks: Array<ProviderTrack> = emptyArray()
 }
 
 @InvokeArg
@@ -135,7 +141,9 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     private var volume = 100
     private var muted = false
-    private var textOff = false
+    private var audioLanguage: String? = null
+    private var textLanguage: String? = null
+    private var sidecars: ProviderTracks? = null
     private var lastState = Player.STATE_IDLE
     private var lastSeekable: Boolean? = null
     private var lastPaused: Boolean? = null
@@ -240,6 +248,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         multicast = null
         main.removeCallbacks(ticker)
         view?.keepScreenOn = false
+        sidecars = null
         player?.release()
         player = null
     }
@@ -301,6 +310,9 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = reportPause()
 
         override fun onPlayerError(error: PlaybackException) {
+            if (error is ExoPlaybackException && error.type == ExoPlaybackException.TYPE_SOURCE &&
+                sidecars?.retry(error, player?.currentPosition ?: 0L) == true
+            ) return
             releaseError = error
             send(
                 JSONObject().put("event", "end-file").put("reason", "error")
@@ -368,6 +380,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         val list = JSONArray()
         val next = HashMap<String, Int>()
         val map = HashMap<Pair<String, Int>, Pick>()
+        val languages = mutableListOf<String?>()
+        var selectedLanguage: String? = null
         for (group in tracks.groups) {
             val type = when (group.type) {
                 C.TRACK_TYPE_VIDEO -> "video"
@@ -375,6 +389,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 C.TRACK_TYPE_TEXT -> "sub"
                 else -> continue
             }
+            val audio = if (type == "audio") mergedAudio(sidecars?.items.orEmpty(), group.mediaTrackGroup.id) else null
             for (i in 0 until group.length) {
                 if (!group.isTrackSupported(i)) continue
                 val format = group.getTrackFormat(i)
@@ -382,8 +397,19 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 next[type] = id
                 map[Pair(type, id)] = Pick(type, group, i)
                 val item = JSONObject().put("id", id).put("type", type).put("selected", group.isTrackSelected(i))
-                format.language?.takeIf { it != "und" }?.let { item.put("lang", it) }
-                format.label?.let { item.put("title", it) }
+                val language = (audio?.language ?: format.language)?.takeIf { it != "und" }
+                language?.let { item.put("lang", it) }
+                if (type == "audio") {
+                    languages.add(language)
+                    if (group.isTrackSelected(i)) selectedLanguage = language
+                }
+                (audio?.title ?: format.label)?.let { item.put("title", it) }
+                if (type == "video") {
+                    item.put("group", group.mediaTrackGroup.hashCode())
+                    if (format.height > 0) item.put("demux-h", format.height)
+                    if (format.frameRate > 0) item.put("demux-fps", format.frameRate.toDouble())
+                    if (format.bitrate > 0) item.put("hls-bitrate", format.bitrate)
+                }
                 format.sampleMimeType?.substringAfter('/')?.let { item.put("codec", it) }
                 if (type == "audio" && format.channelCount > 0) item.put("demux-channel-count", format.channelCount)
                 list.put(item)
@@ -391,6 +417,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         }
         picks = map
         property("track-list", list)
+        sidecars?.preferredAudioIndex(languages, selectedLanguage, audioLanguage)?.let { pickTrack("aid", (it + 1).toString()) }
     }
 
     private fun applyVolume() {
@@ -443,21 +470,50 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                         .build(),
                 )
             }
-            val source = DefaultMediaSourceFactory(activity, extractors).setDataSourceFactory(http)
-                .createMediaSource(item.build())
+            val factory = DefaultMediaSourceFactory(activity, extractors).setDataSourceFactory(http)
+            val primary = item.build()
+            val tracks = args.tracks.filter { it.isHttp() }
+            fun mediaSource(): MediaSource {
+                val video = factory.createMediaSource(primary)
+                val sources = sidecars?.items.orEmpty().map { track ->
+                    val data = DataSource.Factory {
+                        val upstream = if (args.headers.isNullOrEmpty()) http.createDataSource() else
+                            TrackDataSource(java.net.URL(track.url), headers + ("User-Agent" to agent))
+                        IdentifiedTrackSource(track, upstream)
+                    }
+                    val sidecar = MediaItem.fromUri(track.url)
+                    if (track.isPlaylist()) {
+                        DefaultMediaSourceFactory(activity, extractors).setDataSourceFactory(data).createMediaSource(sidecar)
+                    } else {
+                        ProgressiveMediaSource.Factory(data, track.extractors(extractors)).createMediaSource(sidecar)
+                    }
+                }
+                return if (sources.isEmpty()) video else MergingMediaSource(video, *sources.toTypedArray())
+            }
 
             // Per-file options, written as mpv's: `start=93,aid=auto,sid=no`.
             val options = (args.options ?: "").split(',').filter { it.contains('=') }.associate {
                 it.substringBefore('=') to it.substringAfter('=')
             }
             val p = ensurePlayer()
-            textOff = options["sid"] == "no"
-            applyText()
+            editParameters {
+                it.clearOverrides()
+                    .setPreferredAudioLanguage(audioLanguage)
+                    .setPreferredTextLanguage(textLanguage)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, options["sid"] == "no")
+            }
+            sidecars = if (tracks.isEmpty()) null else ProviderTracks(tracks) { position ->
+                picks.clear()
+                p.setMediaSource(mediaSource(), position)
+                p.prepare()
+            }
+            picks.clear()
             lastState = Player.STATE_IDLE
             lastTime = Double.NEGATIVE_INFINITY
             lastDuration = Double.NEGATIVE_INFINITY
             lastCache = Double.NEGATIVE_INFINITY
             val start = options["start"]?.toDoubleOrNull()
+            val source = mediaSource()
             if (start != null && start > 0) p.setMediaSource(source, (start * 1000).toLong()) else p.setMediaSource(source)
             p.prepare()
             p.playWhenReady = canPlay
@@ -488,6 +544,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     p.clearMediaItems()
                     p.release()
                     player = null
+                    sidecars = null
+                    picks.clear()
                     lastState = Player.STATE_IDLE
                     property("track-list", JSONArray())
                     releaseError?.let { throw it }
@@ -495,6 +553,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 "stop" -> {
                     p?.stop()
                     p?.clearMediaItems()
+                    sidecars = null
+                    picks.clear()
                     lastState = Player.STATE_IDLE
                     property("track-list", JSONArray())
                 }
@@ -545,9 +605,15 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     it.playWhenReady = canPlay && args.value != "yes"
                     reportPause()
                 }
-                "aid", "sid" -> pickTrack(args.name, args.value)
-                "alang" -> editParameters { it.setPreferredAudioLanguage(args.value.ifBlank { null }) }
-                "slang" -> editParameters { it.setPreferredTextLanguage(args.value.ifBlank { null }) }
+                "vid", "aid", "sid" -> pickTrack(args.name, args.value)
+                "alang" -> {
+                    audioLanguage = args.value.ifBlank { null }
+                    editParameters { it.setPreferredAudioLanguage(audioLanguage) }
+                }
+                "slang" -> {
+                    textLanguage = args.value.ifBlank { null }
+                    editParameters { it.setPreferredTextLanguage(textLanguage) }
+                }
                 "stream-record" -> if (args.value.isNotEmpty()) throw IllegalStateException("Recording is not available on Android TV.")
             }
         }
@@ -558,16 +624,21 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().also(change).build()
     }
 
-    private fun applyText() = editParameters { it.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, textOff) }
-
     private fun pickTrack(name: String, value: String) {
-        val type = if (name == "aid") "audio" else "sub"
-        if (type == "sub") {
-            textOff = value == "no"
-            applyText()
+        val type = when (name) {
+            "vid" -> "video"
+            "aid" -> "audio"
+            else -> "sub"
+        }
+        if (type == "video" && value == "auto") {
+            return editParameters { it.clearOverridesOfType(C.TRACK_TYPE_VIDEO) }
+        }
+        if (type == "sub" && value == "no") {
+            return editParameters { it.clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true) }
         }
         val id = value.toIntOrNull() ?: return
         val pick = picks[Pair(type, id)] ?: return
+        if (type == "audio") sidecars?.audioPicked()
         editParameters {
             it.setOverrideForType(TrackSelectionOverride(pick.group.mediaTrackGroup, pick.index))
             if (type == "sub") it.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -587,15 +658,20 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** Some Android TV builds ship a placeholder which only displays a "no app" toast. */
+    private fun hasPicker(action: String, mime: String): Boolean {
+        val pick = android.content.Intent(action).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(mime)
+        return activity.packageManager.queryIntentActivities(pick, PackageManager.MATCH_DEFAULT_ONLY)
+            .any { it.activityInfo.packageName != "com.google.android.tv.frameworkpackagestubs" }
+    }
+
     @Command
     fun pluginInbox(invoke: Invoke) {
         try {
-            val pick = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT)
-                .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*")
-            val available = activity.packageManager.queryIntentActivities(pick, PackageManager.MATCH_DEFAULT_ONLY)
-                .any { it.activityInfo.packageName != "com.google.android.tv.frameworkpackagestubs" }
-            val result = JSObject().put("picker", available)
+            val result = JSObject()
+                .put("picker", hasPicker(android.content.Intent.ACTION_GET_CONTENT, "*/*"))
+                .put("savePicker", hasPicker(android.content.Intent.ACTION_CREATE_DOCUMENT, "application/json"))
             val dir = activity.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+            result.put("settingsFile", dir?.resolve("nightglass-settings.json")?.isFile == true)
             if (dir != null) {
                 val files = dir.listFiles()?.filter { it.isFile && it.extension == "wasm" }?.map { it.name }?.sorted()
                 result.put("dir", dir.absolutePath)

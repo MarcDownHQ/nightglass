@@ -28,6 +28,8 @@ and simulated channels. It runs independently of the app.
    for [playback](../features/playback.md). A progress message may carry live channels while movies
    and series are still loading. The store keeps the earlier on-demand lists until the final catalogue
    arrives and discards results from superseded requests.
+   Movie and series records accept optional IMDb IDs and release years. Existing cache entries
+   can omit both. See [catalogue matching](../features/sources.md#how-movies-and-series-get-ratings).
 4. Long-lived state also travels back through events. The main player consumes `mpv` events, tiles consume
    `tile` events, and the session controller consumes `sync` events. Check both ends if a command succeeds
    but the view never updates.

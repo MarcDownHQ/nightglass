@@ -2,6 +2,8 @@
   import { nearby } from '../lib/nearby.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import TvStation from './TvStation.svelte';
+  import { onlineSubs } from '../lib/onlineSubtitles.svelte';
+  import OnlineCaptions from '../lib/OnlineCaptions.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { friendly } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
@@ -27,7 +29,7 @@
    * The picture on the whole screen. Nothing over it until a key asks: on a channel Up and Down zap, Left lists the
    * channels and OK brings the controls; on a film Left and Right move through it.
    */
-  type Panel = 'more' | 'channels' | 'audio' | 'subtitles' | 'feeds';
+  type Panel = 'more' | 'channels' | 'audio' | 'subtitles' | 'quality' | 'feeds';
 
   let root: HTMLElement;
   let hud = $state<'hidden' | 'banner' | 'controls'>('banner');
@@ -76,6 +78,8 @@
   const zapTitle = $derived(zapList === origin && tv.origin ? tv.origin.title : zapList === available || !item?.channel.group ? t('All channels') : categoryLabel(item.channel.group));
   const firstList = $derived(library.favoriteLists[0]);
   const favorite = $derived(!!item && !!firstList?.items.includes(item.id));
+  const vod = $derived(current?.media?.kind === 'movie' || current?.media?.kind === 'episode');
+  const video = $derived(player.qualityOptions);
   const audio = $derived(player.audioTracks.map((tr) => ({ id: tr.id, name: trackName(tr) || t('Track {n}', { n: tr.id }), selected: !!tr.selected })));
   const subs = $derived(player.tracks.filter((tr) => tr.type === 'sub'));
   const subtitles = $derived([
@@ -164,7 +168,7 @@
       else player.notify(t('No previous channel'));
     } else if (e.key === 'ClosedCaptionToggle') {
       if (panel === 'subtitles') leave();
-      else if (subs.length) void open('subtitles');
+      else if (vod || subs.length) void open('subtitles');
       else player.notify(t('No subtitles available'));
     } else if (e.key === 'ChannelUp' || e.key === 'PageUp') zap(1);
     else if (e.key === 'ChannelDown' || e.key === 'PageDown') zap(-1);
@@ -231,7 +235,7 @@
       {/if}
     </div>
   {:else}
-    <div class="picture" use:videoHole={0}></div>
+    <div class="picture" use:videoHole={0}><OnlineCaptions /></div>
   {/if}
   {#if hud==='banner' && !learned && item && !panel}
     <span class="coach">{t('← Channels   ↑ ↓ Switch   OK Controls')}</span>
@@ -326,11 +330,14 @@
               <span class="icon">{favorite ? '' : ''}</span>
             </button>
           {/if}
-          {#if audio.length > 1}
+          {#if vod || audio.length > 1}
             <button class="tv-pill" data-opens="audio" onclick={() => void open('audio')}><span class="icon">&#xE8D6;</span>{t('Audio')}</button>
           {/if}
-          {#if subs.length}
+          {#if vod || subs.length}
             <button class="tv-pill" data-opens="subtitles" onclick={() => void open('subtitles')}><span class="icon">&#xE7F0;</span>{t('Subtitles')}</button>
+          {/if}
+          {#if video.length}
+            <button class="tv-pill" data-opens="quality" onclick={() => void open('quality')}>{t('Quality')}</button>
           {/if}
           {#if item && store.previous}
             <button class="tv-pill" onclick={()=>{if(store.previous)void store.tune(store.previous);show('banner')}}>↶ {displayName(store.previous.channel.name)}</button>
@@ -386,16 +393,31 @@
       panel === 'audio'
         ? audio.map((a) => ({ ...a, act: () => player.selectTrack('audio', a.id) }))
         : panel === 'subtitles'
-          ? subtitles.map((s) => ({ ...s, act: () => player.selectTrack('sub', s.id) }))
-          : feeds.map((v) => ({ id: v.id, name: `${v.channel.name} · ${v.source.name}`, selected: v.id === item?.id, act: () => store.chooseFeed(v, feeds) }))}
+          ? (subs.length ? subtitles : []).map((s) => ({ ...s, act: () => player.selectTrack('sub', s.id) }))
+          : panel === 'quality'
+            ? video.map((v) => ({ ...v, act: () => player.selectQuality(v.id) }))
+            : feeds.map((v) => ({ id: v.id, name: `${v.channel.name} · ${v.source.name}`, selected: v.id === item?.id, act: () => store.chooseFeed(v, feeds) }))}
     <div class="panel right" role="menu" data-tv-back data-focus-group data-focus-wall="up down left right">
-      <h2 class="display">{panel === 'audio' ? t('Audio') : panel === 'subtitles' ? t('Subtitles') : t('Feeds')}</h2>
+      <h2 class="display">{panel === 'audio' ? t('Audio') : panel === 'subtitles' ? t('Subtitles') : panel === 'quality' ? t('Quality') : t('Feeds')}</h2>
+      {#if vod && panel === 'subtitles'}
+        <button class="tv-row track" role="menuitemcheckbox" aria-checked={onlineSubs.enabled} onclick={() => onlineSubs.toggle(current?.media)}>
+          <span class="icon">{onlineSubs.enabled ? '' : ''}</span>
+          {t('Online subtitles')}
+        </button>
+        {#if onlineSubs.failed}
+          <button class="tv-pill" role="menuitem" onclick={() => { focusOn(root.querySelector<HTMLElement>('[role=menuitemcheckbox]')); onlineSubs.start(current?.media); }}>{t('Retry')}</button>
+        {/if}
+        <p class="hint">{onlineSubs.failed ? t('Could not load online subtitles') : t('Send titles to Cinemeta and IMDb IDs and episode numbers to OpenSubtitles via Stremio.')}</p>
+      {/if}
       <div class="rows">
         {#each rows as row (row.id)}
           <button class="tv-row track" role="menuitem" aria-current={row.selected ? 'true' : undefined} onclick={() => pick(row.act)}>
             <span class="icon">{row.selected ? '' : ''}</span>
             <span class="name">{row.name}</span>
           </button>
+        {:else}
+          <p>{player.loading || (panel === 'subtitles' && onlineSubs.loading) ? t('Loading…') : panel === 'audio' ? t('No audio available') : panel === 'subtitles' ? t('No subtitles available') : t('Could not change quality')}</p>
+          {#if !vod || panel !== 'subtitles'}<button class="tv-pill" role="menuitem" onclick={leave}>{t('Back')}</button>{/if}
         {/each}
       </div>
     </div>
@@ -646,6 +668,12 @@
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: none;
+  }
+  .hint {
+    margin: 0 14px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.4;
   }
   .track {
     min-height: 46px;

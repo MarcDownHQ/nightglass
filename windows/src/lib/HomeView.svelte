@@ -92,7 +92,7 @@
       <div class="shelf">
         {#each items as item (item.id)}
           {@const about = 'movie' in item ? item.movie : item.series}
-          <Poster title={about.name} url={about.poster} rating={about.rating} saved={library.myList.has(item.id)}
+          <Poster title={about.name} url={about.poster} media={about} saved={library.myList.has(item.id)}
             dimmed={'movie' in item && locked(item.movie)} onclick={() => pick(item)} />
         {/each}
       </div>
@@ -146,7 +146,7 @@
           </div>
         {/if}
         {#each continuing.slice(0, last ? 2 : 4) as c (c.id)}
-          <div class="poster"><Poster title={c.title} subtitle={c.subtitle} url={c.poster} rating={null} progress={c.progress} onclick={c.play} oncontextmenu={(e)=>dismiss(e,c.id)} /></div>
+          <div class="poster"><Poster title={c.title} subtitle={c.subtitle} url={c.poster} media={c.movie?.movie ?? c.series?.series} progress={c.progress} onclick={c.play} oncontextmenu={(e)=>dismiss(e,c.id)} /></div>
         {/each}
       </div>
     </section>
@@ -192,7 +192,7 @@
       <h2>{t('Continue watching')}</h2>
       <div class="posters">
         {#each continuing.slice(last ? 2 : 4) as c (c.id)}
-          <div class="poster small"><Poster title={c.title} subtitle={c.subtitle} url={c.poster} rating={null} progress={c.progress} onclick={c.play} oncontextmenu={(e)=>dismiss(e,c.id)} /></div>
+          <div class="poster small"><Poster title={c.title} subtitle={c.subtitle} url={c.poster} media={c.movie?.movie ?? c.series?.series} progress={c.progress} onclick={c.play} oncontextmenu={(e)=>dismiss(e,c.id)} /></div>
         {/each}
       </div>
     </section>
@@ -594,5 +594,18 @@
   @media (max-width: 1030px) {
     .resume.withGuide { grid-template-columns: minmax(0, 1fr); }
     .shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 800px) {
+    .home { padding: 16px; gap: 20px; }
+    header { flex-wrap: wrap; gap: 8px; }
+    .resume, .resume.films { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hero, .now { grid-column: 1 / -1; }
+    h1 { font-size: 21px; }
+  }
+  @media (max-width: 615px) {
+    .today { display: none; }
+    .shelf, .posters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .hero-bottom { padding: 10px; }
+    .play { padding: 0 8px; }
   }
 </style>

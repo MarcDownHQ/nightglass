@@ -39,19 +39,57 @@ build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
 - **Favorites.** Each list has a tab, its own order and numbers starting at one. Use the number
   pad to tune within a list. Reorder by dragging, pressing `Alt+↑/↓` or right-clicking.
   **Organize** manages lists and category order, names and visibility.
-- **Guide** displays a paged three-hour grid. Use the arrows to move between programs and Enter
+- **Guide** shows three hours, or two in narrow windows. Use the arrows to move between programs and Enter
   to watch, replay or set a reminder. Right-click a channel and choose **Match the guide…** to
   correct a missing or incorrect match.
 - **Search** (`Ctrl+K`) finds channels, guide programs, movies and series. Choose Show all for
   more results of a given type.
-- **Sources** shows Xtream account expiration and connection details. You can import and export
-  sources and settings as JSON. **The export contains plaintext passwords. Keep it private.**
+- **Sources** shows Xtream account expiration, connection details and [backup controls](#settings-backups).
+
+### Settings backups
+
+Choose **Sources → Export settings** to save your sources, including Xtream credentials, working
+provider plugins, favorites, lists and progress. **The JSON file contains passwords in plain text.
+Keep it private.** The confirmation after saving shows the number of sources and plugins included.
+If a plugin cannot be backed up, you can still choose to save your sources and settings without plugins.
+
+On Android TV without a document picker, confirm the path shown on screen. Nightglass saves
+`nightglass-settings.json` in its own Downloads folder. A new export replaces the previous copy.
+Move the file somewhere private before uninstalling Nightglass, since Android deletes that folder.
+
+Use **Import settings** to restore the file. On a TV without a picker, place it at the same path
+shown by Nightglass. Older backups still work. Matching source IDs are replaced. Other sources
+and installed plugins stay in place. Only approve missing plugins from a backup you trust.
+Plugins may require a new sign-in because their private storage stays on the original device.
+
+### Smaller desktop windows
+
+Use `Ctrl++` and `Ctrl+-` to adjust the interface size and `Ctrl+0` to reset it. On macOS use
+`Cmd` instead of `Ctrl`. In narrow windows, click a movie to open its details and press `Esc`
+to return to the posters. Click the category name above the posters to find a category when the
+sidebar is hidden. In Multi-view, small tiles group actions under **More**.
+
+### Movie and series ratings
+
+On all three interfaces, use **Playlist order** to cycle through highest rated, lowest rated and
+the original order. **All ratings** cycles through minimum scores from 5 to 9 out of 10.
+A star on a poster shows the source score. **Settings → IMDb ratings** lets Nightglass send
+titles or IMDb IDs to Cinemeta. Matched scores are labeled IMDb. Unmatched titles keep their
+source scores. Lookups run as you browse. When sorting or filtering, use **Find more ratings**
+to check another batch of up to 40 unrated titles.
 
 ### Watch and record
 
 - The full-screen player supports audio tracks, subtitles, quality selection on streams with
   multiple video tracks, chapters, seeking through movies and switching live channels.
   Volume, audio and subtitle languages and preferred video height carry over between sessions.
+  Choose **Quality → Auto** to clear the saved height and let the player choose again. A stream
+  with one playable video track has no quality selector.
+- **Settings → Online subtitles** automatically searches for movies and numbered episodes.
+  Nightglass uses Cinemeta to match titles and sends IMDb IDs and episode numbers to the
+  OpenSubtitles add-on through Stremio. Choose a language marked **Online** under Subtitles
+  to download and display captions. Use **Off** to hide them. Timing can vary between cuts.
+  Online captions appear in the main player. Both online options start off on each device.
 - **Movies and Series** show posters, seasons and episodes. Resume where you left off from
   Continue watching. Mark a title as watched manually or let the app do it at 92%. Start the
   next episode from the player or let it play automatically at the end.
@@ -130,7 +168,10 @@ selects the interface for the device. On a phone you can also choose Television 
   the video. Bars mark the playing channel and **Previous** marks the last one watched. Artwork
   comes from the guide or source catalog. Dial a channel with the number keys. Change sources
   from the sidebar or the top of the Live category list. An on-screen keyboard handles text input.
-  Press OK then **Subtitles**, or use the remote's CC key, when a compatible track is available.
+  **Search** in Live includes channels and guide programs. In Movies or Series it searches that
+  section. For all results, use Search on Home or in the side menu. Back returns to the button.
+  Press OK during a movie or episode to open **Audio**, **Subtitles** or, when available,
+  **Quality**. The CC key also opens Subtitles. You can enable online lookup in that menu.
   If a provider asks you to sign in on another device, scan the QR code or open the link and enter
   the displayed code. The same interface works on a computer connected to a TV with a keyboard or
   gamepad (A to select, B to go back, Y for the selected item's menu).
@@ -194,6 +235,8 @@ The [Android workflow](../.github/workflows/android.yml) produces regular and mi
 ### Small catalog
 
 Large Xtream catalogs can contain hundreds of thousands of titles, too many for a 32-bit TV box.
+Xtream adds the source once the server returns the account and live channels. You can start
+watching while movies and series load. **Sources** shows progress and title counts.
 Android enables **Small catalog** by default for Xtream.
 
 - Live TV includes `FR|` categories and `US|` and `ES|` categories for known platforms and sports.
@@ -507,7 +550,10 @@ mpv opens them together in an EDL with the same headers and relay. It uses langu
 falling back to the first track. The Quality menu lists video tracks by descending height, using
 the title or a label such as “1080p60 VP9” with height, frame rates above 30 fps and codec.
 The next movie uses the selected height when available. mpv opens all EDL tracks for inspection
-and downloads only the selected tracks during playback.
+and downloads only the selected tracks during playback. On Android, Media3 uses the filename
+extension to identify separate HTTP or HTTPS audio and subtitle tracks. See
+[ProviderTrack.kt](src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/ProviderTrack.kt)
+for supported extensions.
 
 **Filter.** With `relay.filter`, the plugin's `filter` interface receives the URL, type and full
 body of each response before the player sees it. A provider can use this to handle disguised

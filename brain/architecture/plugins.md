@@ -55,6 +55,10 @@ Existing types can ship in a patch of the current WIT package. New types go in a
 a deliberate core rebase. Follow the [contract rules](../../contract/README.md) for versioning. Check the
 bindings, host conversions, example with and without optional exports, and previous compiled components.
 
+The built-in Xtream client also uses the app’s progress callback. The Wasm interface stays
+unchanged. [Host conversion](../../windows/plugin-host/src/convert.rs) leaves optional IMDb
+IDs and years absent for guests that supply only the existing records.
+
 ## Sources
 
 - [Drop handling](../../windows/src/lib/DesktopShell.svelte), [file and update actions](../../windows/src/lib/pluginFiles.ts),

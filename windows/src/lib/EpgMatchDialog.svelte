@@ -87,7 +87,7 @@
 {/if}
 
 {#snippet hit([id, name]: [string, string])}
-  <button class="hit" class:on={id === current} onclick={() => choose(id)}>
+  <button class="hit" class:on={id === current} title={id === name ? name : `${name} · ${id}`} onclick={() => choose(id)}>
     <b>{name}</b>
     {#if id !== name}<span class="mono">{id}</span>{/if}
   </button>
@@ -187,7 +187,28 @@
     font-weight: 600;
   }
   .hit span {
+    direction: rtl;
     font-size: 12px;
     color: var(--dim);
+  }
+  .dialog {
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+  }
+  .hit b, .hit span {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (max-height: 500px) {
+    .dialog {
+      height: calc(100vh - 56px);
+      padding: 14px 16px;
+      gap: 8px;
+    }
+    .list {
+      min-height: 88px;
+    }
   }
 </style>

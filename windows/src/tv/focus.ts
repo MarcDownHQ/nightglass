@@ -43,8 +43,20 @@ function groupsOf(el: Element): Element[] {
 
 /** Shows the control, keeping what its scroller pads (a row's title above it, the next card peeking in). */
 function reveal(el: HTMLElement, smooth: boolean) {
-  const center = el.closest('[data-focus-scroll=center]');
-  el.scrollIntoView({ block: center ? 'center' : 'nearest', inline: 'nearest', behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+  let center = !!el.closest('[data-focus-scroll=center]');
+  let target = el;
+  const card = el.closest<HTMLElement>('[data-focus-scroll=cards] > *');
+  if (card?.parentElement && !el.closest(LAYER)) {
+    const height = card.parentElement.clientHeight;
+    if (card.offsetHeight <= height) {
+      target = card;
+      center = true;
+    } else {
+      const row = el.closest<HTMLElement>('[data-focus-row]');
+      if (row && row.offsetHeight <= height) target = row;
+    }
+  }
+  target.scrollIntoView({ block: center ? 'center' : 'nearest', inline: 'nearest', behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
 }
 
 export function focusOn(el: HTMLElement | null | undefined, smooth = false): boolean {
@@ -70,7 +82,7 @@ export function focusStart(root: HTMLElement = layer()): boolean {
 export function focusInto(group: Element | null | undefined): boolean {
   if (!(group instanceof HTMLElement)) return false;
   const last = remembered.get(group);
-  if (last?.isConnected && visible(last)) return focusOn(last);
+  if (last && group.contains(last) && last.matches(FOCUSABLE) && visible(last) && !last.closest('[inert]')) return focusOn(last);
   const preferred = group.querySelector<HTMLElement>('[data-focus-default], [aria-current=true], [aria-current=page], [aria-selected=true]');
   if (preferred && visible(preferred)) return focusOn(preferred.matches(FOCUSABLE) ? preferred : candidates(preferred)[0]);
   return focusOn(candidates(group)[0]);
@@ -129,10 +141,10 @@ export function move(dir: Direction, smooth = false): boolean {
   const outer = entered.at(-1);
   if (outer && !outer.hasAttribute('data-focus-nearest')) {
     const last = remembered.get(outer);
-    if (last?.isConnected && visible(last)) best = last;
+    if (last && outer.contains(last) && pool.includes(last)) best = last;
     else {
       const current = outer.querySelector<HTMLElement>('[aria-current=true], [aria-current=page]');
-      if (current && visible(current) && current.matches(FOCUSABLE)) best = current;
+      if (current && pool.includes(current)) best = current;
     }
   }
   return focusOn(best, smooth);

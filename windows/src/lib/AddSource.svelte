@@ -192,4 +192,20 @@
   .message.error {
     color: var(--live);
   }
+  :global(.form-desktop) .kinds {
+    flex-wrap: wrap;
+  }
+  :global(.form-desktop) .kinds :global(button) {
+    max-width: 100%;
+    height: auto;
+    min-height: 34px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :global(.form-desktop) form {
+    overflow-wrap: anywhere;
+  }
+  :global(.form-desktop) input {
+    min-width: 0;
+  }
 </style>
