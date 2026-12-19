@@ -1,0 +1,64 @@
+{
+  "brain/architecture/overview.md": [
+    "windows/Cargo.toml",
+    "windows/core/src/models.rs",
+    "windows/src/lib/models.ts"
+  ],
+  "brain/architecture/plugins.md": [
+    "contract/wit/*",
+    "contract/src/lib.rs",
+    "windows/plugin-host/wit/*",
+    "windows/plugin-host/src/*.rs",
+    "windows/core/src/provider.rs"
+  ],
+  "brain/architecture/storage.md": [
+    "windows/src-tauri/src/sources.rs",
+    "windows/src-tauri/src/cache.rs",
+    "windows/src-tauri/src/migration.rs",
+    "windows/plugin-host/src/storage.rs",
+    "windows/src/lib/keychain.ts",
+    "windows/src/lib/prefs.ts",
+    "windows/src/lib/settings.ts"
+  ],
+  "brain/architecture/distribution.md": [
+    ".github/workflows/release.yml",
+    "scripts/release.sh",
+    "contract/registries.toml",
+    "windows/src-tauri/tauri*.conf.json",
+    "windows/packaging/*",
+    "windows/scripts/appimage.sh",
+    "windows/scripts/arch-package.sh",
+    "windows/src-tauri/src/apk_update.rs"
+  ],
+  "brain/architecture/testing.md": [
+    ".repo/lint",
+    ".repo/test",
+    "scripts/check-docs.py",
+    "windows/scripts/test-keyring.sh",
+    "windows/scripts/linux-smoke.sh"
+  ],
+  "brain/features/playback.md": [
+    "windows/src-tauri/src/mpv.rs",
+    "windows/src-tauri/src/tiles.rs",
+    "windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt",
+    "windows/src/lib/player.svelte.ts",
+    "windows/src/lib/video.svelte.ts",
+    "windows/src/lib/handoff.ts"
+  ],
+  "brain/features/interfaces.md": [
+    "windows/src/lib/device.svelte.ts",
+    "windows/src/tv/focus.ts",
+    "windows/src/tv/back.ts"
+  ],
+  "brain/features/sources.md": [
+    "windows/core/src/xtream.rs",
+    "windows/core/src/xmltv.rs",
+    "windows/core/src/builtin.rs"
+  ],
+  "brain/features/sync.md": [
+    "windows/sync/src/*",
+    "windows/core/src/relay/*",
+    "windows/src/lib/sync.ts",
+    "windows/src-tauri/src/sync.rs"
+  ]
+}
