@@ -13,6 +13,10 @@ window.calls = [];
 const invoke = window.__TAURI_INTERNALS__.invoke;
 window.__TAURI_INTERNALS__.invoke = async (command, args) => {
   calls.push(command);
+  if (command === 'android_exit') throw new Error('test exit rejected');
+  if (command === 'apk_update_check' && calls.filter(c => c === command).length === 3) {
+    await new Promise(resolve => { window.completeCheck = resolve; });
+  }
   if (command === 'apk_update_check' || command === 'plugin:updater|check') {
     const offer = calls.filter(c => c === command).length === 1 ? null : {version:'2.0.0', rid:1};
     return command === 'apk_update_check' ? {offer} : offer;
@@ -53,6 +57,17 @@ def check(browser, form, android, width, height):
         page.keyboard.press("ArrowDown")
         expect(install).to_be_focused()
         expect(install).to_be_in_viewport(ratio=1)
+        if android:
+            page.keyboard.press("ArrowUp")
+            page.keyboard.press("Enter")
+            expect(action).to_be_disabled()
+            expect(install).to_be_disabled()
+            page.keyboard.press("ArrowDown")
+            expect(install).to_be_focused()
+            page.keyboard.press("Enter")
+            assert not page.evaluate("calls.includes('apk_update_install')")
+            page.evaluate("window.completeCheck()")
+            expect(install).to_be_enabled()
 
     def back(expected="page"):
         if android:
@@ -79,9 +94,14 @@ def check(browser, form, android, width, height):
         expect(pill).to_be_visible()
         close = "android_exit" if android else "plugin:window|close"
         assert not page.evaluate("key => calls.includes(key)", close)
+        if android and form == "tv":
+            page.keyboard.press("Escape")
+            expect(page.get_by_text("Impossible de fermer Nightglass. Réessayez.")).to_be_visible()
+            back()
+            expect(pill).to_be_visible()
         back("exit")
         expect(pill).to_have_count(0)
-        assert page.evaluate("key => calls.filter(c => c === key).length", close) == (0 if android else 1)
+        assert page.evaluate("key => calls.filter(c => c === key).length", close) == (1 if form == "tv" else 0)
     page.close()
     print(form, "Android" if android else "Linux", "passed")
 
