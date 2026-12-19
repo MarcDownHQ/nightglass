@@ -33,11 +33,14 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -139,7 +142,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     private var muted = false
     private var audioLanguage: String? = null
     private var textLanguage: String? = null
-    private var audioTracks = emptyList<ProviderTrack>()
+    private var sidecars: ProviderTracks? = null
     private var lastState = Player.STATE_IDLE
     private var lastSeekable: Boolean? = null
     private var lastPaused: Boolean? = null
@@ -244,6 +247,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         multicast = null
         main.removeCallbacks(ticker)
         view?.keepScreenOn = false
+        sidecars = null
         player?.release()
         player = null
     }
@@ -305,6 +309,9 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = reportPause()
 
         override fun onPlayerError(error: PlaybackException) {
+            if (error is ExoPlaybackException && error.type == ExoPlaybackException.TYPE_SOURCE &&
+                sidecars?.retry(player?.currentPosition ?: 0L) == true
+            ) return
             releaseError = error
             send(
                 JSONObject().put("event", "end-file").put("reason", "error")
@@ -372,6 +379,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         val list = JSONArray()
         val next = HashMap<String, Int>()
         val map = HashMap<Pair<String, Int>, Pick>()
+        val languages = mutableListOf<String?>()
+        var selectedLanguage: String? = null
         for (group in tracks.groups) {
             val type = when (group.type) {
                 C.TRACK_TYPE_VIDEO -> "video"
@@ -379,7 +388,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 C.TRACK_TYPE_TEXT -> "sub"
                 else -> continue
             }
-            val audio = if (type == "audio") mergedAudio(audioTracks, group.mediaTrackGroup.id) else null
+            val audio = if (type == "audio") mergedAudio(sidecars?.items.orEmpty(), group.mediaTrackGroup.id) else null
             for (i in 0 until group.length) {
                 if (!group.isTrackSupported(i)) continue
                 val format = group.getTrackFormat(i)
@@ -387,9 +396,15 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 next[type] = id
                 map[Pair(type, id)] = Pick(type, group, i)
                 val item = JSONObject().put("id", id).put("type", type).put("selected", group.isTrackSelected(i))
-                (audio?.language ?: format.language)?.takeIf { it != "und" }?.let { item.put("lang", it) }
+                val language = (audio?.language ?: format.language)?.takeIf { it != "und" }
+                language?.let { item.put("lang", it) }
+                if (type == "audio") {
+                    languages.add(language)
+                    if (group.isTrackSelected(i)) selectedLanguage = language
+                }
                 (audio?.title ?: format.label)?.let { item.put("title", it) }
                 if (type == "video") {
+                    item.put("group", group.mediaTrackGroup.hashCode())
                     if (format.height > 0) item.put("demux-h", format.height)
                     if (format.frameRate > 0) item.put("demux-fps", format.frameRate.toDouble())
                     if (format.bitrate > 0) item.put("hls-bitrate", format.bitrate)
@@ -401,6 +416,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         }
         picks = map
         property("track-list", list)
+        sidecars?.preferredAudioIndex(languages, selectedLanguage, audioLanguage)?.let { pickTrack("aid", (it + 1).toString()) }
     }
 
     private fun applyVolume() {
@@ -453,19 +469,22 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                         .build(),
                 )
             }
-            val subtitles = args.tracks.mapNotNull { track ->
-                val mime = track.subtitleMime() ?: return@mapNotNull null
-                MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(track.url))
-                    .setMimeType(mime).setLanguage(track.language).setLabel(track.title).build()
-            }
-            item.setSubtitleConfigurations(subtitles)
             val factory = DefaultMediaSourceFactory(activity, extractors).setDataSourceFactory(http)
-            val video = factory.createMediaSource(item.build())
-            val audio = args.tracks.filter { it.isAudio() }
-            val source = if (audio.isEmpty()) video else MergingMediaSource(
-                video,
-                *audio.map { factory.createMediaSource(MediaItem.fromUri(it.url)) }.toTypedArray(),
-            )
+            val primary = item.build()
+            val video = factory.createMediaSource(primary)
+            val tracks = args.tracks.filter { it.isHttp() }
+            val sources = tracks.map { track ->
+                val data = if (args.headers.isNullOrEmpty()) http else DataSource.Factory {
+                    TrackDataSource(java.net.URL(track.url), headers + ("User-Agent" to agent))
+                }
+                val sidecar = MediaItem.fromUri(track.url)
+                if (track.isPlaylist()) {
+                    DefaultMediaSourceFactory(activity, extractors).setDataSourceFactory(data).createMediaSource(sidecar)
+                } else {
+                    ProgressiveMediaSource.Factory(data, track.extractors(extractors)).createMediaSource(sidecar)
+                }
+            }
+            val source = if (sources.isEmpty()) video else MergingMediaSource(video, *sources.toTypedArray())
 
             // Per-file options, written as mpv's: `start=93,aid=auto,sid=no`.
             val options = (args.options ?: "").split(',').filter { it.contains('=') }.associate {
@@ -478,7 +497,12 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     .setPreferredTextLanguage(textLanguage)
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, options["sid"] == "no")
             }
-            audioTracks = audio
+            sidecars = if (tracks.isEmpty()) null else ProviderTracks(tracks) { position ->
+                sidecars = null
+                picks.clear()
+                p.setMediaSource(factory.createMediaSource(primary), position)
+                p.prepare()
+            }
             picks.clear()
             lastState = Player.STATE_IDLE
             lastTime = Double.NEGATIVE_INFINITY
@@ -515,7 +539,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     p.clearMediaItems()
                     p.release()
                     player = null
-                    audioTracks = emptyList()
+                    sidecars = null
                     picks.clear()
                     lastState = Player.STATE_IDLE
                     property("track-list", JSONArray())
@@ -524,7 +548,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 "stop" -> {
                     p?.stop()
                     p?.clearMediaItems()
-                    audioTracks = emptyList()
+                    sidecars = null
                     picks.clear()
                     lastState = Player.STATE_IDLE
                     property("track-list", JSONArray())
@@ -609,6 +633,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         }
         val id = value.toIntOrNull() ?: return
         val pick = picks[Pair(type, id)] ?: return
+        if (type == "audio") sidecars?.audioPicked()
         editParameters {
             it.setOverrideForType(TrackSelectionOverride(pick.group.mediaTrackGroup, pick.index))
             if (type == "sub") it.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)

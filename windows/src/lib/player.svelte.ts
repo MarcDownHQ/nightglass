@@ -12,6 +12,8 @@ import { playPrompt } from './playPrompt.svelte';
 import { onlineSubs } from './onlineSubtitles.svelte';
 import { hole } from './video.svelte';
 
+type VideoVariant = Track & { group?: number };
+
 /** What the player is showing. */
 export interface Playable {
   id: string;
@@ -554,12 +556,16 @@ class Player {
     });
   }
 
-  private applyQuality() {
-    const video = videoQualities(this.tracks);
-    if (this.quality !== 'auto' && video.some((tr) => tr.id === this.quality)) return;
+  private applyQuality(previous?: VideoVariant) {
+    const video: VideoVariant[] = videoQualities(this.tracks);
+    const matches = previous && video.filter((tr) =>
+      tr['demux-h'] === previous['demux-h'] && tr['hls-bitrate'] === previous['hls-bitrate'] &&
+      tr['demux-fps'] === previous['demux-fps'] && tr.codec === previous.codec && tr.title === previous.title
+    );
+    if (matches?.some((tr) => tr.id === this.quality && tr.group === previous?.group)) return;
     this.quality = 'auto';
-    if (!library.videoHeight || video.length < 2) return;
-    const track = video.find((tr) => tr['demux-h'] === library.videoHeight);
+    if (video.length < 2) return;
+    const track = matches?.[0] ?? (library.videoHeight && video.find((tr) => tr['demux-h'] === library.videoHeight));
     if (track) {
       this.quality = track.id;
       this.setVideo(track.id);
@@ -687,11 +693,13 @@ class Player {
       case 'height':
         this.height = n;
         break;
-      case 'track-list':
+      case 'track-list': {
+        const previous = this.nativeTracks.find((tr) => tr.type === 'video' && tr.id === this.quality);
         this.nativeTracks = Array.isArray(value) ? (value as Track[]) : [];
-        this.applyQuality();
+        this.applyQuality(previous);
         this.applyCaptions();
         break;
+      }
     }
     if (this.started && (this.resumeDelay || name === 'track-list')) this.applyMove();
   }

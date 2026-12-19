@@ -1,6 +1,11 @@
 package dev.marcdown.nightglass
 
 import androidx.media3.common.MimeTypes
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.FutureTask
+import java.net.URL
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -11,16 +16,19 @@ class ProviderTrackTest {
     fun keepsSubtitleAndAudioSourcesSeparate() {
         val sub = track("https://media.test/text.FR.SRT?part=file.mp3")
         assertEquals(MimeTypes.APPLICATION_SUBRIP, sub.subtitleMime())
-        assertFalse(sub.isAudio())
+        assertFalse(sub.isPlaylist())
         assertEquals(MimeTypes.TEXT_VTT, track("http://127.0.0.1/track.vtt").subtitleMime())
         assertEquals(MimeTypes.TEXT_SSA, track("http://media.test/en.ass").subtitleMime())
         assertEquals(MimeTypes.APPLICATION_TTML, track("http://media.test/de.ttml").subtitleMime())
         val audio = track("https://media.test/fr.m4a#text.vtt")
-        assertTrue(audio.isAudio())
+        assertTrue(audio.isHttp())
         assertNull(audio.subtitleMime())
-        assertFalse(track("file:///audio.mp3").isAudio())
+        assertFalse(track("file:///audio.mp3").isHttp())
         assertNull(track("file:///text.srt").subtitleMime())
-        assertFalse(track("https://media.test/other").isAudio())
+        assertTrue(track("https://media.test/audio.m3u8?x=1").isPlaylist())
+        val unknown = track("https://media.test/download/42?format=vtt")
+        assertEquals(MimeTypes.TEXT_VTT, unknown.subtitleMime("text/vtt; charset=utf-8"))
+        assertNull(unknown.subtitleMime("audio/mpeg"))
     }
 
     @Test
