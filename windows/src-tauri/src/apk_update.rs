@@ -106,13 +106,20 @@ pub mod commands {
         Ok(app.path().app_cache_dir().map_err(|e| e.to_string())?.join("updates"))
     }
 
+    #[derive(Serialize)]
+    pub struct Check {
+        offer: Option<Offer>,
+    }
+
     #[tauri::command]
-    pub async fn apk_update_check(app: AppHandle) -> Result<Option<Offer>, String> {
+    pub async fn apk_update_check(app: AppHandle, startup: bool) -> Result<Option<Check>, String> {
         if abi(&app).await?.is_none() {
             return Ok(None);
         }
-        let _ = std::fs::remove_dir_all(updates(&app)?);
-        latest(&app).await
+        if startup {
+            let _ = std::fs::remove_dir_all(updates(&app)?);
+        }
+        Ok(Some(Check { offer: latest(&app).await? }))
     }
 
     #[tauri::command]

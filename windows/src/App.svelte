@@ -54,7 +54,7 @@
 
   onMount(async () => {
     void listen('pip-ready', sendPip);
-    void updater.check();
+    void updater.check('launch');
     if (!ANDROID && options.startFullscreen) void getCurrentWindow().setFullscreen(true);
     void widevine.load();
     startGamepad();

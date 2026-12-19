@@ -438,6 +438,8 @@ export const FR: Record<string, string> = {
   Install: 'Installer',
   'Install plugins?': 'Installer les plugins ?',
   'Press Back again to exit': 'Appuyez à nouveau sur Retour pour quitter',
+  'Checking for updates…': 'Recherche de mises à jour…',
+  'Could not check for updates. Try again.': 'Impossible de rechercher des mises à jour. Réessayez.',
   'Check for updates': 'Rechercher des mises à jour',
   '{name} is up to date.': '{name} est à jour.',
   'Update {name} from {current} to {version}?': 'Mettre à jour {name} de la version {current} à la version {version} ?',
