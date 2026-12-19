@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+python3 scripts/check-docs.py
+cd windows
+npm run check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+for features in "" --no-default-features; do
+    cargo clippy --locked --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 $features -- -D warnings
+done
+cd ../contract
+for features in "" filter license sharing progressive filter,license,sharing,progressive; do
+    cargo clippy --target wasm32-wasip2 --features "$features" -- -D warnings
+done
