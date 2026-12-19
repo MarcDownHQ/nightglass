@@ -14,6 +14,7 @@ mod mpv;
 mod plugin_transfer;
 mod plugin_update;
 mod nearby;
+mod settings;
 mod sources;
 mod sync;
 #[cfg(desktop)]
@@ -897,8 +898,8 @@ pub fn run() {
             catchup_url,
             record_path,
             recordings,
-            sources::settings_export,
-            sources::settings_import,
+            settings::settings_export,
+            settings::settings_import,
             tiles::tile_play,
             tiles::tile_rect,
             tiles::tile_mute,
