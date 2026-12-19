@@ -231,9 +231,9 @@ class Store {
       if (!this.sources.includes(source)) return;
       if (catalog && !this.catalogs[source.id]) {
         this.catalogs = { ...this.catalogs, [source.id]: catalog };
-        this.mergeProgrammes(catalog);
+        this.mergeProgrammes(source.id, catalog);
       }
-      if (guide) this.mergeGuide(guide);
+      if (guide) this.mergeGuide(source.id, guide);
     } catch (e) {
       console.warn(`cache ${source.name}: ${e}`);
     }
@@ -241,6 +241,7 @@ class Store {
 
   private refreshes = new Map<string, symbol>();
   private guides = new Map<string, symbol>();
+  private editing = new Set<Source>();
 
   connect(source: Source, active: () => boolean = () => true): Promise<Catalog | undefined> {
     return new Promise((resolve, reject) => {
@@ -249,6 +250,7 @@ class Store {
   }
 
   refresh(source: Source) {
+    if (this.editing.has(source)) return Promise.resolve();
     return this.load(source);
   }
 
@@ -319,15 +321,15 @@ class Store {
   private setCatalog(source: Source, catalog: Catalog) {
     this.guides.delete(source.id);
     this.catalogs = { ...this.catalogs, [source.id]: catalog };
-    this.mergeProgrammes(catalog);
+    this.mergeProgrammes(source.id, catalog);
     if (catalog.epgUrl) void this.loadGuide(source, catalog.epgUrl, catalog.channels);
   }
 
-  private mergeProgrammes(catalog: Catalog) {
+  private mergeProgrammes(id: string, catalog: Catalog) {
     if (!catalog.programmes?.length) return;
     const guide: Record<string, Programme[]> = {};
     for (const p of catalog.programmes) (guide[epgKey(p.channel)] ??= []).push(p);
-    this.mergeGuide(guide);
+    this.mergeGuide(id, guide);
   }
 
   /** Downloads the source's guide again: after a channel was matched by hand. */
@@ -337,6 +339,7 @@ class Store {
   }
 
   async loadGuide(source: Source, url: string, channels: Channel[]) {
+    if (this.editing.has(source)) return;
     const ids = channels.map((c) => library.epgOverrides[source.id + c.id] ?? c.epgId);
     const keys = [...new Set(ids.flatMap((id) => (id ? [epgKey(id)] : [])))];
     if (!keys.length) return;
@@ -344,17 +347,35 @@ class Store {
     this.guides.set(source.id, request);
     try {
       const guide = await invoke<Record<string, Programme[]>>('guide', { url, keys, cache: source.id });
-      if (this.guides.get(source.id) === request) this.mergeGuide(guide);
+      if (this.guides.get(source.id) === request) this.mergeGuide(source.id, guide);
     } catch (e) {
       console.warn(`guide ${source.name}: ${e}`);
     }
   }
 
-  /** Into the current guide, not a snapshot: several guides load at once. */
-  private mergeGuide(incoming: Record<string, Programme[]>) {
+  private guideBySource = new Map<string, Record<string, Programme[]>>();
+
+  private mergeGuide(id: string, incoming: Record<string, Programme[]>) {
+    const own = this.guideBySource.get(id) ?? {};
     const merged = { ...this.guide };
     for (const [key, list] of Object.entries(incoming)) {
-      merged[key] = withoutOverlaps(merged[key] ? [...merged[key], ...list] : list);
+      own[key] = withoutOverlaps([...(own[key] ?? []), ...list]);
+      merged[key] = withoutOverlaps([...(merged[key] ?? []), ...list]);
+    }
+    this.guideBySource.set(id, own);
+    this.guide = merged;
+  }
+
+  private forgetGuide(id: string) {
+    const old = this.guideBySource.get(id);
+    if (!old) return;
+    this.guideBySource.delete(id);
+    const merged = { ...this.guide };
+    const remaining = [...this.guideBySource.values()];
+    for (const key of Object.keys(old)) {
+      const entries = remaining.flatMap(guide => guide[key] ?? []);
+      if (entries.length) merged[key] = withoutOverlaps(entries);
+      else delete merged[key];
     }
     this.guide = merged;
   }
@@ -415,27 +436,34 @@ class Store {
     try {
       await this.writeSources(async () => {
         if (!this.sources.includes(original) || this.provider(original) !== provider || this.sourcesError) throw failed();
+        this.editing.add(original);
+        await invoke('cache_drop', { id });
+        const [catalog, guide] = await Promise.all([invoke('catalog_cached', { id }), invoke('guide_cached', { id })]);
+        if (catalog || guide || !this.sources.includes(original)) throw failed();
         const replace = (s: Source) => s === original ? updated : s;
         await invoke('sources_save', { sources: this.sources.map(replace) });
         if (!this.sources.includes(original)) return;
         this.sources = this.sources.map(replace);
         this.refreshes.delete(id);
         this.guides.delete(id);
+        this.forgetGuide(id);
         delete this.prompts[id];
         delete this.progress[id];
         const { [id]: _, ...rest } = this.catalogs;
         this.catalogs = rest;
-        await invoke('cache_drop', { id }).catch(() => {});
-        if (this.sources.includes(updated)) void this.refresh(updated);
+        void this.refresh(updated);
       });
     } catch {
       throw failed();
+    } finally {
+      this.editing.delete(original);
     }
   }
 
   remove(source: Source) {
     this.refreshes.delete(source.id);
     this.guides.delete(source.id);
+    this.forgetGuide(source.id);
     this.loading.delete(source.id);
     delete this.progress[source.id];
     delete this.errors[source.id];
@@ -690,23 +718,28 @@ class Store {
     return invoke<Episode[]>('episodes', { source, series });
   }
 
-  private infos = new Map<string, Promise<Info>>();
+  private infos = new WeakMap<Source, Map<string, Promise<Info>>>();
 
   /** What the provider says about a film: asked once, then kept. A failed ask is not kept. */
   movieInfo({ source, movie }: MovieItem): Promise<Info> {
-    return this.info(`movie:${movie.id}`, () => invoke<Info>('movie_info', { source, movie }));
+    return this.info(source, `movie:${movie.id}`, () => invoke<Info>('movie_info', { source, movie }));
   }
 
   seriesInfo({ source, series }: SeriesItem): Promise<Info> {
-    return this.info(`series:${series.id}`, () => invoke<Info>('series_info', { source, series }));
+    return this.info(source, `series:${series.id}`, () => invoke<Info>('series_info', { source, series }));
   }
 
-  private info(key: string, ask: () => Promise<Info>): Promise<Info> {
-    let p = this.infos.get(key);
+  private info(source: Source, key: string, ask: () => Promise<Info>): Promise<Info> {
+    let cached = this.infos.get(source);
+    if (!cached) {
+      cached = new Map();
+      this.infos.set(source, cached);
+    }
+    let p = cached.get(key);
     if (!p) {
       p = ask();
-      this.infos.set(key, p);
-      p.catch(() => this.infos.delete(key));
+      cached.set(key, p);
+      p.catch(() => cached.delete(key));
     }
     return p;
   }
