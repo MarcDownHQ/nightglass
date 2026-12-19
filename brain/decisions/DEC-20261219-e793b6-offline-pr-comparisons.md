@@ -14,7 +14,7 @@
 
 **Where** `.gitignore` `.repo/scenario.py` `.repo/scenes/live.js` `.repo/scenes/lineup.mjs`
 
-**Tests** `.repo/evidence.py` compares revisions and rejects blank or mismatched scenes. The harness requires rendered channels and a valid grouping result.
+**Tests** `.repo/evidence.py` compares revisions and rejects blank or mismatched scenes. The harness waits for rendered channels and visible artwork and checks the grouping result. Svelte and TypeScript configuration changes also trigger comparison.
 
 **Evidence** The maintainer requested offline PR measurements and a visual comparison on 2026-12-19.
 

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { t } from './i18n.svelte';
-  import { dialogFocus, organizer, prompt } from './dialogs.svelte';
+  import { dialogFocus, organizer } from './dialogs.svelte';
   import { newList } from './channelMenu';
   import { library, listLabel } from './library.svelte';
   import { categoryKey, categoryLabel } from './lineup';
-  import { removePin, toggleCategoryLock, unlock } from './parental';
+  import { changePin, removePin, toggleCategoryLock } from './parental';
   import { store } from './store.svelte';
 
   /** Categories (order, names, hidden) and favourites lists, in one window. */
@@ -147,14 +147,7 @@
           </p>
           {#if library.pinHash}
             <div class="pin-buttons">
-              <button
-                class="link"
-                onclick={async () => {
-                  if (!(await unlock())) return;
-                  const pin = await prompt.ask(t('New parental PIN'), '', { secret: true });
-                  if (pin) await library.setPin(pin);
-                }}>{t('Change the PIN')}</button
-              >
+              <button class="link" onclick={() => changePin()}>{t('Change the PIN')}</button>
               <button class="link" onclick={() => removePin()}>{t('Remove the PIN')}</button>
             </div>
           {/if}

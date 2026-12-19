@@ -49,6 +49,8 @@ The [PIN verifier](../../windows/src/lib/pin.ts) uses a fresh 16-byte salt with 
 and 600,000 iterations. The [library](../../windows/src/lib/library.svelte.ts) upgrades a legacy
 SHA-256 verifier on a successful unlock. After five failures the wait starts at 30 seconds and
 doubles up to five minutes. The attempt count and deadline survive a restart in WebView preferences.
+Malformed attempt records reset the counter. Only the latest PIN change can commit, so removal
+while a new PIN is being derived takes precedence. A failed derivation leaves the old PIN in place.
 Anyone able to edit those preferences can remove this shared-screen lock. Source encryption is separate.
 
 ## Sources

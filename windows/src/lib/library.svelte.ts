@@ -3,7 +3,7 @@ import type { SortMode } from './lineup';
 import type { Episode } from './models';
 import { mpvVolume, volumePercent } from './volume';
 import { ANDROID, dateLocale, t } from './i18n.svelte';
-import { encodePin, verifyPin } from './pin';
+import { encodePin, pinAttempts, verifyPin } from './pin';
 import { prefs } from './prefs';
 import type { SubtitlePrefs } from './subtitles';
 
@@ -115,7 +115,8 @@ class Library {
   }
 
   private checkingPin = false;
-  private attempts = prefs.json('pinAttempts', { failures: 0, retryAt: 0 });
+  private pinRevision = 0;
+  private attempts = pinAttempts(prefs.json('pinAttempts', null));
 
   get pinDelay() {
     return Math.max(0, Math.ceil((this.attempts.retryAt - Date.now()) / 1000));
@@ -129,16 +130,21 @@ class Library {
   }
 
   async setPin(pin: string | null) {
-    this.savePin(pin ? await encodePin(pin) : null);
+    const revision = ++this.pinRevision;
+    const hash = pin ? await encodePin(pin) : null;
+    if (this.pinRevision !== revision) return false;
+    this.savePin(hash);
+    return true;
   }
 
   async checkPin(pin: string): Promise<boolean> {
+    const revision = this.pinRevision;
     const saved = this.pinHash;
     if (!saved || this.checkingPin || this.pinDelay) return false;
     this.checkingPin = true;
     try {
       const verified = await verifyPin(pin, saved);
-      if (this.pinHash !== saved) return false;
+      if (this.pinRevision !== revision || this.pinHash !== saved) return false;
       if (verified) {
         this.savePin(verified);
         return true;

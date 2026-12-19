@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { library } from './library.svelte';
-import { encodePin, verifyPin } from './pin';
+import { encodePin, pinAttempts, verifyPin } from './pin';
 import { prefs } from './prefs';
 
 afterEach(async () => {
@@ -9,6 +9,28 @@ afterEach(async () => {
 });
 
 describe('parental PIN', () => {
+  it('discards incomplete or malformed cooldown records', () => {
+    for (const value of [null, {}, { failures: -1, retryAt: 0 }, { failures: 1, retryAt: 'bad' }]) {
+      expect(pinAttempts(value)).toEqual({ failures: 0, retryAt: 0 });
+    }
+    expect(pinAttempts({ failures: 6, retryAt: 61000 })).toEqual({ failures: 6, retryAt: 61000 });
+  });
+
+  it('does not restore a PIN removed during derivation', async () => {
+    const pending = library.setPin('1234');
+    await library.setPin(null);
+    expect(await pending).toBe(false);
+    expect(library.pinHash).toBeNull();
+  });
+
+  it('preserves the current verifier when derivation fails', async () => {
+    const saved = '0'.repeat(64);
+    library.pinHash = saved;
+    vi.spyOn(crypto.subtle, 'deriveBits').mockRejectedValueOnce(new Error('Unavailable'));
+    await expect(library.setPin('1234')).rejects.toThrow('Unavailable');
+    expect(library.pinHash).toBe(saved);
+  });
+
   it('stores a fresh salt and checks the exact PIN', async () => {
     const saved = await encodePin('0012');
     expect(saved).toMatch(/^v1:[a-f0-9]{32}:[a-f0-9]{64}$/);
