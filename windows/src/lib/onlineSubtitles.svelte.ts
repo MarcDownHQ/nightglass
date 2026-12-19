@@ -93,7 +93,7 @@ class OnlineSubtitles {
   matches = $state.raw<TitleChoice[]>([]);
   private current?: { key: string; options: Lookup };
   private results = $state.raw<Choice[]>([]);
-  private pending = $state<number | null>(null);
+  private pending = $state.raw<Choice | null>(null);
   cues = $state.raw<Cue[]>([]);
   private selected = $state.raw<Choice | null>(null);
   private nextId = -1;
@@ -183,21 +183,19 @@ class OnlineSubtitles {
     if (signal.aborted) return;
     const found = choices(data.subtitles, season, episode, i18n.lang === 'fr' ? 'fra' : 'eng');
     this.empty = !found.length;
-    if (this.empty) return;
-    this.cancelDownload();
+    const retained = [this.pending, this.selected];
     this.results = found.map(choice => {
-      const active = this.selected;
-      if (active && active.lang === choice.lang && active.urls.join() === choice.urls.join()) return active;
-      return { ...choice, id: this.nextId-- };
+      const existing = retained.find(track => track?.lang === choice.lang && track.urls.join() === choice.urls.join());
+      return existing ?? { ...choice, id: this.nextId-- };
     });
   }
 
   tracks(native: Track[]): Track[] {
-    if (!this.results.length) return native;
+    if (!this.results.length && !this.selected) return native;
     const tracks = this.selected === null ? native : native.map(tr => tr.type === 'sub' && tr.selected ? { ...tr, selected: false } : tr);
     const available = this.selected && !this.results.includes(this.selected) ? [...this.results, this.selected] : this.results;
     return [...tracks, ...available.map(({ id, lang }): Track => ({
-      type: 'sub', id, lang, title: this.pending === id ? t('Loading…') : t('Online'), selected: this.selected?.id === id,
+      type: 'sub', id, lang, title: this.pending?.id === id ? t('Loading…') : t('Online'), selected: this.selected?.id === id,
     }))];
   }
 
@@ -214,8 +212,8 @@ class OnlineSubtitles {
 
   async select(id: number, ready: () => void, failed: () => void) {
     const choice = this.results.find(choice => choice.id === id);
-    if (!choice || this.pending === id) return;
-    this.pending = id;
+    if (!choice || this.pending?.id === id) return;
+    this.pending = choice;
     this.download?.abort();
     const controller = this.download = new AbortController();
     for (const url of choice.urls) {
