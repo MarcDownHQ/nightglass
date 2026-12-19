@@ -43,6 +43,7 @@ function noSetup(p: ProviderInfo) {
 class Store {
   providers = $state.raw<ProviderInfo[]>([]);
   sources = $state.raw<Source[]>([]);
+  loadingSources = $state(true);
   catalogs = $state.raw<Record<string, Catalog>>({});
   loading = new SvelteSet<string>();
   progress = $state<Record<string, Omit<CatalogProgress, 'live'>>>({});
@@ -203,6 +204,7 @@ class Store {
         return [];
       }),
     ]);
+    this.loadingSources = false;
     // Last launch's catalogs and guides first, so the screens fill at once; then the network.
     await Promise.all(this.sources.map((s) => this.restore(s)));
     for (const s of this.sources) void this.refresh(s);
@@ -381,8 +383,11 @@ class Store {
   /** From a settings file: same ids replace, others are added; then everything reloads. */
   async importSources(list: Source[]) {
     const ids = new Set(list.map((s) => s.id));
-    this.sources = [...this.sources.filter((s) => !ids.has(s.id)), ...list];
-    await this.save();
+    if (!list.length) return;
+    if (this.sourcesError) throw Error(t('Saved sources could not be read; changes are not saved until the next launch.'));
+    const sources = [...this.sources.filter((s) => !ids.has(s.id)), ...list];
+    await invoke('sources_save', { sources });
+    this.sources = sources;
   }
 
   remove(source: Source) {

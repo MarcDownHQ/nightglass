@@ -171,7 +171,7 @@
         <button class="link" onclick={exportSettings}>{t('Export…')}</button>
         <button class="link" onclick={importSettings}>{t('Import…')}</button>
       </div>
-      <small class="hint">{t('Sources, favourites, lists, hidden categories, progress: to move to another computer.')}</small>
+      <small class="hint">{t('Back up sources, plugins, favourites, lists, hidden categories and progress.')}</small>
     </section>
 
     <section>

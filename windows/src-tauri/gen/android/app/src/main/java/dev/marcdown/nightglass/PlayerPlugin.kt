@@ -628,15 +628,20 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** Some Android TV builds ship a placeholder which only displays a "no app" toast. */
+    private fun hasPicker(action: String, mime: String): Boolean {
+        val pick = android.content.Intent(action).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(mime)
+        return activity.packageManager.queryIntentActivities(pick, PackageManager.MATCH_DEFAULT_ONLY)
+            .any { it.activityInfo.packageName != "com.google.android.tv.frameworkpackagestubs" }
+    }
+
     @Command
     fun pluginInbox(invoke: Invoke) {
         try {
-            val pick = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT)
-                .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*")
-            val available = activity.packageManager.queryIntentActivities(pick, PackageManager.MATCH_DEFAULT_ONLY)
-                .any { it.activityInfo.packageName != "com.google.android.tv.frameworkpackagestubs" }
-            val result = JSObject().put("picker", available)
+            val result = JSObject()
+                .put("picker", hasPicker(android.content.Intent.ACTION_GET_CONTENT, "*/*"))
+                .put("savePicker", hasPicker(android.content.Intent.ACTION_CREATE_DOCUMENT, "application/json"))
             val dir = activity.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+            result.put("settingsFile", dir?.resolve("nightglass-settings.json")?.isFile == true)
             if (dir != null) {
                 val files = dir.listFiles()?.filter { it.isFile && it.extension == "wasm" }?.map { it.name }?.sorted()
                 result.put("dir", dir.absolutePath)

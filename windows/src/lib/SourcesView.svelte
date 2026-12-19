@@ -108,7 +108,7 @@
       </label>
     {/if}
     <div class="transfer">
-      <button onclick={exportSettings} title={t('Sources, favourites, lists, hidden categories, progress: to a file')}
+      <button onclick={exportSettings} title={t('Back up sources, plugins, favourites, lists, hidden categories and progress')}
         ><span class="icon">&#xEDE1;</span> {t('Export settings…')}</button
       >
       <button onclick={importSettings} title={t('From a file exported on this computer or another')}><span class="icon">&#xE8B5;</span> {t('Import settings…')}</button>
