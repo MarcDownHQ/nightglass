@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { ratings } from './ratings.svelte';
+  import { untrack, onMount } from 'svelte';
   import { fade } from 'svelte/transition';
   import { ANDROID, t } from './i18n.svelte';
   import { library } from './library.svelte';
@@ -20,6 +21,7 @@
     const current = item;
     loading = true;
     info = null;
+    void untrack(() => ratings.load(current.movie));
     store
       .movieInfo(current)
       .then((i) => {
@@ -32,7 +34,7 @@
   const started = $derived(library.startAt(item.id) > 0);
   const saved = $derived(library.myList.has(item.id));
   const plot = $derived(info?.plot ?? item.movie.plot);
-  const rating = $derived(info?.rating ?? item.movie.rating);
+  const rating = $derived(ratings.value(item.movie, info?.rating));
   const meta = $derived(metaParts(info));
   const backdrop = $derived(info?.backdrop ?? item.movie.poster);
 

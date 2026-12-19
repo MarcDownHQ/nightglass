@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ratings } from './ratings.svelte';
   import { nearby } from './nearby.svelte';
   import { i18n, t, type Language } from './i18n.svelte';
   import { getVersion } from '@tauri-apps/api/app';
@@ -60,6 +61,10 @@
 
     <section>
       <h3 class="mono">{t('Sources')}</h3>
+      <label class="choice">
+        <input type="checkbox" checked={ratings.enabled} onchange={() => ratings.toggle()} />
+        <span><b>{t('IMDb ratings')}</b><small>{t('Send movie and series titles or IMDb IDs to Cinemeta to look up ratings.')}</small></span>
+      </label>
       <label class="select">
         {t('Reload catalogs and guides')}
         <select value={options.refreshHours} onchange={(e) => options.set('refreshHours', Number(e.currentTarget.value))}>

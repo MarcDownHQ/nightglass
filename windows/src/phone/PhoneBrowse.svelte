@@ -4,6 +4,8 @@
   import { categoryLabel } from '../lib/lineup';
   import type { MovieItem, SeriesItem } from '../lib/models';
   import { store } from '../lib/store.svelte';
+  import { rated, type RatingOrder } from '../lib/ratings.svelte';
+  import RatingControls from '../lib/RatingControls.svelte';
   import VirtualList from '../lib/VirtualList.svelte';
   import { locked } from '../lib/widevine.svelte';
   import PhoneChips from './PhoneChips.svelte';
@@ -32,7 +34,10 @@
     ...(mine.length ? [{ id: MINE, label: t('My list'), glyph: '', tint: 'var(--accent)' }] : []),
     ...groups.map((g) => ({ id: `cat:${g}`, label: categoryLabel(g) })),
   ]);
-  const shown = $derived(category === ALL ? items : category === MINE ? mine : items.filter((i) => `cat:${about(i).group}` === category));
+  let order = $state<RatingOrder>('source');
+  let minimum = $state(0);
+  const selected = $derived(category === ALL ? items : category === MINE ? mine : items.filter((i) => `cat:${about(i).group}` === category));
+  const shown = $derived(rated(selected, about, order, minimum));
   const card = $derived(Math.max(60, Math.floor((width - 32 - GAP * (COLUMNS - 1)) / COLUMNS)));
   /** The poster (2:3), two lines of title, then the gap to the next row. */
   const rowHeight = $derived(Math.round(card * 1.5) + 7 + 34 + 14);
@@ -81,9 +86,12 @@
   </p>
 {:else}
   <PhoneChips label={t('Categories')} entries={chips} selected={category} onpick={(id) => (category = id)} />
+  <RatingControls bind:order bind:minimum items={selected} info={about} />
   <div class="grid" bind:clientWidth={width}>
-    {#if width}
-      {#key category}
+    {#if !shown.length}
+      <p class="ph-note">{t('Nothing matches.')}</p>
+    {:else if width}
+      {#key [category, order, minimum].join(':')}
         <VirtualList items={rows} {rowHeight} key={(row) => String(row.r)}>
           {#snippet row(line)}
             <div class="line">
@@ -92,6 +100,7 @@
                 <div class="cell" style:width="{card}px">
                   <PhonePoster
                     title={about(i).name}
+                    media={about(i)}
                     url={about(i).poster}
                     progress={s.progress}
                     watched={s.watched}

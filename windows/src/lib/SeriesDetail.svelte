@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { ratings } from './ratings.svelte';
   import { ANDROID, t } from './i18n.svelte';
-  import { onMount, tick } from 'svelte';
+  import { untrack, onMount, tick } from 'svelte';
   import { fade } from 'svelte/transition';
   import { contextMenu } from './menuState.svelte';
   import HudPanel from './HudPanel.svelte';
@@ -22,6 +23,7 @@
   let error = $state<string | null>(null);
   let info = $state.raw<Info | null>(null);
   const plot = $derived(info?.plot ?? item.series.plot);
+  const rating = $derived(ratings.value(item.series, info?.rating));
   const meta = $derived(metaParts(info));
 
   /** Numbered seasons in order, then the episodes that have none. */
@@ -59,6 +61,7 @@
   $effect(() => {
     const current = item;
     info = null;
+    void untrack(() => ratings.load(current.series));
     store
       .seriesInfo(current)
       .then((i) => {
@@ -112,7 +115,7 @@
       <button class="back" onclick={close}><span class="icon">&#xE76B;</span> {t('Back')}</button>
       <NeonText text={item.series.name} size={48} lines={2} />
       <div class="meta">
-        {#if info?.rating ?? item.series.rating}<span class="mono">★ {(info?.rating ?? item.series.rating ?? 0).toFixed(1)}</span>{/if}
+        {#if rating}<span class="mono">★ {rating.toFixed(1)}</span>{/if}
         {#each meta as part (part)}<span>{part}</span>{/each}
         {#if info?.trailer}<button class="trailer" onclick={() => info?.trailer && void openTrailer(info.trailer).catch((e) => player.notify(String(e)))}>{t('Trailer')}</button>{/if}
       </div>

@@ -1,6 +1,7 @@
 <script module lang="ts">
 /** A card of the Continue row: a film or an episode left unfinished. */
 export interface ContinueCard {
+  media: import('./onlineTitles').Title;
   id: string;
   title: string;
   subtitle: string;
@@ -21,6 +22,8 @@ export interface ContinueCard {
   import { contextMenu } from './menuState.svelte';
   import { toggleCategoryLock } from './parental';
   import Poster from './Poster.svelte';
+  import { rated, type RatingOrder } from './ratings.svelte';
+  import RatingControls from './RatingControls.svelte';
   import VirtualList from './VirtualList.svelte';
   import { locked } from './widevine.svelte';
 
@@ -39,7 +42,7 @@ export interface ContinueCard {
     continuing = [],
   }: {
     items: T[];
-    info: (item: T) => { name: string; group: string | null; poster: string | null; rating: number | null; protected?: boolean };
+    info: (item: T) => import('./onlineTitles').Title;
     empty: string;
     onpick: (item: T) => void;
     menu?: (e: MouseEvent, item: T) => void;
@@ -85,7 +88,10 @@ export interface ContinueCard {
   ]);
   const categories = $derived([...groups].map(([g, count]): SideEntry => ({ id: `cat:${g}`, label: g, count })));
 
-  const shown = $derived(category === ALL ? items : category === MINE ? mine : items.filter((i) => `cat:${info(i).group}` === category));
+  let order = $state<RatingOrder>('source');
+  let minimum = $state(0);
+  const selected = $derived(category === ALL ? items : category === MINE ? mine : items.filter((i) => `cat:${info(i).group}` === category));
+  const shown = $derived(rated(selected, info, order, minimum));
   const caption = $derived(category === ALL ? t('All') : category === MINE ? t('My list') : category.slice(4));
   // Room for the scrollbar and the hover zoom at the edges.
   const inner = $derived(width - 20 - 14);
@@ -93,7 +99,7 @@ export interface ContinueCard {
   const card = $derived(Math.floor(Math.max(MIN, (inner - GAP * (columns - 1)) / columns)));
   // Poster (2:3), two lines of title, then the gap to the next row.
   const rowHeight = $derived(Math.round(card * 1.5 + 8 + 44 + GAP));
-  const header = $derived(category === ALL && continuing.length ? 40 + rowHeight : 0);
+  const header = $derived(category === ALL && !minimum && order === 'source' && continuing.length ? 40 + rowHeight : 0);
   const rows = $derived(
     Array.from({ length: Math.ceil(shown.length / columns) }, (_, r) => ({ r, cells: shown.slice(r * columns, (r + 1) * columns) })),
   );
@@ -104,7 +110,7 @@ export interface ContinueCard {
 
   // The first poster is the one the panel shows until another is picked.
   $effect(() => {
-    if (details && (!picked || !items.includes(picked))) picked = shown[0] ?? null;
+    if (details && (!picked || !shown.includes(picked))) picked = shown[0] ?? null;
   });
 
   function sideMenu(e: MouseEvent, entry: SideEntry) {
@@ -132,15 +138,16 @@ export interface ContinueCard {
       <header>
         <h2>{caption}</h2>
         <span class="count mono">{plural(shown.length, '{n} title', '{n} titles')}</span>
+        <RatingControls bind:order bind:minimum items={selected} {info} />
       </header>
       {#if shown.length}
         <div class="grid" bind:clientWidth={width}>
-          {#key category}
+          {#key [category, order, minimum].join(':')}
             <VirtualList items={rows} {rowHeight} key={(row) => String(row.r)} row={posterRow} header={header ? continueRow : undefined} headerHeight={header} />
           {/key}
         </div>
       {:else}
-        <p class="none">{category === MINE ? t('Your list is empty. Use “My list” on a title to keep it here.') : t('Nothing matches.')}</p>
+        <p class="none">{!minimum && category === MINE ? t('Your list is empty. Use “My list” on a title to keep it here.') : t('Nothing matches.')}</p>
       {/if}
     </section>
     {#if details && picked}
@@ -153,7 +160,7 @@ export interface ContinueCard {
   <h3>{t('Continue watching')}</h3>
   <div class="strip" style:gap="{GAP}px" style:grid-auto-columns="{card}px">
     {#each continuing as c (c.id)}
-      <Poster title={c.title} subtitle={c.subtitle} url={c.poster} rating={null} progress={c.progress} onclick={c.play} oncontextmenu={c.menu} />
+      <Poster title={c.title} subtitle={c.subtitle} url={c.poster} media={c.media} progress={c.progress} onclick={c.play} oncontextmenu={c.menu} />
     {/each}
   </div>
 {/snippet}
@@ -166,12 +173,12 @@ export interface ContinueCard {
       <Poster
         title={i.name}
         url={i.poster}
-        rating={i.rating}
+        media={i}
         progress={s?.progress}
         watched={s?.watched}
         saved={library.myList.has(item.id)}
         selected={!!details && picked === item}
-        dimmed={locked(i)}
+        dimmed={'stream' in i && locked(i)}
         onclick={() => (details ? (picked = item) : onpick(item))}
         ondblclick={details ? () => onpick(item) : undefined}
         oncontextmenu={menu && ((e) => menu(e, item))}
@@ -201,7 +208,9 @@ export interface ContinueCard {
   }
   header {
     flex: none;
-    height: 62px;
+    min-height: 62px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
     display: flex;
     align-items: baseline;
     gap: 10px;
@@ -217,6 +226,7 @@ export interface ContinueCard {
     text-overflow: ellipsis;
   }
   .count {
+    white-space: nowrap;
     font-size: 13px;
     color: var(--muted);
   }

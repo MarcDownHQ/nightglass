@@ -1,3 +1,4 @@
+import { ratings } from './ratings.svelte';
 import { dateLocale, t } from './i18n.svelte';
 import { library } from './library.svelte';
 import { categoryLabel, fold } from './lineup';
@@ -195,7 +196,7 @@ export class Searcher {
         key: item.id,
         item,
         title: item.movie.name,
-        sub: join(item.movie.group && categoryLabel(item.movie.group), stars(item.movie.rating)),
+        sub: join(item.movie.group && categoryLabel(item.movie.group), stars(ratings.value(item.movie))),
         detail: many ? item.source.name : undefined,
       })),
       ...this.group('Series', results.series, (item) => ({
@@ -203,7 +204,7 @@ export class Searcher {
         key: item.id,
         item,
         title: item.series.name,
-        sub: join(item.series.group && categoryLabel(item.series.group), stars(item.series.rating)),
+        sub: join(item.series.group && categoryLabel(item.series.group), stars(ratings.value(item.series))),
         detail: many ? item.source.name : undefined,
       })),
     ];

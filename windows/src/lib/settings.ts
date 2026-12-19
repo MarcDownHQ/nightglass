@@ -8,7 +8,7 @@ import { store } from './store.svelte';
 const filters = () => [{ name: t('Nightglass settings'), extensions: ['json'] }];
 
 // Network discovery requires consent on each device. A moved-away flag describes this player only.
-const localOnly = new Set(['nearby', 'movedAway']);
+const localOnly = new Set(['nearby', 'movedAway', 'imdbRatings']);
 
 /** Every portable setting kept in the page's storage: favourites, lists, hidden and locked categories, progress… */
 function pagePrefs(): Record<string, string> {

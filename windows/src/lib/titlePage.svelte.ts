@@ -1,3 +1,4 @@
+import { ratings } from './ratings.svelte';
 import { errorText } from './errors';
 import { episodeKey, library } from './library.svelte';
 import type { Episode, Info, MovieItem, SeriesItem } from './models';
@@ -15,6 +16,7 @@ export class MoviePage {
 
   constructor(item: MovieItem) {
     this.item = item;
+    void ratings.load(item.movie);
     store
       .movieInfo(item)
       .then((i) => (this.info = i))
@@ -26,7 +28,7 @@ export class MoviePage {
   saved = $derived.by(() => library.myList.has(this.item.id));
   watched = $derived.by(() => !!library.progress[this.item.id]?.watched);
   plot = $derived.by(() => this.info?.plot ?? this.item.movie.plot);
-  rating = $derived.by(() => this.info?.rating ?? this.item.movie.rating);
+  rating = $derived.by(() => ratings.value(this.item.movie, this.info?.rating));
   meta = $derived(metaParts(this.info));
   backdrop = $derived(this.info?.backdrop ?? null);
 
@@ -46,6 +48,7 @@ export class SeriesPage {
 
   constructor(item: SeriesItem) {
     this.item = item;
+    void ratings.load(item.series);
     store
       .episodes(item)
       .then((list) => {
@@ -63,7 +66,7 @@ export class SeriesPage {
   seasons = $derived([...new Set(this.episodes.map((e) => e.season))].sort(bySeason));
   list = $derived(this.episodes.filter((e) => e.season === this.season));
   plot = $derived.by(() => this.info?.plot ?? this.item.series.plot);
-  rating = $derived.by(() => this.info?.rating ?? this.item.series.rating);
+  rating = $derived.by(() => ratings.value(this.item.series, this.info?.rating));
   meta = $derived(metaParts(this.info));
   backdrop = $derived(this.info?.backdrop ?? null);
   saved = $derived.by(() => library.myList.has(this.item.id));

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ratings } from '../lib/ratings.svelte';
   import { nearby } from '../lib/nearby.svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from '../lib/device.svelte';
@@ -103,6 +104,10 @@
 
   <section>
     <h2>{t('Sources')}</h2>
+    <label class="ph-setting">
+      <span><b>{t('IMDb ratings')}</b><small>{t('Send movie and series titles or IMDb IDs to Cinemeta to look up ratings.')}</small></span>
+      <input type="checkbox" role="switch" checked={ratings.enabled} onchange={() => ratings.toggle()} />
+    </label>
     <button class="ph-setting ph-row" onclick={refresh}>
       <span><b>{t('Reload catalogs and guides')}</b><small>{t(REFRESH.find(([h]) => h === options.refreshHours)?.[1] ?? 'only at launch')}</small></span>
       <span class="icon">&#xE76C;</span>
