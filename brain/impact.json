@@ -72,6 +72,7 @@
   "brain/features/sources.md": [
     "windows/src/lib/EditSource.svelte",
     "windows/src/lib/SourceInput.svelte",
+    "windows/src/tv/serverAddress.ts",
     "windows/src/lib/sourceField.ts",
     "windows/src/lib/store.svelte.ts",
     "windows/core/src/xtream.rs",

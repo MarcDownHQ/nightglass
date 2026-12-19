@@ -56,6 +56,8 @@ The shells render shared state and actions from `windows/src/lib`, including `li
   controls, player, page and side menu. At Home a pill asks for a second press within three seconds.
 - **Keyboard** arrows wrap across rows and between the first and last rows. Vertical movement keeps
   the original column through wider keys. Search has a Results button above the keys.
+  Provider server addresses have a protocol button on the left. OK switches between HTTPS and HTTP.
+  Right moves to the rest of the address.
 - **Playback.** Up and Down follow the channel list you started from. Left shows channels and their
   schedule alongside the video. Right or OK shows controls. **More** groups playback handoff,
   Watch together and feed selection. During a movie, Left and Right seek in increasing steps.
