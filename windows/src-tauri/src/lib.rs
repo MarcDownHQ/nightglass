@@ -112,7 +112,7 @@ async fn stop_for_move(
         tauri::async_runtime::spawn_blocking(move || app.state::<Mpv>().stop_for_move()).await.map_err(|e| e.to_string())??;
     }
     #[cfg(mobile)]
-    app.state::<android::Player>().stop_for_move()?;
+    app.state::<android::Player>().stop_for_move(&relay).await?;
     if !relay.retire(&url).await || !matches() { return Err("Playback changed or still active".into()); }
     Ok(())
 }
@@ -505,6 +505,9 @@ struct PlayerInput {
     #[cfg(mobile)]
     #[serde(skip_serializing_if = "Option::is_none")]
     drm: Option<android::NativeDrm>,
+    #[cfg(mobile)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tracks: Vec<nightglass_core::Track>,
 }
 
 /// Provider headers take precedence. Android plays encrypted media directly and sends
@@ -544,6 +547,8 @@ async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Pr
         chapters,
         #[cfg(mobile)]
         drm,
+        #[cfg(mobile)]
+        tracks: playback.tracks,
     })
 }
 

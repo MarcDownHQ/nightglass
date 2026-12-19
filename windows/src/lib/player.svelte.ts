@@ -7,7 +7,7 @@ import { library } from './library.svelte';
 import { chapterAt, nextChapter, previousChapter } from './chapters';
 import type { Chapter, LiveItem, Playback } from './models';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
-import { videoQualities, type Track } from './tracks';
+import { qualityLabel, videoQualities, type Track } from './tracks';
 import { playPrompt } from './playPrompt.svelte';
 import { hole } from './video.svelte';
 
@@ -19,6 +19,7 @@ export interface Playable {
   url: string;
   headers?: Record<string, string>;
   drm?: Playback['drm'];
+  tracks?: Playback['tracks'];
   live: boolean;
   media?: import('./handoff').Media;
   /** A transferred stream cannot automatically retry or fall back on refusal. */
@@ -85,8 +86,7 @@ class Player {
   osd = $state<string | null>(null);
   private osdTimer: ReturnType<typeof setTimeout> | undefined;
   private started = false;
-  /** The preferred video height was looked for in this file's tracks, or a track was picked by hand. */
-  private qualityChosen = false;
+  private quality = $state<number | 'auto'>('auto');
   /** A subtitle track was picked by hand in this file: the captions preference no longer overrides mpv. */
   private subtitleChosen = false;
   private retunes = 0;
@@ -174,8 +174,17 @@ class Player {
     return this.tracks.filter((t) => t.type === 'audio');
   }
 
-  get videoTracks() {
-    return videoQualities(this.tracks);
+  get qualityOptions(): { id: number | 'auto'; name: string; selected: boolean }[] {
+    const video = videoQualities(this.tracks);
+    if (video.length < 2) return [];
+    return [
+      { id: 'auto' as const, name: t('Auto'), selected: this.quality === 'auto' },
+      ...video.map((tr) => ({
+        id: tr.id,
+        name: qualityLabel(tr) || t('Track {n}', { n: tr.id }),
+        selected: this.quality === tr.id,
+      })),
+    ];
   }
 
   /** Those that start before the end, once the duration is known: seeking past it would end the film. */
@@ -248,7 +257,7 @@ class Player {
     this.error = null;
     this.loading = true;
     this.started = false;
-    this.qualityChosen = false;
+    this.quality = 'auto';
     this.subtitleChosen = false;
     this.time = 0;
     this.absoluteTime = null;
@@ -260,7 +269,7 @@ class Player {
     this.seekable = !ANDROID;
     // Per-file options: the start position and the subtitle choice must not carry over to the next file.
     const options = [p.start ? `start=${Math.floor(p.start)}` : '', 'vid=auto', 'aid=auto', `sid=${initialSid(library.subtitles)}`].filter(Boolean).join(',');
-    this.opening = invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options, drm: p.drm }).catch((e) => (this.error = String(e)));
+    this.opening = invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options, drm: p.drm, tracks: p.tracks }).catch((e) => (this.error = String(e)));
   }
 
   /** Tells the film or episode where it is; `final` when it stops being played. */
@@ -497,15 +506,8 @@ class Player {
     return invoke('mpv_speed', { speed });
   }
 
-  /** The language of the track picked becomes the preferred one, for every next file; for a video, its height. */
-  selectTrack(type: 'video' | 'audio' | 'sub', id: number | 'no') {
-    void invoke('mpv_set', { name: { video: 'vid', audio: 'aid', sub: 'sid' }[type], value: String(id) });
-    if (type === 'video') {
-      this.qualityChosen = true;
-      const height = this.tracks.find((t) => t.type === 'video' && t.id === id)?.['demux-h'];
-      if (height) library.setVideoHeight(height);
-      return;
-    }
+  selectTrack(type: 'audio' | 'sub', id: number | 'no') {
+    void invoke('mpv_set', { name: type === 'audio' ? 'aid' : 'sid', value: String(id) });
     if (type === 'audio') {
       const lang = this.tracks.find((t) => t.type === 'audio' && t.id === id)?.lang;
       if (lang) library.setAudioLang(lang);
@@ -516,12 +518,35 @@ class Player {
     void this.applyLanguages();
   }
 
+  selectQuality(id: number | 'auto') {
+    const track = this.tracks.find((t) => t.type === 'video' && t.id === id);
+    if (id !== 'auto' && !track) return;
+    this.quality = id;
+    library.setVideoHeight(track?.['demux-h'] ?? null);
+    this.setVideo(id);
+  }
+
+  private setVideo(id: number | 'auto') {
+    const generation = this.generation;
+    void invoke('mpv_set', { name: 'vid', value: String(id) }).catch(() => {
+      if (this.generation === generation && this.quality === id) {
+        this.quality = 'auto';
+        library.setVideoHeight(null);
+        this.notify(t('Could not change quality'));
+      }
+    });
+  }
+
   private applyQuality() {
-    const height = library.videoHeight;
-    const track = height ? videoQualities(this.tracks).find((t) => t['demux-h'] === height) : undefined;
-    if (this.qualityChosen || !track) return;
-    this.qualityChosen = true;
-    if (!track.selected) void invoke('mpv_set', { name: 'vid', value: String(track.id) });
+    const video = videoQualities(this.tracks);
+    if (this.quality !== 'auto' && video.some((tr) => tr.id === this.quality)) return;
+    this.quality = 'auto';
+    if (!library.videoHeight || video.length < 2) return;
+    const track = video.find((tr) => tr['demux-h'] === library.videoHeight);
+    if (track) {
+      this.quality = track.id;
+      this.setVideo(track.id);
+    }
   }
 
   private applyCaptions() {

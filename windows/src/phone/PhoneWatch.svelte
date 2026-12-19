@@ -134,7 +134,7 @@
         {#if np.next}<span class="mono when">{hm(np.next.start)}</span>{/if}
         {#if nearby.enabled}<button class="ph-icon" aria-label={t('Move playback')} onclick={()=>nearby.open('move')}>&#xE8AB;</button>{/if}
         {#if tuned && hasTracks()}
-          <button class="ph-icon" aria-label={t('Audio and subtitles')} onclick={tracksSheet}>&#xE7F0;</button>
+          <button class="ph-icon" aria-label={t('Quality, audio and subtitles')} onclick={tracksSheet}>&#xE7F0;</button>
         {/if}
       </div>
     </div>

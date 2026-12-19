@@ -17,6 +17,7 @@ export interface Channel {
 
 /** What a player opens: `stream_url`, `catchup_url`, `movie_url` and `episode_url` answer with it. */
 export interface Playback {
+  tracks?: { url: string; language?: string | null; title?: string | null }[];
   /** Media3's manifest type and local license endpoint. Provider credentials stay in Rust. */
   drm?: { manifest: 'dash' | 'hls'; license: string };
   url: string;

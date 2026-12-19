@@ -27,7 +27,7 @@
    * The picture on the whole screen. Nothing over it until a key asks: on a channel Up and Down zap, Left lists the
    * channels and OK brings the controls; on a film Left and Right move through it.
    */
-  type Panel = 'more' | 'channels' | 'audio' | 'subtitles' | 'feeds';
+  type Panel = 'more' | 'channels' | 'audio' | 'subtitles' | 'quality' | 'feeds';
 
   let root: HTMLElement;
   let hud = $state<'hidden' | 'banner' | 'controls'>('banner');
@@ -76,6 +76,8 @@
   const zapTitle = $derived(zapList === origin && tv.origin ? tv.origin.title : zapList === available || !item?.channel.group ? t('All channels') : categoryLabel(item.channel.group));
   const firstList = $derived(library.favoriteLists[0]);
   const favorite = $derived(!!item && !!firstList?.items.includes(item.id));
+  const vod = $derived(current?.media?.kind === 'movie' || current?.media?.kind === 'episode');
+  const video = $derived(player.qualityOptions);
   const audio = $derived(player.audioTracks.map((tr) => ({ id: tr.id, name: trackName(tr) || t('Track {n}', { n: tr.id }), selected: !!tr.selected })));
   const subs = $derived(player.tracks.filter((tr) => tr.type === 'sub'));
   const subtitles = $derived([
@@ -164,7 +166,7 @@
       else player.notify(t('No previous channel'));
     } else if (e.key === 'ClosedCaptionToggle') {
       if (panel === 'subtitles') leave();
-      else if (subs.length) void open('subtitles');
+      else if (vod || subs.length) void open('subtitles');
       else player.notify(t('No subtitles available'));
     } else if (e.key === 'ChannelUp' || e.key === 'PageUp') zap(1);
     else if (e.key === 'ChannelDown' || e.key === 'PageDown') zap(-1);
@@ -326,11 +328,14 @@
               <span class="icon">{favorite ? '' : ''}</span>
             </button>
           {/if}
-          {#if audio.length > 1}
+          {#if vod || audio.length > 1}
             <button class="tv-pill" data-opens="audio" onclick={() => void open('audio')}><span class="icon">&#xE8D6;</span>{t('Audio')}</button>
           {/if}
-          {#if subs.length}
+          {#if vod || subs.length}
             <button class="tv-pill" data-opens="subtitles" onclick={() => void open('subtitles')}><span class="icon">&#xE7F0;</span>{t('Subtitles')}</button>
+          {/if}
+          {#if video.length}
+            <button class="tv-pill" data-opens="quality" onclick={() => void open('quality')}>{t('Quality')}</button>
           {/if}
           {#if item && store.previous}
             <button class="tv-pill" onclick={()=>{if(store.previous)void store.tune(store.previous);show('banner')}}>↶ {displayName(store.previous.channel.name)}</button>
@@ -386,16 +391,21 @@
       panel === 'audio'
         ? audio.map((a) => ({ ...a, act: () => player.selectTrack('audio', a.id) }))
         : panel === 'subtitles'
-          ? subtitles.map((s) => ({ ...s, act: () => player.selectTrack('sub', s.id) }))
-          : feeds.map((v) => ({ id: v.id, name: `${v.channel.name} · ${v.source.name}`, selected: v.id === item?.id, act: () => store.chooseFeed(v, feeds) }))}
+          ? (subs.length ? subtitles : []).map((s) => ({ ...s, act: () => player.selectTrack('sub', s.id) }))
+          : panel === 'quality'
+            ? video.map((v) => ({ ...v, act: () => player.selectQuality(v.id) }))
+            : feeds.map((v) => ({ id: v.id, name: `${v.channel.name} · ${v.source.name}`, selected: v.id === item?.id, act: () => store.chooseFeed(v, feeds) }))}
     <div class="panel right" role="menu" data-tv-back data-focus-group data-focus-wall="up down left right">
-      <h2 class="display">{panel === 'audio' ? t('Audio') : panel === 'subtitles' ? t('Subtitles') : t('Feeds')}</h2>
+      <h2 class="display">{panel === 'audio' ? t('Audio') : panel === 'subtitles' ? t('Subtitles') : panel === 'quality' ? t('Quality') : t('Feeds')}</h2>
       <div class="rows">
         {#each rows as row (row.id)}
           <button class="tv-row track" role="menuitem" aria-current={row.selected ? 'true' : undefined} onclick={() => pick(row.act)}>
             <span class="icon">{row.selected ? '' : ''}</span>
             <span class="name">{row.name}</span>
           </button>
+        {:else}
+          <p>{player.loading ? t('Loading…') : panel === 'audio' ? t('No audio available') : panel === 'subtitles' ? t('No subtitles available') : t('Could not change quality')}</p>
+          <button class="tv-pill" role="menuitem" onclick={leave}>{t('Back')}</button>
         {/each}
       </div>
     </div>

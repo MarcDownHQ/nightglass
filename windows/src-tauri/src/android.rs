@@ -41,7 +41,7 @@ impl Widevine {
     }
 }
 
-pub struct Player(PluginHandle<Wry>);
+pub struct Player(PluginHandle<Wry>, std::sync::Mutex<Vec<url::Url>>);
 
 pub fn multicast(app: &tauri::AppHandle, enable: bool) -> Result<(), String> {
     app.state::<Player>().call("command", json!({"args":[if enable { "discover" } else { "undiscover" }]}))
@@ -53,8 +53,15 @@ pub fn android_migration(player: State<'_, Player>, operation: String, prefs: Op
 }
 
 impl Player {
-    pub fn stop_for_move(&self) -> Result<(), String> {
-        self.call("command", json!({"args":["release"]}))
+    pub async fn stop_for_move(&self, relay: &RelayServer) -> Result<(), String> {
+        let tracks = nightglass_core::lock(&self.1).clone();
+        self.call("command", json!({"args":["release"]}))?;
+        for url in tracks {
+            if !relay.retire(url.as_str()).await {
+                return Err("Playback still active".into());
+            }
+        }
+        Ok(())
     }
 
     fn call(&self, command: &str, payload: Value) -> Result<(), String> {
@@ -117,17 +124,19 @@ pub fn plugin() -> TauriPlugin<Wry> {
                 Ok(())
             });
             handle.run_mobile_plugin::<Value>("setEvents", json!({ "channel": events }))?;
-            app.manage(Player(handle));
+            app.manage(Player(handle, std::sync::Mutex::default()));
             Ok(())
         })
         .build()
 }
 
 #[tauri::command(async)]
-pub fn mpv_play(player: State<'_, Player>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>, drm: Option<NativeDrm>) -> Result<(), String> {
+pub fn mpv_play(player: State<'_, Player>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>, drm: Option<NativeDrm>, tracks: Option<Vec<nightglass_core::Track>>) -> Result<(), String> {
     opened.set(nightglass_sync::MAIN, &url);
+    let tracks = tracks.unwrap_or_default();
+    *nightglass_core::lock(&player.1) = tracks.iter().map(|track| track.url.clone()).collect();
     player.call("play", json!({
-        "url": url, "headers": headers, "options": options.unwrap_or_default(),
+        "url": url, "headers": headers, "options": options.unwrap_or_default(), "tracks": tracks,
         "licenseUrl": drm.as_ref().map(|d| &d.license),
         "manifest": drm.as_ref().map(|d| d.manifest),
     }))
