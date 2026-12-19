@@ -42,7 +42,9 @@
     ".repo/test",
     "scripts/check-docs.py",
     "windows/scripts/test-keyring.sh",
-    "windows/scripts/linux-smoke.sh"
+    "windows/scripts/linux-smoke.sh",
+    "mise-tasks/coverage",
+    ".github/workflows/coverage.yml"
   ],
   "brain/features/playback.md": [
     "windows/src-tauri/src/mpv.rs",
