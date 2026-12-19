@@ -9,7 +9,7 @@
   $effect(() => {
     if (!root) return;
     const { width, height } = root.getBoundingClientRect();
-    left = Math.min(contextMenu.x, innerWidth - width - 8);
+    left = Math.max(8, Math.min(contextMenu.x, innerWidth - width - 8));
     top = contextMenu.y + height > innerHeight - 8 ? Math.max(8, contextMenu.y - height) : contextMenu.y;
     root.querySelector('button')?.focus();
   });
@@ -30,6 +30,7 @@
 <svelte:window
   onkeydowncapture={onkeydown}
   onmousedown={(e) => contextMenu.entries.length && !root?.contains(e.target as Node) && contextMenu.close()}
+  onresize={() => contextMenu.close()}
   onblur={() => contextMenu.close()}
 />
 
@@ -58,10 +59,13 @@
 
 <style>
   .menu {
+    box-sizing: border-box;
+    max-width: calc(100vw - 16px);
+    overflow-wrap: anywhere;
     max-height: calc(100vh - 16px);
     overflow-y: auto;
     position: fixed;
-    z-index: 100;
+    z-index: 106;
     min-width: 220px;
     margin: 0;
     padding: 6px;
@@ -82,7 +86,6 @@
     /* 33 px rows: an odd height puts the capitals exactly in the middle. */
     line-height: 19px;
     color: var(--dim);
-    white-space: nowrap;
   }
   button:hover,
   button:focus-visible {

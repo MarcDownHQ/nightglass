@@ -8,6 +8,14 @@
 
 ## App
 
+The production WebView runs bundled scripts and connects to native IPC. Its connection policy also allows HTTPS
+on Stremio subdomains for the separately opted-in ratings and subtitle services. The client
+uses fixed metadata and discovery hosts, checks download hosts and paths, and rejects redirects.
+Provider images may use
+HTTP or HTTPS. Vite only exposes environment variables prefixed with NIGHTGLASS_PUBLIC_ in addition
+to its built-ins. Enter provider credentials through the source form. The Android FileProvider shares
+only the updates directory and the native installer accepts the two expected APK names.
+
 `scripts/release.sh bump` dates the English Unreleased section and updates the Tauri, Cargo and
 npm versions and lockfiles. Review the diff on a release branch. The Release workflow runs the
 [app checks](testing.md#ci-builds-and-caches) on PRs and pushes to `master`. A packaging PR or
@@ -24,9 +32,15 @@ package by its architecture suffix. The updater uses Tauri signatures. The Windo
 Nightglass itself. On macOS and Linux the page calls `relaunch` once the new version is in place.
 The release key signs the checksum list and the Arch package.
 
+The desktop bundles include [Rust notices](../../windows/licenses/rust-crates.html).
+The Release workflow regenerates them with cargo-about 0.9.3 and the locked dependency graph
+for Windows, macOS and Linux. A missing or changed report fails the frontend job before publication.
+The generator adds upstream credits from the locked AWS-LC, curve25519-dalek and sha1_smol crates.
+The template omits the app’s own version so a release bump alone leaves the notices unchanged.
+
 Android has no Tauri updater. A copy installed outside a store (no installer, `adb`, a system package
 installer or Nightglass itself) reads the same `latest.json` version, downloads the release's
-`nightglass-<abi>.apk` into its cache and opens the system installer through the `FileProvider`.
+`nightglass-<abi>.apk` into the updates subdirectory of its cache and opens the system installer through the `FileProvider`.
 Android accepts it only with the installed app's signature. Store installs and the migration app never
 check. The first install asks the viewer to allow Nightglass to install apps.
 

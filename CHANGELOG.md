@@ -7,6 +7,25 @@ What changed for people using Nightglass. A release's section becomes its notes 
 ### Added
 
 - Choose **Edit source** in Sources to update a server address, username, password or source name without removing the account. On a phone, open the source’s **More** menu. Favorites and playback progress stay linked to the same source. **Enter your password or MAC address again when switching servers.**
+- Settings backups include working provider plugins alongside sources and credentials. Import asks before installing missing plugins and keeps installed versions.
+- On TV, use **Search** in Live, Movies or Series to search just that section. Search on Home and in the side menu still covers all sections.
+- On desktop, phone and TV, movie and series posters show ratings. Choose highest or lowest first, or set a minimum score. Turn on **IMDb ratings** in Settings to look up scores through Cinemeta.
+- Turn on **Online subtitles** in Settings or in the TV subtitle menu to find subtitles for movies and numbered episodes. Choose a language marked **Online** to load it.
+- **Quality** offers **Auto** and manual choices when the stream provides multiple playable video tracks.
+
+### Fixed
+
+- Android can save and open settings through the system file picker. TVs without a picker offer a confirmed backup location in Nightglass’s Downloads folder.
+- Desktop navigation, source forms, search, posters and playback controls now fit smaller tiled windows and larger interface scales. The guide shows two hours at a time in narrow windows. Video follows changes in display scale.
+- Xtream now makes live channels playable while movies and series load. Follow the remaining progress in **Sources**.
+- On TV, moving right in Sources skips disabled controls. Scrolling brings source cards and plugin rows into view.
+- TV movie and episode controls show **Audio** and **Subtitles** even when a track is unavailable. Android can now use supported separate audio and subtitle files supplied by a provider.
+
+### Security
+
+- Enter Xtream credentials in **Add source**. Builds no longer prefill them from local environment files.
+- Nightglass upgrades an existing parental PIN the next time you unlock a category. Repeated incorrect guesses trigger a short wait.
+- Android grants the installer access only to the downloaded update. The app restricts scripts to its own bundled code.
 
 ## [0.21.0] - 2026-12-18
 

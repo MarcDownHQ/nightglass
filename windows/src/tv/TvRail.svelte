@@ -31,7 +31,7 @@
 
 <nav class="rail" bind:this={element} data-focus-group data-focus-wall="up down left" aria-label={t('Menu')}>
   <div class="panel">
-    <button class="item" onclick={() => (tv.searching = true)}>
+    <button class="item" onclick={() => (tv.searching = 'all')}>
       <span class="icon">&#xE721;</span><span class="label">{t('Search')}</span>
     </button>
     {#if playing}

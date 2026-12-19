@@ -15,6 +15,23 @@
    Protected content uses the desktop helper or Android MediaDrm. It never enters a shared
    [segment pool](sync.md).
 
+## Audio, subtitles and picture quality
+
+The player lists **Quality** for two or more playable video tracks. Choosing a height saves that
+preference. **Auto** clears it and lets the backend choose. Android clears Media3 video overrides
+for Auto and resets all overrides between files. Media3 merges supported separate audio sources
+and recognizes subtitle files by extension or response type. Provider headers follow the declared
+track origin and are omitted on redirects to other origins. When a separate track fails to load,
+Media3 retries at the same position without that track and keeps the remaining audio and captions. Desktop opens provider tracks together in an mpv EDL.
+
+**Online subtitles** is a separate, device-local opt-in from [IMDb ratings](sources.md#how-movies-and-series-get-ratings).
+For a movie or numbered episode it resolves the IMDb ID and searches the OpenSubtitles add-on
+through Stremio. Lookup uses only a title or ID and, for series, season and episode numbers.
+Choosing an online language downloads a bounded SRT file from a Stremio subtitle host. The main
+player renders plain text against the native playback clock. Negative track IDs stay in the
+interface. Switching files cancels the search and download. Choosing Off or a native subtitle
+clears the overlay.
+
 ## Moving playback between devices
 
 [Pair both devices](../../windows/README.md#move-playback-between-devices) on the local network.
@@ -28,7 +45,8 @@ and fingerprints for matching. Each device uses its own credentials and stream U
    reconnect delay (three seconds by default) and checks that playback has not changed.
 3. Only a `stopped` reply matching the session, offer token and request can trigger playback.
    Resolving a stream URL earlier could consume a second provider connection. Test stale replies,
-   competing receivers and shutdown failures when changing either side.
+   competing receivers and shutdown failures when changing either side. The receiver checks the
+   local category lock and hidden channels even when matching outside the current source filter.
 
 ## When video and controls disagree
 
@@ -44,6 +62,8 @@ reconnect state. Verify which tile is audible after a swap, a reconnect and a re
 
 ## Sources
 
+- [Online subtitles](../../windows/src/lib/onlineSubtitles.svelte.ts), [caption overlay](../../windows/src/lib/OnlineCaptions.svelte),
+  [TV controls](../../windows/src/tv/TvPlayer.svelte), [Android tracks](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/ProviderTrack.kt)
 - [Discovery and pairing](../../windows/src-tauri/src/nearby.rs), [handoff](../../windows/src/lib/nearby.svelte.ts),
   [matching and claims](../../windows/src/lib/handoff.ts), [transfer tests](../../windows/src/lib/nearby.test.ts),
   [matching tests](../../windows/src/lib/handoff.test.ts)

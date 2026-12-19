@@ -14,6 +14,8 @@ mod mpv;
 mod plugin_transfer;
 mod plugin_update;
 mod nearby;
+mod settings;
+mod settings_plugins;
 mod sources;
 mod sync;
 #[cfg(desktop)]
@@ -112,7 +114,7 @@ async fn stop_for_move(
         tauri::async_runtime::spawn_blocking(move || app.state::<Mpv>().stop_for_move()).await.map_err(|e| e.to_string())??;
     }
     #[cfg(mobile)]
-    app.state::<android::Player>().stop_for_move()?;
+    app.state::<android::Player>().stop_for_move(&relay).await?;
     if !relay.retire(&url).await || !matches() { return Err("Playback changed or still active".into()); }
     Ok(())
 }
@@ -318,16 +320,22 @@ async fn plugin_add(_app: AppHandle, registry: State<'_, Registry>, path: String
     #[cfg(not(target_os = "android"))]
     {
         let bytes = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
-        registry.install(std::path::Path::new(&path), &bytes, None).await
+        registry.install(std::path::Path::new(&path), &bytes, Install::Add).await
     }
+}
+
+enum Install<'a> {
+    Add,
+    Update(&'a PluginStatus, &'a semver::Version),
+    Restore(&'a str),
 }
 
 impl Registry {
     /// Keep the validated instance. Compiling it and every other plugin again is costly on a TV.
-    async fn install(&self, path: &std::path::Path, bytes: &[u8], updating: Option<(&PluginStatus, &semver::Version)>) -> Result<Plugins, String> {
+    async fn install(&self, path: &std::path::Path, bytes: &[u8], mode: Install<'_>) -> Result<Plugins, String> {
         let file = path.file_name().and_then(|n| n.to_str()).filter(|n| n.ends_with(".wasm")).ok_or("not a .wasm file")?.to_owned();
         let update = UpdateSource::parse(bytes);
-        if let Some((old, version)) = updating {
+        if let Install::Update(old, version) = mode {
             let source = old.update.as_ref().ok_or(plugin_update::CHANGED)?;
             let candidate = update.as_ref().ok_or(plugin_update::INVALID)?;
             if &candidate.version != version || candidate.manifest != source.manifest {
@@ -336,11 +344,14 @@ impl Registry {
         }
         let provider = self.host()?.load_bytes(path, bytes).await?;
         let info = provider.info().clone();
+        if let Install::Restore(id) = mode && info.id != id {
+            return Err("The plugin does not match the saved provider.".into());
+        }
         tokio::fs::create_dir_all(&self.dir).await.map_err(|e| e.to_string())?;
         let staged = tempfile::NamedTempFile::new_in(&self.dir).map_err(|e| e.to_string())?.into_temp_path();
         tokio::fs::write(&staged, bytes).await.map_err(|e| e.to_string())?;
         let mut loaded = self.loaded.write().await;
-        if let Some((old, _)) = updating
+        if let Install::Update(old, _) = mode
             && (!loaded.plugins.contains(old) || old.id.as_ref() != Some(&info.id) || old.file != file
                 || tokio::fs::read(self.dir.join(&file)).await.ok().and_then(|b| UpdateSource::parse(&b)) != old.update)
         {
@@ -366,7 +377,12 @@ impl Registry {
             }
         }
         providers.add(provider)?;
-        staged.persist(self.dir.join(&file)).map_err(|e| e.to_string())?;
+        let destination = self.dir.join(&file);
+        if matches!(mode, Install::Restore(_)) {
+            staged.persist_noclobber(destination).map_err(|e| e.to_string())?;
+        } else {
+            staged.persist(destination).map_err(|e| e.to_string())?;
+        }
         loaded.providers = providers;
         loaded.plugins.retain(|p| p.file != file);
         loaded.plugins.push(PluginStatus { file, id: Some(info.id.clone()), provider: Some(info.name), error: None, update });
@@ -505,6 +521,9 @@ struct PlayerInput {
     #[cfg(mobile)]
     #[serde(skip_serializing_if = "Option::is_none")]
     drm: Option<android::NativeDrm>,
+    #[cfg(mobile)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tracks: Vec<nightglass_core::Track>,
 }
 
 /// Provider headers take precedence. Android plays encrypted media directly and sends
@@ -544,6 +563,8 @@ async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Pr
         chapters,
         #[cfg(mobile)]
         drm,
+        #[cfg(mobile)]
+        tracks: playback.tracks,
     })
 }
 
@@ -818,6 +839,7 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_fs::init()).plugin(android::plugin());
     builder
         .manage(nearby::Nearby::default())
+        .manage(settings::Pending::default())
         .manage(plugin_transfer::Transfers::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -892,8 +914,9 @@ pub fn run() {
             catchup_url,
             record_path,
             recordings,
-            sources::settings_export,
-            sources::settings_import,
+            settings::settings_export,
+            settings::settings_import,
+            settings::settings_finish,
             tiles::tile_play,
             tiles::tile_rect,
             tiles::tile_mute,

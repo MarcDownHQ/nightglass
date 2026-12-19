@@ -63,7 +63,7 @@
 </script>
 
 <div class="sources">
-  <div class="library" class:tv={device.form === 'tv'} data-focus-group data-focus-wall="up down">
+  <div class="library" class:tv={device.form === 'tv'} data-focus-group data-focus-wall="up down" data-focus-scroll="cards">
     <HudPanel caption={t('Sources')} trailing={String(store.sources.length)}>
       <div class="rows">
         {#if removeError}<p class="empty unreadable" role="alert">{removeError}</p>{/if}
@@ -73,7 +73,7 @@
         {#each store.sources as s (s.id)}
           {@const kind = store.provider(s)?.name ?? s.provider}
           {@const cat = store.catalogs[s.id]}
-          <div class="row" class:on={store.activeSource === s.id}>
+          <div class="row" data-focus-row class:on={store.activeSource === s.id}>
             <span class="kind"><Tag text={kind} color={neon(kind)} /></span>
             <div class="text">
               <button class="toggle" aria-pressed={store.activeSource === s.id} title={t('Click to show only this source')} onclick={() => toggle(s)}>{s.name}</button>
@@ -104,7 +104,7 @@
     </HudPanel>
     {#if device.form === 'tv'}<Plugins />{/if}
   </div>
-  <div class="side" data-focus-group data-focus-wall="up down">
+  <div class="side" data-focus-group data-focus-wall="up down" data-focus-scroll="cards">
     <AddSource />
     {#if ANDROID}
       <label class="reduced">
@@ -113,7 +113,7 @@
       </label>
     {/if}
     <div class="transfer">
-      <button onclick={exportSettings} title={t('Sources, favourites, lists, hidden categories, progress: to a file')}
+      <button onclick={exportSettings} title={t('Back up sources, plugins, favourites, lists, hidden categories and progress')}
         ><span class="icon">&#xEDE1;</span> {t('Export settings…')}</button
       >
       <button onclick={importSettings} title={t('From a file exported on this computer or another')}><span class="icon">&#xE8B5;</span> {t('Import settings…')}</button>
@@ -139,7 +139,13 @@
   }
   .library:not(.tv) > :global(.hud) { max-height: 100%; }
   .library { display: contents; }
-  .library.tv { display: flex; flex-direction: column; gap: 14px; max-height: 100%; overflow-y: auto; padding: 5px; scrollbar-width: none; }
+  .library.tv {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-height: 100%;
+    overflow-y: auto;
+  }
   .library.tv :global(.hud) { flex-shrink: 0; }
   .side > :global(*) { flex-shrink: 0; }
   .side {
@@ -277,5 +283,55 @@
   }
   .row .remove:hover {
     color: var(--magenta);
+  }
+  :global(.form-desktop) .sources {
+    grid-template-columns: minmax(0, 1fr) min(48%, 460px);
+    gap: clamp(14px, 2vw, 32px);
+    padding: 14px clamp(12px, 2vw, 28px);
+  }
+  :global(.form-desktop) .text {
+    overflow-wrap: anywhere;
+  }
+  :global(.form-desktop) .kind :global(.tag) {
+    box-sizing: border-box;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  :global(.form-desktop) .transfer {
+    flex-wrap: wrap;
+  }
+  :global(.form-desktop) .transfer button {
+    flex-basis: 185px;
+    min-height: 39px;
+    height: auto;
+  }
+  @media (max-width: 920px) {
+    :global(.form-desktop) .row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto auto;
+      gap: 6px;
+      padding: 10px 14px;
+    }
+    :global(.form-desktop) .kind {
+      width: auto;
+    }
+    :global(.form-desktop) .text {
+      grid-area: 2 / 1 / 3 / -1;
+    }
+  }
+  @media (max-width: 735px) {
+    :global(.form-desktop) .sources {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: max-content max-content;
+      align-content: start;
+      overflow-y: auto;
+    }
+    :global(.form-desktop) .library > :global(.hud) {
+      max-height: clamp(180px, 46vh, 360px);
+    }
+    :global(.form-desktop) .side {
+      max-height: none;
+      overflow: visible;
+    }
   }
 </style>

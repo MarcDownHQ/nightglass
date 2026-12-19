@@ -1,13 +1,14 @@
 <script lang="ts">
+  import RatingBadge from './RatingBadge.svelte';
+  import type { Title } from './onlineTitles';
   import { t } from './i18n.svelte';
-  import Tag from './Tag.svelte';
 
   /** Poster card. Without artwork, a muted tile with the title; a name always gets the same tone. */
   const TONES = ['#3a2b3f', '#24403c', '#2b354f', '#4a3428', '#33303f', '#2a3f4a', '#40302f', '#283a2e'];
   let {
     title,
     url,
-    rating,
+    media,
     onclick,
     ondblclick,
     oncontextmenu,
@@ -20,7 +21,7 @@
   }: {
     title: string;
     url: string | null;
-    rating: number | null;
+    media?: Title;
     onclick: () => void;
     ondblclick?: () => void;
     /** In Ma liste. */
@@ -47,13 +48,13 @@
     {:else}
       <span class="fallback">{title}</span>
     {/if}
+    {#if media}<RatingBadge title={media} />{/if}
     {#if watched}<span class="watched icon" title={t('Watched')}>&#xE73E;</span>{/if}
     {#if saved}<span class="saved icon" title={t('In my list')}>&#xEB52;</span>{/if}
     {#if progress > 0}<span class="bar"><span style:width="{progress * 100}%"></span></span>{/if}
   </span>
   <span class="caption">
     <b>{title}</b>
-    {#if rating && rating > 0}<Tag text={rating.toFixed(1)} />{/if}
   </span>
   {#if subtitle}<small class="subtitle">{subtitle}</small>{/if}
 </button>

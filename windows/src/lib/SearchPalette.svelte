@@ -6,7 +6,7 @@
   import { nav } from './nav.svelte';
   import { multiview } from './tilesState.svelte';
   import { player } from './player.svelte';
-  import { Searcher, type Hit, type Kind } from './searcher.svelte';
+  import { rateHit, Searcher, type Hit, type Kind } from './searcher.svelte';
   import { store } from './store.svelte';
   import Tag from './Tag.svelte';
 
@@ -100,7 +100,7 @@
       <ul bind:this={listEl} role="listbox">
         {#each hits as hit, i (hit.kind + hit.key)}
           <li role="option" aria-selected={i === index}>
-            <button class:on={i === index} class:more={hit.kind === 'More'} onclick={() => open(hit)} onmousemove={() => (index = i)}>
+            <button class:on={i === index} {@attach rateHit(hit)} class:more={hit.kind === 'More'} onclick={() => open(hit)} onmousemove={() => (index = i)}>
               <span class="kind">{#if hit.kind !== 'More'}<Tag text={hit.kind === 'Live' ? t('Live') : hit.kind === 'Movie' ? t('Movie') : hit.kind === 'Series' ? t('Series') : t('TV')} color={COLORS[hit.kind]} />{/if}</span>
               {#if hit.kind === 'Live' || hit.kind === 'TV'}<ChannelLogo channel={hit.item.channel} size={34} />{/if}
               <span class="text">
@@ -127,10 +127,14 @@
     display: flex;
     justify-content: center;
     align-items: flex-start;
-    padding-top: 120px;
+    padding: min(120px, 12vh) 0 16px;
     background: rgb(10 12 17 / 0.6);
   }
   .palette {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    max-height: 100%;
     width: 760px;
     max-width: calc(100% - 32px);
     background: var(--ink);
@@ -139,6 +143,7 @@
     overflow: hidden;
   }
   .field {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 12px;

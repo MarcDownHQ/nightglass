@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::provider::{BoxFuture, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, REDUCED};
-use crate::{Catalog, Channel, Episode, Http, Info, M3uSource, Movie, Playback, Result, Series, StalkerClient, XtreamClient};
+use crate::{Catalog, CatalogProgress, Channel, Episode, Http, Info, M3uSource, Movie, Playback, Result, Series, StalkerClient, XtreamClient};
 
 impl Providers {
     pub fn builtin(http: &Http) -> Self {
@@ -95,6 +95,10 @@ impl Provider for Xtream {
 
     fn catalog<'a>(&'a self, config: &'a Config) -> BoxFuture<'a, Result<Catalog>> {
         Box::pin(async move { self.client(config)?.catalog().await })
+    }
+
+    fn catalog_with_progress<'a>(&'a self, config: &'a Config, report: &'a (dyn Fn(CatalogProgress) + Sync)) -> BoxFuture<'a, Result<Catalog>> {
+        Box::pin(async move { self.client(config)?.catalog_with_progress(Some(report)).await })
     }
 
     fn catchup_url<'a>(&'a self, config: &'a Config, channel: &'a Channel, start: i64, end: i64) -> BoxFuture<'a, Result<Playback>> {

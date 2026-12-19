@@ -10,7 +10,7 @@
 
 **What** Under `windows/`, git ignores `node_modules`, the Vite `dist` output, Cargo's `target`, the libmpv files the fetch script downloads into `src-tauri/lib`, the APKs the Android script builds into `apk`, and every `.env*.local` file.
 
-**Why** These are rebuilt or downloaded on each machine, and libmpv is fetched from its exact sources rather than committed. A `.env.local` can hold a local build's Xtream account (`VITE_XTREAM_*`) to prefill Add source, and credentials must never be committed.
+**Why** These are rebuilt or downloaded on each machine, and libmpv is fetched from its exact sources rather than committed. Local environment files may contain credentials. DEC-20261219-e24158 retired Xtream prefill.
 
 **Where** `windows/.gitignore`
 

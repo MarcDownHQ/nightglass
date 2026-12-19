@@ -24,7 +24,7 @@ removal during validation and stale replies.
 
 ## When live channels appear
 
-For a [progressive plugin](../architecture/plugins.md), the first message on the catalogue command's
+For Xtream or a [progressive plugin](../architecture/plugins.md), the first message on the catalogue command's
 per-request channel contains the live catalogue. The store starts the guide and makes the channels
 playable immediately. Further messages report the current service, completed and total batches, and
 movie and series counts. The previous on-demand titles stay available until the complete catalogue
@@ -32,7 +32,22 @@ arrives. Only the complete response replaces the encrypted catalogue cache. A la
 superseded request or removed source cannot update the screen. The native cache tracks catalogue and
 guide requests separately, cancels superseded catalogue loads and checks ownership before publishing
 each encrypted file. Removal invalidates both requests and clears the guide channel index too.
-Other providers return one catalogue.
+Xtream authenticates and requests live groups and channels first. The total is unknown while it
+fetches the on-demand categories. Android loads up to six categories concurrently. Desktop loads
+the two full lists. A failed on-demand request can leave live channels usable. Other providers
+return one catalogue.
+
+## How movies and series get ratings
+
+Xtream accepts ten-point ratings or doubles a five-point fallback. It also retains valid IMDb IDs
+and release years. With **IMDb ratings** enabled, the app checks visible posters, search results and title pages
+through Cinemeta. Without an ID it requires one matching name, media type and, when available,
+release year. Ambiguous results leave the source score in place. Matches stay in memory.
+
+Rating controls apply to the current category or My list. A minimum score excludes unknown ratings.
+Otherwise they sort last in either direction. A rating filter or sort can check up to 40 distinct
+unresolved IMDb matches at a time, including titles with provider scores. On TV while these lookups
+are active, press OK to switch category so you can move up to the controls without losing the genre. The TV grid keeps its order while the remote is on a poster.
 
 ## Why a channel appears or disappears
 
@@ -66,6 +81,8 @@ weekday when it is not today). Rows and TV cards are dimmed unless focused or pl
 
 ## Sources
 
+- [Matching](../../windows/src/lib/onlineTitles.ts), [ratings](../../windows/src/lib/ratings.svelte.ts),
+  [rating controls](../../windows/src/lib/RatingControls.svelte), [poster scores](../../windows/src/lib/RatingBadge.svelte)
 - [Provider](../../windows/core/src/provider.rs), [built-ins](../../windows/core/src/builtin.rs),
   [Xtream filters](../../windows/core/src/xtream.rs)
 - [Store](../../windows/src/lib/store.svelte.ts), [lineup](../../windows/src/lib/lineup.ts),

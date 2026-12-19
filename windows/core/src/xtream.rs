@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 
-use serde_json::Value;
+use futures_util::stream::{self, StreamExt};
+use serde_json::{Map, Value};
 use url::Url;
 
 use crate::http::{double, int, objects, str, url};
 use crate::xmltv::{civil_from_days, days_from_civil};
-use crate::{Account, Catalog, Channel, Episode, Http, Info, IptvError, Movie, Result, Series};
+use crate::{Account, Catalog, CatalogProgress, Channel, Episode, Http, Info, IptvError, Movie, Result, Series};
 
 /// Xtream Codes `player_api.php`.
 pub struct XtreamClient {
@@ -66,6 +67,29 @@ fn keep_title(name: &str) -> bool {
     !name.chars().any(is_arabic) && language_ok(name)
 }
 
+fn imdb_id(row: &Map<String, Value>) -> Option<String> {
+    ["imdb_id", "imdb"].iter().find_map(|key| {
+        let value = row.get(*key)?.as_str()?.trim();
+        let digits = value.strip_prefix("tt")?;
+        ((7..=10).contains(&digits.len()) && digits.bytes().all(|c| c.is_ascii_digit())).then(|| value.to_owned())
+    })
+}
+
+fn release_year(row: &Map<String, Value>) -> Option<i64> {
+    ["year", "releaseDate", "releasedate", "release_date"].iter().find_map(|key| {
+        let date = str(row.get(*key))?;
+        let year = date.trim().split(['-', '/']).next()?;
+        if year.len() != 4 { return None; }
+        let year: i64 = year.parse().ok()?;
+        (1800..=2100).contains(&year).then_some(year)
+    })
+}
+
+fn rating(row: &Map<String, Value>) -> Option<f64> {
+    double(row.get("rating")).filter(|r| *r > 0.0 && *r <= 10.0)
+        .or_else(|| double(row.get("rating_5based")).filter(|r| *r > 0.0 && *r <= 5.0).map(|r| r * 2.0))
+}
+
 /// Panels spell the same fields differently (`plot` or `description`, `releasedate` or `releaseDate`…).
 fn parse_info(info: Option<&Value>) -> Info {
     let field = |names: &[&str]| names.iter().find_map(|n| str(info.and_then(|i| i.get(*n))).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()));
@@ -76,7 +100,7 @@ fn parse_info(info: Option<&Value>) -> Info {
         genre: field(&["genre"]),
         release: field(&["releasedate", "releaseDate", "release_date", "year"]),
         duration: field(&["duration", "episode_run_time"]),
-        rating: double(info.and_then(|i| i.get("rating"))).filter(|r| *r > 0.0),
+        rating: info.and_then(Value::as_object).and_then(rating),
         trailer: field(&["youtube_trailer", "trailer"]),
         backdrop: url(info.and_then(|i| i.get("backdrop_path")).and_then(|b| b.as_array().and_then(|a| a.first()).or(Some(b)))),
     }
@@ -162,11 +186,13 @@ impl XtreamClient {
         let ext = str(s.get("container_extension")).unwrap_or_else(|| "mp4".into());
         Some(Movie {
             added: int(s.get("added")),
+            imdb_id: imdb_id(s),
+            year: release_year(s),
             name: str(s.get("name"))?,
             group,
             poster: url(s.get("stream_icon")),
             stream: self.media("movie", &id, &ext).into(),
-            rating: double(s.get("rating")),
+            rating: rating(s),
             plot: str(s.get("plot")),
             duration: None,
             available_until: None,
@@ -178,94 +204,42 @@ impl XtreamClient {
     fn show(&self, s: &serde_json::Map<String, Value>, group: Option<String>) -> Option<Series> {
         Some(Series {
             added: int(s.get("added")),
+            imdb_id: imdb_id(s),
+            year: release_year(s),
             id: str(s.get("series_id"))?,
             name: str(s.get("name"))?,
             group,
             poster: url(s.get("cover")),
-            rating: double(s.get("rating")),
+            rating: rating(s),
             plot: str(s.get("plot")),
         })
     }
 
-    /// Movies of the given categories, a few categories at a time; one that fails is skipped. Titles in Arabic script are left out.
-    async fn movies_in(&self, cats: &HashMap<String, String>) -> Vec<Movie> {
-        use futures_util::stream::{self, StreamExt};
-        let this = self;
-        let owned: Vec<(String, String)> = cats.iter().map(|(id, name)| (id.clone(), name.clone())).collect();
-        let mut batches = stream::iter(owned).map(move |(id, name)| async move { this.movies_of(id, name).await }).buffer_unordered(6);
-        let mut out = Vec::new();
-        while let Some(batch) = batches.next().await {
-            out.extend(batch);
-        }
-        out
-    }
-
-    async fn movies_of(&self, id: String, name: String) -> Vec<Movie> {
-        let Ok(value) = self.get(Some("get_vod_streams"), &[("category_id", id.as_str())]).await else { return Vec::new() };
-        let list = objects(value);
-        list.iter().filter(|s| str(s.get("name")).is_some_and(|n| !self.reduced || keep_title(&n))).filter_map(|s| self.movie(s, Some(name.clone()))).collect()
-    }
-
-    async fn shows_in(&self, cats: &HashMap<String, String>) -> Vec<Series> {
-        use futures_util::stream::{self, StreamExt};
-        let this = self;
-        let owned: Vec<(String, String)> = cats.iter().map(|(id, name)| (id.clone(), name.clone())).collect();
-        let mut batches = stream::iter(owned).map(move |(id, name)| async move { this.shows_of(id, name).await }).buffer_unordered(6);
-        let mut out = Vec::new();
-        while let Some(batch) = batches.next().await {
-            out.extend(batch);
-        }
-        out
-    }
-
-    async fn shows_of(&self, id: String, name: String) -> Vec<Series> {
-        let Ok(value) = self.get(Some("get_series"), &[("category_id", id.as_str())]).await else { return Vec::new() };
-        let list = objects(value);
-        list.iter().filter(|s| str(s.get("name")).is_some_and(|n| !self.reduced || keep_title(&n))).filter_map(|s| self.show(s, Some(name.clone()))).collect()
-    }
-
     pub async fn catalog(&self) -> Result<Catalog> {
+        self.catalog_with_progress(None).await
+    }
+
+    pub(crate) async fn catalog_with_progress(&self, report: Option<&(dyn Fn(CatalogProgress) + Sync)>) -> Result<Catalog> {
+        self.load_catalog(cfg!(target_os = "android"), report).await
+    }
+
+    async fn live_catalog(&self) -> Result<Catalog> {
         let account = self.account().await?;
-        // A big provider lists 200 000 films and 50 000 series (150 MB of JSON), which a 32-bit TV box cannot hold at once
-        // in the page's whole-catalog design: on Android, live TV only until movies and series load by category.
-        let (mut lc, mut vc, mut sc, mut live, vod, series) = if cfg!(target_os = "android") {
-            let (lc, vc, sc, live) = tokio::try_join!(
-                self.categories("get_live_categories"),
-                self.categories("get_vod_categories"),
-                self.categories("get_series_categories"),
-                self.list("get_live_streams"),
-            )?;
-            (lc, vc, sc, live, Vec::new(), Vec::new())
-        } else {
-            tokio::try_join!(
-                self.categories("get_live_categories"),
-                self.categories("get_vod_categories"),
-                self.categories("get_series_categories"),
-                self.list("get_live_streams"),
-                self.list("get_vod_streams"),
-                self.list("get_series"),
-            )?
-        };
-        // This build is for US, French and Spanish TV: panels name their categories "US| NEWS", "FR| CINÉMA", "AR| …".
+        let (mut lc, mut live) = tokio::try_join!(self.categories("get_live_categories"), self.list("get_live_streams"))?;
         if self.reduced {
             lc.retain(|_, name| keep_live_category(name));
-            vc.retain(|_, name| keep_vod_category(name));
-            sc.retain(|_, name| keep_vod_category(name));
             live.retain(|s| {
                 str(s.get("category_id")).is_some_and(|id| lc.contains_key(&id)) && !str(s.get("name")).is_some_and(|n| n.chars().any(is_arabic))
             });
         }
-        let group = |cats: &HashMap<String, String>, s: &serde_json::Map<String, Value>| {
-            str(s.get("category_id")).and_then(|id| cats.get(&id).cloned())
-        };
         let channels = live
-            .iter()
+            .into_iter()
             .filter_map(|s| {
                 let id = str(s.get("stream_id"))?;
                 Some(Channel {
                     name: str(s.get("name"))?,
                     number: int(s.get("num")),
-                    group: group(&lc, s),
+                    group: str(s.get("category_id")).and_then(|id| lc.get(&id).cloned()),
                     logo: url(s.get("stream_icon")),
                     epg_id: str(s.get("epg_channel_id")),
                     stream: self.media("live", &id, "ts"),
@@ -277,15 +251,85 @@ impl XtreamClient {
                 })
             })
             .collect();
-        let movies: Vec<Movie> = vod.iter().filter_map(|s| self.movie(s, group(&vc, s))).collect();
-        let shows: Vec<Series> = series.iter().filter_map(|s| self.show(s, group(&sc, s))).collect();
-        // Android: only the categories kept, each asked for on its own, converted as it arrives.
-        let (movies, shows) = if cfg!(target_os = "android") {
-            tokio::join!(self.movies_in(&vc), self.shows_in(&sc))
-        } else {
-            (movies, shows)
+        Ok(Catalog { channels, epg_url: Some(self.with_credentials("xmltv.php")), account: Some(account), ..Default::default() })
+    }
+
+    async fn load_catalog(&self, by_category: bool, report: Option<&(dyn Fn(CatalogProgress) + Sync)>) -> Result<Catalog> {
+        let mut catalog = self.live_catalog().await?;
+        if let Some(report) = report {
+            report(CatalogProgress { live: Some(catalog.clone()), service: "Xtream".into(), completed: 0, total: 0, movies: 0, series: 0 });
+        }
+
+        let (mut vc, mut sc) = tokio::try_join!(self.categories("get_vod_categories"), self.categories("get_series_categories"))?;
+        if self.reduced {
+            vc.retain(|_, name| keep_vod_category(name));
+            sc.retain(|_, name| keep_vod_category(name));
+        }
+
+        #[derive(Clone, Copy)]
+        enum Section { Movies, Series }
+
+        let mut jobs = Vec::new();
+        for (section, categories) in [(Section::Movies, &vc), (Section::Series, &sc)] {
+            if by_category {
+                jobs.extend(categories.keys().cloned().map(|id| (section, Some(id))));
+            } else {
+                jobs.push((section, None));
+            }
+        }
+        let total = jobs.len();
+        let progress = |catalog: &Catalog, completed| {
+            if let Some(report) = report {
+                report(CatalogProgress {
+                    live: None, service: "Xtream".into(), completed, total,
+                    movies: catalog.movies.len(), series: catalog.series.len(),
+                });
+            }
         };
-        Ok(Catalog { channels, movies, series: shows, epg_url: Some(self.with_credentials("xmltv.php")), account: Some(account), ..Default::default() })
+        progress(&catalog, 0);
+        let mut batches = stream::iter(jobs).map(|(section, id)| async move {
+            let action = match section {
+                Section::Movies => "get_vod_streams",
+                Section::Series => "get_series",
+            };
+            let rows = match &id {
+                Some(id) => self.get(Some(action), &[("category_id", id)]).await.map(objects),
+                None => self.list(action).await,
+            };
+            (section, id, rows)
+        }).buffer_unordered(6).enumerate();
+
+        let mut last_error = None;
+        let mut succeeded = false;
+        while let Some((index, (section, id, rows))) = batches.next().await {
+            let categories = match section {
+                Section::Movies => &vc,
+                Section::Series => &sc,
+            };
+            let category = id.as_ref().and_then(|id| categories.get(id));
+            match rows {
+                Ok(rows) => {
+                    succeeded = true;
+                    for row in rows {
+                        if self.reduced && !str(row.get("name")).is_some_and(|n| keep_title(&n)) {
+                            continue;
+                        }
+                        let name = category.cloned().or_else(|| str(row.get("category_id")).and_then(|id| categories.get(&id).cloned()));
+                        match section {
+                            Section::Movies => catalog.movies.extend(self.movie(&row, name)),
+                            Section::Series => catalog.series.extend(self.show(&row, name)),
+                        }
+                    }
+                }
+                Err(error) if by_category => last_error = Some(error),
+                Err(error) => return Err(error),
+            }
+            progress(&catalog, index + 1);
+        }
+        if let Some(error) = last_error && !succeeded {
+            return Err(error);
+        }
+        Ok(catalog)
     }
 
     /// `timeshift/<user>/<pass>/<minutes>/<YYYY-MM-DD:HH-MM>/<id>.ts`, with the start in the server's
@@ -437,6 +481,42 @@ mod tests {
     }
 
     #[test]
+    fn titles_carry_valid_imdb_ids_years_and_ten_point_ratings() {
+        let c = XtreamClient::new(Url::parse("https://panel.test/").unwrap(), "u", "p", Http::new());
+        let film = serde_json::json!({
+            "stream_id": 1, "name": "Film", "imdb_id": " tt1234567 ", "year": 2024,
+            "rating": "0", "rating_5based": "3.75"
+        });
+        let movie = c.movie(film.as_object().unwrap(), None).unwrap();
+        assert_eq!((movie.imdb_id.as_deref(), movie.year, movie.rating), (Some("tt1234567"), Some(2024), Some(7.5)));
+        let show = serde_json::json!({
+            "series_id": 2, "name": "Show", "imdb_id": "tt123", "imdb": "tt7654321",
+            "releaseDate": "2018-06-07", "rating": "8.3", "rating_5based": 1
+        });
+        let series = c.show(show.as_object().unwrap(), None).unwrap();
+        assert_eq!((series.imdb_id.as_deref(), series.year, series.rating), (Some("tt7654321"), Some(2018), Some(8.3)));
+        assert_eq!(serde_json::to_value(series).unwrap()["imdbId"], "tt7654321");
+        assert_eq!(serde_json::to_value(movie).unwrap()["imdbId"], "tt1234567");
+    }
+
+    #[test]
+    fn rejects_provider_links_and_unknown_or_invalid_scores() {
+        let invalid = serde_json::json!({
+            "imdb_id": "https://example.test/title/tt1234567", "imdb": "tt1234567/", "tmdb": "tt7654321",
+            "year": 0, "releasedate": "2021-10-12", "rating": "NaN", "rating_5based": 6
+        });
+        let row = invalid.as_object().unwrap();
+        assert_eq!(imdb_id(row), None);
+        assert_eq!(release_year(row), Some(2021));
+        assert_eq!(rating(row), None);
+        assert_eq!(release_year(&Map::new()), None);
+        let old: Series = serde_json::from_str(r#"{"id":"s","name":"Show"}"#).unwrap();
+        assert_eq!((old.imdb_id.as_deref(), old.year), (None, None));
+        let stored = serde_json::to_value(old).unwrap();
+        assert!(stored.get("imdbId").is_none() && stored.get("year").is_none());
+    }
+
+    #[test]
     fn titles_in_other_languages_are_dropped() {
         for kept in ["Dune", "FR - Le Parrain", "EN - The Godfather", "ES| El Padrino", "Spider-Man: No Way Home"] {
             assert!(keep_title(kept), "{kept}");
@@ -467,15 +547,119 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn provider_publishes_live_before_requesting_vod() {
+        use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+        let s = server(1).await;
+        let started = Arc::new(AtomicBool::new(false));
+        let flag = started.clone();
+        Mock::given(query_param("action", "get_vod_categories"))
+            .respond_with(move |_: &wiremock::Request| {
+                flag.store(true, Ordering::SeqCst);
+                ResponseTemplate::new(200).set_body_string("[]")
+            })
+            .with_priority(1)
+            .mount(&s).await;
+        let providers = crate::Providers::builtin(&Http::new());
+        let provider = providers.get("xtream").unwrap();
+        let config = [("server".into(), s.uri()), ("username".into(), "u".into()), ("password".into(), "p".into())].into();
+        let updates = Mutex::new(Vec::new());
+        let catalog = provider.catalog_with_progress(&config, &|update| {
+            if let Some(live) = &update.live {
+                assert!(!started.load(Ordering::SeqCst));
+                assert_eq!(live.channels.len(), 1);
+                assert!(live.account.is_some() && live.epg_url.is_some());
+                assert!(live.movies.is_empty() && live.series.is_empty());
+            }
+            updates.lock().unwrap().push(update);
+        }).await.unwrap();
+        assert!(started.load(Ordering::SeqCst));
+        let updates = updates.into_inner().unwrap();
+        assert!(updates.first().is_some_and(|update| update.live.is_some()));
+        assert_eq!(catalog.movies.len(), 1);
+        assert_eq!(catalog.channels, updates[0].live.as_ref().unwrap().channels);
+        let last = updates.last().unwrap();
+        assert_eq!((last.completed, last.movies, last.series), (last.total, 1, 0));
+    }
+
+    #[tokio::test]
+    async fn small_catalog_reports_each_kept_category_and_tolerates_one_failure() {
+        let s = server(1).await;
+        for (action, body) in [
+            ("get_live_categories", r#"[{"category_id":"1","category_name":"FR| NEWS"}]"#),
+            ("get_vod_categories", r#"[{"category_id":"2","category_name":"NETFLIX"},{"category_id":"3","category_name":"FR - CANAL+"},{"category_id":"4","category_name":"DE - DISNEY"}]"#),
+            ("get_series_categories", r#"[{"category_id":"5","category_name":"HBO"}]"#),
+        ] {
+            Mock::given(query_param("action", action)).respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .with_priority(1).mount(&s).await;
+        }
+        for (action, id, response) in [
+            ("get_vod_streams", "2", ResponseTemplate::new(200).set_body_string(r#"[{"name":"Movie","stream_id":1},{"name":"DE - Film","stream_id":2}]"#)),
+            ("get_vod_streams", "3", ResponseTemplate::new(502)),
+            ("get_series", "5", ResponseTemplate::new(200).set_body_string(r#"[{"name":"Show","series_id":1}]"#)),
+        ] {
+            Mock::given(query_param("action", action)).and(query_param("category_id", id))
+                .respond_with(response).with_priority(1).expect(1).mount(&s).await;
+        }
+        let mut c = client(&s, "p");
+        c.reduced = true;
+        let updates = std::sync::Mutex::new(Vec::new());
+        let catalog = c.load_catalog(true, Some(&|update| updates.lock().unwrap().push(update))).await.unwrap();
+        assert_eq!(catalog.channels.len(), 1);
+        assert_eq!(catalog.movies[0].group.as_deref(), Some("NETFLIX"));
+        assert_eq!(catalog.series[0].group.as_deref(), Some("HBO"));
+        let updates = updates.into_inner().unwrap();
+        assert!(updates[0].live.is_some());
+        assert!(updates[1..].iter().all(|u| u.live.is_none() && u.total == 3));
+        assert_eq!(updates[1..].iter().map(|u| u.completed).collect::<Vec<_>>(), [0, 1, 2, 3]);
+        assert_eq!((updates[4].movies, updates[4].series), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn keeps_live_when_one_category_is_empty_and_another_fails() {
+        let s = server(1).await;
+        Mock::given(query_param("action", "get_vod_categories"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"[{"category_id":"2","category_name":"NETFLIX"},{"category_id":"3","category_name":"HBO"}]"#))
+            .with_priority(1).mount(&s).await;
+        for (id, status) in [("2", 200), ("3", 503)] {
+            Mock::given(query_param("action", "get_vod_streams")).and(query_param("category_id", id))
+                .respond_with(ResponseTemplate::new(status).set_body_string("[]")).with_priority(1).expect(1).mount(&s).await;
+        }
+        let catalog = client(&s, "p").load_catalog(true, None).await.unwrap();
+        assert_eq!(catalog.channels.len(), 1);
+        assert!(catalog.movies.is_empty());
+    }
+
+    #[tokio::test]
+    async fn returns_an_error_after_live_when_all_vod_requests_fail() {
+        let s = server(1).await;
+        Mock::given(query_param("action", "get_vod_categories"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"[{"category_id":"2","category_name":"NETFLIX"}]"#))
+            .with_priority(1).mount(&s).await;
+        Mock::given(query_param("action", "get_vod_streams"))
+            .respond_with(ResponseTemplate::new(503)).with_priority(1).mount(&s).await;
+        for by_category in [true, false] {
+            let ready = std::sync::Mutex::new(false);
+            let result = client(&s, "p").load_catalog(by_category, Some(&|update| {
+                if update.live.is_some() {
+                    *ready.lock().unwrap() = true;
+                }
+            })).await;
+            assert_eq!(result, Err(IptvError::Http(503)));
+            assert!(ready.into_inner().unwrap());
+        }
+    }
+
+    #[tokio::test]
     async fn rejects_bad_credentials() {
         let s = server(0).await;
-        assert_eq!(client(&s, "bad").catalog().await, Err(IptvError::AuthFailed));
+        let result = client(&s, "bad").catalog_with_progress(Some(&|_| panic!("unauthenticated catalogue"))).await;
+        assert_eq!(result, Err(IptvError::AuthFailed));
     }
 
     #[tokio::test]
     async fn episodes_sorted_by_season() {
         let s = server(1).await;
-        let show = Series { added: None, id: "5".into(), name: "Show".into(), group: None, poster: None, rating: None, plot: None };
+        let show = Series { added: None, imdb_id: None, year: None, id: "5".into(), name: "Show".into(), group: None, poster: None, rating: None, plot: None };
         let eps = client(&s, "p").episodes(&show).await.unwrap();
         assert_eq!(eps.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["S1E1", "S2E1"]);
         assert_eq!(eps[0].stream.as_str(), format!("{}/series/u/p/901.mkv", s.uri()));

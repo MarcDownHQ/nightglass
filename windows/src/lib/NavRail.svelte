@@ -7,7 +7,7 @@
   import { player } from './player.svelte';
   import { multiview } from './tilesState.svelte';
 
-  const compact = new MediaQuery('(max-width: 1120px), (max-height: 610px)');
+  const compact = new MediaQuery('(max-width: 1120px), (max-height: 650px)');
   let collapsed = $state(prefs.json('railCollapsed', false));
   const iconsOnly = $derived(compact.current || collapsed);
 
@@ -61,6 +61,8 @@
 <style>
   nav {
     flex: none;
+    overflow-y: auto;
+    scrollbar-width: thin;
     width: 84px;
     display: flex;
     flex-direction: column;
@@ -117,8 +119,16 @@
   .compact { width: 56px; padding-bottom: 8px; }
   .compact .item { width: 40px; padding: 10px 0; }
   .compact .brand { margin-bottom: 6px; }
-  @media (max-height: 610px) {
+  @media (max-height: 650px) {
     nav { padding-top: 8px; gap: 2px; }
     .compact .item { padding: 8px 0; }
+  }
+  @media (max-height: 410px) {
+    nav { padding-top: 5px; gap: 1px; }
+    .brand { display: none; }
+    .compact .item { padding: clamp(3px, calc(6vh - 12px), 8px) 0; }
+  }
+  @media (max-width: 560px) {
+    .compact { width: 46px; }
   }
 </style>

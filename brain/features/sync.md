@@ -26,7 +26,8 @@ fingerprints help prevent mixing different encodings. The first complete respons
 Both paths depend on the relay pool. `stream_url` checks sharing intent, `poolable` and the provider's
 decision. The relay checks eligibility again and inspects playlists. Protected playback, separate
 tracks, encrypted HLS and streams vetoed by the provider stay out. The pool keeps at most a minute
-and 128 MiB per view. A relay URL alone says nothing about permission to share.
+and 128 MiB per view. A progressive stream already playing when the session starts must begin
+producing shareable chunks at that point if eligible. A relay URL alone says nothing about permission to share.
 
 Review protocol changes on both sides. JSON control messages and binary chunks use separate framing.
 A change an old peer could misinterpret needs a new application offer.
@@ -37,5 +38,6 @@ A change an old peer could misinterpret needs a new application offer.
   [bridge](../../windows/src-tauri/src/sync.rs), [sharing decision](../../windows/src-tauri/src/lib.rs)
 - [Protocol](../../windows/sync/src/protocol.rs), [framing](../../windows/sync/src/chunk.rs),
   [session](../../windows/sync/src/session.rs), [corrections](../../windows/sync/src/follow.rs)
+- [Progressive relay and tests](../../windows/core/src/relay/progressive.rs)
 - [Pool](../../windows/core/src/relay/pool.rs), [repair](../../windows/core/src/relay/repair.rs),
   [cooperation](../../windows/sync/src/session/coop.rs), [session tests](../../windows/sync/tests/session.rs)

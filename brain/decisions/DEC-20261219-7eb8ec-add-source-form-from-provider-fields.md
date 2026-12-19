@@ -8,7 +8,7 @@
 
 **When** 2026-11-18
 
-**What** The Sources screen shows one tab per provider and one field per declared setting (text, secret, address, address or file, MAC) with its presets, and activates a provider that needs no setup without a form. A local build can prefill an Xtream account from VITE_XTREAM_ variables in an uncommitted .env.local. Subscription expiry and connections show when the provider reports them.
+**What** The Sources screen shows one tab per provider and one field per declared setting (text, secret, address, address or file, MAC) with its presets, and activates a provider that needs no setup without a form. Build-time credential prefill was retired under DEC-20261219-e24158. Subscription expiry and connections show when the provider reports them.
 
 **Why** 1ffe675: the providers command lists each source type with its fields, so the form follows the provider instead of a fixed list. 1f23330 activates plugins that need no setup.
 

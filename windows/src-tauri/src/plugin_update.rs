@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use tauri::State;
 use url::Url;
 
-use crate::{Plugins, Registry, plugin_transfer::LIMIT};
+use crate::{Install, Plugins, Registry, plugin_transfer::LIMIT};
 
 pub(super) const INVALID: &str = "Invalid plugin update.";
 pub(super) const CHANGED: &str = "The plugin or release changed. Check again.";
@@ -87,7 +87,7 @@ async fn apply(registry: &Registry, plugin: &PluginStatus, offer: Offer, bytes: 
     if !format!("{:x}", Sha256::digest(bytes)).eq_ignore_ascii_case(&offer.sha256) {
         return Err(INVALID.into());
     }
-    registry.install(std::path::Path::new(&plugin.file), bytes, Some((plugin, &offer.version))).await
+    registry.install(std::path::Path::new(&plugin.file), bytes, Install::Update(plugin, &offer.version)).await
 }
 
 #[cfg(test)]

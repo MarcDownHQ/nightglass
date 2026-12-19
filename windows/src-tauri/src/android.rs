@@ -4,12 +4,15 @@
 //! (`async`) because a call into Kotlin waits for its answer.
 
 use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::path::Path;
 
 use nightglass_core::{Config, Drm, Manifest, Provider, RelayServer};
 use serde_json::{Value, json};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Emitter, Manager, State, Wry};
+use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
 
 /// Called before Tauri starts, so every HTTPS client can use the Android trust store.
 #[jni::jni_mangle("dev.marcdown.nightglass.MainActivity")]
@@ -41,7 +44,7 @@ impl Widevine {
     }
 }
 
-pub struct Player(PluginHandle<Wry>);
+pub struct Player(PluginHandle<Wry>, std::sync::Mutex<Vec<url::Url>>);
 
 pub fn multicast(app: &tauri::AppHandle, enable: bool) -> Result<(), String> {
     app.state::<Player>().call("command", json!({"args":[if enable { "discover" } else { "undiscover" }]}))
@@ -53,8 +56,15 @@ pub fn android_migration(player: State<'_, Player>, operation: String, prefs: Op
 }
 
 impl Player {
-    pub fn stop_for_move(&self) -> Result<(), String> {
-        self.call("command", json!({"args":["release"]}))
+    pub async fn stop_for_move(&self, relay: &RelayServer) -> Result<(), String> {
+        let tracks = nightglass_core::lock(&self.1).clone();
+        self.call("command", json!({"args":["release"]}))?;
+        for url in tracks {
+            if !relay.retire(url.as_str()).await {
+                return Err("Playback still active".into());
+            }
+        }
+        Ok(())
     }
 
     fn call(&self, command: &str, payload: Value) -> Result<(), String> {
@@ -75,6 +85,46 @@ impl Player {
         self.0
             .run_mobile_plugin::<Value>("pluginInbox", json!({}))
             .map_err(|e| e.to_string())
+    }
+
+    fn settings_path(&self, path: &str) -> Result<FilePath, String> {
+        const INVALID: &str = "Invalid settings file location.";
+        if let Ok(uri) = url::Url::parse(path) {
+            return if uri.scheme() == "content" && uri.has_host() {
+                Ok(FilePath::Url(uri))
+            } else {
+                Err(INVALID.into())
+            };
+        }
+        let inbox = self.plugin_inbox()?;
+        let dir = Path::new(inbox["dir"].as_str().ok_or(INVALID)?);
+        let file = dir.join("nightglass-settings.json");
+        if !dir.is_absolute() || file.as_os_str() != path || file.is_symlink() {
+            return Err(INVALID.into());
+        }
+        Ok(FilePath::Path(file))
+    }
+
+    pub fn settings_export(&self, app: &tauri::AppHandle, path: &str, bytes: &[u8]) -> Result<(), String> {
+        match self.settings_path(path)? {
+            FilePath::Path(_) => crate::settings::write_file(path, bytes),
+            FilePath::Url(uri) => {
+                let mut options = OpenOptions::new();
+                options.read(false).write(true).truncate(true);
+                app.fs().open(FilePath::Url(uri), options).and_then(|mut file| file.write_all(bytes))
+            }
+        }
+        .map_err(|_| "Cannot write the settings file.".into())
+    }
+
+    pub fn settings_import(&self, app: &tauri::AppHandle, path: &str, limit: usize) -> Result<Vec<u8>, String> {
+        const ERROR: &str = "Cannot read the settings file.";
+        let mut options = OpenOptions::new();
+        options.read(true);
+        let file = app.fs().open(self.settings_path(path)?, options).map_err(|_| ERROR)?;
+        let mut bytes = Vec::new();
+        file.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(|_| ERROR)?;
+        Ok(bytes)
     }
 
     pub fn document_name(&self, uri: &url::Url) -> Result<String, String> {
@@ -117,17 +167,19 @@ pub fn plugin() -> TauriPlugin<Wry> {
                 Ok(())
             });
             handle.run_mobile_plugin::<Value>("setEvents", json!({ "channel": events }))?;
-            app.manage(Player(handle));
+            app.manage(Player(handle, std::sync::Mutex::default()));
             Ok(())
         })
         .build()
 }
 
 #[tauri::command(async)]
-pub fn mpv_play(player: State<'_, Player>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>, drm: Option<NativeDrm>) -> Result<(), String> {
+pub fn mpv_play(player: State<'_, Player>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>, drm: Option<NativeDrm>, tracks: Option<Vec<nightglass_core::Track>>) -> Result<(), String> {
     opened.set(nightglass_sync::MAIN, &url);
+    let tracks = tracks.unwrap_or_default();
+    *nightglass_core::lock(&player.1) = tracks.iter().map(|track| track.url.clone()).collect();
     player.call("play", json!({
-        "url": url, "headers": headers, "options": options.unwrap_or_default(),
+        "url": url, "headers": headers, "options": options.unwrap_or_default(), "tracks": tracks,
         "licenseUrl": drm.as_ref().map(|d| &d.license),
         "manifest": drm.as_ref().map(|d| d.manifest),
     }))

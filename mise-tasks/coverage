@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd windows
+npm run coverage
+cargo llvm-cov --workspace --locked --ignore-filename-regex '/(test_support|testing)\.rs$' --fail-under-lines 77.5

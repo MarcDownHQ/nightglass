@@ -11,10 +11,14 @@
   {#if status}
     {#if channels}<strong>{plural(channels, '{n} channel ready', '{n} channels ready')}</strong>{/if}
     <span>{t('Loading {name}…', { name: status.service })}</span>
-    <div class="meter">
-      <progress value={status.completed} max={status.total} aria-label={t('Replay catalogs loaded')}></progress>
-      <span class="mono">{status.completed} / {status.total}</span>
-    </div>
+    {#if status.total}
+      <div class="meter">
+        <progress value={status.completed} max={status.total} aria-label={t('Loading catalog…')}></progress>
+        <span class="mono">{status.completed} / {status.total}</span>
+      </div>
+    {:else}
+      <progress aria-label={t('Loading catalog…')}></progress>
+    {/if}
     {#if status.movies || status.series}
       <span>{plural(status.movies, '{n} movie', '{n} movies')} · {plural(status.series, '{n} series', '{n} series')}</span>
     {/if}

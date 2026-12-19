@@ -18,7 +18,6 @@
   import MultiView from './MultiView.svelte';
   import { library } from './library.svelte';
   import { dial, nav, SECTIONS, typing } from './nav.svelte';
-  import NeonText from './NeonText.svelte';
   import OrganizeDialog from './OrganizeDialog.svelte';
   import { player } from './player.svelte';
   import PlayerScreen from './PlayerScreen.svelte';
@@ -119,7 +118,7 @@
       <SourcesView bind:this={sources} />
     {:else if ready && !store.sources.length}
       <div class="empty">
-        <NeonText text={t('No source yet')} size={44} />
+        <h1>{t('No source yet')}</h1>
         <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
         <button class="primary" onclick={() => (nav.section = 'sources')}>{t('Add a source')}</button>
       </div>
@@ -130,10 +129,10 @@
         <LiveView {live} />
       {:else if nav.section === 'guide'}
         <GuideView />
-      {:else if nav.section === 'movies'}
-        <MoviesView />
       {:else}
-        <SeriesView />
+        <div class="library">
+          {#if nav.section === 'movies'}<MoviesView />{:else}<SeriesView />{/if}
+        </div>
       {/if}
     {:else}
       <p class="starting">{t('Loading…')}</p>
@@ -187,6 +186,13 @@
     display: flex;
     flex-direction: column;
   }
+  .library {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
   .app.hidden {
     visibility: hidden;
   }
@@ -200,9 +206,15 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 18px;
-    padding-bottom: 64px;
+    justify-content: safe center;
+    gap: min(18px, 3vh);
+    padding: 12px 16px min(64px, 6vh);
+    overflow-y: auto;
+    text-align: center;
+  }
+  .empty h1 {
+    margin: 0;
+    font-size: clamp(24px, 6vw, 44px);
   }
   .empty p {
     margin: 0;
