@@ -3,7 +3,7 @@
 | Data | Lifetime and location |
 | --- | --- |
 | Source configurations | App data, normally `sources.bin`. The entire list is encrypted and saved by writing a temporary file and renaming it. |
-| Catalogue, guide and guide channel names | App cache, keyed by source ID. The same encryption protects cached stream URLs that can include credentials. |
+| Catalogue, guide and guide channel names | App cache, keyed by source ID and optional configuration revision. The same encryption protects cached stream URLs that can include credentials. |
 | Favourites, hidden groups, progress and settings | WebView local storage through `prefs`. Use stable IDs here and keep credentials out. |
 | Plugin keys | Separate space per provider ID, with optional expiry. Persistent entries go in the plugin's JSON file. Treat this storage as distinct from the encrypted source list. |
 | Manual JSON export | Can include plaintext passwords. Never use a real export as a test fixture. |
@@ -21,6 +21,11 @@ When access needs approval, the command returns the service name so Nightglass c
 the request before the viewer chooses **Continue** or **Quit Nightglass**. A failed request
 offers a retry. An update can require fresh approval even after the app ID migration.
 Development builds use a separate key file and skip the check.
+
+[Source edits](../features/sources.md#updating-an-account) save a random cache revision with changed
+provider fields. Older sources use their ID alone. The store requests deletion of the previous files
+only after the encrypted save succeeds. Even when deletion fails, the new configuration reads from
+a different key.
 
 A missing or unreadable cache entry is a miss. `store.init` restores the available snapshots, then starts
 refreshes in the background. The store tracks the current catalogue and guide requests separately per

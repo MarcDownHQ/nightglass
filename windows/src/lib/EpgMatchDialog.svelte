@@ -4,6 +4,7 @@
   import { dialogFocus, epgMatch } from './dialogs.svelte';
   import { library } from './library.svelte';
   import { fold } from './lineup';
+  import { sourceCacheKey } from './models';
   import { player } from './player.svelte';
   import { store } from './store.svelte';
   import { displayName } from './theme';
@@ -23,7 +24,7 @@
     if (!it) return;
     query = displayName(it.channel.name);
     loading = true;
-    invoke<[string, string][]>('guide_channels', { id: it.source.id })
+    invoke<[string, string][]>('guide_channels', { id: sourceCacheKey(it.source) })
       .then((list) => epgMatch.item === it && (channels = list))
       .catch(() => (channels = []))
       .finally(() => (loading = false));

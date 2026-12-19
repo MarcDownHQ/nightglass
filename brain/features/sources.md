@@ -5,6 +5,24 @@ that provider. Built-in M3U, Xtream and Stalker clients and [plugins](../archite
 return the same models. If an account needs sign-in, the store can keep the source with a pending prompt
 until the viewer completes it. A refresh first replaces the catalogue, then fetches any external guide.
 
+## Updating an account
+
+The [source editor](../../windows/src/lib/EditSource.svelte) opens from the pencil on desktop and TV
+or the phone’s More menu. It uses the installed provider’s fields and the same address parser as
+the add forms. Saved passwords, MACs, playlist locations and URLs with credentials or query strings stay out of the
+inputs. Blank protected fields retain the saved value unless explicitly cleared. A change of origin
+requires re-entering the password or MAC. Cancel and Back discard the draft.
+
+[The store](../../windows/src/lib/store.svelte.ts) serializes writes to encrypted source storage.
+A change to provider fields saves a fresh cache revision with the account. A failed save keeps the
+previous catalogue and guide available offline. A rename alone keeps the existing revision.
+After a successful configuration change the store discards stale requests and guide entries,
+retires the old cache and refreshes under the new key. The source ID, favorites, watch progress,
+source order and active selection stay intact. Movie and series
+metadata are tied to the source object. A failed sign-in leaves the updated
+account available for correction. [Tests](../../windows/src/lib/editSource.test.ts) cover failed saves,
+removal during validation and stale replies.
+
 ## When live channels appear
 
 For Xtream or a [progressive plugin](../architecture/plugins.md), the first message on the catalogue command's

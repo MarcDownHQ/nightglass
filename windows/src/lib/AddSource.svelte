@@ -2,7 +2,7 @@
   import { onDestroy } from 'svelte';
   import { t } from './i18n.svelte';
   import { friendly, promptOf } from './errors';
-  import { invoke } from '@tauri-apps/api/core';
+  import { sourceField } from './sourceField';
   import HudPanel from './HudPanel.svelte';
   import type { Field, Preset, ProviderInfo, Source } from './models';
   import NeonTab from './NeonTab.svelte';
@@ -43,12 +43,7 @@
     for (const f of p.fields) {
       const raw = value(p, f);
       if (!raw.trim()) continue;
-      config[f.key] =
-        f.kind === 'url' || f.kind === 'location'
-          ? await invoke<string>('parse_location', { input: raw, files: f.kind === 'location' })
-          : f.kind === 'mac'
-            ? raw.trim()
-            : raw;
+      config[f.key] = await sourceField(f, raw);
     }
     return config;
   }

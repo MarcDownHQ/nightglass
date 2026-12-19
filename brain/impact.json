@@ -64,6 +64,9 @@
     "windows/src/lib/PosterBrowser.svelte"
   ],
   "brain/features/sources.md": [
+    "windows/src/lib/EditSource.svelte",
+    "windows/src/lib/sourceField.ts",
+    "windows/src/lib/store.svelte.ts",
     "windows/core/src/xtream.rs",
     "windows/core/src/xmltv.rs",
     "windows/core/src/builtin.rs",

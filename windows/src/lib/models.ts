@@ -174,8 +174,13 @@ export interface PluginStatus {
   error: string | null;
 }
 
+export function sourceCacheKey(source: Source) {
+  return source.cacheRevision ? source.id + '-' + source.cacheRevision : source.id;
+}
+
 export interface Source {
   id: string;
+  cacheRevision?: string;
   name: string;
   /** A `ProviderInfo.id`. */
   provider: string;

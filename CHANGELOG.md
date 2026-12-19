@@ -6,6 +6,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Added
 
+- Choose **Edit source** in Sources to update a server address, username, password or source name without removing the account. On a phone, open the source’s **More** menu. Favorites and playback progress stay linked to the same source. If saving fails, the previous offline catalogue stays available. **Enter your password or MAC address again when switching servers.**
 - Settings backups include working provider plugins alongside sources and credentials. Import asks before installing missing plugins and keeps installed versions.
 - On TV, use **Search** in Live, Movies or Series to search just that section. Search on Home and in the side menu still covers all sections.
 - On desktop, phone and TV, movie and series posters show ratings. Choose highest or lowest first, or set a minimum score. Turn on **IMDb ratings** in Settings to look up scores through Cinemeta.
