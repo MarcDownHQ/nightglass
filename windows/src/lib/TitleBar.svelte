@@ -3,10 +3,9 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import Menu from './Menu.svelte';
   import { nav, SECTIONS } from './nav.svelte';
-  import { player } from './player.svelte';
+  import { unlock } from './parental';
   import { store } from './store.svelte';
   import { updater } from './updater.svelte';
-  import { prompt } from './dialogs.svelte';
   import { library } from './library.svelte';
   import { multiview } from './tilesState.svelte';
 
@@ -26,10 +25,7 @@
       library.unlocked = false;
       return;
     }
-    const pin = await prompt.ask(t('Parental PIN'), '', { secret: true });
-    if (pin === null) return;
-    if (await library.checkPin(pin)) library.unlocked = true;
-    else player.notify(t('Wrong PIN'));
+    await unlock();
   }
 </script>
 

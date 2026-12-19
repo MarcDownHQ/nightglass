@@ -112,6 +112,7 @@ to check another batch of up to 40 unrated titles.
 
 ### Controls and settings
 
+- After five incorrect parental PINs, wait 30 seconds. Further failures double the wait up to five minutes.
 - A parental PIN hides live, movie and series categories. Use the title bar padlock to unlock them
   for the current session.
 - In Settings, choose Home, Live or the last channel at startup, launch in full screen, and adjust
@@ -218,9 +219,9 @@ sh scripts/android.sh dev x86         # 32-bit Android TV emulator
 On a TV box enable USB or wireless debugging under Developer options. For Wi-Fi use
 `adb pair <ip>:<port>` with the six-digit code, then `adb connect <ip>:<port>`.
 
-To prefill Add source in a local build, set `VITE_XTREAM_SERVER`, `VITE_XTREAM_USERNAME`,
-`VITE_XTREAM_PASSWORD` and optionally `VITE_XTREAM_NAME` in the ignored `windows/.env.local`.
-Keep builds containing real credentials private.
+Enter Xtream credentials in **Add source**. Remove any old `VITE_XTREAM_*` entries from
+`windows/.env.local`. Earlier builds could include their values in the JavaScript bundle.
+Change the password if you shared such a build.
 
 With `NIGHTGLASS_ANDROID_KEYSTORE` (PKCS12, alias `nightglass`) and
 `NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD` set, the script signs with the release key. Otherwise

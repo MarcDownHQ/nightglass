@@ -27,6 +27,7 @@ jobs:
           cache-dependency-path: windows/package-lock.json
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          toolchain: 1.97.1
           components: clippy
           # The plugin host's tests build plugin-example as a WebAssembly component.
           targets: wasm32-wasip2

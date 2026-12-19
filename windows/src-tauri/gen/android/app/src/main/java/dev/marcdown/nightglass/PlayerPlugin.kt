@@ -733,7 +733,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     fun installApk(invoke: Invoke) {
         val file = java.io.File(invoke.parseArgs(PathArgs::class.java).path).canonicalFile
         onMain(invoke) {
-            require(file.path.startsWith(activity.cacheDir.canonicalPath + "/") && file.isFile)
+            val updates = java.io.File(activity.cacheDir.canonicalFile, "updates")
+            require(file.parentFile == updates && file.isFile && file.name in setOf("nightglass-aarch64.apk", "nightglass-armv7.apk"))
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
                 val uri = android.net.Uri.parse("package:${activity.packageName}")
                 val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, uri)

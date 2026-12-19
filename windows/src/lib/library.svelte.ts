@@ -3,6 +3,7 @@ import type { SortMode } from './lineup';
 import type { Episode } from './models';
 import { mpvVolume, volumePercent } from './volume';
 import { ANDROID, dateLocale, t } from './i18n.svelte';
+import { encodePin, pinAttempts, verifyPin } from './pin';
 import { prefs } from './prefs';
 import type { SubtitlePrefs } from './subtitles';
 
@@ -76,7 +77,6 @@ class Library {
   reminders = $state<Reminder[]>(prefs.json('reminders', []));
   /** Channel item id → XMLTV channel id chosen by hand, for channels the guide doesn't match. */
   epgOverrides = $state<Record<string, string>>(prefs.json('epgOverrides', {}));
-  /** SHA-256 of the parental PIN; null when none is set. */
   pinHash = $state<string | null>(prefs.json('pinHash', null));
   /** Category keys behind the PIN, live and on demand alike. */
   lockedGroups = new SvelteSet<string>(prefs.json('lockedGroups', []));
@@ -114,13 +114,49 @@ class Library {
     prefs.setJson('lockedGroups', [...this.lockedGroups]);
   }
 
-  async setPin(pin: string | null) {
-    this.pinHash = pin ? await sha256(pin) : null;
+  private checkingPin = false;
+  private pinRevision = 0;
+  private attempts = pinAttempts(prefs.json('pinAttempts', null));
+
+  get pinDelay() {
+    return Math.max(0, Math.ceil((this.attempts.retryAt - Date.now()) / 1000));
+  }
+
+  private savePin(hash: string | null) {
+    this.pinHash = hash;
     this.persist('pinHash');
+    this.attempts = { failures: 0, retryAt: 0 };
+    prefs.set('pinAttempts', null);
+  }
+
+  async setPin(pin: string | null) {
+    const revision = ++this.pinRevision;
+    const hash = pin ? await encodePin(pin) : null;
+    if (this.pinRevision !== revision) return false;
+    this.savePin(hash);
+    return true;
   }
 
   async checkPin(pin: string): Promise<boolean> {
-    return !!this.pinHash && (await sha256(pin)) === this.pinHash;
+    const revision = this.pinRevision;
+    const saved = this.pinHash;
+    if (!saved || this.checkingPin || this.pinDelay) return false;
+    this.checkingPin = true;
+    try {
+      const verified = await verifyPin(pin, saved);
+      if (this.pinRevision !== revision || this.pinHash !== saved) return false;
+      if (verified) {
+        this.savePin(verified);
+        return true;
+      }
+      const failures = this.attempts.failures + 1;
+      const delay = failures < 5 ? 0 : Math.min(300, 30 * 2 ** (failures - 5));
+      this.attempts = { failures, retryAt: Date.now() + delay * 1000 };
+      prefs.setJson('pinAttempts', this.attempts);
+      return false;
+    } finally {
+      this.checkingPin = false;
+    }
   }
 
   hasReminder(channel: string, start: number): boolean {
@@ -317,11 +353,6 @@ class Library {
 }
 
 export const library = new Library();
-
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`nightglass:${text}`));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 /** A list's name as shown: the first list keeps its default name in the user's language until renamed. */
 export function listLabel(list: FavoriteList): string {

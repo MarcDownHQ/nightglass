@@ -20,6 +20,12 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - On TV, moving right in Sources skips disabled controls. Scrolling brings source cards and plugin rows into view.
 - TV movie and episode controls show **Audio** and **Subtitles** even when a track is unavailable. Android can now use supported separate audio and subtitle files supplied by a provider.
 
+### Security
+
+- Enter Xtream credentials in **Add source**. Builds no longer prefill them from local environment files.
+- Nightglass upgrades an existing parental PIN the next time you unlock a category. Repeated incorrect guesses trigger a short wait.
+- Android grants the installer access only to the downloaded update. The app restricts scripts to its own bundled code.
+
 ## [0.21.0] - 2026-12-18
 
 ### Added
