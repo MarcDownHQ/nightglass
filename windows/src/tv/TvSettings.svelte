@@ -82,6 +82,12 @@
       protect,
     )}
     {/if}
+    {#if updater.canCheck}
+      <button class="tv-row line" aria-disabled={updater.busy} onclick={() => updater.check()}>
+        <span class="text"><b>{t('Check for updates')}</b><small role="status">{updater.status}</small></span>
+        <span class="value icon" aria-hidden="true">&#xE72C;</span>
+      </button>
+    {/if}
     {#if updater.available}
       {@render line(
         t('Install {version}', { version: updater.available.version }),

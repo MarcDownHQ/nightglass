@@ -184,10 +184,16 @@
             panels.help = true;
           }}>{t('Keyboard shortcuts (?)')}</button
         >
+        {#if updater.canCheck}
+          <button class="link" disabled={updater.busy} onclick={() => updater.check()}>{t('Check for updates')}</button>
+        {/if}
         {#if updater.available}
-          <button class="link" onclick={() => updater.install()}>{t('Install {version}', { version: updater.available.version })}</button>
+          <button class="link" disabled={updater.busy} onclick={() => updater.install()}>
+            {updater.progress === null ? t('Install {version}', { version: updater.available.version }) : t('Updating {percent}%', { percent: Math.round(updater.progress * 100) })}
+          </button>
         {/if}
       </div>
+      {#if updater.canCheck}<small class="hint" role="status">{updater.error ?? updater.status}</small>{/if}
     </section>
   </div>
 </Modal>

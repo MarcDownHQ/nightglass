@@ -31,7 +31,8 @@ class Updater {
   get status() {
     if (this.state === 'checking') return t('Checking for updates…');
     if (this.state === 'failed') return t('Could not check for updates. Try again.');
-    if (this.state === 'checked' && !this.available) return t('{name} is up to date.', { name: 'Nightglass' });
+    if (this.available) return t('Update {version}', { version: this.available.version });
+    if (this.state === 'checked') return t('{name} is up to date.', { name: 'Nightglass' });
     return '';
   }
 
