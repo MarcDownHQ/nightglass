@@ -29,12 +29,14 @@ For a movie or numbered episode it resolves the IMDb ID and searches the OpenSub
 through Stremio. Lookup uses only a title or ID and, for series, season and episode numbers.
 When the catalogue title has no unique match, the [TV subtitle menu](../../windows/src/tv/TvSubtitleLookup.svelte)
 offers up to ten distinct candidates of the same kind with release years. An exact match comes first.
-Viewers can also search by an alternate
-title. A manual search requires an explicit selection. The choice lasts for the current video and does
-not change catalogue ratings. Retry repeats the failed lookup. The menu distinguishes unidentified titles,
+Viewers can also search by an alternate title. A manual search requires an explicit selection.
+The choice lasts for the current video and does not change catalogue ratings. Retry repeats the failed lookup. The menu distinguishes unidentified titles,
 missing episode numbers, failed requests and empty subtitle lists. Searching again while watching
 the same video keeps the current online captions until a replacement downloads successfully.
-[Tests](../../windows/src/lib/onlineSubtitles.test.ts) cover localized titles, remakes and cancelled lookups.
+An empty result removes the previous title’s unselected tracks. A download started during a
+lookup can finish after the results change. If the results include that same track it appears only once.
+[Tests](../../windows/src/lib/onlineSubtitles.test.ts) cover localized titles, remakes, empty results
+and downloads that overlap a lookup.
 
 Choosing an online language downloads a bounded SRT file from a Stremio subtitle host. The main
 player renders plain text against the native playback clock. Negative track IDs stay in the
