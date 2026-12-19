@@ -31,5 +31,19 @@ Nightglass plays the viewer's own IPTV sources. The app for every platform lives
 | Which tests need a real provider, a keyring or a Wasm target? | [Testing](architecture/testing.md) |
 | Which tag publishes a plugin contract? What updates the download page? | [Distribution](architecture/distribution.md) |
 
+## Check together
+
+A change in one place often needs the others in the same row.
+
+| Change | Check together |
+| --- | --- |
+| Models, providers or guide | Rust and TS models, source storage, guide IDs, catalogue refresh and replay |
+| Plugin capability | WIT, bindings, old guests, host conversions, plugin example and contract guide |
+| Player or layout | Desktop and Android backends, video placement, tile state, PiP and shell-specific controls |
+| Watch parties | UI references, protocol and clocks, stream eligibility, repair and restreaming |
+| Tests, packaging or website | Testing and distribution articles, workflow triggers, installation guides and release skill |
+
 Follow the source links at the end of each article to verify details. When the implementation changes,
-update the affected articles in the same branch.
+update the affected articles in the same branch. A roadmap proposal is not a shipped feature: check the
+changelog for the version that shipped it. For changed viewer behaviour, update the English guides and
+Unreleased, and check off delivered roadmap work. Keep open questions in [TODO](../TODO.md).
