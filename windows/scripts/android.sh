@@ -15,14 +15,21 @@ if [ "$cmd" = dev ] && [ -z "${2:-}" ]; then
   exit 2
 fi
 abi=${2:-armv7}
-case "$abi" in
-  armv7) triple=armv7-linux-androideabi; android_abi=armeabi-v7a ;;
-  aarch64) triple=aarch64-linux-android; android_abi=arm64-v8a ;;
-  x86_64) triple=x86_64-linux-android; android_abi=x86_64 ;;
-  x86) triple=i686-linux-android; android_abi=x86 ;;
-  *) echo "abi: armv7, aarch64, x86_64 or x86"; exit 1 ;;
-esac
-case "$abi" in x86) target=i686 ;; *) target=$abi ;; esac
+configure_android_target() {
+  abi=$1
+  case "$abi" in
+    armv7) triple=armv7-linux-androideabi; android_abi=armeabi-v7a ;;
+    aarch64) triple=aarch64-linux-android; android_abi=arm64-v8a ;;
+    x86_64) triple=x86_64-linux-android; android_abi=x86_64 ;;
+    x86) triple=i686-linux-android; android_abi=x86 ;;
+    *) echo "abi: armv7, aarch64, x86_64 or x86"; exit 1 ;;
+  esac
+  case "$abi" in x86) target=i686 ;; *) target=$abi ;; esac
+  # BoringSSL (the browser handshakes of nightglass-core) is built with CMake: through the NDK's toolchain, for this ABI.
+  toolchain=$PWD/target/ndk-shims/android-$abi.cmake
+  printf 'set(ANDROID_ABI %s)\nset(ANDROID_PLATFORM 24)\ninclude("%s/build/cmake/android.toolchain.cmake")\n' "$android_abi" "$NDK_HOME" > "$toolchain"
+  export ANDROID_NDK_HOME="$NDK_HOME" "CMAKE_TOOLCHAIN_FILE_$(echo "$triple" | tr - _)=$toolchain"
+}
 
 fail() { echo "missing: $1"; echo "  -> $2"; missing=1; }
 missing=0
@@ -52,10 +59,7 @@ for t in arm-linux-androideabi armv7a-linux-androideabi aarch64-linux-android x8
   ln -sf "$bin/llvm-ranlib" "$shim/$t-ranlib"
 done
 export PATH="$shim:$PATH"
-# BoringSSL (the browser handshakes of nightglass-core) is built with CMake: through the NDK's toolchain, for this ABI.
-toolchain=$PWD/target/ndk-shims/android-$abi.cmake
-printf 'set(ANDROID_ABI %s)\nset(ANDROID_PLATFORM 24)\ninclude("%s/build/cmake/android.toolchain.cmake")\n' "$android_abi" "$NDK_HOME" > "$toolchain"
-export ANDROID_NDK_HOME="$NDK_HOME" "CMAKE_TOOLCHAIN_FILE_$(echo "$triple" | tr - _)=$toolchain"
+configure_android_target "$abi"
 echo "ok: JDK $JAVA_HOME, SDK $ANDROID_HOME, NDK $NDK_HOME"
 [ "$cmd" = check ] && exit 0
 
