@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { type Access, offerVisible } from './access';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type Access, offerVisible, RestoreChecks, trialEnd } from './access';
 
 const available: Access = { access: 'available', ends: 0, status: 'checking' };
 const trial: Access = { ...available, access: 'trial' };
@@ -28,5 +28,71 @@ describe('Google Play TV offer', () => {
     expect(offerVisible(trial, undefined, true)).toBe(true);
     expect(offerVisible(paid, paid, true)).toBe(true);
     expect(offerVisible(trial, trial, true)).toBe(true);
+  });
+});
+
+describe('restoring a delayed Play unlock', () => {
+  const empty: Access = { ...expired, status: 'ready', price: '€4.99' };
+
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('only retries an explicit restore, waiting for each response and stopping on ownership', () => {
+    const query = vi.fn();
+    const checks = new RestoreChecks(query);
+    expect(checks.observe(empty)).toBe('idle');
+    checks.start();
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(checks.observe(expired)).toBe('checking');
+    vi.advanceTimersByTime(60000);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(checks.observe(empty)).toBe('waiting');
+    vi.advanceTimersByTime(2000);
+    checks.observe(empty);
+    vi.advanceTimersByTime(1000);
+    expect(query).toHaveBeenCalledTimes(2);
+    checks.observe(empty);
+    vi.advanceTimersByTime(7000);
+    expect(query).toHaveBeenCalledTimes(3);
+    checks.observe(empty);
+    expect(checks.observe({ ...paid, status: 'ready' })).toBe('idle');
+    vi.runAllTimers();
+    expect(query).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['pending', 'buying', 'error'] as const)('cancels retries on %s', (status) => {
+    const query = vi.fn();
+    const checks = new RestoreChecks(query);
+    checks.start();
+    checks.observe(empty);
+    expect(checks.observe({ ...empty, status })).toBe('idle');
+    expect(checks.observe(empty)).toBe('idle');
+    vi.runAllTimers();
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds retries even without a price and allows a new restore after dismissal', () => {
+    const query = vi.fn();
+    const checks = new RestoreChecks(query);
+    checks.start();
+    for (let i = 0; i < 9; i++) {
+      expect(checks.observe({ ...available, status: 'unavailable' })).toBe('waiting');
+      vi.advanceTimersToNextTimer();
+    }
+    expect(checks.observe(empty)).toBe('finished');
+    vi.runAllTimers();
+    expect(query).toHaveBeenCalledTimes(10);
+    checks.start();
+    expect(checks.observe(empty)).toBe('waiting');
+    checks.stop();
+    expect(checks.observe(empty)).toBe('idle');
+    vi.runAllTimers();
+    expect(query).toHaveBeenCalledTimes(11);
+  });
+
+  it('formats the supplied local expiry, including the time, in both languages', () => {
+    const end = new Date(2026, 11, 27, 15, 42).getTime();
+    expect(trialEnd(end, 'en-US')).toMatch(/Dec 27, 2026.*3:42/);
+    expect(trialEnd(end, 'fr-FR')).toMatch(/27 déc.*2026.*15:42/);
   });
 });

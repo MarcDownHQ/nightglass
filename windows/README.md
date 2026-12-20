@@ -251,9 +251,11 @@ For Google Play, set both release credentials below and run `sh scripts/android.
 It produces `apk/nightglass.aab` for Android TV and Google TV with both ARM architectures.
 The bundle requires Leanback and disables APK installation. GitHub APKs still support phones.
 Only the Play bundle offers **Start 7-day trial**. Playback requires a one-time purchase after
-seven days. There is no automatic charge. You can still browse and manage sources. Use
+seven days. Home shows when the trial ends. There is no automatic charge. You can still browse and manage sources. Use
 **Settings → Playback access** for the end date, current local price and **Restore purchase**.
 Redeem a promo code in Google Play with the same account you use on the TV, then restore.
+Leave the dialog open for automatic retries. If ownership has not synced, **Open Play checkout**
+can prompt Play to refresh it. Back out if asked to pay again.
 See [Play setup and testing](../brain/architecture/distribution.md#google-play) before release.
 
 Set `BUNDLETOOL_CLASSPATH` to the standalone bundletool JAR and run

@@ -16,7 +16,15 @@ language. TV also shows a QR code and the address so viewers can use a phone wit
 
 The [TV unlock dialog](../../windows/src/tv/TvUnlock.svelte) appears only when the Android
 build identifies itself as the Play distribution. Back dismisses it without starting a trial.
-Settings → Playback access reopens it. The remote keeps focus in the dialog while a player error arrives. The [prompt tests](../../windows/src/tv/access.test.ts)
+Only **Start 7-day trial** starts the clock. Home and Settings → Playback access show the local end
+date and time during the trial. Expiry leaves browsing and source management available. The TV
+shows the local price when Play supplies it. There is no automatic charge.
+
+After **Restore purchase**, keep the dialog open to retry an empty result for about ten minutes.
+Use the same Google account that bought the unlock or redeemed the code. **Open Play checkout**
+is a separate action that can refresh stale ownership. If Play asks for payment after a purchase
+or code redemption, back out without confirming another charge. Back stops the automatic checks.
+The remote keeps focus in the dialog while a player error arrives. The [prompt tests](../../windows/src/tv/access.test.ts)
 cover purchases, expiry and updates after dismissal.
 
 Only computers use the Gamepad API, including in TV mode. Android handles D-pad presses as

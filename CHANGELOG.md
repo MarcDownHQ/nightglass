@@ -12,6 +12,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Changed
 
+- Google Play TV shows the trial deadline on Home and in Settings. Restore purchase rechecks delayed purchases and redeemed codes while the dialog is open.
+
 - Store-managed desktop builds leave app updates to the store. Direct desktop downloads keep the in-app updater.
 
 ## [0.24.0] - 2026-12-19
