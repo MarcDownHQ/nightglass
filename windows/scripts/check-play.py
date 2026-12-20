@@ -34,7 +34,15 @@ require(manifest.get("package") == "dev.marcdown.nightglass", "Unexpected packag
 features = {item.get(android + "name"): item.get(android + "required", "true") for item in manifest.findall("uses-feature")}
 require(features.get("android.software.leanback") == "true", "TV must be required")
 require(features.get("android.hardware.touchscreen") == "false", "Touchscreen must be optional")
-require(any(c.get(android + "name") == "android.intent.category.LEANBACK_LAUNCHER" for c in manifest.iter("category")), "Missing TV launcher")
+application = manifest.find("application")
+require(application is not None and application.get(android + "enabled", "true") == "true", "Disabled application")
+require(any(
+    any(a.get(android + "name") == "android.intent.action.MAIN" for a in intent.findall("action"))
+    and any(c.get(android + "name") == "android.intent.category.LEANBACK_LAUNCHER" for c in intent.findall("category"))
+    for activity in application if activity.tag in ("activity", "activity-alias")
+    and activity.get(android + "exported") == "true" and activity.get(android + "enabled", "true") == "true"
+    for intent in activity.findall("intent-filter")
+), "Missing TV launcher")
 require(all(p.get(android + "name") != "android.permission.REQUEST_INSTALL_PACKAGES" for p in manifest), "Unexpected installer permission")
 with zipfile.ZipFile(bundle) as archive:
     for abi in ("arm64-v8a", "armeabi-v7a"):
@@ -44,6 +52,8 @@ with zipfile.ZipFile(bundle) as archive:
             check_pages(archive.read(name), name)
 workflow = (root / ".github/workflows/android.yml").read_text()
 pin = re.search(r"^  RELEASE_CERT: ([0-9a-f]{64})$", workflow, re.M)[1]
+verification = subprocess.run(["jarsigner", "-verify", "-strict", bundle], capture_output=True)
+require(verification.returncode in (0, 4), "Invalid signature or unsigned bundle entries")
 certs = output("keytool", "-J-Duser.language=en", "-printcert", "-jarfile", bundle)
 signers = [value.replace(":", "").lower() for value in re.findall(r"SHA256:\s*([0-9A-Fa-f:]+)", certs)]
 require(signers == [pin], "Unexpected Play signer")
