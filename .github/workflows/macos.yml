@@ -43,10 +43,12 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.workflow != 'Release'
         run: npm run check && npm test
       - name: Check Mac playback access
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: |
           sh scripts/check-mac-access.sh
-          cargo check --locked -p nightglass --features mac-store
-          cargo check --locked -p nightglass --features mac-direct
+          cargo build --locked -p nightglass --features mac-store
+          cargo build --locked -p nightglass --features mac-direct
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
       # With the update key (not on forks), the app is also packed and signed for the in-app updater (.app.tar.gz and .sig).

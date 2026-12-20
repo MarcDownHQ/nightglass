@@ -89,7 +89,7 @@ fn build_access() {
   if cfg!(feature = "mac-store") {
     swift.args(["-D", "APP_STORE"]);
   } else {
-    assert!(!cfg!(feature = "store-managed"), "Direct checkout cannot be included in store packages");
+    assert!(std::env::var_os("CARGO_FEATURE_STORE_MANAGED").is_none(), "Direct checkout cannot be included in store packages");
     if std::env::var("PROFILE").as_deref() == Ok("debug") {
       swift.args(["-D", "SANDBOX"]);
     }
