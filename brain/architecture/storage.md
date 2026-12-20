@@ -32,6 +32,14 @@ refreshes in the background. The store tracks the current catalogue and guide re
 source so that a late response cannot replace a newer request's result. Check those guards when
 changing source removal, reconnects or manual guide matching.
 
+## Mac licenses
+
+[Direct Mac builds](../../windows/src-tauri/mac/Access.swift) store the trial start and verified key
+in a separate Keychain entry. A reinstall can reuse that entry. A successful activation survives
+a network outage. At launch a confirmed invalid key removes the entitlement. The Apple build reads
+verified StoreKit transactions instead. Neither channel exports a key in settings backups.
+See [license tests](../../windows/src-tauri/mac/AccessTests.swift).
+
 ## Settings backups
 
 Version 3 JSON exports take the current sources from the store, including credentials, even when

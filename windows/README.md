@@ -141,6 +141,18 @@ The M3U reader parses the playlist as it downloads. XMLTV downloads to disk and 
 incrementally. A debug build processed 50,000 channels in 1.2 seconds and a 67 MB guide with 291,000
 programs in 6.6 seconds.
 
+## Mac playback purchases
+
+In trial-enabled Mac builds, select **Start 7-day trial** for seven consecutive days.
+Playback stops at the deadline. You can still browse and manage sources. No automatic charge.
+The title bar and **Settings → Playback access** show the deadline.
+
+The Mac App Store uses your Apple Account for the free trial and one-time unlock.
+Use **Restore purchase** with that account. The separate direct DMG opens Paddle checkout.
+Enter the emailed license key under **Playback access** and keep it for reinstalls.
+A key is specific to the direct Mac download. Each storefront handles its own purchases.
+[Build configurations](../brain/architecture/distribution.md#mac-playback-builds) are opt-in.
+
 ## Move playback between devices
 
 1. On both devices, open **Settings → Nearby devices** and select **Find nearby devices**.
