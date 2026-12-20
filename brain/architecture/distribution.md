@@ -62,11 +62,15 @@ requires Leanback and removes the package installation permission. The native br
 updates even when the installer is unknown. Run the [bundle checks](../../windows/scripts/check-play.py)
 before uploading. The [review playlist](../../site/public/review.m3u) and both privacy pages ship with the website.
 
-The Play build uses the app version code plus one. It includes [Play Billing](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/PlayAccess.kt).
+The Play build uses the app version code plus two. It includes [Play Billing](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/PlayAccess.kt).
 The [direct APK](../../windows/src-tauri/gen/android/app/src/direct/java/dev/marcdown/nightglass/Distribution.kt)
 omits the billing dependency. The Play build queues a
 [background acknowledgement](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/AcknowledgeUnlock.kt)
-per verified token. Android WorkManager keeps this work across restarts and retries transient failures. Installing a Play update over a direct APK changes the playback terms.
+per verified token. Android WorkManager keeps this work across restarts and retries transient failures.
+If Play reports `ITEM_NOT_OWNED`, the worker checks current purchases again. It retries on a failed
+query or when the token still needs acknowledgement. The [release rules](../../windows/src-tauri/gen/android/app/proguard-rules.pro)
+preserve the WorkManager database and worker constructors. Launch the optimized bundle on TV to check startup.
+Installing a Play update over a direct APK changes the playback terms.
 
 Before sending a release for review:
 

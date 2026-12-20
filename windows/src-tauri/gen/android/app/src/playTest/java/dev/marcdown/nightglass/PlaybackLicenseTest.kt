@@ -35,6 +35,13 @@ class PlaybackLicenseTest {
     }
 
     @Test
+    fun staleOwnershipRequiresAConfirmedQueryBeforeStoppingRetries() {
+        assertFalse(acknowledgementSettled(querySucceeded = false, stillUnacknowledged = false))
+        assertFalse(acknowledgementSettled(querySucceeded = true, stillUnacknowledged = true))
+        assertTrue(acknowledgementSettled(querySucceeded = true, stillUnacknowledged = false))
+    }
+
+    @Test
     fun receiptsMustMatchTheSignedData() {
         val key = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         val data = """{"productId":"$UNLOCK"}"""
