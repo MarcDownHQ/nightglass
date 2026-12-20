@@ -42,6 +42,11 @@ jobs:
       - name: Check the UI on standalone builds
         if: github.event_name == 'workflow_dispatch' && github.workflow != 'Release'
         run: npm run check && npm test
+      - name: Check Mac playback access
+        run: |
+          sh scripts/check-mac-access.sh
+          cargo check --locked -p nightglass --features mac-store
+          cargo check --locked -p nightglass --features mac-direct
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
       # With the update key (not on forks), the app is also packed and signed for the in-app updater (.app.tar.gz and .sig).
@@ -51,6 +56,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          MAC_DIRECT: ${{ vars.NIGHTGLASS_MAC_DIRECT }}
           CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           API_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
@@ -59,6 +65,7 @@ jobs:
         run: |
           set -eu
           set -- --target universal-apple-darwin
+          if [ "$MAC_DIRECT" = "enabled" ]; then set -- "$@" --features mac-direct; fi
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then set -- "$@" --config src-tauri/tauri.updater.conf.json; fi
           # Tauri reads these when they exist, even empty: only set them with a certificate.
           if [ -n "$CERTIFICATE" ]; then
