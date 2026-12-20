@@ -90,6 +90,7 @@ jobs:
               apk = f'apk/nightglass-${{ matrix.abi }}{suffix}.apk'
               manifest = ET.fromstring(subprocess.check_output(['apkanalyzer', 'manifest', 'print', apk]))
               assert manifest.get('package') == package
+              assert all(p.get(android + 'name') != 'com.android.vending.BILLING' for p in manifest.findall('uses-permission'))
               provider = next(p for p in manifest.findall('application/provider')
                               if p.get(android + 'name') == 'dev.marcdown.nightglass.MigrationProvider')
               assert provider.get(android + 'enabled') == enabled
@@ -97,6 +98,10 @@ jobs:
               assert provider.get(android + 'authorities') == package + '.migration'
           PY
           (cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest)
+      - name: Check Google Play billing and trial rules
+        if: matrix.abi == 'aarch64'
+        working-directory: windows/src-tauri/gen/android
+        run: ./gradlew -PnightglassPlay=true :app:testUniversalDebugUnitTest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightglass-android-${{ matrix.abi }}

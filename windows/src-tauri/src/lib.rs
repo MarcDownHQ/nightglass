@@ -915,6 +915,8 @@ pub fn run() {
             #[cfg(target_os = "android")]
             android::android_migration,
             #[cfg(target_os = "android")]
+            android::playback_access,
+            #[cfg(target_os = "android")]
             android::android_exit,
             plugin_inbox,
             plugin_add,

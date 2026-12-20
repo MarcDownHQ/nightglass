@@ -44,6 +44,7 @@ require(any(
     for intent in activity.findall("intent-filter")
 ), "Missing TV launcher")
 require(all(p.get(android + "name") != "android.permission.REQUEST_INSTALL_PACKAGES" for p in manifest), "Unexpected installer permission")
+require(any(p.get(android + "name") == "com.android.vending.BILLING" for p in manifest.findall("uses-permission")), "Missing Google Play Billing")
 with zipfile.ZipFile(bundle) as archive:
     for abi in ("arm64-v8a", "armeabi-v7a"):
         require(f"base/lib/{abi}/libnightglass_lib.so" in archive.namelist(), f"Missing {abi}")

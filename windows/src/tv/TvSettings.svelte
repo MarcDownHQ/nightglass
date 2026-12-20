@@ -50,6 +50,9 @@
       </button>
     {/snippet}
 
+    {#if device.playStore}
+      {@render line(t('Playback access'), t('Check your trial, unlock playback or restore a purchase.'), 'Google Play', () => window.dispatchEvent(new Event('ng-access-prompt')))}
+    {/if}
     {#if device.forms.length > 1}
       {@render line(
         t('Interface'),
