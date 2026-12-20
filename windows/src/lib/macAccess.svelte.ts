@@ -13,13 +13,17 @@ export interface MacState {
   status: 'ready' | 'missing' | 'pending' | 'error' | 'invalid' | 'storage' | 'checkout';
 }
 
+type Operation = 'status' | 'buy' | 'restore' | 'activate' | 'trial';
+
 export class MacAccess {
+  private registering = $state(false);
+  private operation: Operation = 'status';
   private listening = false;
   state = $state<MacState>();
   open = $state(false);
   sending = $state(false);
   failed = $state(false);
-  busy = $derived(this.sending || !!this.state?.busy);
+  busy = $derived(this.registering || this.sending || !!this.state?.busy);
 
   get label() {
     const s = this.state;
@@ -41,8 +45,15 @@ export class MacAccess {
     else if (previous) this.open = false;
   }
 
-  async run(operation: 'status' | 'buy' | 'restore' | 'activate' | 'trial', key?: string) {
+  async retry(key: string) {
+    if (this.operation === 'activate' && key) return this.run('activate', key);
+    if (this.operation === 'trial' && this.state?.channel === 'direct') return this.run('trial');
+    return this.init();
+  }
+
+  async run(operation: Operation, key?: string) {
     if (this.busy) return;
+    this.operation = operation;
     this.sending = true;
     try {
       if (!(await invoke<boolean>('mac_access', { operation, key }))) this.sending = false;
@@ -53,7 +64,9 @@ export class MacAccess {
   }
 
   async init() {
+    if (this.registering) return;
     if (!this.listening) {
+      this.registering = true;
       let remove;
       try {
         remove = await listen<MacState>('mac-access', ({ payload }) => this.update(payload));
@@ -63,6 +76,8 @@ export class MacAccess {
         remove?.();
         this.failed = this.open = true;
         return;
+      } finally {
+        this.registering = false;
       }
     }
     await this.run('status');

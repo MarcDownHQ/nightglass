@@ -38,7 +38,7 @@
     <div class="offer">
       {#if mac.failed || !access || access.status === 'storage'}
         <p>{t('Could not read playback access. Check Keychain access and try again.')}</p>
-        <button onclick={() => key.trim() ? activate() : mac.init()}>{t('Retry')}</button>
+        <button disabled={mac.busy} onclick={() => mac.retry(key.trim())}>{t('Retry')}</button>
       {:else if access.access === 'owned'}
         <p>{t('Your one-time purchase is active.')}</p>
       {:else}
@@ -50,7 +50,7 @@
         <p>{t('After 7 days, one purchase unlocks playback permanently. No subscription or automatic charge.')}</p>
         <div class="row">
           {#if access.access === 'available' && access.status !== 'pending'}
-            <button class="primary" disabled={mac.busy || (apple && !access.canTrial)} onclick={() => mac.run('trial')}>{t('Start 7-day trial')}</button>
+            <button class="primary" data-focus-default disabled={mac.busy || (apple && !access.canTrial)} onclick={() => mac.run('trial')}>{t('Start 7-day trial')}</button>
           {/if}
           {#if access.price && access.status !== 'pending'}
             <button class:primary={access.access !== 'available'} disabled={mac.busy} onclick={() => mac.run('buy')}>{t('Unlock forever · {price}', { price: access.price })}</button>
@@ -74,7 +74,7 @@
           {:else if access.status === 'missing'}{t('No purchase found for this Apple Account.')}
           {:else if access.status === 'invalid'}{t('This license key is invalid or has been refunded.')}
           {:else if access.status === 'error'}{t('Could not verify the purchase. Please try again.')}
-            <button onclick={() => key.trim() ? activate() : mac.init()}>{t('Retry')}</button>
+            <button disabled={mac.busy} onclick={() => mac.retry(key.trim())}>{t('Retry')}</button>
           {:else if apple}{t('Payment and restoration through the Mac App Store.')}
           {:else}{t('Secure checkout with Paddle. This key is for the direct Mac download.')}{/if}
         </div>

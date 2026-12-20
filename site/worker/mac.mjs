@@ -73,7 +73,7 @@ async function handle(request, env, send) {
   if (!pathname.startsWith('/mac/')) return reply(404, 'Not found');
   const sandbox = env.MAC_SALES === 'sandbox';
   const expected = sandbox ? 'nightglass-sandbox.marcdown.dev' : 'nightglass.marcdown.dev';
-  const prices = [env.PADDLE_PRICE, ...(env.PADDLE_PREVIOUS_PRICES || '').split(',').filter(Boolean)];
+  const prices = [env.PADDLE_PRICE, ...(env.PADDLE_PREVIOUS_PRICES || '').split(',').map(price => price.trim()).filter(Boolean)];
   if ((!sandbox && env.MAC_SALES !== 'live') || hostname !== expected ||
       !prices.every(price => /^pri_[a-z0-9]{26}$/.test(price)) || !env.PADDLE_API_KEY ||
       !(env.LICENSE_SECRET?.length >= 32)) return reply(503, 'Sales unavailable');
