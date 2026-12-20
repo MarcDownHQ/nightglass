@@ -5,6 +5,7 @@
   "account_id": "3e8421c480b98a5c63dc657cd52312ce",
   "compatibility_date": "2026-11-23",
   "routes": [{ "pattern": "nightglass-sandbox.marcdown.dev", "custom_domain": true }],
+  "vars": { "PADDLE_PRICE": "pri_01maa14584kh80zvb4h8xtt5x0" },
   "workers_dev": false,
   "preview_urls": false
 }
