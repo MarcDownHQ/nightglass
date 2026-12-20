@@ -31,6 +31,12 @@
     "contract/registries.toml",
     "windows/src-tauri/tauri*.conf.json",
     "windows/packaging/*",
+    "windows/scripts/android.sh",
+    "windows/scripts/check-play.py",
+    "windows/src-tauri/gen/android/app/build.gradle.kts",
+    "windows/src-tauri/gen/android/app/src/play/AndroidManifest.xml",
+    "site/public/review.m3u",
+    "site/src/components/Privacy.astro",
     "windows/scripts/appimage.sh",
     "windows/scripts/arch-package.sh",
     "windows/src-tauri/src/apk_update.rs",
@@ -59,6 +65,7 @@
     "windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/ProviderTrack.kt"
   ],
   "brain/features/interfaces.md": [
+    "windows/src/lib/PrivacyLink.svelte",
     "windows/src/lib/device.svelte.ts",
     "windows/src/tv/focus.ts",
     "windows/src/tv/back.ts",

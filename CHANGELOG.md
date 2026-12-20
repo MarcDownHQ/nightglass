@@ -4,6 +4,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- Open the privacy policy in Android Settings. On TV, scan the QR code to read it on your phone.
+
 ### Changed
 
 - Store-managed desktop builds leave app updates to the store. Direct desktop downloads keep the in-app updater.

@@ -61,6 +61,14 @@ The [release skill](../../.claude/skills/release/SKILL.md) covers verification a
 The [site](../../site/README.md) reads the latest published release from GitHub at page load.
 A normal app release needs no site deployment.
 
+## Google Play
+
+The [Android script](../../windows/scripts/android.sh) builds a signed Android TV bundle separately
+from the GitHub APKs. The [release overlay](../../windows/src-tauri/gen/android/app/src/play/AndroidManifest.xml)
+requires Leanback and removes the package installation permission. The native bridge refuses APK
+updates even when the installer is unknown. Run the [bundle checks](../../windows/scripts/check-play.py)
+before uploading. The [review playlist](../../site/public/review.m3u) and both privacy pages ship with the website.
+
 ## Contract
 
 The contract workflow checks that the tag, crate and WIT package versions agree. Review

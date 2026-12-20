@@ -711,6 +711,10 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     /** Only a sideloaded copy updates itself: a store keeps its own installs current. */
     @Command
     fun updateSource(invoke: Invoke) {
+        if (BuildConfig.PLAY_STORE) {
+            invoke.resolve(JSObject().put("manual", false))
+            return
+        }
         val pm = activity.packageManager
         val name = activity.packageName
         val installer = try {
@@ -733,6 +737,10 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun installApk(invoke: Invoke) {
+        if (BuildConfig.PLAY_STORE) {
+            invoke.reject("install-blocked")
+            return
+        }
         val file = java.io.File(invoke.parseArgs(PathArgs::class.java).path).canonicalFile
         onMain(invoke) {
             val updates = java.io.File(activity.cacheDir.canonicalFile, "updates")

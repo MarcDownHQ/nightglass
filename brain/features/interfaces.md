@@ -11,6 +11,9 @@ the selected shell. The store, player, language and common dialogs survive a she
 | Android phone | Phone, TV | Touch, long press, rotation, system Back |
 | Android TV | TV | Direction pad, OK, held OK, Back and number keys |
 
+Android Settings opens the [privacy policy](../../windows/src/lib/PrivacyLink.svelte) in the selected
+language. TV also shows a QR code and the address so viewers can use a phone without a TV browser.
+
 Only computers use the Gamepad API, including in TV mode. Android handles D-pad presses as
 key events. Activating the Gamepad API in Android WebView can intercept arrows from Bluetooth
 remotes that Android also identifies as joysticks. Test with the physical remote because injected
