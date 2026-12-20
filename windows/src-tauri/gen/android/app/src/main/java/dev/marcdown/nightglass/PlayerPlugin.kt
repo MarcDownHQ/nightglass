@@ -79,7 +79,18 @@ class PlayArgs {
 
     internal fun isSample() = url == SAMPLE_URL && headers.isNullOrEmpty() &&
         licenseUrl == null && manifest == null && tracks.isEmpty()
+
+    internal fun playbackId(licensed: Boolean, onDenied: () -> Unit): String {
+        val id = if (isSample()) SAMPLE_URL else MediaItem.DEFAULT_MEDIA_ID
+        if (!playbackAllowed(licensed, id)) {
+            onDenied()
+            throw IllegalStateException("Unlock playback")
+        }
+        return id
+    }
 }
+
+internal fun playbackAllowed(licensed: Boolean, mediaId: String?) = licensed || mediaId == SAMPLE_URL
 
 @InvokeArg
 class CommandArgs {
@@ -146,7 +157,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private val currentAllowed: Boolean
-        get() = store?.allowed != false || player?.currentMediaItem?.mediaId == SAMPLE_URL
+        get() = playbackAllowed(store?.allowed != false, player?.currentMediaItem?.mediaId)
 
     private fun accessChanged(prompt: Boolean = false) {
         val blocked = !currentAllowed
@@ -482,10 +493,9 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     fun play(invoke: Invoke) {
         val args = invoke.parseArgs(PlayArgs::class.java)
         onMain(invoke) {
-            val sample = args.isSample()
-            if (!sample && store?.allowed == false) {
+            val mediaId = args.playbackId(store?.allowed != false) {
+                stopPlayback(player)
                 accessChanged(prompt = true)
-                throw IllegalStateException("Unlock playback")
             }
             val headers = HashMap(args.headers ?: emptyMap())
             val agent = headers.remove("User-Agent")?.takeIf { it.isNotBlank() && it != "libmpv" } ?: "Nightglass"
@@ -499,8 +509,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             val extractors = DefaultExtractorsFactory().setTsExtractorFlags(
                 DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
             )
-            val item = MediaItem.Builder().setUri(args.url)
-            if (sample) item.setMediaId(SAMPLE_URL)
+            val item = MediaItem.Builder().setUri(args.url).setMediaId(mediaId)
             args.licenseUrl?.let { license ->
                 check(MediaDrm.isCryptoSchemeSupported(C.WIDEVINE_UUID)) { "ERROR_CODE_DRM_SCHEME_UNSUPPORTED" }
                 // Provider URLs can be extensionless. Send the challenge through the plugin
