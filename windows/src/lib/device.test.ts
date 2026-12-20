@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
-async function load(userAgent: string, tv: boolean, choice = 'auto') {
+async function load(userAgent: string, tv: boolean, choice = 'auto', play = false) {
   vi.resetModules();
   vi.stubGlobal('navigator', { userAgent });
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(choice), setItem: vi.fn() });
   vi.stubGlobal('window', {});
   vi.stubGlobal('document', { documentElement: { classList: { toggle: vi.fn() }, style: { setProperty: vi.fn() } } });
-  invoke.mockResolvedValue({ tv, insets: null });
+  invoke.mockResolvedValue({ tv, play, insets: null });
   const { device } = await import('./device.svelte');
   await device.init();
   return device;
@@ -22,6 +22,13 @@ afterEach(() => {
 });
 
 describe('interface selection', () => {
+  it('only enables purchases when the native build reports Play distribution', async () => {
+    expect((await load('Android', true, 'auto', true)).playStore).toBe(true);
+    expect((await load('Android', true)).playStore).toBe(false);
+    expect((await load('Android', false, 'tv')).playStore).toBe(false);
+    expect((await load('Linux', false, 'tv')).playStore).toBe(false);
+  });
+
   it('leaves a computer in desktop mode without calling Android', async () => {
     const device = await load('Linux', false);
     expect(device.form).toBe('desktop');

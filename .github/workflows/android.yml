@@ -97,6 +97,10 @@ jobs:
               assert provider.get(android + 'authorities') == package + '.migration'
           PY
           (cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest)
+      - name: Check Google Play billing and trial rules
+        if: matrix.abi == 'aarch64'
+        working-directory: windows/src-tauri/gen/android
+        run: ./gradlew -PnightglassPlay=true :app:testUniversalDebugUnitTest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightglass-android-${{ matrix.abi }}
