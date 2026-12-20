@@ -56,7 +56,7 @@ src/scripts/             Live TV, guide, multi-view and watch parties
 For app review, [review.m3u](public/review.m3u) exposes the eight-second, silent
 [wave clip](public/sea.mp4) as a single channel. After deployment, add
 `https://nightglass.marcdown.dev/review.m3u` as an M3U source in Nightglass, leave the guide
-blank and open Lune in Live. This sample needs no provider account.
+blank and open Lune in Live. On Google Play for TV, close the playback offer before adding the sample. Lune needs no provider account, trial or purchase.
 
 Nightglass plays the viewer's own sources. The site illustrates playback with five fictional channels
 drawn on `<canvas>` elements by `src/tv/scenes.ts`. Their schedule repeats every 24 hours in the

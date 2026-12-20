@@ -9,6 +9,22 @@ class PlaybackLicenseTest {
     private val now = 1_800_000_000_000L
 
     @Test
+    fun onlyTheStandaloneNightglassClipIsASample() {
+        val clip = "https://nightglass.marcdown.dev/sea.mp4"
+        fun sample(change: PlayArgs.() -> Unit = {}) = PlayArgs().apply { url = clip }.apply(change).isSample()
+
+        assertTrue(sample())
+        assertTrue(sample { headers = emptyMap() })
+        assertFalse(sample { url = "https://example.org/sea.mp4" })
+        assertFalse(sample { url = "https://nightglass.marcdown.dev/other.mp4" })
+        assertFalse(sample { url = "$clip?extra=1" })
+        assertFalse(sample { headers = mapOf("Referer" to "https://example.org") })
+        assertFalse(sample { licenseUrl = "https://example.org/license" })
+        assertFalse(sample { manifest = "dash" })
+        assertFalse(sample { tracks = arrayOf(ProviderTrack().apply { url = "https://example.org/audio" }) })
+    }
+
+    @Test
     fun trialRequiresConsentAndEndsExactlySevenDaysLater() {
         val fresh = PlaybackLicense()
         assertEquals("available", fresh.state(now))

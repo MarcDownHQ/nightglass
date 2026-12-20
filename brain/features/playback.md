@@ -7,7 +7,11 @@ checks access before opening or resuming media and pauses active playback at exp
 [license](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/PlaybackLicense.kt)
 uses the local start time and seven elapsed days. App-data removal resets the trial.
 [Tests](../../windows/src-tauri/gen/android/app/src/playTest/java/dev/marcdown/nightglass/PlaybackLicenseTest.kt)
-cover expiry and signed receipts. Only a completed purchase for this package and product can unlock.
+cover expiry, signed receipts and the public sample. The exact Lune clip in the
+[review playlist](../../site/public/review.m3u) plays without a trial or purchase. Requests with headers,
+external tracks, a license URL or a manifest override follow normal access checks. Media3 keeps the
+exception on that item for pause and resume. Every new selection is checked separately.
+Only a completed purchase for this package and product can unlock.
 Google Play checks ownership on launch, resume and restore. A successful query with no purchase
 removes cached access. A failed query preserves it. See [distribution](../architecture/distribution.md#google-play).
 
