@@ -41,6 +41,7 @@
   /** The interface of a television: read from the sofa, driven with the arrows, OK and Back of a remote. */
   let { ready }: { ready: boolean } = $props();
 
+  let unlocking = $state(false);
   let rail = $state<HTMLElement>();
   /** The text field being typed into with the remote. */
   let editing = $state.raw<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -95,7 +96,8 @@
         const exit = ANDROID ? invoke('android_exit') : getCurrentWindow().close();
         void exit.catch(() => player.notify(t('Could not close Nightglass. Try again.')));
       }
-    } else if (e.key === 'MediaPlayPause' && player.current) player.togglePause();
+    } else if (unlocking) return;
+    else if (e.key === 'MediaPlayPause' && player.current) player.togglePause();
     else if (e.key === 'MediaStop' && player.current) player.stop();
     else if (/^[0-9]$/.test(e.key) && !typing(e) && !editing && !foreignOnTop() && !tv.searching && !contextMenu.entries.length && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
@@ -147,7 +149,7 @@
     await enter();
   }
   $effect(() => {
-    void [nav.section, tv.page, tv.searching, panels.settings, contextMenu.entries, player.expanded, editing, sync.joinOpen];
+    void [unlocking, nav.section, tv.page, tv.searching, panels.settings, contextMenu.entries, player.expanded, editing, sync.joinOpen];
     dial.cancel();
   });
   onDestroy(() => dial.cancel());
@@ -191,7 +193,7 @@
 
 {#if player.expanded}<TvPlayer />{/if}
 <TvMenu />
-{#if device.playStore}<TvUnlock />{/if}
+{#if device.playStore}<TvUnlock bind:open={unlocking} />{/if}
 {#if editing}<TvKeyboard field={editing} close={() => (editing = null)} />{/if}
 
 {#if dial.digits}

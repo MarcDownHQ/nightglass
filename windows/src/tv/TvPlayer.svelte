@@ -102,6 +102,7 @@
   async function controls(from: Panel | null = null) {
     show('controls');
     await tick();
+    if (layer().hasAttribute('data-play-access')) return;
     if (focusOn(from && root.querySelector<HTMLElement>(`[data-opens=${from}]`))) return;
     if (!root.contains(document.activeElement)) focusStart(root);
   }

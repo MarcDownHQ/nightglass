@@ -96,7 +96,10 @@ val verifierVersion = providers.fileContents(layout.projectDirectory.file("../..
     .first { it.startsWith("version = ") }.substringAfter('"').substringBefore('"')
 
 dependencies {
-    if (play) implementation("com.android.billingclient:billing:9.2.1")
+    if (play) {
+        implementation("com.android.billingclient:billing:9.2.1")
+        implementation("androidx.work:work-runtime:2.10.1")
+    }
     implementation("org.rustls:rustls-platform-verifier:$verifierVersion")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")

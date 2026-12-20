@@ -8,14 +8,15 @@
   import { takesFocus } from './focus';
 
   let current = $state<Access>();
-  let open = $state(false);
+  let { open = $bindable(false) }: { open?: boolean } = $props();
   let failed = $state(false);
-  let restoring = $state(false);
+  let restore = $state<'idle' | 'checking' | 'empty'>('idle');
   let sequence = 0;
 
   async function run(operation: Operation = 'status') {
     const id = ++sequence;
-    if (operation === 'restore') restoring = true;
+    if (operation === 'restore') restore = 'checking';
+    else if (operation !== 'status') restore = 'idle';
     try {
       const next = await invoke<Access>('playback_access', { operation });
       if (sequence !== id) return;
@@ -25,6 +26,8 @@
         player.retry();
       }
       open = offerVisible(next, current, open);
+      if (!open || next.status === 'error') restore = 'idle';
+      else if (restore === 'checking' && next.status === 'ready') restore = 'empty';
       current = next;
     } catch {
       if (sequence === id) failed = true;
@@ -33,7 +36,7 @@
 
   function dismiss() {
     open = false;
-    restoring = false;
+    restore = 'idle';
   }
 
   onMount(() => {
@@ -59,7 +62,7 @@
 
 {#if open}
   <div class="shade">
-    <div class="panel" role="dialog" aria-modal="true" aria-labelledby="access-title" data-focus-group use:takesFocus use:closes={dismiss}>
+    <div class="panel" data-play-access role="dialog" aria-modal="true" aria-labelledby="access-title" data-focus-group use:takesFocus use:closes={dismiss}>
       <strong>Nightglass · Google Play</strong>
       <h1 class="display" id="access-title">
         {#if owned}{t('Playback unlocked')}
@@ -77,8 +80,8 @@
           {:else if current?.status === 'unavailable'}{t('Purchase unavailable on this Google Play account.')}
           {:else if current?.status === 'pending'}{t('Payment pending. Playback unlocks once Google Play confirms it.')}
           {:else if current?.status === 'buying'}{t('Complete your purchase in Google Play.')}
-          {:else if !ready}{t('Checking Google Play…')}
-          {:else if restoring}{t('No purchase found. Check your Google Play account.')}
+          {:else if !ready || restore === 'checking'}{t('Checking Google Play…')}
+          {:else if restore === 'empty'}{t('No purchase found. Check your Google Play account.')}
           {:else}{t('Redeemed a code? Restore your purchase with the same Google account.')}{/if}
         </p>
       {/if}

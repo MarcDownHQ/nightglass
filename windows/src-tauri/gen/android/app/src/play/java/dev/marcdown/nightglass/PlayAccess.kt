@@ -30,14 +30,18 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
         KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(Base64.decode(encoded, Base64.DEFAULT)))
     }
 
-    private val client = BillingClient.newBuilder(activity)
+    private val client: BillingClient = BillingClient.newBuilder(activity)
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
         .enableAutoServiceReconnection()
-        .setListener { result, _ ->
+        .setListener { result, purchases ->
             if (!closed) {
                 buying = false
                 when (result.responseCode) {
-                    BillingResponseCode.OK, BillingResponseCode.ITEM_ALREADY_OWNED -> refresh()
+                    BillingResponseCode.OK -> {
+                        val received = purchases.orEmpty().filter(::matches)
+                        if (received.isEmpty()) refresh() else reconcile(received, ++generation)
+                    }
+                    BillingResponseCode.ITEM_ALREADY_OWNED -> refresh()
                     BillingResponseCode.USER_CANCELED -> update("ready")
                     else -> update("error")
                 }
@@ -53,8 +57,12 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
         status = next
         main.removeCallbacks(expiry)
         val now = System.currentTimeMillis()
-        if (license.state(now) == "trial") {
+        if (!license.owned && license.started > 0 && now < license.started + WEEK) {
             main.postDelayed(expiry, minOf(60_000L, license.started + WEEK - now))
+        }
+        if (next == "error") {
+            main.removeCallbacks(retry)
+            main.postDelayed(retry, 30_000)
         }
         changed()
     }
@@ -81,7 +89,12 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
             put("access", license.state(System.currentTimeMillis()))
             put("ends", license.started + WEEK)
             put("price", offer?.formattedPrice)
-            put("status", if (pending) "pending" else if (buying) "buying" else status)
+            put("status", when {
+                status == "checking" || status == "error" -> status
+                pending -> "pending"
+                buying -> "buying"
+                else -> status
+            })
         }
     }
 
@@ -120,38 +133,33 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
                 update("error")
                 return@queryPurchasesAsync
             }
-            val matching = purchases.filter { purchase ->
-                purchase.packageName == activity.packageName && purchase.productsList.any { it.productId == UNLOCK }
-            }
-            val paid = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED && !it.isSuspended }
-            pending = paid == null && matching.any { it.purchaseState == Purchase.PurchaseState.PENDING }
-            if (paid != null && !runCatching {
-                signedReceipt(publicKey, paid.originalJson, Base64.decode(paid.signature, Base64.DEFAULT))
-            }.getOrDefault(false)) {
-                save(license.copy(owned = false))
-                update("error")
-                return@queryPurchasesAsync
-            }
-            save(license.copy(owned = paid != null))
-            if (paid != null) {
-                buying = false
-                update("ready")
-                if (!paid.isAcknowledged) acknowledge(paid, current)
-            } else {
-                if (pending) buying = false
-                product = null
-                update("checking")
-                loadPrice(current)
-            }
+            reconcile(purchases.filter(::matches), current)
         }
     }
 
-    private fun acknowledge(purchase: Purchase, current: Int) {
-        val request = AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build()
-        client.acknowledgePurchase(request) { result ->
-            if (!closed && current == generation && result.responseCode != BillingResponseCode.OK) {
-                main.postDelayed(retry, 30_000)
-            }
+    private fun matches(purchase: Purchase): Boolean =
+        purchase.packageName == activity.packageName && purchase.productsList.any { it.productId == UNLOCK }
+
+    private fun reconcile(matching: List<Purchase>, current: Int) {
+        val paid = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED && !it.isSuspended }
+        pending = paid == null && matching.any { it.purchaseState == Purchase.PurchaseState.PENDING }
+        if (paid != null && !runCatching {
+            signedReceipt(publicKey, paid.originalJson, Base64.decode(paid.signature, Base64.DEFAULT))
+        }.getOrDefault(false)) {
+            save(license.copy(owned = false))
+            update("error")
+            return
+        }
+        save(license.copy(owned = paid != null))
+        if (paid != null) {
+            buying = false
+            if (!paid.isAcknowledged) acknowledgeUnlock(activity.applicationContext, paid.purchaseToken)
+            update("ready")
+        } else {
+            if (pending) buying = false
+            product = null
+            update("checking")
+            loadPrice(current)
         }
     }
 
