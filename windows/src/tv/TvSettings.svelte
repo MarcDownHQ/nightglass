@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Access } from './access';
   import PrivacyLink from '../lib/PrivacyLink.svelte';
   import { onlineSubs } from '../lib/onlineSubtitles.svelte';
   import { player } from '../lib/player.svelte';
@@ -13,6 +14,15 @@
   import { sync } from '../lib/sync.svelte';
   import { updater } from '../lib/updater.svelte';
   import { widevine } from '../lib/widevine.svelte';
+
+  let { access, trial }: { access?: Access; trial: string } = $props();
+  const playback = $derived(
+    access?.access === 'owned' ? t('Playback unlocked') :
+    access?.status === 'pending' ? [trial, t('Payment pending. Playback unlocks once Google Play confirms it.')].filter(Boolean).join(' · ') :
+    access?.access === 'expired' ? t('Your 7-day trial has ended') :
+    access?.access === 'available' ? t('7-day trial available') :
+    trial || t('Checking Google Play…')
+  );
 
   /** Settings with a remote: each line shows its choice, OK moves to the next one. */
   let version = $state('');
@@ -51,7 +61,7 @@
     {/snippet}
 
     {#if device.playStore}
-      {@render line(t('Playback access'), t('Check your trial, unlock playback or restore a purchase.'), 'Google Play', () => window.dispatchEvent(new Event('ng-access-prompt')))}
+      {@render line(t('Playback access'), playback, 'Google Play', () => window.dispatchEvent(new Event('ng-access-prompt')))}
     {/if}
     {#if device.forms.length > 1}
       {@render line(

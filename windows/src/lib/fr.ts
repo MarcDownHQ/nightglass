@@ -12,20 +12,30 @@ export const FR: Record<string, string> = {
   'Nightglass could not access the Keychain. Your saved sources are unchanged.':
     'Nightglass n’a pas pu accéder au trousseau. Vos sources enregistrées restent intactes.',
   'Playback access': 'Accès à la lecture',
-  'Check your trial, unlock playback or restore a purchase.': 'Consultez votre essai, débloquez la lecture ou restaurez un achat.',
+  '7-day trial available': 'Essai de 7 jours disponible',
+  'No automatic charge': 'Aucun prélèvement automatique',
   'Playback unlocked': 'Lecture débloquée',
   'Watch free for 7 days': 'Regardez gratuitement pendant 7 jours',
   'Your trial ends {date}': 'Fin de votre essai le {date}',
   'Your 7-day trial has ended': 'Votre essai de 7 jours est terminé',
   'Your one-time purchase is active.': 'Votre achat définitif est actif.',
-  'After the trial, one purchase unlocks playback permanently. No subscription or automatic charge. Bring your own TV source.':
-    'Après l’essai, un achat unique débloque définitivement la lecture. Aucun abonnement ni prélèvement automatique. Ajoutez votre propre source TV.',
+  'Select “Start 7-day trial” to begin. You’ll need your own TV source.':
+    'Sélectionnez « Démarrer l’essai de 7 jours » pour commencer. Ajoutez votre propre source TV.',
+  'You can still browse and manage sources. Unlock playback to keep watching.':
+    'Vous pouvez toujours parcourir le catalogue et gérer vos sources. Débloquez la lecture pour continuer à regarder.',
+  'After 7 days, one purchase unlocks playback permanently. No subscription or automatic charge.':
+    'Après 7 jours, un achat unique débloque définitivement la lecture. Aucun abonnement ni prélèvement automatique.',
   'Could not reach Google Play. Try restoring your purchase.': 'Google Play est inaccessible. Essayez de restaurer votre achat.',
   'Purchase unavailable on this Google Play account.': 'Achat indisponible sur ce compte Google Play.',
   'Payment pending. Playback unlocks once Google Play confirms it.': 'Paiement en attente. La lecture sera débloquée dès la confirmation de Google Play.',
   'Complete your purchase in Google Play.': 'Terminez votre achat dans Google Play.',
   'Checking Google Play…': 'Vérification auprès de Google Play…',
-  'No purchase found. Check your Google Play account.': 'Aucun achat trouvé. Vérifiez votre compte Google Play.',
+  'Still checking. Keep this screen open to retry automatically.': 'Vérification en cours. Gardez cet écran ouvert pour réessayer automatiquement.',
+  'Google Play has not confirmed your purchase.': 'Google Play n’a pas confirmé votre achat.',
+  'Check that your TV uses the same Google account.': 'Vérifiez que le téléviseur utilise le même compte Google.',
+  'Open Play checkout to refresh. Already paid or redeemed a code? Do not confirm another payment.':
+    'Ouvrez la page de paiement pour vérifier à nouveau. Vous avez déjà payé ou utilisé un code ? Ne confirmez pas de nouveau paiement.',
+  'Open Play checkout · {price}': 'Ouvrir Google Play · {price}',
   'Redeemed a code? Restore your purchase with the same Google account.': 'Vous avez utilisé un code ? Restaurez votre achat avec le même compte Google.',
   'Start 7-day trial': 'Démarrer l’essai de 7 jours',
   'Unlock forever · {price}': 'Débloquer à vie · {price}',
