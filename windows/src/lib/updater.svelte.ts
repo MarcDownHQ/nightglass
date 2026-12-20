@@ -36,6 +36,14 @@ class Updater {
     return '';
   }
 
+  async prepare() {
+    if (ANDROID || import.meta.env.DEV) return;
+    if (!(await invoke<boolean>('app_updates_enabled').catch(() => false))) {
+      this.available = null;
+      this.state = 'unsupported';
+    }
+  }
+
   async check(source: 'launch' | 'manual' = 'manual') {
     if (!this.canCheck || this.busy) return;
     this.state = 'checking';
@@ -62,7 +70,7 @@ class Updater {
 
   async install() {
     const offer = this.available;
-    if (!offer || this.busy) return;
+    if (!this.canCheck || !offer || this.busy) return;
     this.error = null;
     this.progress = 0;
     try {

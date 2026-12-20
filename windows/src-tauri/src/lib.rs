@@ -737,6 +737,31 @@ fn parse_location(input: String, files: bool) -> Result<Url, String> {
     }
 }
 
+#[cfg(desktop)]
+#[derive(Clone, Copy)]
+struct StoreManaged(bool);
+
+#[cfg(desktop)]
+fn store_managed() -> bool {
+    if cfg!(feature = "store-managed") {
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        objc2_foundation::NSBundle::mainBundle()
+            .appStoreReceiptURL()
+            .is_some_and(|url| url.to_file_path().is_none_or(|path| path.try_exists().unwrap_or(true)))
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn app_updates_enabled(managed: State<'_, StoreManaged>) -> bool {
+    !managed.0
+}
+
 /// A computer: neither a television nor a touch screen, and a window with no system bars over it.
 #[cfg(desktop)]
 #[tauri::command]
@@ -834,7 +859,11 @@ fn window_event(_: &tauri::Window, _: &tauri::WindowEvent) {}
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
-    let builder = builder.plugin(migration::plugin()).plugin(tauri_plugin_updater::Builder::new().build());
+    let builder = {
+        let managed = store_managed();
+        let builder = builder.plugin(migration::plugin()).manage(StoreManaged(managed));
+        if managed { builder } else { builder.plugin(tauri_plugin_updater::Builder::new().build()) }
+    };
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_fs::init()).plugin(android::plugin());
     builder
@@ -929,6 +958,8 @@ pub fn run() {
             open_link,
             link_qr,
             automation,
+            #[cfg(desktop)]
+            app_updates_enabled,
             #[cfg(desktop)]
             relaunch,
             #[cfg(mobile)]
