@@ -8,7 +8,7 @@
 
 **When** 2026-12-20
 
-**What** After an empty manual restore, recheck while the offer stays open at increasing intervals for about ten minutes. Stop on dismissal, payment, pending status, errors or a new operation. Only a separate, priced viewer action opens checkout. Show the trial deadline in local time on Home and in Settings. Preserve consent, seven elapsed days and receipt verification from DEC-20261220-59acae.
+**What** After an empty manual restore, recheck while the offer stays open at increasing intervals for about ten minutes. Stop on dismissal, payment, pending status, errors or a new operation. If a response is missing, read status after 15 seconds and report failure after another 15 seconds. Only a separate, priced viewer action opens checkout. Show the trial deadline in local time on Home and in Settings. Preserve consent, seven elapsed days and receipt verification from DEC-20261220-59acae.
 
 **Why** A redeemed test code took more than five minutes to appear on the TV. Opening Play checkout reported existing ownership and the subsequent query restored access. An empty query alone cannot establish that the viewer needs to buy again.
 

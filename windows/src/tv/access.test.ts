@@ -39,12 +39,12 @@ describe('restoring a delayed Play unlock', () => {
 
   it('only retries an explicit restore, waiting for each response and stopping on ownership', () => {
     const query = vi.fn();
-    const checks = new RestoreChecks(query);
+    const checks = new RestoreChecks(query, vi.fn());
     expect(checks.observe(empty)).toBe('idle');
     checks.start();
     expect(query).toHaveBeenCalledTimes(1);
     expect(checks.observe(expired)).toBe('checking');
-    vi.advanceTimersByTime(60000);
+    vi.advanceTimersByTime(10000);
     expect(query).toHaveBeenCalledTimes(1);
     expect(checks.observe(empty)).toBe('waiting');
     vi.advanceTimersByTime(2000);
@@ -62,7 +62,7 @@ describe('restoring a delayed Play unlock', () => {
 
   it.each(['pending', 'buying', 'error'] as const)('cancels retries on %s', (status) => {
     const query = vi.fn();
-    const checks = new RestoreChecks(query);
+    const checks = new RestoreChecks(query, vi.fn());
     checks.start();
     checks.observe(empty);
     expect(checks.observe({ ...empty, status })).toBe('idle');
@@ -73,7 +73,7 @@ describe('restoring a delayed Play unlock', () => {
 
   it('bounds retries even without a price and allows a new restore after dismissal', () => {
     const query = vi.fn();
-    const checks = new RestoreChecks(query);
+    const checks = new RestoreChecks(query, vi.fn());
     checks.start();
     for (let i = 0; i < 9; i++) {
       expect(checks.observe({ ...available, status: 'unavailable' })).toBe('waiting');

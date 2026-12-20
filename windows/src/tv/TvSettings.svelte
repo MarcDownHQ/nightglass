@@ -18,7 +18,7 @@
   let { access, trial }: { access?: Access; trial: string } = $props();
   const playback = $derived(
     access?.access === 'owned' ? t('Playback unlocked') :
-    access?.status === 'pending' ? t('Payment pending. Playback unlocks once Google Play confirms it.') :
+    access?.status === 'pending' ? [trial, t('Payment pending. Playback unlocks once Google Play confirms it.')].filter(Boolean).join(' · ') :
     access?.access === 'expired' ? t('Your 7-day trial has ended') :
     access?.access === 'available' ? t('7-day trial available') :
     trial || t('Checking Google Play…')

@@ -10,7 +10,15 @@
   let { open = $bindable(false), current = $bindable() }: { open?: boolean; current?: Access } = $props();
   let failed = $state(false);
   let lastPrice = $state<string>();
-  const checks = new RestoreChecks(() => void run('restore'));
+  let sequence = 0;
+  const checks = new RestoreChecks(
+    (operation) => void run(operation),
+    () => {
+      sequence++;
+      restore = 'idle';
+      failed = true;
+    },
+  );
   let restore = $state<ReturnType<RestoreChecks['observe']>>('idle');
 
   function stopChecks() {
@@ -18,10 +26,9 @@
     restore = 'idle';
   }
 
-  let sequence = 0;
-
   async function run(operation: Operation = 'status') {
     const id = ++sequence;
+    if (operation === 'restore') restore = 'checking';
     if (operation === 'buy' || operation === 'trial') stopChecks();
     try {
       const next = await invoke<Access>('playback_access', { operation });
@@ -36,10 +43,7 @@
       }
       open = offerVisible(next, current, open);
       if (!open) stopChecks();
-      else {
-        const state = checks.observe(next);
-        if (state !== 'checking' || restore !== 'waiting') restore = state;
-      }
+      else restore = checks.observe(next);
       if (next.status !== 'checking') lastPrice = next.price;
       current = next;
     } catch {
@@ -73,9 +77,9 @@
   });
 
   const owned = $derived(current?.access === 'owned');
-  const ready = $derived(!failed && current?.status === 'ready');
+  const ready = $derived(!failed && restore !== 'checking' && current?.status === 'ready');
   const delayed = $derived(restore === 'waiting' || restore === 'finished');
-  const price = $derived(ready ? current?.price : delayed && current?.status === 'checking' ? lastPrice : undefined);
+  const price = $derived(ready ? current?.price : restore === 'checking' ? lastPrice : undefined);
 </script>
 
 {#if open}
@@ -107,7 +111,7 @@
           {:else if current?.status === 'unavailable'}{t('Purchase unavailable on this Google Play account.')}
           {:else if current?.status === 'pending'}{t('Payment pending. Playback unlocks once Google Play confirms it.')}
           {:else if current?.status === 'buying'}{t('Complete your purchase in Google Play.')}
-          {:else if !ready || restore === 'checking'}{t('Checking Google Play…')}
+          {:else if !ready}{t('Checking Google Play…')}
           {:else}{t('Redeemed a code? Restore your purchase with the same Google account.')}{/if}
         </p>
       {/if}
@@ -116,7 +120,7 @@
           <button class="tv-pill" data-focus-default onclick={() => void run('trial')}>{t('Start 7-day trial')}</button>
         {/if}
         {#if !owned && price}
-          <button class="tv-pill" aria-disabled={!ready} onclick={() => ready && void run('buy')}>{delayed ? t('Open Play checkout · {price}', { price }) : t('Unlock forever · {price}', { price })}</button>
+          <button class="tv-pill" aria-disabled={!ready} onclick={() => ready && void run('buy')}>{#if !ready}{t('Checking Google Play…')}{:else if delayed}{t('Open Play checkout · {price}', { price })}{:else}{t('Unlock forever · {price}', { price })}{/if}</button>
         {/if}
         {#if !owned}
           <button class="tv-pill" onclick={() => checks.start()}>{t('Restore purchase')}</button>
@@ -129,10 +133,17 @@
 
 <style>
   .shade { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgb(5 6 10 / 0.8); }
-  .panel { box-sizing: border-box; width: min(780px, 90vw); padding: 32px; border-radius: var(--r-l); background: var(--surface); border: 1px solid var(--border-strong); }
+  .panel { box-sizing: border-box; width: min(780px, 90vw); max-height: calc(100vh - 2 * var(--safe-y)); overflow-y: auto; scroll-padding: 12px; padding: 24px; border-radius: var(--r-l); background: var(--surface); border: 1px solid var(--border-strong); }
   strong { font-size: 15px; color: var(--accent); }
   h1 { font-size: 30px; margin: 10px 0; }
   p { color: var(--soft); font-size: 17px; line-height: 1.4; margin: 10px 0; }
   .status { color: var(--muted); font-size: 15px; }
+  .actions [aria-disabled="true"] { opacity: 0.7; }
+  @media (max-height: 420px) {
+    .panel { padding: 14px 18px; }
+    h1 { font-size: 24px; margin: 4px 0; }
+    p { font-size: 15px; margin: 6px 0; }
+    .panel .actions { margin-top: 12px; }
+  }
   .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
 </style>

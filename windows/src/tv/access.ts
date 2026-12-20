@@ -18,20 +18,42 @@ const retrySeconds = [3, 7, 15, 30, 60, 90, 120, 120, 120];
 
 export class RestoreChecks {
   private timer?: ReturnType<typeof setTimeout>;
+  private watchdog?: ReturnType<typeof setTimeout>;
   private attempt = 0;
   private active = false;
 
-  constructor(private readonly query: () => void) {}
+  constructor(
+    private readonly query: (operation: 'restore' | 'status') => void,
+    private readonly timeout: () => void,
+  ) {}
+
+  private watch() {
+    if (this.watchdog !== undefined) return;
+    this.watchdog = setTimeout(() => {
+      this.watchdog = setTimeout(() => {
+        this.stop();
+        this.timeout();
+      }, 15000);
+      this.query('status');
+    }, 15000);
+  }
+
+  private cancelWatch() {
+    clearTimeout(this.watchdog);
+    this.watchdog = undefined;
+  }
 
   start() {
     this.stop();
     this.active = true;
     this.attempt = 0;
-    this.query();
+    this.watch();
+    this.query('restore');
   }
 
   stop() {
     this.active = false;
+    this.cancelWatch();
     clearTimeout(this.timer);
     this.timer = undefined;
   }
@@ -45,15 +67,18 @@ export class RestoreChecks {
     if (next.status === 'checking') {
       clearTimeout(this.timer);
       this.timer = undefined;
+      this.watch();
       return 'checking';
     }
+    this.cancelWatch();
     if (this.timer !== undefined) return 'waiting';
     const delay = retrySeconds[this.attempt];
     if (!delay) return 'finished';
     this.timer = setTimeout(() => {
       this.timer = undefined;
       this.attempt++;
-      this.query();
+      this.watch();
+      this.query('restore');
     }, delay * 1000);
     return 'waiting';
   }
