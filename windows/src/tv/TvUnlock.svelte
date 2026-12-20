@@ -8,6 +8,7 @@
   import { takesFocus } from './focus';
 
   let { open = $bindable(false), current = $bindable() }: { open?: boolean; current?: Access } = $props();
+  let panel = $state<HTMLElement>();
   let failed = $state(false);
   let lastPrice = $state<string>();
   let sequence = 0;
@@ -80,11 +81,15 @@
   const ready = $derived(!failed && restore !== 'checking' && current?.status === 'ready');
   const delayed = $derived(restore === 'waiting' || restore === 'finished');
   const price = $derived(ready ? current?.price : restore === 'checking' ? lastPrice : undefined);
+
+  $effect(() => {
+    if (delayed) panel?.querySelector<HTMLElement>('button:focus')?.scrollIntoView({ block: 'nearest' });
+  });
 </script>
 
 {#if open}
   <div class="shade">
-    <div class="panel" data-play-access role="dialog" aria-modal="true" aria-labelledby="access-title" data-focus-group use:takesFocus use:closes={dismiss}>
+    <div class="panel" bind:this={panel} data-play-access role="dialog" aria-modal="true" aria-labelledby="access-title" data-focus-group use:takesFocus use:closes={dismiss}>
       <strong>Nightglass · Google Play</strong>
       <h1 class="display" id="access-title">
         {#if owned}{t('Playback unlocked')}
