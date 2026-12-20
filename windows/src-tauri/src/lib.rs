@@ -991,6 +991,12 @@ pub fn run() {
 mod tests {
     use super::*;
 
+    #[cfg(all(desktop, feature = "store-managed"))]
+    #[test]
+    fn store_build_skips_the_updater_without_a_receipt() {
+        assert!(store_managed());
+    }
+
     #[test]
     fn qr_codes_only_for_web_links_that_fit() {
         assert!(link_qr("https://example.org/tv?user_code=1234-5678&lang=fr").unwrap().contains("<svg"));

@@ -27,6 +27,42 @@ describe('updater', () => {
     updater.error = null;
   });
 
+  it('skips startup, manual checks and stale offers under store management', async () => {
+    invoke.mockResolvedValueOnce(false);
+    await updater.prepare();
+    expect(updater.canCheck).toBe(false);
+    await updater.check('launch');
+    await updater.check();
+    updater.available = { version: '2' };
+    await updater.install();
+    expect(updater.progress).toBeNull();
+    expect(check).not.toHaveBeenCalled();
+    expect(invoke.mock.calls).toEqual([['app_updates_enabled']]);
+  });
+
+  it('keeps app updates off when the native distribution check fails', async () => {
+    invoke.mockRejectedValueOnce(new Error('unavailable'));
+    await updater.prepare();
+    expect(updater.canCheck).toBe(false);
+  });
+
+  it('keeps the updater available for direct desktop installs', async () => {
+    invoke.mockResolvedValueOnce(true);
+    await updater.prepare();
+    expect(updater.canCheck).toBe(true);
+  });
+
+  it('leaves Android distribution checks to the native APK command', async () => {
+    platform.ANDROID = true;
+    await updater.prepare();
+    expect(invoke).not.toHaveBeenCalled();
+    invoke.mockResolvedValueOnce(null);
+    await updater.check('launch');
+    await updater.check();
+    expect(invoke.mock.calls).toEqual([['apk_update_check', { startup: true }]]);
+    expect(updater.canCheck).toBe(false);
+  });
+
   it('relaunches once the new desktop version is installed', async () => {
     const downloadAndInstall = vi.fn(async (onEvent: (e: unknown) => void) => {
       onEvent({ event: 'Started', data: { contentLength: 10 } });
