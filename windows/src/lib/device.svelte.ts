@@ -18,6 +18,7 @@ const ANDROID = typeof navigator !== 'undefined' && navigator.userAgent.includes
 const EXIT_WINDOW = 3000;
 
 class Device {
+  playStore = $state(false);
   exitPending = $state(false);
   private exitDeadline = 0;
   private exitTimer?: ReturnType<typeof setTimeout>;
@@ -44,7 +45,8 @@ class Device {
       page.__ngInsets = (i) => this.applyInsets(i);
       page.__ngBack = () => (this.back() ? 'page' : this.onBack ? 'exit' : 'leave');
       try {
-        const d = await invoke<{ tv: boolean; insets: Insets | null }>('device');
+        const d = await invoke<{ tv: boolean; play?: boolean; insets: Insets | null }>('device');
+        this.playStore = d.play === true;
         this.detected = d.tv ? 'tv' : 'phone';
         if (d.insets) this.applyInsets(d.insets);
       } catch (e) {

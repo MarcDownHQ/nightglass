@@ -57,6 +57,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @InvokeArg
+class AccessArgs {
+    lateinit var operation: String
+}
+
+@InvokeArg
 class EventsArgs {
     lateinit var channel: Channel
 }
@@ -131,9 +136,32 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     private var view: PlayerView? = null
     private var player: ExoPlayer? = null
 
+    private val store by lazy {
+        storeAccess(activity) { accessChanged() }
+    }
+
+    private fun accessChanged(prompt: Boolean = false) {
+        val blocked = store?.allowed == false
+        val pause = blocked && player?.playWhenReady == true
+        if (pause) player?.playWhenReady = false
+        webView?.evaluateJavascript("window.dispatchEvent(new Event('ng-access${if (pause || prompt) "-prompt" else ""}'))", null)
+    }
+
+    @Command
+    fun playbackAccess(invoke: Invoke) {
+        val operation = invoke.parseArgs(AccessArgs::class.java).operation
+        main.post {
+            try {
+                invoke.resolve(checkNotNull(store).action(operation))
+            } catch (_: Exception) {
+                invoke.reject("Google Play unavailable")
+            }
+        }
+    }
+
     // A provider lookup or a reconnect can finish after onStop.
     private val canPlay: Boolean
-        get() = (activity as ComponentActivity).lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        get() = store?.allowed != false && (activity as ComponentActivity).lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     private var volume = 100
     private var muted = false
@@ -161,6 +189,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun load(webView: WebView) {
         this.webView = webView
+        store?.refresh()
         // Android WebView does not reliably forward the remote's dedicated CC key.
         webView.setOnKeyListener { _, key, event ->
             if (view?.isShown != true) return@setOnKeyListener false
@@ -225,6 +254,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun onResume(activity: AppCompatActivity) {
         foreground = true
+        store?.refresh()
         updateMulticast()
     }
 
@@ -241,6 +271,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     private var multicast: android.net.wifi.WifiManager.MulticastLock? = null
 
     override fun onDestroy(activity: AppCompatActivity) {
+        store?.close()
+        webView = null
         multicast?.release()
         multicast = null
         main.removeCallbacks(ticker)
@@ -442,6 +474,10 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     fun play(invoke: Invoke) {
         val args = invoke.parseArgs(PlayArgs::class.java)
         onMain(invoke) {
+            if (store?.allowed == false) {
+                accessChanged(prompt = true)
+                throw IllegalStateException("Unlock playback")
+            }
             val headers = HashMap(args.headers ?: emptyMap())
             val agent = headers.remove("User-Agent")?.takeIf { it.isNotBlank() && it != "libmpv" } ?: "Nightglass"
             headers.remove("Referer")?.takeIf { it.isNotBlank() }?.let { headers["Referer"] = it }
@@ -526,6 +562,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(CommandArgs::class.java).args
         onMain(invoke) {
             val p = player
+            if (args.firstOrNull() == "cycle" && args.getOrNull(1) == "pause" && store?.allowed == false) accessChanged(true)
             when (args.firstOrNull()) {
                 "discover", "undiscover" -> {
                     discovering = args.first() == "discover"
@@ -599,6 +636,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     applyVolume()
                 }
                 "pause" -> player?.let {
+                    if (args.value != "yes" && store?.allowed == false) accessChanged(true)
                     it.playWhenReady = canPlay && args.value != "yes"
                     reportPause()
                 }
@@ -789,7 +827,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             // The first direction key should move the page cursor, not enter the WebView.
             if (tv) webView?.requestFocus()
             val insets = insetsJson(ViewCompat.getRootWindowInsets(activity.window.decorView))
-            invoke.resolve(JSObject().put("tv", tv).put("insets", JSObject(insets.toString())))
+            invoke.resolve(JSObject().put("tv", tv).put("play", BuildConfig.PLAY_STORE).put("insets", JSObject(insets.toString())))
         }
     }
 

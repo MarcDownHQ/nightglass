@@ -14,8 +14,14 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val play = providers.gradleProperty("nightglassPlay").orNull == "true"
+
 android {
-    val play = providers.gradleProperty("nightglassPlay").orNull == "true"
+    sourceSets.getByName("main").java.srcDir(if (play) "src/play/java" else "src/direct/java")
+    if (play) {
+        sourceSets.getByName("main").res.srcDir("src/play/res")
+        sourceSets.getByName("test").java.srcDir("src/playTest/java")
+    }
     if (play) sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
     compileSdk = 36
     namespace = "dev.marcdown.nightglass"
@@ -30,7 +36,7 @@ android {
         manifestPlaceholders["appLabel"] = if (migration) "Nightglass Migration" else "@string/app_name"
         minSdk = 24
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt() + if (play) 1 else 0
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
     buildTypes {
@@ -90,6 +96,7 @@ val verifierVersion = providers.fileContents(layout.projectDirectory.file("../..
     .first { it.startsWith("version = ") }.substringAfter('"').substringBefore('"')
 
 dependencies {
+    if (play) implementation("com.android.billingclient:billing:9.2.1")
     implementation("org.rustls:rustls-platform-verifier:$verifierVersion")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")

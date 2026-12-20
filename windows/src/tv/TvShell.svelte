@@ -31,6 +31,7 @@
   import TvLive from './TvLive.svelte';
   import TvMenu from './TvMenu.svelte';
   import TvMoviePage from './TvMoviePage.svelte';
+  import TvUnlock from './TvUnlock.svelte';
   import TvPlayer from './TvPlayer.svelte';
   import TvRail from './TvRail.svelte';
   import TvSearch from './TvSearch.svelte';
@@ -190,6 +191,7 @@
 
 {#if player.expanded}<TvPlayer />{/if}
 <TvMenu />
+{#if device.playStore}<TvUnlock />{/if}
 {#if editing}<TvKeyboard field={editing} close={() => (editing = null)} />{/if}
 
 {#if dial.digits}

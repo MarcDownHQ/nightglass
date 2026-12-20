@@ -224,6 +224,11 @@ pub fn device(player: State<'_, Player>) -> Result<Value, String> {
 }
 
 #[tauri::command(async)]
+pub fn playback_access(player: State<'_, Player>, operation: String) -> Result<Value, String> {
+    player.0.run_mobile_plugin::<Value>("playbackAccess", json!({ "operation": operation })).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
 pub fn android_exit(player: State<'_, Player>) -> Result<(), String> {
     player.call("exitApp", json!({}))
 }
