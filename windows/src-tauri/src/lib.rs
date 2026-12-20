@@ -7,6 +7,8 @@ mod cache;
 mod host_linux;
 #[cfg(target_os = "macos")]
 mod host_macos;
+#[cfg(mac_billing)]
+mod mac_access;
 #[cfg(desktop)]
 mod migration;
 #[cfg(desktop)]
@@ -737,6 +739,18 @@ fn parse_location(input: String, files: bool) -> Result<Url, String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn mac_access(operation: String, key: Option<String>) -> Result<bool, String> {
+    #[cfg(mac_billing)]
+    return mac_access::request(operation, key);
+    #[cfg(not(mac_billing))]
+    {
+        let _ = (operation, key);
+        Ok(false)
+    }
+}
+
 #[cfg(desktop)]
 #[derive(Clone, Copy)]
 struct StoreManaged(bool);
@@ -810,6 +824,8 @@ fn load_plugins(dir: std::path::PathBuf, data: std::path::PathBuf, http: &Http) 
 
 #[cfg(desktop)]
 fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(mac_billing)]
+    mac_access::setup(app.handle());
     let window = app.get_webview_window("main").expect("main window");
     let main = native!(window)?;
     let host = mpv::video_host(main);
@@ -929,6 +945,8 @@ pub fn run() {
             plugin_remove,
             #[cfg(target_os = "macos")]
             sources::keychain_prepare,
+            #[cfg(target_os = "macos")]
+            mac_access,
             sources_load,
             sources_save,
             catalog,
