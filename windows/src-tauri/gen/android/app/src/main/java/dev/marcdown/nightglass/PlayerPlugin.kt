@@ -567,6 +567,15 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    private fun stopPlayback(p: ExoPlayer?) {
+        p?.stop()
+        p?.clearMediaItems()
+        sidecars = null
+        picks.clear()
+        lastState = Player.STATE_IDLE
+        property("track-list", JSONArray())
+    }
+
     @Command
     fun command(invoke: Invoke) {
         val args = invoke.parseArgs(CommandArgs::class.java).args
@@ -594,14 +603,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     property("track-list", JSONArray())
                     releaseError?.let { throw it }
                 }
-                "stop" -> {
-                    p?.stop()
-                    p?.clearMediaItems()
-                    sidecars = null
-                    picks.clear()
-                    lastState = Player.STATE_IDLE
-                    property("track-list", JSONArray())
-                }
+                "stop" -> stopPlayback(p)
                 "cycle" -> if (args.getOrNull(1) == "pause" && p != null) {
                     p.playWhenReady = canPlay && !p.playWhenReady
                     reportPause()
