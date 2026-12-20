@@ -25,6 +25,27 @@ class PlaybackLicenseTest {
     }
 
     @Test
+    fun aLockedSwitchClearsSampleAccessWithoutStartingTheTrial() {
+        val fresh = PlaybackLicense()
+        val expired = fresh.start(now)
+        val sample = PlayArgs().apply { url = "https://nightglass.marcdown.dev/sea.mp4" }
+        val channel = PlayArgs().apply { url = "https://example.org/live" }
+        for (license in listOf(fresh, expired)) {
+            val licensed = license.allowed(now + WEEK)
+            var current: String? = sample.playbackId(licensed) { fail("Sample denied") }
+            assertTrue(playbackAllowed(licensed, current))
+            assertThrows(IllegalStateException::class.java) {
+                current = channel.playbackId(licensed) { current = null }
+            }
+            assertNull(current)
+            assertFalse(playbackAllowed(licensed, current))
+            val paidItem = channel.playbackId(true) { fail("Paid channel denied") }
+            assertFalse(playbackAllowed(false, paidItem))
+        }
+        assertEquals(0L, fresh.started)
+    }
+
+    @Test
     fun trialRequiresConsentAndEndsExactlySevenDaysLater() {
         val fresh = PlaybackLicense()
         assertEquals("available", fresh.state(now))

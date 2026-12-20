@@ -11,6 +11,7 @@ cover expiry, signed receipts and the public sample. The exact Lune clip in the
 [review playlist](../../site/public/review.m3u) plays without a trial or purchase. Requests with headers,
 external tracks, a license URL or a manifest override follow normal access checks. Media3 keeps the
 exception on that item for pause and resume. Every new selection is checked separately.
+A denied switch stops and clears the old item before showing the offer, so Back cannot resume it.
 Only a completed purchase for this package and product can unlock.
 Google Play checks ownership on launch, resume and restore. A successful query with no purchase
 removes cached access. A failed query preserves it. See [distribution](../architecture/distribution.md#google-play).
