@@ -62,6 +62,25 @@ requires Leanback and removes the package installation permission. The native br
 updates even when the installer is unknown. Run the [bundle checks](../../windows/scripts/check-play.py)
 before uploading. The [review playlist](../../site/public/review.m3u) and both privacy pages ship with the website.
 
+The Play build uses the app version code plus one. It includes [Play Billing](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/PlayAccess.kt).
+The [direct APK](../../windows/src-tauri/gen/android/app/src/direct/java/dev/marcdown/nightglass/Distribution.kt)
+omits the billing dependency. Installing a Play update over a direct APK changes the playback terms.
+
+Before sending a release for review:
+
+1. Set up the merchant account and upload the signed TV bundle. Keep the download free. Create
+   `nightglass_tv_unlock` as a one-time product with one permanent buy option. Set the base price
+   to €4.99, review localized prices and activate it where Play supports sales. Check availability
+   against distribution countries. The app displays Google's price and never consumes the purchase.
+2. Disclose the seven-day playback limit and one-time unlock in both listings and reviewer instructions.
+   Review the privacy policy and Data safety. Only the trial starts when the viewer selects it.
+3. Run `./gradlew -PnightglassPlay=true :app:testUniversalDebugUnitTest` in
+   `windows/src-tauri/gen/android` after Tauri generates the Android files. On a TV with a
+   [license tester](https://developer.android.com/google/play/billing/test), verify purchase, decline,
+   cancellation, pending approval, acknowledgement, restore on a second install and revocation.
+   [Generate single-use promo codes](https://support.google.com/googleplay/android-developer/answer/6321495)
+   for gifts and verify redemption outside the app. Never add a hidden PIN or test account override.
+
 ## Contract
 
 The contract workflow checks that the tag, crate and WIT package versions agree. Review

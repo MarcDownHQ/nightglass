@@ -1,5 +1,16 @@
 # Playback
 
+## Google Play TV access
+
+The [native player](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt)
+checks access before opening or resuming media and pauses active playback at expiry. The
+[license](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/PlaybackLicense.kt)
+uses the local start time and seven elapsed days. App-data removal resets the trial.
+[Tests](../../windows/src-tauri/gen/android/app/src/playTest/java/dev/marcdown/nightglass/PlaybackLicenseTest.kt)
+cover expiry and signed receipts. Only a completed purchase for this package and product can unlock.
+Google Play checks ownership on launch, resume and restore. A successful query with no purchase
+removes cached access. A failed query preserves it. See [distribution](../architecture/distribution.md#google-play).
+
 ## From a selection to a picture
 
 1. `store.tune` records the selection. `startLive` checks whether the request is still wanted after

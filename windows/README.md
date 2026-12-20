@@ -250,6 +250,12 @@ Change the password if you shared such a build.
 For Google Play, set both release credentials below and run `sh scripts/android.sh bundle`.
 It produces `apk/nightglass.aab` for Android TV and Google TV with both ARM architectures.
 The bundle requires Leanback and disables APK installation. GitHub APKs still support phones.
+Only the Play bundle offers **Start 7-day trial**. Playback requires a one-time purchase after
+seven days. There is no automatic charge. You can still browse and manage sources. Use
+**Settings → Playback access** for the end date, current local price and **Restore purchase**.
+Redeem a promo code in Google Play with the same account you use on the TV, then restore.
+See [Play setup and testing](../brain/architecture/distribution.md#google-play) before release.
+
 Set `BUNDLETOOL_CLASSPATH` to the standalone bundletool JAR and run
 `python3 scripts/check-play.py apk/nightglass.aab` to check the package, targeting, release
 certificate and 64-bit library alignment. Verify the [review sample](../site/README.md#demo-channels)

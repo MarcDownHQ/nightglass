@@ -14,6 +14,11 @@ the selected shell. The store, player, language and common dialogs survive a she
 Android Settings opens the [privacy policy](../../windows/src/lib/PrivacyLink.svelte) in the selected
 language. TV also shows a QR code and the address so viewers can use a phone without a TV browser.
 
+The [TV unlock dialog](../../windows/src/tv/TvUnlock.svelte) appears only when the Android
+build identifies itself as the Play distribution. Back dismisses it without starting a trial.
+Settings → Playback access reopens it. The [prompt tests](../../windows/src/tv/access.test.ts)
+cover purchases, expiry and updates after dismissal.
+
 Only computers use the Gamepad API, including in TV mode. Android handles D-pad presses as
 key events. Activating the Gamepad API in Android WebView can intercept arrows from Bluetooth
 remotes that Android also identifies as joysticks. Test with the physical remote because injected
