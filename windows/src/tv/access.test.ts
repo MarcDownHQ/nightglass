@@ -90,6 +90,36 @@ describe('restoring a delayed Play unlock', () => {
     expect(query).toHaveBeenCalledTimes(11);
   });
 
+  it('reads status once after a lost callback and times out without a second purchase query', () => {
+    const query = vi.fn();
+    const timeout = vi.fn();
+    const checks = new RestoreChecks(query, timeout);
+    checks.start();
+    expect(checks.observe(expired)).toBe('checking');
+    vi.advanceTimersByTime(15000);
+    expect(query.mock.calls).toEqual([['restore'], ['status']]);
+    expect(checks.observe(expired)).toBe('checking');
+    vi.advanceTimersByTime(15000);
+    expect(timeout).toHaveBeenCalledOnce();
+    expect(checks.observe(empty)).toBe('idle');
+    vi.runAllTimers();
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels the status timeout on recovery and dismissal', () => {
+    const query = vi.fn();
+    const timeout = vi.fn();
+    const checks = new RestoreChecks(query, timeout);
+    checks.start();
+    vi.advanceTimersByTime(15000);
+    expect(checks.observe(paid)).toBe('idle');
+    checks.start();
+    checks.stop();
+    vi.runAllTimers();
+    expect(query.mock.calls).toEqual([['restore'], ['status'], ['restore']]);
+    expect(timeout).not.toHaveBeenCalled();
+  });
+
   it('formats the supplied local expiry, including the time, in both languages', () => {
     const end = new Date(2026, 11, 27, 15, 42).getTime();
     expect(trialEnd(end, 'en-US')).toMatch(/Dec 27, 2026.*3:42/);
