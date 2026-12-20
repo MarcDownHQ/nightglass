@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PrivacyLink from '../lib/PrivacyLink.svelte';
   import { onlineSubs } from '../lib/onlineSubtitles.svelte';
   import { player } from '../lib/player.svelte';
   import { ratings } from '../lib/ratings.svelte';
@@ -81,6 +82,8 @@
       widevine.enabled ? t('Turned on') : t('Turned off'),
       protect,
     )}
+    {:else}
+      <PrivacyLink />
     {/if}
     {#if updater.canCheck}
       <button class="tv-row line" aria-disabled={updater.busy} onclick={() => updater.check()}>

@@ -152,6 +152,8 @@ const en = {
     allReleases: 'Every release',
   },
   foot: {
+    privacy: 'Android privacy policy',
+    support: 'Support',
     licence: 'Nightglass is MIT-licensed. It plays through libmpv and FFmpeg (LGPL) on the desktop, and through Media3 on Android.',
     none: 'It comes with no channels, playlists or subscriptions.',
   },
@@ -341,6 +343,8 @@ const fr: Copy = {
     allReleases: 'Toutes les versions',
   },
   foot: {
+    privacy: 'Confidentialité sur Android',
+    support: 'Assistance',
     licence: 'Nightglass est sous licence MIT. La lecture passe par libmpv et FFmpeg (LGPL) sur ordinateur, et par Media3 sur Android.',
     none: 'Il arrive sans chaînes, sans playlist et sans abonnement.',
   },
