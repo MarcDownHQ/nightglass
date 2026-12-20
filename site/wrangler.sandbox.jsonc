@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nightglass-mac-sandbox",
+  "main": "./worker/mac.mjs",
+  "account_id": "3e8421c480b98a5c63dc657cd52312ce",
+  "compatibility_date": "2026-11-23",
+  "routes": [{ "pattern": "nightglass-sandbox.marcdown.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}
