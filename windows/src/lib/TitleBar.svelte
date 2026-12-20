@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mac } from './macAccess.svelte';
   import { MAC, t } from './i18n.svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import Menu from './Menu.svelte';
@@ -33,6 +34,9 @@
   <h1 class="display" data-tauri-drag-region>{title}</h1>
   {#if store.loading.size}<span class="loading">{t('Loading…')}</span>{/if}
   <div class="spacer" data-tauri-drag-region></div>
+  {#if mac.state && mac.state.access !== 'owned'}
+    <button class="pill access" title={mac.label} onclick={() => { mac.open = true; }}><span>{mac.label}</span></button>
+  {/if}
   {#if updater.available}
     <button
       class="pill update"
@@ -117,6 +121,8 @@
     white-space: nowrap;
     transition: background 0.15s, color 0.15s;
   }
+  .access { min-width: 64px; }
+  .access span { overflow: hidden; text-overflow: ellipsis; }
   .pill:hover {
     background: var(--hover);
     color: #fff;
