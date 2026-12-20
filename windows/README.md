@@ -247,6 +247,14 @@ Enter Xtream credentials in **Add source**. Remove any old `VITE_XTREAM_*` entri
 `windows/.env.local`. Earlier builds could include their values in the JavaScript bundle.
 Change the password if you shared such a build.
 
+For Google Play, set both release credentials below and run `sh scripts/android.sh bundle`.
+It produces `apk/nightglass.aab` for Android TV and Google TV with both ARM architectures.
+The bundle requires Leanback and disables APK installation. GitHub APKs still support phones.
+Set `BUNDLETOOL_CLASSPATH` to the standalone bundletool JAR and run
+`python3 scripts/check-play.py apk/nightglass.aab` to check the package, targeting, release
+certificate and 64-bit library alignment. Verify the [review sample](../site/README.md#demo-channels)
+and open the privacy policy in Settings before submission.
+
 With `NIGHTGLASS_ANDROID_KEYSTORE` (PKCS12, alias `nightglass`) and
 `NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD` set, the script signs with the release key. Otherwise
 it uses `~/.android/debug.keystore`, creating it if needed. Android requires the same signing key
