@@ -24,6 +24,8 @@ describe('Google Play TV offer', () => {
   it('closes on a restored purchase and lets owners inspect Settings', () => {
     expect(offerVisible(paid, expired, true)).toBe(false);
     expect(offerVisible(paid, undefined, false)).toBe(false);
+    expect(offerVisible(paid, undefined, true)).toBe(true);
+    expect(offerVisible(trial, undefined, true)).toBe(true);
     expect(offerVisible(paid, paid, true)).toBe(true);
     expect(offerVisible(trial, trial, true)).toBe(true);
   });

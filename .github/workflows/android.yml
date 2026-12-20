@@ -90,6 +90,7 @@ jobs:
               apk = f'apk/nightglass-${{ matrix.abi }}{suffix}.apk'
               manifest = ET.fromstring(subprocess.check_output(['apkanalyzer', 'manifest', 'print', apk]))
               assert manifest.get('package') == package
+              assert all(p.get(android + 'name') != 'com.android.vending.BILLING' for p in manifest.findall('uses-permission'))
               provider = next(p for p in manifest.findall('application/provider')
                               if p.get(android + 'name') == 'dev.marcdown.nightglass.MigrationProvider')
               assert provider.get(android + 'enabled') == enabled

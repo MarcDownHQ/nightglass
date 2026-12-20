@@ -16,7 +16,7 @@ language. TV also shows a QR code and the address so viewers can use a phone wit
 
 The [TV unlock dialog](../../windows/src/tv/TvUnlock.svelte) appears only when the Android
 build identifies itself as the Play distribution. Back dismisses it without starting a trial.
-Settings → Playback access reopens it. The [prompt tests](../../windows/src/tv/access.test.ts)
+Settings → Playback access reopens it. The remote keeps focus in the dialog while a player error arrives. The [prompt tests](../../windows/src/tv/access.test.ts)
 cover purchases, expiry and updates after dismissal.
 
 Only computers use the Gamepad API, including in TV mode. Android handles D-pad presses as

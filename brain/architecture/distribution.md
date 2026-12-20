@@ -64,7 +64,9 @@ before uploading. The [review playlist](../../site/public/review.m3u) and both p
 
 The Play build uses the app version code plus one. It includes [Play Billing](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/PlayAccess.kt).
 The [direct APK](../../windows/src-tauri/gen/android/app/src/direct/java/dev/marcdown/nightglass/Distribution.kt)
-omits the billing dependency. Installing a Play update over a direct APK changes the playback terms.
+omits the billing dependency. The Play build queues a
+[background acknowledgement](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/AcknowledgeUnlock.kt)
+per verified token. Android WorkManager keeps this work across restarts and retries transient failures. Installing a Play update over a direct APK changes the playback terms.
 
 Before sending a release for review:
 
