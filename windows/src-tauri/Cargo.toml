@@ -9,6 +9,8 @@ license = "MIT"
 
 [features]
 store-managed = []
+mac-store = ["store-managed"]
+mac-direct = []
 
 [lib]
 name = "nightglass_lib"

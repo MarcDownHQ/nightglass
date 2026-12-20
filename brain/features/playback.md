@@ -1,5 +1,13 @@
 # Playback
 
+## Mac playback access
+
+In trial-enabled builds, [Swift](../../windows/src-tauri/mac/Access.swift) checks Apple entitlements
+or the direct license and tells the [native gate](../../windows/src-tauri/src/mac_access.rs) when
+access ends. Main playback and tiles pass through the same mpv command check. Expiry stops active
+players. Closing the offer leaves browsing available. [Tests](../../windows/src-tauri/mac/AccessTests.swift)
+cover the seven-day boundary, clock rollback and direct validation responses.
+
 ## Google Play TV access
 
 The [native player](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt)

@@ -336,6 +336,10 @@ impl Mpv {
     }
 
     pub fn command(&self, args: &[&str]) -> Result<(), String> {
+        #[cfg(mac_billing)]
+        if !matches!(args.first(), Some(&"stop" | &"quit" | &"change-list")) {
+            crate::mac_access::require_playback()?;
+        }
         let owned: Vec<CString> = args.iter().map(|a| c(a)).collect();
         let mut ptrs: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).chain([std::ptr::null()]).collect();
         self.check(unsafe { (self.api.command)(self.handle, ptrs.as_mut_ptr()) })?;

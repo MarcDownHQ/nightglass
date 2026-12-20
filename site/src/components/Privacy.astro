@@ -10,8 +10,8 @@ const { lang } = Astro.props;
 const t = copy[lang];
 const fr = lang === 'fr';
 const description = fr
-  ? 'Comment Nightglass utilise vos données sur les téléphones Android et Android TV et comment les effacer.'
-  : 'How Nightglass uses your data on Android phones and Android TV, and how to erase it.';
+  ? 'Comment Nightglass utilise vos données sur Mac, les téléphones Android et Android TV et comment les effacer.'
+  : 'How Nightglass uses your data on Mac, Android phones and Android TV, and how to erase it.';
 const meta = { title: t.foot.privacy + ' | Nightglass', description };
 ---
 
@@ -24,8 +24,8 @@ const meta = { title: t.foot.privacy + ' | Nightglass', description };
     <h1>{t.foot.privacy}</h1>
     <p>
       {fr
-        ? 'MarcDown SAS édite Nightglass pour les téléphones Android et Android TV. Pour toute question ou demande concernant vos données, écrivez à'
-        : 'MarcDown SAS publishes Nightglass for Android phones and Android TV. For support or questions about your data, email'}{' '}
+        ? 'MarcDown SAS édite Nightglass pour Mac, les téléphones Android et Android TV. Pour toute question ou demande concernant vos données, écrivez à'
+        : 'MarcDown SAS publishes Nightglass for Mac, Android phones and Android TV. For support or questions about your data, email'}{' '}
       <a href="mailto:support@marcdown.dev">support@marcdown.dev</a>.
     </p>
     {fr ? (
@@ -35,6 +35,8 @@ const meta = { title: t.foot.privacy + ' | Nightglass', description };
         <p>Privilégiez les sources HTTPS. Une connexion HTTP peut exposer vos identifiants, vos choix de programmes et les vidéos aux personnes qui ont accès au réseau. Les bandes-annonces peuvent s’ouvrir dans YouTube. Les extensions que vous installez peuvent contacter leurs propres services et conserver des données sur votre appareil.</p>
         <p>Si vous activez les notes IMDb, Nightglass envoie les titres ou les identifiants IMDb à Cinemeta. Les sous-titres en ligne peuvent aussi transmettre le titre à Cinemeta, puis l’identifiant IMDb et les numéros de saison et d’épisode à OpenSubtitles via Stremio. Vous pouvez désactiver chaque option dans les réglages.</p>
         <p>Si vous installez l’APK en dehors d’une boutique, Nightglass contacte GitHub au démarrage ou sur demande pour rechercher des mises à jour. GitHub reçoit votre adresse IP. La version Google Play ne fait pas cette vérification.</p>
+        <h2>Essai et achat sur Mac</h2>
+        <p>Dans les versions avec essai, le Mac App Store gère l’essai et l’achat via votre compte Apple. Pour le téléchargement direct, le trousseau du Mac conserve le début de l’essai et la clé de licence. Paddle traite le paiement. MarcDown reçoit votre adresse e-mail et la référence de la transaction pour vous envoyer la clé via Resend. MarcDown conserve la référence des commandes traitées pour éviter les envois en double. Nightglass transmet la clé à nightglass.marcdown.dev lors de l’activation, au démarrage et périodiquement pour vérifier l’achat et les remboursements auprès de Paddle. Aucune source TV n’est envoyée lors de cette vérification. Pour effacer la licence locale, quittez Nightglass et supprimez l’entrée dev.marcdown.nightglass.playback.direct dans Trousseaux d’accès. La désinstallation peut la conserver. Cela n’efface ni la commande chez Paddle, ni les achats chez Apple.</p>
         <h2>Essai et achat sur Google Play</h2>
         <p>Sur Android TV, la version Google Play conserve la date de début de l’essai et l’état de l’achat sur cet appareil. Google Play gère le paiement et la restauration de votre achat. Nightglass vérifie le justificatif sur l’appareil. Android programme une tâche en arrière-plan avec le jeton d’achat pour confirmer l’achat auprès de Google Play même après la fermeture de l’application. MarcDown ne reçoit pas vos coordonnées bancaires.</p>
         <h2>Sur votre appareil</h2>
@@ -54,6 +56,8 @@ const meta = { title: t.foot.privacy + ' | Nightglass', description };
         <p>Choose HTTPS sources when available. HTTP connections can expose your credentials, viewing choices and video to people on the network. Trailers may open in YouTube. Plugins you install can contact their own services and store data on your device.</p>
         <p>If you enable IMDb ratings, Nightglass sends titles or IMDb IDs to Cinemeta. Online subtitles can also send the title to Cinemeta, then the IMDb ID and season and episode numbers to OpenSubtitles through Stremio. You can turn off either option in Settings.</p>
         <p>If you install the APK outside an app store, Nightglass checks GitHub for updates at launch and on request. GitHub receives your IP address. The Google Play version skips this check.</p>
+        <h2>Mac trial and purchase</h2>
+        <p>In trial-enabled versions, the Mac App Store handles the trial and purchase through your Apple Account. For the direct download, the Mac Keychain stores the trial start and license key. Paddle handles checkout. MarcDown receives your email address and transaction reference to deliver your key through Resend. MarcDown retains fulfilled transaction references to avoid sending duplicate emails. Nightglass sends the key to nightglass.marcdown.dev at activation, launch and periodically to check purchase and refund status with Paddle. This check sends no TV sources. To remove the local license, quit Nightglass and delete dev.marcdown.nightglass.playback.direct in Keychain Access. Uninstalling alone may retain it. This leaves Paddle orders and Apple purchase records intact.</p>
         <h2>Google Play trial and purchase</h2>
         <p>On Android TV, the Google Play version stores your trial start date and purchase status on this device. Google Play handles payment and purchase restoration. Nightglass checks the receipt locally. Android schedules a background task with the purchase token so Nightglass can acknowledge the purchase with Google Play even after you close the app. MarcDown does not receive your card details.</p>
         <h2>On your device</h2>

@@ -32,6 +32,17 @@ refreshes in the background. The store tracks the current catalogue and guide re
 source so that a late response cannot replace a newer request's result. Check those guards when
 changing source removal, reconnects or manual guide matching.
 
+## Mac licenses
+
+[Direct Mac builds](../../windows/src-tauri/mac/Access.swift) store the trial start and verified key
+in a separate Keychain entry. A reinstall can reuse that entry. A successful activation survives
+a network outage. Nightglass checks direct licenses on launch and hourly, retries transient
+failures, and removes access after a confirmed invalid response. A digest of the rejected key in native preferences
+prevents offline reuse if the Keychain write fails. Cleanup retries independently. A recorded trial expiry
+prevents rolling the clock back to restart an expired trial. The Apple build reads
+verified StoreKit transactions instead. Neither channel exports a key in settings backups.
+See [license tests](../../windows/src-tauri/mac/AccessTests.swift).
+
 ## Settings backups
 
 Version 3 JSON exports take the current sources from the store, including credentials, even when

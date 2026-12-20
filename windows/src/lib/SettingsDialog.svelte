@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mac } from './macAccess.svelte';
   import { onlineSubs } from './onlineSubtitles.svelte';
   import { player } from './player.svelte';
   import { ratings } from './ratings.svelte';
@@ -46,6 +47,12 @@
 
 <Modal title={t('Settings')} close={() => (panels.settings = false)}>
   <div class="settings">
+    {#if mac.state}
+      <section>
+        <h3 class="mono">{t('Playback access')}</h3>
+        <button class="link" onclick={() => { mac.open = true; }}>{mac.label}</button>
+      </section>
+    {/if}
     <section><button class="primary" onclick={() => nearby.open('devices')}>{t('Nearby devices')}</button></section>
     <section>
       <h3 class="mono">{t('At launch')}</h3>

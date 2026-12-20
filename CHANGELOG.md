@@ -6,6 +6,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Added
 
+- Trial-enabled Mac builds show when seven days of playback end and offer a permanent unlock through Apple or a direct-download license key.
+
 - On Google Play for TV, play the public Lune sample without starting your trial or making a purchase.
 - On Google Play for TV, try playback for seven days, then unlock it with one purchase. The trial never charges you automatically. Restore a purchase or a redeemed code in Settings. GitHub downloads stay free.
 - Open the privacy policy in Android Settings. On TV, scan the QR code to read it on your phone.

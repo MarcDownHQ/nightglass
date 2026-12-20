@@ -61,6 +61,22 @@ The [release skill](../../.claude/skills/release/SKILL.md) covers verification a
 The [site](../../site/README.md) reads the latest published release from GitHub at page load.
 A normal app release needs no site deployment.
 
+## Mac playback builds
+
+Regular builds stay free. For the direct DMG, the [macOS workflow](../../.github/workflows/macos.yml)
+adds `mac-direct` when the repository variable `NIGHTGLASS_MAC_DIRECT` is `enabled`.
+Only enable it after testing [Paddle fulfillment](../../site/README.md#mac-checkout).
+Debug direct builds use a dedicated sandbox host and Keychain service.
+
+[mac-store.sh](../../windows/scripts/mac-store.sh) builds a sandboxed app with the updater off.
+Configure two non-consumables in App Store Connect. Set `dev.marcdown.nightglass.mac.trial`
+to zero and name it “7-day Trial”. Set `dev.marcdown.nightglass.mac.playback` to a €4.99
+base price. StoreKit supplies the displayed price and original trial date. See
+[Apple’s trial rules](https://developer.apple.com/app-store/review/guidelines/#in-app-purchase).
+This is a test build. Submission still needs store provisioning, replacement of the
+private WebKit transparency path, validation of the sandboxed media helper and live product setup.
+[Native checks](../../windows/scripts/check-mac-access.sh) run for both channels without a purchase.
+
 ## Google Play
 
 The [Android script](../../windows/scripts/android.sh) builds a signed Android TV bundle separately

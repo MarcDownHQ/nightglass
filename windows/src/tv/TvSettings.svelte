@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mac } from '../lib/macAccess.svelte';
   import type { Access } from './access';
   import PrivacyLink from '../lib/PrivacyLink.svelte';
   import { onlineSubs } from '../lib/onlineSubtitles.svelte';
@@ -60,6 +61,9 @@
       </button>
     {/snippet}
 
+    {#if mac.state}
+      {@render line(t('Playback access'), mac.label, mac.state.channel === 'apple' ? 'Mac App Store' : 'Paddle', () => { mac.open = true; })}
+    {/if}
     {#if device.playStore}
       {@render line(t('Playback access'), playback, 'Google Play', () => window.dispatchEvent(new Event('ng-access-prompt')))}
     {/if}

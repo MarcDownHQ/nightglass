@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MacUnlock from './lib/MacUnlock.svelte';
+  import { mac } from './lib/macAccess.svelte';
   import NearbyDialog from './lib/NearbyDialog.svelte';
   import { nearby } from './lib/nearby.svelte';
   import { emitTo, listen } from '@tauri-apps/api/event';
@@ -7,7 +9,7 @@
   import { device } from './lib/device.svelte';
   import { startGamepad } from './lib/gamepad';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { ANDROID, t } from './lib/i18n.svelte';
+  import { ANDROID, MAC, t } from './lib/i18n.svelte';
   import ChannelNumberDialog from './lib/ChannelNumberDialog.svelte';
   import JoinDialog from './lib/JoinDialog.svelte';
   import { library } from './lib/library.svelte';
@@ -53,6 +55,7 @@
   $effect(sendPip);
 
   onMount(async () => {
+    if (MAC) void mac.init();
     void listen('pip-ready', sendPip);
     void updater.check('launch');
     if (!ANDROID && options.startFullscreen) void getCurrentWindow().setFullscreen(true);
@@ -96,6 +99,7 @@
 {#if !ANDROID}<WidevineDialog />{/if}
 <PlayPromptDialog />
 <NearbyDialog />
+{#if MAC}<MacUnlock />{/if}
 
 {#if device.exitPending || player.osd}
   <div class="toast" role="status">{device.exitPending ? t('Press Back again to exit') : player.osd}</div>
