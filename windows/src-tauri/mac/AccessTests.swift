@@ -18,7 +18,20 @@ struct AccessTests {
         let data = try JSONEncoder().encode(record)
         let restored = try JSONDecoder().decode(License.self, from: data)
         precondition(restored.started == start)
-        #if !APP_STORE
+        #if APP_STORE
+        let result = Verification(purchase: true, trial: false)
+        precondition(result.confirmed(paid: true))
+        precondition(!result.confirmed(paid: false))
+        precondition(Verification(purchase: false, trial: true).confirmed(paid: false))
+        #else
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rejected = Rejections(defaults: defaults, name: "test")
+        rejected.reject("refunded")
+        precondition(Rejections(defaults: defaults, name: "test").contains("refunded"))
+        precondition(!rejected.contains("replacement"))
+        precondition(!Rejections(defaults: defaults, name: "other").contains("refunded"))
         try Access.validate(200, Data(#"{"product":"nightglass-mac"}"#.utf8))
         for (code, body) in [(200, "{}"), (200, "wrong"), (500, ""), (403, "invalid"), (403, "temporary")] {
             do {

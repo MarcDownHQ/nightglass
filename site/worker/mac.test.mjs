@@ -99,7 +99,7 @@ test('historical lifetime orders survive pricing changes and outages, but refund
     key = email.text.split('\n\n')[1];
     return new Response();
   };
-  const changed = { ...env, PADDLE_PREVIOUS_PRICES: env.PADDLE_PRICE, PADDLE_PRICE: 'pri_' + 'c'.repeat(26) };
+  const changed = { ...env, PADDLE_PREVIOUS_PRICES: 'pri_' + 'd'.repeat(26) + ', ' + env.PADDLE_PRICE, PADDLE_PRICE: 'pri_' + 'c'.repeat(26) };
   assert.equal((await handle(event(order), changed, send)).status, 200);
   const verify = { ...changed, PADDLE_TOKEN: null, PADDLE_WEBHOOK_SECRET: null, RESEND_API_KEY: null, DELIVERIES: null };
   assert.equal((await handle(validate(key), verify, paddle())).status, 200);
@@ -111,4 +111,19 @@ test('historical lifetime orders survive pricing changes and outages, but refund
     const revoked = paddle([{ action, status: 'approved', transaction_id: order.id }]);
     assert.equal((await handle(validate(key), verify, revoked)).status, 403);
   }
+});
+
+test('delayed webhook retries unavailable adjustment checks and skips refunded orders', async () => {
+  const config = { ...env, DELIVERIES: deliveries() };
+  let checks = 0;
+  const send = async url => {
+    if (url === 'https://sandbox-api.paddle.com/transactions/' + order.id + '?include=customer') return Response.json({ data: order });
+    assert.ok(url.startsWith('https://sandbox-api.paddle.com/adjustments?'));
+    if (++checks === 1) return new Response(null, { status: 500 });
+    return paddle([{ action: 'refund', status: 'approved', transaction_id: order.id }])(url);
+  };
+  assert.equal((await handle(event(order), config, send)).status, 503);
+  assert.equal((await handle(event(order), config, send)).status, 200);
+  assert.equal(checks, 2);
+  assert.equal(config.DELIVERIES.get(order.id), undefined);
 });

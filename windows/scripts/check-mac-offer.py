@@ -26,27 +26,36 @@ bridge.invoke = async (command, args) => {
 """
 
 
-def check(browser, channel, locale):
-    page = browser.new_page(viewport=dict(width=760, height=500), locale=locale,
+def check(browser, channel, locale, tv=False):
+    page = browser.new_page(viewport=dict(width=1280, height=720) if tv else dict(width=760, height=500), locale=locale,
                             user_agent="Macintosh Mac OS X", reduced_motion="reduce")
     page.set_default_timeout(4000)
     page.route("**/*", serve)
     page.add_init_script(f"const channel = '{channel}';" + SETUP)
+    if tv:
+        page.add_init_script("""localStorage.interface = '"tv"';""")
     page.goto("https://app.invalid/")
     if channel == "apple":
         page.locator("header .access").press("Enter")
     dialog = page.get_by_role("dialog")
     expect(dialog).to_be_visible()
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))")
     assert page.evaluate("window.updateChecks") == (1 if channel == "direct" else 0)
-    if channel == "direct":
-        dialog.locator("input").fill("test")
-    else:
+    if channel == "apple":
         expect(dialog.locator("input")).to_have_count(0)
     buttons = dialog.locator(".offer button")
     expect(buttons).to_have_count(3)
-    for button in buttons.all():
-        page.keyboard.press("Tab")
-        button.focus()
+    controls = dialog.locator(".offer button, .offer input")
+    if not tv:
+        page.keyboard.press("Shift+Tab")
+        expect(dialog.locator(".close")).to_be_focused()
+    for i, button in enumerate(controls.all()):
+        if not tv:
+            page.keyboard.press("Tab")
+        elif i:
+            page.keyboard.press("ArrowRight" if i == 1 else "ArrowDown")
+        if i == 2 and channel == "direct":
+            page.keyboard.type("test")
         expect(button).to_be_focused()
         assert button.evaluate("""button => {
           const body = button.closest('.body');
@@ -68,5 +77,6 @@ with sync_playwright() as pw:
     for lang in ("en-GB", "fr-FR"):
         for distribution in ("direct", "apple"):
             check(browser, distribution, lang)
+        check(browser, "direct", lang, tv=True)
     browser.close()
     print("Mac playback offer focus passed")

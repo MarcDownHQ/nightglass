@@ -63,8 +63,22 @@ describe('Mac playback access', () => {
     await access.init();
     expect(remove).toHaveBeenCalledOnce();
     expect(access.failed).toBe(true);
-    await access.init();
+    await Promise.all([access.init(), access.init()]);
     expect(listen).toHaveBeenCalledTimes(4);
     expect(invoke).toHaveBeenLastCalledWith('mac_access', { operation: 'status', key: undefined });
+  });
+
+  it('only resubmits a key on an explicit activation retry', async () => {
+    const access = new MacAccess();
+    access.update(offer);
+    await access.run('trial');
+    access.update({ ...offer, status: 'storage' });
+    await access.retry('unsubmitted');
+    expect(invoke).toHaveBeenLastCalledWith('mac_access', { operation: 'trial', key: undefined });
+    access.update(offer);
+    await access.run('activate', 'submitted');
+    access.update({ ...offer, status: 'error' });
+    await access.retry('submitted');
+    expect(invoke).toHaveBeenLastCalledWith('mac_access', { operation: 'activate', key: 'submitted' });
   });
 });
