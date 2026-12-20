@@ -15,12 +15,16 @@ val tauriProperties = Properties().apply {
 }
 
 android {
+    val play = providers.gradleProperty("nightglassPlay").orNull == "true"
+    if (play) sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
     compileSdk = 36
     namespace = "dev.marcdown.nightglass"
     defaultConfig {
         // IPTV panels serve their playlists and streams over plain http: release builds must play them too.
         manifestPlaceholders["usesCleartextTraffic"] = "true"
         val migration = providers.gradleProperty("nightglassMigration").orNull == "true"
+        require(!play || !migration)
+        buildConfigField("boolean", "PLAY_STORE", play.toString())
         applicationId = if (migration) "com.marcdownhq.nightglass" else "dev.marcdown.nightglass"
         manifestPlaceholders["migration"] = migration
         manifestPlaceholders["appLabel"] = if (migration) "Nightglass Migration" else "@string/app_name"

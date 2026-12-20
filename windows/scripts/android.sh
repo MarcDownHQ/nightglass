@@ -3,6 +3,7 @@
 #   sh scripts/android.sh build [armv7|aarch64]     signed APK -> apk/nightglass-<abi>.apk   (default: armv7, 32-bit boxes)
 #   sh scripts/android.sh install [armv7|aarch64]   build, then `adb install -r` on the connected device
 #   sh scripts/android.sh dev <x86_64|x86>          debug app on the running emulator, its page served by Vite (hot reload)
+#   sh scripts/android.sh bundle                    signed Android TV bundle for Google Play
 #   sh scripts/android.sh check                     only report what is missing
 # x86_64 and x86 are the emulators' ABIs: a phone image is x86_64, the Android TV image is 32-bit x86.
 # Needs: JDK 17, the Android SDK with NDK 27.2.12479018 and platform 36, rustup, node, adb. Looks in the usual places;
@@ -14,7 +15,6 @@ if [ "$cmd" = dev ] && [ -z "${2:-}" ]; then
   echo "usage: sh scripts/android.sh dev <x86_64|x86|armv7|aarch64> [options]" >&2
   exit 2
 fi
-abi=${2:-armv7}
 configure_android_target() {
   abi=$1
   case "$abi" in
@@ -28,6 +28,7 @@ configure_android_target() {
   # BoringSSL (the browser handshakes of nightglass-core) is built with CMake: through the NDK's toolchain, for this ABI.
   toolchain=$PWD/target/ndk-shims/android-$abi.cmake
   printf 'set(ANDROID_ABI %s)\nset(ANDROID_PLATFORM 24)\ninclude("%s/build/cmake/android.toolchain.cmake")\n' "$android_abi" "$NDK_HOME" > "$toolchain"
+  if [ "$cmd" != check ]; then rustup target add "$triple" >/dev/null; fi
   export ANDROID_NDK_HOME="$NDK_HOME" "CMAKE_TOOLCHAIN_FILE_$(echo "$triple" | tr - _)=$toolchain"
 }
 
@@ -59,12 +60,38 @@ for t in arm-linux-androideabi armv7a-linux-androideabi aarch64-linux-android x8
   ln -sf "$bin/llvm-ranlib" "$shim/$t-ranlib"
 done
 export PATH="$shim:$PATH"
-configure_android_target "$abi"
+if [ "$cmd" = bundle ]; then
+  [ "$#" = 1 ] || { echo "usage: sh scripts/android.sh bundle" >&2; exit 2; }
+  : "${NIGHTGLASS_ANDROID_KEYSTORE:?}" "${NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD:?}"
+  bundle_password=$NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD
+  unset NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD
+  configure_android_target aarch64
+  configure_android_target armv7
+else
+  configure_android_target "${2:-armv7}"
+fi
 echo "ok: JDK $JAVA_HOME, SDK $ANDROID_HOME, NDK $NDK_HOME"
 [ "$cmd" = check ] && exit 0
 
-rustup target add "$triple" >/dev/null
 [ -d node_modules ] || npm ci
+if [ "$cmd" = bundle ]; then
+  node --input-type=module -e '
+    import { loadEnv } from "vite";
+    if (Object.keys(loadEnv("production", process.cwd(), "NIGHTGLASS_PUBLIC_")).length) {
+      console.error("Build the Play bundle without NIGHTGLASS_PUBLIC_* presets.");
+      process.exit(1);
+    }
+  '
+  ORG_GRADLE_PROJECT_nightglassPlay=true ORG_GRADLE_PROJECT_nightglassMigration=false \
+    npm run tauri android build -- --target aarch64 armv7 --aab --ci
+  mkdir -p apk
+  NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD=$bundle_password \
+    jarsigner -keystore "$NIGHTGLASS_ANDROID_KEYSTORE" -storepass:env NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD \
+      -signedjar apk/nightglass.aab src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab nightglass
+  jarsigner -verify apk/nightglass.aab
+  echo "built: apk/nightglass.aab"
+  exit 0
+fi
 if [ "$cmd" = dev ]; then
   shift 2
   exec npm run tauri android dev -- "$@"
