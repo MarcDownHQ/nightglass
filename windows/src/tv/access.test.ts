@@ -80,6 +80,8 @@ describe('restoring a delayed Play unlock', () => {
       vi.advanceTimersToNextTimer();
     }
     expect(checks.observe(empty)).toBe('finished');
+    expect(checks.observe(available)).toBe('idle');
+    expect(vi.getTimerCount()).toBe(0);
     vi.runAllTimers();
     expect(query).toHaveBeenCalledTimes(10);
     checks.start();
