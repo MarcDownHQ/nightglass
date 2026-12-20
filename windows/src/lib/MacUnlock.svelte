@@ -25,12 +25,11 @@
   });
 
   $effect(() => {
-    if (!mac.open) key = '';
+    if (!mac.open || access?.access === 'owned') key = '';
   });
 
   function activate() {
     if (key.trim()) void mac.run('activate', key.trim());
-    key = '';
   }
 </script>
 
@@ -39,7 +38,7 @@
     <div class="offer">
       {#if mac.failed || !access || access.status === 'storage'}
         <p>{t('Could not read playback access. Check Keychain access and try again.')}</p>
-        <button onclick={() => mac.run('status')}>{t('Retry')}</button>
+        <button onclick={() => key.trim() ? activate() : mac.init()}>{t('Retry')}</button>
       {:else if access.access === 'owned'}
         <p>{t('Your one-time purchase is active.')}</p>
       {:else}
@@ -75,7 +74,7 @@
           {:else if access.status === 'missing'}{t('No purchase found for this Apple Account.')}
           {:else if access.status === 'invalid'}{t('This license key is invalid or has been refunded.')}
           {:else if access.status === 'error'}{t('Could not verify the purchase. Please try again.')}
-            <button onclick={() => mac.run('status')}>{t('Retry')}</button>
+            <button onclick={() => key.trim() ? activate() : mac.init()}>{t('Retry')}</button>
           {:else if apple}{t('Payment and restoration through the Mac App Store.')}
           {:else}{t('Secure checkout with Paddle. This key is for the direct Mac download.')}{/if}
         </div>
@@ -95,6 +94,7 @@
   button.primary { background: var(--accent); color: var(--lit-ink); font-weight: 650; }
   button:disabled { opacity: 0.55; }
   form { border-top: 1px solid var(--border); padding-top: 15px; gap: 8px; }
+  :global(.form-tv) form .row { flex-direction: column; }
   input { flex: 1; min-width: 120px; background: var(--bg); }
   [role=status] { color: var(--muted); font-size: 13px; }
 </style>

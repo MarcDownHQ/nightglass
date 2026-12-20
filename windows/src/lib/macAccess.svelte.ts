@@ -14,6 +14,7 @@ export interface MacState {
 }
 
 export class MacAccess {
+  private listening = false;
   state = $state<MacState>();
   open = $state(false);
   sending = $state(false);
@@ -33,7 +34,9 @@ export class MacAccess {
     const previous = this.state?.access;
     this.state = next;
     this.failed = this.sending = false;
-    if (next.access === previous || (!previous && next.channel === 'apple')) return;
+    if (next.access === previous) return;
+    if (!previous && (next.access === 'owned' || next.access === 'trial')) this.open = false;
+    if (!previous && next.channel === 'apple') return;
     if (next.access === 'available' || next.access === 'expired') this.open = true;
     else if (previous) this.open = false;
   }
@@ -50,8 +53,18 @@ export class MacAccess {
   }
 
   async init() {
-    await listen<MacState>('mac-access', ({ payload }) => this.update(payload));
-    await listen('mac-locked', () => { this.open = true; });
+    if (!this.listening) {
+      let remove;
+      try {
+        remove = await listen<MacState>('mac-access', ({ payload }) => this.update(payload));
+        await listen('mac-locked', () => { this.open = true; });
+        this.listening = true;
+      } catch {
+        remove?.();
+        this.failed = this.open = true;
+        return;
+      }
+    }
     await this.run('status');
   }
 }

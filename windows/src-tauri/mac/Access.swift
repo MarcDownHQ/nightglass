@@ -12,6 +12,13 @@ struct License: Codable {
     static let week: Int64 = 7 * 86400
     var started: Int64?
     var key: String?
+    var expiredStart: Int64?
+
+    mutating func recordExpiry(at now: Int64) -> Bool {
+        guard let started, expiredStart != started, now >= started + Self.week else { return false }
+        expiredStart = started
+        return true
+    }
 
     mutating func start(at now: Int64) {
         if started == nil { started = now }
@@ -20,7 +27,7 @@ struct License: Codable {
     func access(at now: Int64, owned: Bool) -> String {
         if owned { return "owned" }
         guard let started else { return "available" }
-        return now >= started && now < started + Self.week ? "trial" : "expired"
+        return expiredStart != started && now >= started && now < started + Self.week ? "trial" : "expired"
     }
 }
 
@@ -64,7 +71,10 @@ final class Access {
     var price: String?
     var status = "ready"
     var clock: Task<Void, Never>?
-    var now: Int64 { Int64(Date().timeIntervalSince1970) }
+    let launch = ContinuousClock.now
+    let epoch = Int64(Date().timeIntervalSince1970)
+    var now: Int64 { max(Int64(Date().timeIntervalSince1970), epoch + launch.duration(to: .now).components.seconds) }
+    var unsaved = false
     #if APP_STORE
     let channel = "apple"
     let productID = "dev.marcdown.nightglass.mac.playback"
@@ -75,6 +85,8 @@ final class Access {
     var revision = 0
     #else
     let channel = "direct"
+    var validation: Task<Void, Never>?
+    var retrySeconds = 60
     #if SANDBOX
     let base = "https://nightglass-sandbox.marcdown.dev/mac/"
     #else
@@ -90,6 +102,16 @@ final class Access {
     }
 
     func publish() {
+        if license.recordExpiry(at: now) {
+            #if APP_STORE
+            UserDefaults.standard.set(license.expiredStart, forKey: "expiredAppleTrial")
+            #else
+            unsaved = true
+            #endif
+        }
+        if unsaved {
+            do { try save(license) } catch { status = "storage" }
+        }
         let state = license.access(at: now, owned: owned)
         var message: [String: Any] = ["channel": channel, "access": state, "status": status, "busy": busy,
                                       "ends": license.started.map { ($0 + License.week) * 1000 } ?? 0]
@@ -111,14 +133,21 @@ final class Access {
     }
 
     func save(_ next: License) throws {
-        try vault.save(next)
+        do { try vault.save(next) } catch { throw AccessError.storage }
         license = next
+        unsaved = false
     }
 
     func run(_ action: String, key: String) async {
         if busy { publish(); return }
         busy = true
-        defer { busy = false; publish() }
+        defer {
+            busy = false
+            publish()
+            #if !APP_STORE
+            scheduleValidation()
+            #endif
+        }
         do {
             #if APP_STORE
             loaded = true
@@ -128,6 +157,8 @@ final class Access {
             if !loaded {
                 license = try vault.load()
                 loaded = true
+                owned = license.key != nil
+                if owned { publish() }
             }
             if action == "trial" {
                 status = "ready"
@@ -141,6 +172,8 @@ final class Access {
             status = "ready"
             try await direct(action, key: key)
             #endif
+        } catch AccessError.storage {
+            status = "storage"
         } catch AccessError.invalid {
             status = "invalid"
         } catch {
@@ -151,20 +184,32 @@ final class Access {
     #if APP_STORE
     func receive(_ transaction: Transaction) async {
         guard [productID, trialID].contains(transaction.productID), transaction.productType == .nonConsumable else { return }
-        status = "ready"
-        await refresh()
+        for delay in [0, 1, 3] {
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            status = "ready"
+            if await refresh() {
+                let delivered = transaction.productID == productID ? owned : license.started != nil
+                if delivered == (transaction.revocationDate == nil) {
+                    publish()
+                    await transaction.finish()
+                    return
+                }
+            }
+        }
+        status = "error"
         publish()
-        await transaction.finish()
     }
 
-    func refresh() async {
+    @discardableResult
+    func refresh() async -> Bool {
         revision += 1
         let initial = revision
         let purchase = await Transaction.currentEntitlement(for: productID)
         let start = await Transaction.currentEntitlement(for: trialID)
-        guard initial == revision else { return }
+        guard initial == revision else { return false }
         owned = false
         license.started = nil
+        license.expiredStart = (UserDefaults.standard.object(forKey: "expiredAppleTrial") as? NSNumber)?.int64Value
         if case .verified(let transaction) = purchase {
             owned = transaction.revocationDate == nil && transaction.productType == .nonConsumable
         } else if case .unverified = purchase {
@@ -175,13 +220,22 @@ final class Access {
         } else if case .unverified = start {
             status = "error"
         }
+        return status != "error"
     }
 
     func store(_ action: String) async throws {
         if updates == nil {
             updates = Task {
                 for await result in Transaction.updates {
-                    if case .verified(let transaction) = result { await receive(transaction) }
+                    switch result {
+                    case .verified(let transaction): await receive(transaction)
+                    case .unverified(let transaction, _):
+                        if [productID, trialID].contains(transaction.productID) {
+                            await refresh()
+                            status = "error"
+                            publish()
+                        }
+                    }
                 }
             }
         }
@@ -218,6 +272,18 @@ final class Access {
         }
     }
     #else
+    func scheduleValidation() {
+        validation?.cancel()
+        guard owned && license.key != nil else { return }
+        let failed = status == "error"
+        let delay = failed ? retrySeconds : 3600
+        retrySeconds = failed ? min(3600, retrySeconds * 2) : 60
+        validation = Task {
+            try? await Task.sleep(for: .seconds(delay))
+            if !Task.isCancelled { await run("status", key: "") }
+        }
+    }
+
     static func validate(_ code: Int, _ data: Data) throws {
         if code == 403 && String(decoding: data, as: UTF8.self) == "invalid" { throw AccessError.invalid }
         guard code == 200, let result = try JSONSerialization.jsonObject(with: data) as? [String: String],
@@ -235,7 +301,7 @@ final class Access {
         guard action == "status" || action == "activate" else { throw AccessError.unavailable }
         let stored = action == "status"
         guard let candidate = stored ? license.key : key, !candidate.isEmpty else { return }
-        if stored { owned = true; publish() }
+
         var request = URLRequest(url: URL(string: base + "validate")!)
         request.httpMethod = "POST"
         request.timeoutInterval = 12
@@ -247,9 +313,9 @@ final class Access {
         } catch AccessError.invalid {
             if stored {
                 owned = false
-                var next = license
-                next.key = nil
-                try save(next)
+                license.key = nil
+                unsaved = true
+                try save(license)
             }
             throw AccessError.invalid
         }
