@@ -40,6 +40,8 @@ async function start() {
     if (!(await prepareKeychain())) return getCurrentWindow().close();
   }
   await device.init();
+  const { updater } = await import('./lib/updater.svelte');
+  await updater.prepare();
   const app = await import('./App.svelte');
   mount(app.default, { target });
 }

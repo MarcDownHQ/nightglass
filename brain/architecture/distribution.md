@@ -38,7 +38,14 @@ for Windows, macOS and Linux. A missing or changed report fails the frontend job
 The generator adds upstream credits from the locked AWS-LC, curve25519-dalek and sha1_smol crates.
 The template omits the app’s own version so a release bump alone leaves the notices unchanged.
 
-Release builds check at launch. Settings can repeat the check even after a current version or
+For a desktop store build, pass `--features store-managed` to Tauri. The
+[native startup](../../windows/src-tauri/src/lib.rs) skips registration of the app updater.
+On macOS a receipt in the main bundle also disables it. The [page](../../windows/src/lib/updater.svelte.ts)
+reads this decision before mount and hides app update controls on store builds or detection failure.
+Run `cargo test -p nightglass --features store-managed --lib store_build_skips_the_updater_without_a_receipt`
+from `windows/` to test the receipt-free build. This leaves plugin management independent.
+
+Direct release builds check at launch. Settings can repeat the check even after a current version or
 a network error. Checks and installs are mutually exclusive. Only Install starts a download.
 The [updater tests](../../windows/src/lib/updater.test.ts) exercise retries and overlapping requests.
 

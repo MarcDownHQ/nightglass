@@ -7,6 +7,9 @@ edition = "2024"
 rust-version = "1.97"
 license = "MIT"
 
+[features]
+store-managed = []
+
 [lib]
 name = "nightglass_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
