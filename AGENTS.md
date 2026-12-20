@@ -58,9 +58,11 @@ Run `npm ci` in `windows/` and `site/` on first use.
   `MarcDownHQ/nightglass` and make it ready. Never push directly to master.
   Use local OCR for the initial review and at most one delta. This project
   has no hosted OCR enrollment.
-- The two-attempt limit covers automated reviews across the PR, including
-  failures. Keep fixing verified defects from any reviewer after the last
-  delta, especially High and Critical findings. Coordinate one batch per head,
+- The two-attempt limit covers OCR across the PR, including failures.
+  A corrective push can cause an automatic CodeRabbit reaction. Respect
+  its shared slot and push without asking again when delivery is authorized.
+  Keep fixing verified defects after the last delta, especially High and
+  Critical findings from any reviewer. Coordinate one batch per head,
   add regression evidence, run the gate and push the branch without asking
   for another review. Recheck earlier findings and the full corrective diff
   from the last reviewed SHA. Never waive required checks or approvals.

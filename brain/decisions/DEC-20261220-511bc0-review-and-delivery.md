@@ -8,7 +8,7 @@
 
 **When** 2026-12-20
 
-**What** Require a ready PR on GitHub and retain local OCR with at most one delta. Preserve merge commits and the platform checks. Count automated attempts, including failures, separately from fixes. Continue fixing verified defects, especially High and Critical findings. Verify corrections against the last reviewed commit and retain required checks and approvals.
+**What** Require a ready PR on GitHub and retain local OCR with at most one delta. Preserve merge commits and the platform checks. Count OCR attempts, including failures, separately from fixes and incidental third-party bot reactions. Continue fixing verified defects, especially High and Critical findings. Verify corrections against the last reviewed commit and retain required checks and approvals.
 
 **Why** Direct delivery can bypass the reviewer. Limiting repairs can leave a confirmed blocker in the final change. Checking corrective commits directly avoids another model pass.
 
