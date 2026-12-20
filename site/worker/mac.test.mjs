@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
-import { handle } from './mac.mjs';
+import worker, { handle } from './mac.mjs';
 
+const deliveries = () => {
+  const values = new Map();
+  return { get: key => values.get(key), put: (key, value) => values.set(key, value) };
+};
 const env = {
+  DELIVERIES: deliveries(),
   PADDLE_TOKEN: 'test_fixture', PADDLE_PRICE: 'pri_' + 'a'.repeat(26), MAC_SALES: 'sandbox',
   PADDLE_WEBHOOK_SECRET: randomUUID(), LICENSE_SECRET: randomUUID(), PADDLE_API_KEY: randomUUID(),
   RESEND_API_KEY: randomUUID(), TEST_RECIPIENT: 'sandbox@example.invalid',
@@ -42,26 +47,68 @@ test('rejects invalid signatures and ignores unrelated or incomplete payments', 
   }
 });
 
-test('verified checkout issues one stable key, refunds revoke it, outages stay distinguishable', async () => {
-  const deliveries = [];
+test('validation rejects malformed and oversized inputs before querying Paddle', async () => {
+  for (const body of ['null', '[1]', '{}', '{', '{"key":["a"]}']) {
+    assert.equal((await worker.fetch(new Request(base + 'validate', { method: 'POST', body }), env)).status, 400);
+  }
+  assert.equal((await worker.fetch(validate('é'.repeat(130)), env)).status, 413);
+});
+
+function paddle(adjustments = []) {
+  return async url => {
+    if (url === 'https://sandbox-api.paddle.com/transactions/' + order.id) return Response.json({ data: order });
+    assert.equal(url, 'https://sandbox-api.paddle.com/adjustments?transaction_id=' + order.id + '&status=approved&action=refund,credit,chargeback&per_page=1');
+    return Response.json({ data: adjustments });
+  };
+}
+
+test('retries failed email and skips previously fulfilled orders, including older prices', async () => {
+  const live = { ...env, MAC_SALES: 'live', DELIVERIES: deliveries(), PADDLE_TOKEN: 'live_fixture' };
+  const host = 'https://nightglass.marcdown.dev/mac/webhook';
+  const issue = () => new Request(host, event(order));
+  let email, calls = 0;
+  let buyer;
   const send = async (url, options) => {
-    if (url.startsWith('https://sandbox-api.paddle.com/transactions/' + order.id + '?')) return Response.json({ data: order });
+    if (url === 'https://api.paddle.com/transactions/' + order.id + '?include=customer') {
+      return Response.json({ data: { ...order, customer: buyer } });
+    }
+    if (url.startsWith('https://api.paddle.com/adjustments?')) return Response.json({data: []});
+    assert.equal(url, 'https://api.resend.com/emails');
+    email = JSON.parse(options.body);
+    assert.deepEqual(email.to, [buyer.email]);
+    assert.equal(options.headers['Idempotency-Key'], 'nightglass/' + order.id);
+    return new Response(null, {status: ++calls === 1 ? 500 : 200});
+  };
+  assert.equal((await handle(issue(), live, send)).status, 503);
+  buyer = order.customer;
+  assert.equal((await handle(issue(), live, send)).status, 503);
+  assert.equal((await handle(issue(), live, send)).status, 200);
+  assert.equal((await handle(issue(), live, unexpected)).status, 200);
+  assert.equal(calls, 2);
+  assert.equal((await handle(validate(email.text.split('\n\n')[1]), env, unexpected)).status, 403);
+});
+
+test('historical lifetime orders survive pricing changes and outages, but refunds revoke keys', async () => {
+  let key;
+  const send = async (url, options) => {
+    if (url === 'https://sandbox-api.paddle.com/transactions/' + order.id + '?include=customer') return Response.json({ data: order });
+    if (url.includes('/adjustments?')) return paddle()(url);
     assert.equal(url, 'https://api.resend.com/emails');
     const email = JSON.parse(options.body);
     assert.deepEqual(email.to, [env.TEST_RECIPIENT]);
-    deliveries.push({ key: email.text.split('\n\n')[1], id: options.headers['Idempotency-Key'] });
+    key = email.text.split('\n\n')[1];
     return new Response();
   };
-  for (let i = 0; i < 2; i++) assert.equal((await handle(event(order), env, send)).status, 200);
-  assert.deepEqual(deliveries[0], deliveries[1]);
-  const { key } = deliveries[0];
-  assert.equal((await handle(validate(key), env, send)).status, 200);
-  assert.equal((await handle(validate(key + 'x'), env, unexpected)).status, 403);
-  assert.equal((await handle(validate(key), { ...env, LICENSE_SECRET: randomUUID() }, unexpected)).status, 403);
+  const changed = { ...env, PADDLE_PREVIOUS_PRICES: env.PADDLE_PRICE, PADDLE_PRICE: 'pri_' + 'c'.repeat(26) };
+  assert.equal((await handle(event(order), changed, send)).status, 200);
+  const verify = { ...changed, PADDLE_TOKEN: null, PADDLE_WEBHOOK_SECRET: null, RESEND_API_KEY: null, DELIVERIES: null };
+  assert.equal((await handle(validate(key), verify, paddle())).status, 200);
+  assert.equal((await handle(validate(key + 'x'), verify, unexpected)).status, 403);
+  assert.equal((await handle(validate(key), verify, paddle(null))).status, 503);
   const unavailable = async () => new Response(null, { status: 500 });
-  assert.equal((await handle(validate(key), env, unavailable)).status, 503);
+  assert.equal((await handle(validate(key), verify, unavailable)).status, 503);
   for (const action of ['refund', 'chargeback', 'credit']) {
-    const revoked = async () => Response.json({ data: { ...order, adjustments: [{ action, status: 'approved' }] } });
-    assert.equal((await handle(validate(key), env, revoked)).status, 403);
+    const revoked = paddle([{ action, status: 'approved', transaction_id: order.id }]);
+    assert.equal((await handle(validate(key), verify, revoked)).status, 403);
   }
 });

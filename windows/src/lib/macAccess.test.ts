@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MacAccess, type MacState } from './macAccess.svelte';
+import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('./i18n.svelte', () => ({ dateLocale: () => 'en-US', t: (s: string) => s }));
 
@@ -43,5 +45,26 @@ describe('Mac playback access', () => {
     await access.run('restore');
     expect(access.failed).toBe(true);
     expect(access.busy).toBe(false);
+  });
+
+  it('dismisses early playback prompts when initial ownership arrives', () => {
+    for (const channel of ['apple', 'direct'] as const) {
+      const access = new MacAccess();
+      access.open = true;
+      access.update({ ...offer, channel, access: 'owned' });
+      expect(access.open).toBe(false);
+    }
+  });
+
+  it('cleans up partial listeners and retries registration', async () => {
+    const remove = vi.fn();
+    vi.mocked(listen).mockResolvedValueOnce(remove).mockRejectedValueOnce(new Error()).mockResolvedValue(remove);
+    const access = new MacAccess();
+    await access.init();
+    expect(remove).toHaveBeenCalledOnce();
+    expect(access.failed).toBe(true);
+    await access.init();
+    expect(listen).toHaveBeenCalledTimes(4);
+    expect(invoke).toHaveBeenLastCalledWith('mac_access', { operation: 'status', key: undefined });
   });
 });

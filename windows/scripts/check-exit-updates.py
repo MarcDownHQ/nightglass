@@ -8,6 +8,7 @@ from built_app import SCENE, serve
 SETUP = SCENE + """
 replies.automation.NG_SECTION = 'HOME';
 replies.device.tv = JSON.parse(localStorage.interface) === 'tv';
+replies.app_updates_enabled = true;
 replies['plugin:app|version'] = '1.0.0';
 window.calls = [];
 const invoke = window.__TAURI_INTERNALS__.invoke;

@@ -11,6 +11,8 @@ struct AccessTests {
         let end = start + 604800
         precondition(record.access(at: end - 1, owned: false) == "trial")
         precondition(record.access(at: end, owned: false) == "expired")
+        precondition(record.recordExpiry(at: end))
+        precondition(record.access(at: end - 120, owned: false) == "expired")
         precondition(record.access(at: start - 1, owned: false) == "expired")
         precondition(record.access(at: end, owned: true) == "owned")
         let data = try JSONEncoder().encode(record)
