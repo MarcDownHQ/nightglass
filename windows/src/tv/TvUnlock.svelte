@@ -12,10 +12,11 @@
   let failed = $state(false);
   let lastPrice = $state<string>();
   let sequence = 0;
+  let timedOut = 0;
   const checks = new RestoreChecks(
     (operation) => void run(operation),
     () => {
-      sequence++;
+      timedOut = sequence;
       restore = 'idle';
       failed = true;
     },
@@ -33,7 +34,7 @@
     if (operation === 'buy' || operation === 'trial') stopChecks();
     try {
       const next = await invoke<Access>('playback_access', { operation });
-      if (sequence !== id) return;
+      if (sequence !== id || (id === timedOut && next.access !== 'owned')) return;
       failed = false;
       if (current?.access === 'available' && next.access === 'trial') {
         player.notify(t('Your trial ends {date}', { date: trialEnd(next.ends, dateLocale()) }), 5000);
@@ -53,6 +54,14 @@
         failed = true;
       }
     }
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key !== 'ArrowUp' || !panel?.scrollTop || !(event.target instanceof HTMLButtonElement)) return;
+    if (event.target.offsetTop !== panel.querySelector('button')?.offsetTop) return;
+    event.preventDefault();
+    panel.querySelector('h1')?.focus({ preventScroll: true });
+    panel.scrollTop = 0;
   }
 
   function dismiss() {
@@ -89,9 +98,9 @@
 
 {#if open}
   <div class="shade">
-    <div class="panel" bind:this={panel} data-play-access role="dialog" aria-modal="true" aria-labelledby="access-title" data-focus-group use:takesFocus use:closes={dismiss}>
+    <div class="panel" bind:this={panel} data-play-access role="dialog" tabindex="-1" {onkeydown} aria-modal="true" aria-labelledby="access-title" data-focus-group use:takesFocus use:closes={dismiss}>
       <strong>Nightglass · Google Play</strong>
-      <h1 class="display" id="access-title">
+      <h1 class="display" id="access-title" tabindex="-1">
         {#if owned}{t('Playback unlocked')}
         {:else if current?.access === 'available'}{t('Watch free for 7 days')}
         {:else if current?.access === 'trial'}{t('Your trial ends {date}', { date: trialEnd(current.ends, dateLocale()) })}

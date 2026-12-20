@@ -73,7 +73,10 @@ export class RestoreChecks {
     this.cancelWatch();
     if (this.timer !== undefined) return 'waiting';
     const delay = retrySeconds[this.attempt];
-    if (!delay) return 'finished';
+    if (!delay) {
+      this.stop();
+      return 'finished';
+    }
     this.timer = setTimeout(() => {
       this.timer = undefined;
       this.attempt++;
