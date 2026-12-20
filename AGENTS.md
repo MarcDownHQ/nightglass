@@ -54,9 +54,18 @@ Run `npm ci` in `windows/` and `site/` on first use.
 - Correct affected brain pages in the same branch. Cite implementation and tests.
   Maintain [contract paths](brain/impact.json). For an unchanged mapped page,
   explain why in a commit body with `Brain-unchanged: path.md | reason`.
-- Use the shared `babysit-pr` skill to prepare the branch and deliver its PR on GitHub
-  (`MarcDownHQ/nightglass`). The repository is not enrolled in hosted OCR, so review is one
-  local OCR review of the branch, at most one batch of fixes as new layers, and one delta review.
+- Use the shared `babysit-pr` skill. Open a topic branch PR on
+  `MarcDownHQ/nightglass` and make it ready. Never push directly to master.
+  Use local OCR for the initial review and at most one delta. This project
+  has no hosted OCR enrollment.
+- The two-attempt limit covers OCR across the PR, including failures.
+  A corrective push can cause an automatic CodeRabbit reaction. Respect
+  its shared slot and push without asking again when delivery is authorized.
+  Keep fixing verified defects after the last delta, especially High and
+  Critical findings from any reviewer. Coordinate one batch per head,
+  add regression evidence, run the gate and push the branch without asking
+  for another review. Recheck earlier findings and the full corrective diff
+  from the last reviewed SHA. Never waive required checks or approvals.
   Weigh these questions:
   - **Correctness and lifetime.** Can a slow refresh, prompt or retry win after removal, a second
     tune or a tile swap? Do stop and disconnect release native players, relay state and tasks?
