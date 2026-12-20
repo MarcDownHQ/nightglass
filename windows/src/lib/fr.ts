@@ -44,6 +44,8 @@ export const FR: Record<string, string> = {
   Sources: 'Sources',
   Search: 'Rechercher',
   Settings: 'Réglages',
+  'Privacy policy': 'Politique de confidentialité',
+  'Scan to read the privacy policy': 'Scannez pour lire la politique de confidentialité',
   'Show labels': 'Afficher les libellés',
   'Hide labels': 'Masquer les libellés',
   'Main navigation': 'Navigation principale',

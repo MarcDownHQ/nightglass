@@ -6,10 +6,12 @@ import { copy, type Lang } from '../copy';
 
 interface Props {
   lang: Lang;
+  meta?: { title: string; description: string };
+  route?: string;
 }
 
-const { lang } = Astro.props;
-const t = copy[lang];
+const { lang, meta = copy[lang].meta, route = '' } = Astro.props;
+const path = copy[lang].path + route;
 const url = (path: string) => new URL(path, Astro.site).href;
 ---
 
@@ -20,18 +22,18 @@ const url = (path: string) => new URL(path, Astro.site).href;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#0a0c11" />
-    <title data-i18n>{t.meta.title}</title>
-    <meta name="description" data-i18n="content" content={t.meta.description} />
-    <link rel="canonical" data-i18n="href" href={url(t.path)} />
-    <link rel="alternate" hreflang="en" href={url('/')} />
-    <link rel="alternate" hreflang="fr" href={url('/fr/')} />
-    <link rel="alternate" hreflang="x-default" href={url('/')} />
+    <title data-i18n>{meta.title}</title>
+    <meta name="description" data-i18n="content" content={meta.description} />
+    <link rel="canonical" data-i18n="href" href={url(path)} />
+    <link rel="alternate" hreflang="en" href={url('/' + route)} />
+    <link rel="alternate" hreflang="fr" href={url('/fr/' + route)} />
+    <link rel="alternate" hreflang="x-default" href={url('/' + route)} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" data-i18n="content" content={t.meta.title} />
-    <meta property="og:description" data-i18n="content" content={t.meta.description} />
-    <meta property="og:url" data-i18n="content" content={url(t.path)} />
+    <meta property="og:title" data-i18n="content" content={meta.title} />
+    <meta property="og:description" data-i18n="content" content={meta.description} />
+    <meta property="og:url" data-i18n="content" content={url(path)} />
     <meta property="og:image" content={url('/og.png')} />
     <meta name="twitter:card" content="summary_large_image" />
     <script is:inline>

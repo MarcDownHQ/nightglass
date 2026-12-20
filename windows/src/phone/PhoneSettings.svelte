@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PrivacyLink from '../lib/PrivacyLink.svelte';
   import { onlineSubs } from '../lib/onlineSubtitles.svelte';
   import { player } from '../lib/player.svelte';
   import { ratings } from '../lib/ratings.svelte';
@@ -163,6 +164,10 @@
         <span class="icon">&#xE76C;</span>
       </button>
     </section>
+  {/if}
+
+  {#if ANDROID}
+    <section><PrivacyLink /></section>
   {/if}
 
   <p class="about mono">Nightglass {version}</p>

@@ -10,6 +10,10 @@ npm run dev       # http://localhost:4321
 npm run build     # Check types and write dist/
 ```
 
+The Android privacy policy lives at `/privacy/` and `/fr/privacy/`. The site footer and Android
+Settings link to these routes. The two pages share [Privacy.astro](src/components/Privacy.astro)
+and work without JavaScript.
+
 ## Deployment
 
 The [Site workflow](../.github/workflows/site.yml) checks and builds PRs that change `site/` or
@@ -48,6 +52,11 @@ src/scripts/             Live TV, guide, multi-view and watch parties
 ```
 
 ## Demo channels
+
+For app review, [review.m3u](public/review.m3u) exposes the eight-second, silent
+[wave clip](public/sea.mp4) as a single channel. After deployment, add
+`https://nightglass.marcdown.dev/review.m3u` as an M3U source in Nightglass, leave the guide
+blank and open Lune in Live. This sample needs no provider account.
 
 Nightglass plays the viewer's own sources. The site illustrates playback with five fictional channels
 drawn on `<canvas>` elements by `src/tv/scenes.ts`. Their schedule repeats every 24 hours in the

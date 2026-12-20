@@ -1,0 +1,79 @@
+---
+import Base from '../layouts/Base.astro';
+import { copy, type Lang } from '../copy';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = copy[lang];
+const fr = lang === 'fr';
+const description = fr
+  ? 'Comment Nightglass utilise vos données sur les téléphones Android et Android TV et comment les effacer.'
+  : 'How Nightglass uses your data on Android phones and Android TV, and how to erase it.';
+const meta = { title: t.foot.privacy + ' | Nightglass', description };
+---
+
+<Base lang={lang} meta={meta} route="privacy/">
+  <main>
+    <nav>
+      <a href={t.path}>Nightglass</a>
+      <a href={t.other.path + 'privacy/'} lang={t.other.short.toLowerCase()}>{t.other.label}</a>
+    </nav>
+    <h1>{t.foot.privacy}</h1>
+    <p>
+      {fr
+        ? 'MarcDown SAS édite Nightglass pour les téléphones Android et Android TV. Pour toute question ou demande concernant vos données, écrivez à'
+        : 'MarcDown SAS publishes Nightglass for Android phones and Android TV. For support or questions about your data, email'}{' '}
+      <a href="mailto:support@marcdown.dev">support@marcdown.dev</a>.
+    </p>
+    {fr ? (
+      <>
+        <h2>Vos sources et la lecture</h2>
+        <p>Aucun compte Nightglass n’est nécessaire. Lorsque vous ajoutez une source, actualisez le guide ou lancez une vidéo, Nightglass contacte les services que vous avez choisis. Votre fournisseur peut utiliser d’autres serveurs pour les images, les flux et les licences de lecture. Ces services reçoivent votre adresse IP et les informations nécessaires à la requête, par exemple vos identifiants, l’adresse MAC configurée pour un portail ou la chaîne demandée.</p>
+        <p>Privilégiez les sources HTTPS. Une connexion HTTP peut exposer vos identifiants, vos choix de programmes et les vidéos aux personnes qui ont accès au réseau. Les bandes-annonces peuvent s’ouvrir dans YouTube. Les extensions que vous installez peuvent contacter leurs propres services et conserver des données sur votre appareil.</p>
+        <p>Si vous activez les notes IMDb, Nightglass envoie les titres ou les identifiants IMDb à Cinemeta. Les sous-titres en ligne peuvent aussi transmettre le titre à Cinemeta, puis l’identifiant IMDb et les numéros de saison et d’épisode à OpenSubtitles via Stremio. Vous pouvez désactiver chaque option dans les réglages.</p>
+        <p>Si vous installez l’APK en dehors d’une boutique, Nightglass contacte GitHub au démarrage ou sur demande pour rechercher des mises à jour. GitHub reçoit votre adresse IP. La version Google Play ne fait pas cette vérification.</p>
+        <h2>Sur votre appareil</h2>
+        <p>Nightglass chiffre les sources, leurs identifiants et les copies locales des catalogues et des guides. Nightglass enregistre la clé dans son stockage privé. Une sauvegarde Android ou un transfert vers un autre appareil peut inclure à la fois la clé et les données chiffrées. Les favoris, l’historique, les positions de lecture et les réglages sont conservés localement. Les rappels utilisent les notifications de votre appareil.</p>
+        <h2>Appareils à proximité et séances à plusieurs</h2>
+        <p>Si vous activez la détection sur le réseau local, Nightglass y annonce la présence de votre appareil. Pour transférer une lecture, les appareils associés échangent le titre, une référence au contenu et la position de lecture via une connexion chiffrée. Chacun utilise ses propres identifiants.</p>
+        <p>Lors d’une séance à plusieurs, les participants échangent des informations de synchronisation, dont la chaîne et la position de lecture. Des services de connexion peuvent relayer le trafic chiffré. Ces services et les participants peuvent voir votre adresse IP. Pour les flux compatibles, un invité peut demander à l’hôte des fragments vidéo manquants. L’hôte peut aussi activer le partage du direct.</p>
+        <h2>Conservation et suppression</h2>
+        <p>Vous pouvez supprimer une source, désactiver la détection, dissocier un appareil ou quitter une séance. Des préférences et fichiers temporaires peuvent subsister après le retrait d’une source. Pour effacer toutes les données locales de Nightglass, effacez le stockage de l’application dans les paramètres Android. Supprimez séparément les sauvegardes et les fichiers exportés, qui peuvent contenir des mots de passe en clair. Adressez-vous à votre fournisseur pour les données qu’il conserve.</p>
+        <h2>Assistance et droits</h2>
+        <p>Ne joignez aucun mot de passe ni lien privé à vos demandes. MarcDown utilise votre adresse et votre message pour vous répondre et les conserve au plus trois ans après le dernier contact. La <a href="https://marcdown.dev/fr/confidentialite/">politique de MarcDown</a> explique comment exercer vos droits sur ces données.</p>
+      </>
+    ) : (
+      <>
+        <h2>Your sources and playback</h2>
+        <p>You do not need a Nightglass account. When you add a source, refresh the guide or play a video, Nightglass contacts the services you chose. Your provider may use other servers for artwork, streams and playback licences. These services receive your IP address and the information needed for each request, such as login details, a MAC address configured for a portal or the channel you selected.</p>
+        <p>Choose HTTPS sources when available. HTTP connections can expose your credentials, viewing choices and video to people on the network. Trailers may open in YouTube. Plugins you install can contact their own services and store data on your device.</p>
+        <p>If you enable IMDb ratings, Nightglass sends titles or IMDb IDs to Cinemeta. Online subtitles can also send the title to Cinemeta, then the IMDb ID and season and episode numbers to OpenSubtitles through Stremio. You can turn off either option in Settings.</p>
+        <p>If you install the APK outside an app store, Nightglass checks GitHub for updates at launch and on request. GitHub receives your IP address. The Google Play version skips this check.</p>
+        <h2>On your device</h2>
+        <p>Nightglass encrypts saved sources, their credentials and cached catalogues and guides. Nightglass saves the key in private app storage. Android backups and device transfers may include both the key and the encrypted data. Your favourites, viewing history, playback positions and settings are stored locally. Reminders use device notifications.</p>
+        <h2>Nearby devices and watch parties</h2>
+        <p>If you enable local discovery, Nightglass announces your device’s presence on your network. To move playback, paired devices exchange a title, a content reference and playback position over an encrypted connection. Each device uses its own credentials.</p>
+        <p>During a watch party, participants exchange timing and channel information to stay in sync. Connection services can relay encrypted traffic. Those services and participants may see your IP address. For eligible streams, a guest can request missing video segments from the host. The host can also enable live stream sharing.</p>
+        <h2>Retention and deletion</h2>
+        <p>You can remove a source, turn off discovery, forget a paired device or leave a party. Preferences and cached files may remain after you remove a source. To erase all local Nightglass data, clear the app’s storage in Android settings. Delete backups and exports separately. Exports can contain readable passwords. Contact your provider about records it keeps.</p>
+        <h2>Support and your rights</h2>
+        <p>Keep passwords and private links out of support requests. MarcDown uses your email address and message to reply and keeps them for up to three years after the last contact. The <a href="https://marcdown.dev/privacy/">MarcDown privacy policy</a> explains how to exercise your rights over that data.</p>
+      </>
+    )}
+  </main>
+</Base>
+
+<style>
+  main {
+    width: min(68ch, 100% - 2 * var(--gutter));
+    margin: 0 auto;
+    padding: 2rem 0 5rem;
+    overflow-wrap: anywhere;
+  }
+  nav { display: flex; justify-content: space-between; margin-bottom: 3rem; }
+  h2 { font-size: 1.65rem; margin-top: 2.5rem; }
+  p { margin-top: 1rem; }
+</style>
