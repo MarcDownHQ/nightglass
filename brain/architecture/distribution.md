@@ -69,7 +69,7 @@ requires Leanback and removes the package installation permission. The native br
 updates even when the installer is unknown. Run the [bundle checks](../../windows/scripts/check-play.py)
 before uploading. The [review playlist](../../site/public/review.m3u) and both privacy pages ship with the website.
 
-The Play build uses the app version code plus three. It includes [Play Billing](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/PlayAccess.kt).
+The Play build uses the app version code plus four. It includes [Play Billing](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/PlayAccess.kt).
 The [direct APK](../../windows/src-tauri/gen/android/app/src/direct/java/dev/marcdown/nightglass/Distribution.kt)
 omits the billing dependency. The Play build queues a
 [background acknowledgement](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/AcknowledgeUnlock.kt)
@@ -89,6 +89,8 @@ Before sending a release for review:
    to €4.99, review localized prices and activate it where Play supports sales. Check availability
    against distribution countries. The app displays Google's price and never consumes the purchase.
 2. Disclose the seven-day playback limit and one-time unlock in both listings and reviewer instructions.
+   Close the offer without starting a trial. Import the [review playlist](../../site/public/review.m3u)
+   and play Lune. Verify a different stream still requires access.
    Review the privacy policy and Data safety. Only the trial starts when the viewer selects it.
 3. Run `./gradlew -PnightglassPlay=true :app:testUniversalDebugUnitTest` in
    `windows/src-tauri/gen/android` after Tauri generates the Android files. On a TV with a

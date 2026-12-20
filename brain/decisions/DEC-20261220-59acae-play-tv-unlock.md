@@ -8,7 +8,7 @@
 
 **When** 2026-12-20
 
-**What** In the Play distribution, offer seven consecutive days of playback starting on confirmation. Keep browsing and Settings available afterwards. Restore a permanent purchase through Google Play, including codes redeemed outside the app. No renewal or automatic charge. Leave other builds free. Use the app version code plus three for Play. The maintainer authorized a manual fix for the optimized build's startup crash and stale Play ownership responses after the two reviews on 2026-12-20. During the signed TV check, Play reconnected on a worker thread. The agent moved billing callbacks to the main thread to protect the player and WebView after reproducing the failure.
+**What** In the Play distribution, offer seven consecutive days of playback starting on confirmation. Keep browsing and Settings available afterwards. Restore a permanent purchase through Google Play, including codes redeemed outside the app. No renewal or automatic charge. Leave other builds free. Build 24003 used the app version code plus three. DEC-20261220-5644f1 updates the offset and allows the public sample. The maintainer authorized a manual fix for the optimized build's startup crash and stale Play ownership responses after the two reviews on 2026-12-20. During the signed TV check, Play reconnected on a worker thread. The agent moved billing callbacks to the main thread to protect the player and WebView after reproducing the failure.
 
 **Why** A TV viewer can try a source before paying, without a Nightglass account. Google handles pricing, payments and purchase history. The APK remains usable on devices without Play.
 

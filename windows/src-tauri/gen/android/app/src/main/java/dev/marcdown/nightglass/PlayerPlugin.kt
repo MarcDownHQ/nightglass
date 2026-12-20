@@ -66,6 +66,8 @@ class EventsArgs {
     lateinit var channel: Channel
 }
 
+private const val SAMPLE_URL = "https://nightglass.marcdown.dev/sea.mp4"
+
 @InvokeArg
 class PlayArgs {
     lateinit var url: String
@@ -74,7 +76,21 @@ class PlayArgs {
     var licenseUrl: String? = null
     var manifest: String? = null
     var tracks: Array<ProviderTrack> = emptyArray()
+
+    internal fun isSample() = url == SAMPLE_URL && headers.isNullOrEmpty() &&
+        licenseUrl == null && manifest == null && tracks.isEmpty()
+
+    internal fun playbackId(licensed: Boolean, onDenied: () -> Unit): String {
+        val id = if (isSample()) SAMPLE_URL else MediaItem.DEFAULT_MEDIA_ID
+        if (!playbackAllowed(licensed, id)) {
+            onDenied()
+            throw IllegalStateException("Unlock playback")
+        }
+        return id
+    }
 }
+
+internal fun playbackAllowed(licensed: Boolean, mediaId: String?) = licensed || mediaId == SAMPLE_URL
 
 @InvokeArg
 class CommandArgs {
@@ -140,8 +156,11 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         storeAccess(activity) { accessChanged() }
     }
 
+    private val currentAllowed: Boolean
+        get() = playbackAllowed(store?.allowed != false, player?.currentMediaItem?.mediaId)
+
     private fun accessChanged(prompt: Boolean = false) {
-        val blocked = store?.allowed == false
+        val blocked = !currentAllowed
         val pause = blocked && player?.playWhenReady == true
         if (pause) player?.playWhenReady = false
         webView?.evaluateJavascript("window.dispatchEvent(new Event('ng-access${if (pause || prompt) "-prompt" else ""}'))", null)
@@ -161,7 +180,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     // A provider lookup or a reconnect can finish after onStop.
     private val canPlay: Boolean
-        get() = store?.allowed != false && (activity as ComponentActivity).lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        get() = currentAllowed && (activity as ComponentActivity).lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     private var volume = 100
     private var muted = false
@@ -474,9 +493,9 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     fun play(invoke: Invoke) {
         val args = invoke.parseArgs(PlayArgs::class.java)
         onMain(invoke) {
-            if (store?.allowed == false) {
+            val mediaId = args.playbackId(store?.allowed != false) {
+                stopPlayback(player)
                 accessChanged(prompt = true)
-                throw IllegalStateException("Unlock playback")
             }
             val headers = HashMap(args.headers ?: emptyMap())
             val agent = headers.remove("User-Agent")?.takeIf { it.isNotBlank() && it != "libmpv" } ?: "Nightglass"
@@ -490,7 +509,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             val extractors = DefaultExtractorsFactory().setTsExtractorFlags(
                 DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
             )
-            val item = MediaItem.Builder().setUri(args.url)
+            val item = MediaItem.Builder().setUri(args.url).setMediaId(mediaId)
             args.licenseUrl?.let { license ->
                 check(MediaDrm.isCryptoSchemeSupported(C.WIDEVINE_UUID)) { "ERROR_CODE_DRM_SCHEME_UNSUPPORTED" }
                 // Provider URLs can be extensionless. Send the challenge through the plugin
@@ -557,12 +576,21 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    private fun stopPlayback(p: ExoPlayer?) {
+        p?.stop()
+        p?.clearMediaItems()
+        sidecars = null
+        picks.clear()
+        lastState = Player.STATE_IDLE
+        property("track-list", JSONArray())
+    }
+
     @Command
     fun command(invoke: Invoke) {
         val args = invoke.parseArgs(CommandArgs::class.java).args
         onMain(invoke) {
             val p = player
-            if (args.firstOrNull() == "cycle" && args.getOrNull(1) == "pause" && store?.allowed == false) accessChanged(true)
+            if (args.firstOrNull() == "cycle" && args.getOrNull(1) == "pause" && !currentAllowed) accessChanged(true)
             when (args.firstOrNull()) {
                 "discover", "undiscover" -> {
                     discovering = args.first() == "discover"
@@ -584,14 +612,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     property("track-list", JSONArray())
                     releaseError?.let { throw it }
                 }
-                "stop" -> {
-                    p?.stop()
-                    p?.clearMediaItems()
-                    sidecars = null
-                    picks.clear()
-                    lastState = Player.STATE_IDLE
-                    property("track-list", JSONArray())
-                }
+                "stop" -> stopPlayback(p)
                 "cycle" -> if (args.getOrNull(1) == "pause" && p != null) {
                     p.playWhenReady = canPlay && !p.playWhenReady
                     reportPause()
@@ -636,7 +657,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     applyVolume()
                 }
                 "pause" -> player?.let {
-                    if (args.value != "yes" && store?.allowed == false) accessChanged(true)
+                    if (args.value != "yes" && !currentAllowed) accessChanged(true)
                     it.playWhenReady = canPlay && args.value != "yes"
                     reportPause()
                 }
