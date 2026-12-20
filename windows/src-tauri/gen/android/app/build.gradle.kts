@@ -36,7 +36,7 @@ android {
         manifestPlaceholders["appLabel"] = if (migration) "Nightglass Migration" else "@string/app_name"
         minSdk = 24
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt() + if (play) 2 else 0
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt() + if (play) 3 else 0
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
     buildTypes {

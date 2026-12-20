@@ -34,7 +34,7 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
         .enableAutoServiceReconnection()
         .setListener { result, purchases ->
-            if (!closed) {
+            onMain {
                 buying = false
                 when (result.responseCode) {
                     BillingResponseCode.OK -> {
@@ -47,6 +47,10 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
                 }
             }
         }.build()
+
+    private fun onMain(action: () -> Unit) {
+        main.post { if (!closed) action() }
+    }
 
     override val allowed get() = !closed && license.allowed(System.currentTimeMillis())
 
@@ -109,14 +113,12 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
         }
         connecting = true
         client.startConnection(object : BillingClientStateListener {
-            override fun onBillingSetupFinished(result: BillingResult) {
-                if (closed) return
+            override fun onBillingSetupFinished(result: BillingResult) = onMain {
                 connecting = false
                 if (result.responseCode == BillingResponseCode.OK) query() else update("error")
             }
 
-            override fun onBillingServiceDisconnected() {
-                if (closed) return
+            override fun onBillingServiceDisconnected() = onMain {
                 connecting = false
                 generation++
                 update("error")
@@ -128,12 +130,14 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
         val current = generation
         val params = QueryPurchasesParams.newBuilder().setProductType(ProductType.INAPP).build()
         client.queryPurchasesAsync(params) { result, purchases ->
-            if (closed || current != generation) return@queryPurchasesAsync
-            if (result.responseCode != BillingResponseCode.OK) {
-                update("error")
-                return@queryPurchasesAsync
+            onMain {
+                if (current != generation) return@onMain
+                if (result.responseCode != BillingResponseCode.OK) {
+                    update("error")
+                    return@onMain
+                }
+                reconcile(purchases.filter(::matches), current)
             }
-            reconcile(purchases.filter(::matches), current)
         }
     }
 
@@ -167,11 +171,13 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
         val item = QueryProductDetailsParams.Product.newBuilder().setProductId(UNLOCK).setProductType(ProductType.INAPP).build()
         val params = QueryProductDetailsParams.newBuilder().setProductList(listOf(item)).build()
         client.queryProductDetailsAsync(params) { result, response ->
-            if (closed || current != generation) return@queryProductDetailsAsync
-            if (result.responseCode == BillingResponseCode.OK) {
-                product = response.productDetailsList.singleOrNull { it.productId == UNLOCK }
+            onMain {
+                if (current != generation) return@onMain
+                if (result.responseCode == BillingResponseCode.OK) {
+                    product = response.productDetailsList.singleOrNull { it.productId == UNLOCK }
+                }
+                update(if (offer == null) "unavailable" else "ready")
             }
-            update(if (offer == null) "unavailable" else "ready")
         }
     }
 
