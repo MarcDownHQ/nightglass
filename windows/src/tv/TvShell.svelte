@@ -8,7 +8,7 @@
   import { contextMenu } from '../lib/menuState.svelte';
   import { panels } from '../lib/dialogs.svelte';
   import { friendly } from '../lib/errors';
-  import { ANDROID, t } from '../lib/i18n.svelte';
+  import { ANDROID, dateLocale, t } from '../lib/i18n.svelte';
   import { dial, nav, typing } from '../lib/nav.svelte';
   import { options } from '../lib/options.svelte';
   import { playPrompt } from '../lib/playPrompt.svelte';
@@ -31,6 +31,7 @@
   import TvLive from './TvLive.svelte';
   import TvMenu from './TvMenu.svelte';
   import TvMoviePage from './TvMoviePage.svelte';
+  import { type Access, trialEnd } from './access';
   import TvUnlock from './TvUnlock.svelte';
   import TvPlayer from './TvPlayer.svelte';
   import TvRail from './TvRail.svelte';
@@ -42,6 +43,8 @@
   let { ready }: { ready: boolean } = $props();
 
   let unlocking = $state(false);
+  let access = $state<Access>();
+  const trial = $derived(access?.access === 'trial' ? t('Your trial ends {date}', { date: trialEnd(access.ends, dateLocale()) }) : '');
   let rail = $state<HTMLElement>();
   /** The text field being typed into with the remote. */
   let editing = $state.raw<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -158,8 +161,11 @@
 <div class="tv" class:hidden={player.expanded} use:closes={leave}>
   <TvRail bind:element={rail} onpick={() => { nav.focusChannel = null; void enter(); }} />
   <main data-focus-group data-focus-default>
+    {#if trial && !panels.settings && nav.section === 'home'}
+      <div class="trial">{trial} · {t('No automatic charge')}</div>
+    {/if}
     {#if panels.settings}
-      <TvSettings />
+      <TvSettings {access} {trial} />
     {:else if nav.section === 'sources'}
       <div class="shared"><SourcesView /></div>
     {:else if !ready}
@@ -193,7 +199,7 @@
 
 {#if player.expanded}<TvPlayer />{/if}
 <TvMenu />
-{#if device.playStore}<TvUnlock bind:open={unlocking} />{/if}
+{#if device.playStore}<TvUnlock bind:open={unlocking} bind:current={access} />{/if}
 {#if editing}<TvKeyboard field={editing} close={() => (editing = null)} />{/if}
 
 {#if dial.digits}
@@ -219,6 +225,12 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+  }
+  .trial {
+    padding: var(--safe-y) var(--safe-x) 0 14px;
+    color: var(--accent);
+    font-size: 15px;
+    font-weight: 600;
   }
   .shared {
     flex: 1;
