@@ -4,6 +4,7 @@ import Security
 import StoreKit
 #else
 import AppKit
+import CryptoKit
 #endif
 
 enum AccessError: Error { case storage, unavailable, invalid }
@@ -58,6 +59,28 @@ struct Vault {
     }
 }
 
+#if APP_STORE
+struct Verification {
+    var purchase = true
+    var trial = true
+
+    func confirmed(paid: Bool) -> Bool { paid ? purchase : trial }
+}
+#else
+struct Rejections {
+    let defaults: UserDefaults
+    let name: String
+
+    func reject(_ key: String) {
+        defaults.set(Data(SHA256.hash(data: Data(key.utf8))), forKey: name)
+    }
+
+    func contains(_ key: String) -> Bool {
+        defaults.data(forKey: name) == Data(SHA256.hash(data: Data(key.utf8)))
+    }
+}
+#endif
+
 typealias Report = @convention(c) (UnsafePointer<CChar>) -> Void
 
 @MainActor
@@ -87,6 +110,7 @@ final class Access {
     let channel = "direct"
     var validation: Task<Void, Never>?
     var retrySeconds = 60
+    var rejected: Rejections { Rejections(defaults: .standard, name: vault.service + ".rejected") }
     #if SANDBOX
     let base = "https://nightglass-sandbox.marcdown.dev/mac/"
     #else
@@ -157,6 +181,10 @@ final class Access {
             if !loaded {
                 license = try vault.load()
                 loaded = true
+                if let cached = license.key, rejected.contains(cached) {
+                    license.key = nil
+                    unsaved = true
+                }
                 owned = license.key != nil
                 if owned { publish() }
             }
@@ -187,7 +215,7 @@ final class Access {
         for delay in [0, 1, 3] {
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             status = "ready"
-            if await refresh() {
+            if let result = await refresh(), result.confirmed(paid: transaction.productID == productID) {
                 let delivered = transaction.productID == productID ? owned : license.started != nil
                 if delivered == (transaction.revocationDate == nil) {
                     publish()
@@ -201,26 +229,29 @@ final class Access {
     }
 
     @discardableResult
-    func refresh() async -> Bool {
+    func refresh() async -> Verification? {
         revision += 1
         let initial = revision
         let purchase = await Transaction.currentEntitlement(for: productID)
         let start = await Transaction.currentEntitlement(for: trialID)
-        guard initial == revision else { return false }
+        guard initial == revision else { return nil }
+        var result = Verification()
         owned = false
         license.started = nil
         license.expiredStart = (UserDefaults.standard.object(forKey: "expiredAppleTrial") as? NSNumber)?.int64Value
         if case .verified(let transaction) = purchase {
             owned = transaction.revocationDate == nil && transaction.productType == .nonConsumable
         } else if case .unverified = purchase {
+            result.purchase = false
             status = "error"
         }
         if case .verified(let transaction) = start, transaction.revocationDate == nil, transaction.productType == .nonConsumable {
             license.started = Int64(transaction.originalPurchaseDate.timeIntervalSince1970)
         } else if case .unverified = start {
+            result.trial = false
             status = "error"
         }
-        return status != "error"
+        return result
     }
 
     func store(_ action: String) async throws {
@@ -274,8 +305,8 @@ final class Access {
     #else
     func scheduleValidation() {
         validation?.cancel()
-        guard owned && license.key != nil else { return }
-        let failed = status == "error"
+        guard unsaved || (owned && license.key != nil) else { return }
+        let failed = unsaved || status == "error"
         let delay = failed ? retrySeconds : 3600
         retrySeconds = failed ? min(3600, retrySeconds * 2) : 60
         validation = Task {
@@ -312,6 +343,7 @@ final class Access {
             try Self.validate((response as? HTTPURLResponse)?.statusCode ?? 0, data)
         } catch AccessError.invalid {
             if stored {
+                rejected.reject(candidate)
                 owned = false
                 license.key = nil
                 unsaved = true
@@ -323,6 +355,7 @@ final class Access {
             var next = license
             next.key = candidate
             try save(next)
+            if rejected.contains(candidate) { rejected.defaults.removeObject(forKey: rejected.name) }
         }
         owned = true
     }
