@@ -8,6 +8,9 @@ import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+internal fun acknowledgementSettled(querySucceeded: Boolean, stillUnacknowledged: Boolean) =
+    querySucceeded && !stillUnacknowledged
+
 internal fun acknowledgeUnlock(context: Context, token: String) {
     val request = OneTimeWorkRequestBuilder<AcknowledgeUnlock>()
         .setInputData(workDataOf("token" to token))
@@ -36,10 +39,21 @@ class AcknowledgeUnlock(context: Context, parameters: WorkerParameters) : Worker
                     }
                     val params = AcknowledgePurchaseParams.newBuilder().setPurchaseToken(token).build()
                     client.acknowledgePurchase(params) { response ->
-                        if (response.responseCode == BillingResponseCode.OK || response.responseCode == BillingResponseCode.ITEM_NOT_OWNED) {
-                            outcome = Result.success()
+                        if (response.responseCode == BillingResponseCode.ITEM_NOT_OWNED && !isStopped) {
+                            val query = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()
+                            client.queryPurchasesAsync(query) { result, purchases ->
+                                val outstanding = purchases.any {
+                                    it.purchaseToken == token && it.purchaseState == Purchase.PurchaseState.PURCHASED && !it.isAcknowledged
+                                }
+                                if (acknowledgementSettled(result.responseCode == BillingResponseCode.OK, outstanding)) {
+                                    outcome = Result.success()
+                                }
+                                done.countDown()
+                            }
+                        } else {
+                            if (response.responseCode == BillingResponseCode.OK) outcome = Result.success()
+                            done.countDown()
                         }
-                        done.countDown()
                     }
                 }
 
