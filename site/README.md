@@ -82,11 +82,16 @@ sending email or contacting Paddle.
 
 Use [wrangler.sandbox.jsonc](wrangler.sandbox.jsonc) and `nightglass-sandbox.marcdown.dev` for
 sandbox tests. The production host is `nightglass.marcdown.dev`. Keep secrets and price IDs separate
-for each environment and product. Configure each value using Wrangler secrets for that Worker.
+for each environment and product. Use Wrangler secrets for private values.
+The sandbox config references the tax-inclusive price for Nightglass for Mac
+(`pro_01maa0ztk5j7693fkmchqebk1r`). Never reuse it for live payments.
 
-- Create a dedicated Paddle one-time €4.99 price for one copy, fixed quantity one. Set
+- Bind a separate Cloudflare KV namespace as `DELIVERIES` in each Worker configuration
+  before enabling checkout. It stores fulfilled transaction IDs to deduplicate email delivery.
+- For production create a dedicated Paddle one-time €4.99 price for one copy, fixed quantity one. Set
   `PADDLE_PRICE` and the matching public client token `PADDLE_TOKEN`. Use the approved checkout
-  URL `/mac/checkout`. Keep the account default payment link for other products unchanged.
+  URL `/mac/checkout`. When replacing a price, retain its ID in the comma-separated
+  `PADDLE_PREVIOUS_PRICES` so old keys stay valid. Keep the account default payment link for other products unchanged.
 - Create a `transaction.completed` notification for `/mac/webhook`. Set `PADDLE_WEBHOOK_SECRET`
   and a read-only `PADDLE_API_KEY` for the transaction, customer and adjustment data.
 - Set `LICENSE_SECRET` to a unique random 32-byte value encoded as hex. Back it up securely.
@@ -97,5 +102,5 @@ for each environment and product. Configure each value using Wrangler secrets fo
   legal pages, checkout, email, activation and refund tests, and an explicit launch decision.
   Removing the switch closes checkout and validation. Existing validated keys work offline.
 - The [validator](worker/mac.mjs) checks the authenticated key and fetches the order including
-  adjustments at activation and launch. An approved refund, credit or chargeback revokes access.
+  adjustments at activation, at launch and hourly while running. An approved refund, credit or chargeback revokes access.
   API errors leave existing access alone. A license is a bearer key and has no device quota.

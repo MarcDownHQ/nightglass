@@ -14,7 +14,7 @@
 
 **Where** `.github/workflows/macos.yml` `.github/workflows/site.yml` `brain/impact.json` `site/src/components/Privacy.astro` `site/worker/mac.mjs` `site/wrangler.jsonc` `site/wrangler.sandbox.jsonc` `windows/scripts/mac-store.sh` `windows/src-tauri/Cargo.toml` `windows/src-tauri/Entitlements.store.plist` `windows/src-tauri/build.rs` `windows/src-tauri/mac/Access.swift` `windows/src-tauri/src/lib.rs` `windows/src-tauri/src/mac_access.rs` `windows/src-tauri/src/mpv.rs` `windows/src-tauri/tauri.mac-store.conf.json` `windows/src/App.svelte` `windows/src/lib/MacUnlock.svelte` `windows/src/lib/SettingsDialog.svelte` `windows/src/lib/TitleBar.svelte` `windows/src/lib/fr.ts` `windows/src/lib/macAccess.svelte.ts` `windows/src/tv/TvSettings.svelte` `windows/src/tv/TvShell.svelte`
 
-**Tests** `site/worker/mac.test.mjs` `windows/scripts/check-mac-access.sh` `windows/src-tauri/mac/AccessTests.swift` `windows/src/lib/macAccess.test.ts`
+**Tests** `windows/scripts/check-exit-updates.py` `windows/scripts/check-mac-offer.py` `site/worker/mac.test.mjs` `windows/scripts/check-mac-access.sh` `windows/src-tauri/mac/AccessTests.swift` `windows/src/lib/macAccess.test.ts`
 
 **Evidence** The maintainer’s Mac request and Paddle clarification on 2026-12-20. [Apple review guidelines](https://developer.apple.com/app-store/review/guidelines/#in-app-purchase) and [Paddle transactions](https://developer.paddle.com/api-reference/transactions/get-transaction).
 
