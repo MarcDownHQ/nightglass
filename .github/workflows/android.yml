@@ -48,6 +48,14 @@ jobs:
           workspaces: windows
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
           key: android-${{ matrix.abi }}
+      # Maven Central answers 429 when runners ask for the same files too often, which failed the build. Like the Rust
+      # caches, only master writes this one.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: gradle-${{ hashFiles('windows/src-tauri/gen/android/**/*.gradle*', 'windows/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
       - run: npm ci
       - name: Check the UI on standalone builds
         if: github.event_name == 'workflow_dispatch' && github.workflow != 'Release'
@@ -100,6 +108,11 @@ jobs:
         if: matrix.abi == 'aarch64'
         working-directory: windows/src-tauri/gen/android
         run: ./gradlew -PnightglassPlay=true :app:testUniversalDebugUnitTest
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && matrix.abi == 'aarch64' && steps.gradle.outputs.cache-hit != 'true'
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightglass-android-${{ matrix.abi }}

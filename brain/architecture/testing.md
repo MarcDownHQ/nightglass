@@ -108,7 +108,7 @@ New commits cancel superseded PR runs. Tags build fresh packages and wait for ev
 and the frontend before publication can start.
 
 Only pushes to `master` save Rust caches. PRs, tags and manual builds can restore those dependencies.
-Android uses separate keys per ABI. To reproduce the smaller CI builds locally, set
+Android uses separate keys per ABI and shares one cache of Gradle's downloads. To reproduce the smaller CI builds locally, set
 `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0` for the Cargo commands above.
 This removes debug symbols from development builds in CI and leaves local defaults alone.
 
