@@ -90,6 +90,7 @@ tasks.withType<BuildTask>().configureEach {
         fileTree("src/main/java/dev/marcdown/nightglass/generated"),
         "tauri.build.gradle.kts",
         "../tauri.settings.gradle",
+        fileTree("../../../binaries"),
     )
     doFirst { generated.forEach { it.setLastModified(1_000_000_000_000) } }
 }
