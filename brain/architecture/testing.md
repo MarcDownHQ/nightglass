@@ -98,7 +98,8 @@ From `site/`, run `npm ci && npm run build`. Astro checks the types and builds b
 including PRs and pushes to `master`. Markdown-only edits skip native builds. The frontend job
 runs Svelte checks and Vitest once on Node 24. The four reusable platform workflows build in
 parallel, including both Android ABIs. A standalone platform dispatch also runs its own UI checks.
-The desktop jobs retain native Clippy, tests, packaging and install checks.
+Each desktop workflow runs Clippy and the tests in one job and packages the app in another at the
+same time. The install checks wait for the packages, and a pull request needs every job.
 
 On a PR, the frontend job compares the merge commit with its first parent to decide whether
 the packaging inputs changed. A release preview uses the same packages that passed installation.
