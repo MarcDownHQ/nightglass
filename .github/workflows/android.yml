@@ -65,9 +65,7 @@ jobs:
       - name: Build
         env:
           NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          sh scripts/android.sh build ${{ matrix.abi }}
-          sh scripts/android.sh migration ${{ matrix.abi }}
+        run: sh scripts/android.sh apks ${{ matrix.abi }}
       - name: Signed with the release key
         if: env.NIGHTGLASS_ANDROID_KEYSTORE != ''
         run: |
