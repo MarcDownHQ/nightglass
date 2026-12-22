@@ -1,6 +1,8 @@
 # Downloads libmpv-2.dll (zhongfly/mpv-winbuild, LGPL x86_64 baseline build) into src-tauri/lib.
 # The LGPL build, loaded at runtime, leaves Nightglass free to keep its own licence; the default build is GPL.
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell redraws its progress bar for every block it reads, which takes longer than the download.
+$ProgressPreference = 'SilentlyContinue'
 $lib = Join-Path $PSScriptRoot '..\src-tauri\lib'
 if (Test-Path (Join-Path $lib 'libmpv-2.dll')) { Write-Host 'libmpv-2.dll already present'; exit 0 }
 
