@@ -1,5 +1,6 @@
 #!/bin/sh
 # Builds the AppImage, from windows/: sh scripts/appimage.sh [tauri build options]
+# `--bundles deb,rpm` adds those packages from the same compilation: another Tauri configuration would build the app again.
 # Releases build it on Ubuntu 24.04. On Arch it does not start where mujs and SDL3 are missing: Arch's libmpv links mujs by
 # its path, and SDL2 through sdl2-compat, which needs SDL3.
 # The app loads libmpv at runtime, so the bundler does not see it: this copies the system's libmpv.so.2 into the AppImage,

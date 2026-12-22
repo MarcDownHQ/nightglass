@@ -95,8 +95,7 @@ jobs:
         run: |
           set --
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then set -- --config src-tauri/tauri.updater.conf.json; fi
-          npm run tauri build -- "$@"
-          sh scripts/appimage.sh "$@"
+          sh scripts/appimage.sh --bundles deb,rpm "$@"
       - name: Arch package
         env:
           NFPM: 2.47.0
