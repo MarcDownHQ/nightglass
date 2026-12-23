@@ -10,6 +10,8 @@ import android.graphics.Color
 import android.media.MediaDrm
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -38,6 +40,8 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -192,6 +196,14 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     private var lastDuration = Double.NEGATIVE_INFINITY
     private var lastCache = Double.NEGATIVE_INFINITY
     private val window = Timeline.Window()
+    private val clock = Standstill(3_000)
+    private val picture = Standstill(4_000)
+    private var pictureHangs = 0
+    private var videoDecoder: String? = null
+
+    /** Tried last for the stream playing: it hung twice on it. Read on the player's own thread. */
+    @Volatile
+    private var hungDecoder: String? = null
 
     /** mpv's track ids, 1-based per type, and what they pick in the player. */
     private class Pick(val type: String, val group: Tracks.Group, val index: Int)
@@ -312,6 +324,9 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         player?.let { return it }
         val renderers = DefaultRenderersFactory(activity)
             .setEnableDecoderFallback(true)
+            .setMediaCodecSelector { type, secure, tunneling ->
+                MediaCodecSelector.DEFAULT.getDecoderInfos(type, secure, tunneling).sortedBy { it.name == hungDecoder }
+            }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
         val p = ExoPlayer.Builder(activity, renderers)
             .setAudioAttributes(
@@ -321,6 +336,11 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             .setHandleAudioBecomingNoisy(true)
             .build()
         p.addListener(listener)
+        p.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(time: AnalyticsListener.EventTime, name: String, at: Long, took: Long) {
+                videoDecoder = name
+            }
+        })
         player = p
         view?.player = p
         applyVolume()
@@ -391,6 +411,18 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         val p = player ?: return
         if (p.playbackState == Player.STATE_IDLE) return
         val position = p.currentPosition
+        val now = SystemClock.elapsedRealtime()
+        if (clock.check(p.isPlaying, position, now)) {
+            property("paused-for-cache", clock.stuck || p.playbackState == Player.STATE_BUFFERING)
+        }
+        val pictures = p.videoDecoderCounters?.let {
+            it.ensureUpdated()
+            it.renderedOutputBufferCount.toLong() + it.skippedOutputBufferCount + it.droppedBufferCount
+        }
+        if (picture.check(p.isPlaying && pictures != null, pictures ?: 0, now) && picture.stuck) {
+            reopenPicture(p)
+            return
+        }
         val time = position / 1000.0
         if (Math.abs(time - lastTime) >= 0.25) {
             lastTime = time
@@ -412,6 +444,20 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             lastCache = cache
             property("demuxer-cache-time", cache)
         }
+    }
+
+    /**
+     * The sound goes on over a frozen picture. A new decoder first, then another one. A stream that sends a picture only
+     * every few seconds looks the same, so it stops there.
+     */
+    private fun reopenPicture(p: ExoPlayer) {
+        if (++pictureHangs > 2) return
+        if (pictureHangs == 2) hungDecoder = videoDecoder
+        Log.w("Nightglass", "video decoder $videoDecoder stopped answering ($pictureHangs)")
+        val restart = p.isCurrentMediaItemLive || !p.isCurrentMediaItemSeekable
+        p.stop()
+        if (restart) p.seekToDefaultPosition()
+        p.prepare()
     }
 
     /** Live HLS with `EXT-X-PROGRAM-DATE-TIME`: where the window starts on the broadcaster's clock, in ms since the epoch. */
@@ -556,6 +602,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 p.prepare()
             }
             picks.clear()
+            pictureHangs = 0
+            hungDecoder = null
             lastState = Player.STATE_IDLE
             lastTime = Double.NEGATIVE_INFINITY
             lastDuration = Double.NEGATIVE_INFINITY
