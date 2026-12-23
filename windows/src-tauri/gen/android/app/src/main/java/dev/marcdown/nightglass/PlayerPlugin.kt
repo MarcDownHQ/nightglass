@@ -42,8 +42,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.extractor.DefaultExtractorsFactory
-import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import app.tauri.annotation.Command
@@ -506,9 +504,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 .setConnectTimeoutMs(20_000)
                 .setReadTimeoutMs(20_000)
                 .setDefaultRequestProperties(headers)
-            val extractors = DefaultExtractorsFactory().setTsExtractorFlags(
-                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
-            )
+            val extractors = TsExtractors()
             val item = MediaItem.Builder().setUri(args.url).setMediaId(mediaId)
             args.licenseUrl?.let { license ->
                 check(MediaDrm.isCryptoSchemeSupported(C.WIDEVINE_UUID)) { "ERROR_CODE_DRM_SCHEME_UNSUPPORTED" }
