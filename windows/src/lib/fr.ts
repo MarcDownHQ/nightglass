@@ -106,6 +106,8 @@ export const FR: Record<string, string> = {
   'Previously loaded content remains available.': 'Les contenus déjà chargés restent disponibles.',
   'Loading…': 'Chargement…',
   'Buffering…': 'Mise en mémoire tampon…',
+  'OK: TV keyboard and dictation': 'OK : clavier de la TV et dictée',
+  'To dictate or use the TV keyboard, go up to the search field and press OK.': 'Pour dicter ou utiliser le clavier de la TV, remontez au champ de recherche et appuyez sur OK.',
   'Update {version}': 'Mise à jour {version}',
   'Updating {percent}%': 'Mise à jour {percent} %',
   'Install version {version}; Nightglass restarts': 'Installer la version {version} ; Nightglass redémarre',

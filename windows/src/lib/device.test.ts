@@ -95,3 +95,23 @@ describe('Back at Home', () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 });
+
+describe('the system keyboard', () => {
+  it('is on the screen when Android says so, even floating over the page', async () => {
+    const device = await load('Android', true);
+    const insets = (window as unknown as { __ngInsets: (i: object) => void }).__ngInsets;
+    const edges = { top: 0, right: 0, bottom: 0, left: 0 };
+    insets({ ...edges, keyboard: 0, typing: true });
+    expect(device.keyboard).toBe(true);
+    insets({ ...edges, keyboard: 0, typing: false });
+    expect(device.keyboard).toBe(false);
+  });
+
+  it('is only asked for on Android', async () => {
+    (await load('Android', true)).showKeyboard();
+    expect(invoke).toHaveBeenCalledWith('show_keyboard');
+    invoke.mockClear();
+    (await load('Linux', false, 'tv')).showKeyboard();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});

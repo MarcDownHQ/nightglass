@@ -36,6 +36,14 @@ def paste(page, address):
     }""", address)
 
 
+def shows(board, value, prefix=None):
+    expect(board.locator(".value input")).to_have_value(value)
+    if prefix:
+        expect(board.locator(".value span")).to_have_text(prefix)
+    else:
+        expect(board.locator(".value span")).to_have_count(0)
+
+
 def check(browser, form, width, height):
     page = browser.new_page(viewport=dict(width=width, height=height), locale="fr-FR",
                             reduced_motion="reduce", user_agent="Linux" if form == "desktop" else "Android")
@@ -98,12 +106,15 @@ def check(browser, form, width, height):
         expect(server).to_have_value("example.test:8080/path")
         page.keyboard.press("Enter")
         expect(board.locator("[data-focus-default]")).to_be_focused()
-        expect(board.locator(".value")).to_have_text("https://example.test:8080/path")
-        expect(board.get_by_text("https://", exact=True)).to_have_count(0)
-        for direction, text in [("Left", "p"), ("Right", "q"), ("Up", "1"), ("Up", "Tout effacer"),
+        shows(board, "example.test:8080/path", "https://")
+        expect(board.get_by_role("button", name="https://")).to_have_count(0)
+        for direction, text in [("Left", "p"), ("Right", "q"), ("Up", "1"), ("Up", None), ("Up", "Tout effacer"),
                                 ("Up", "abc"), ("Left", "Terminé"), ("Right", "abc"), ("Down", "Tout effacer")]:
             page.keyboard.press("Arrow" + direction)
-            expect(board.locator("button:focus")).to_have_text(text)
+            if text:
+                expect(board.locator("button:focus")).to_have_text(text)
+            else:
+                expect(board.locator("input")).to_be_focused()
         page.keyboard.press("Enter")
         expect(server).to_have_value("")
         expect(buttons.last).to_be_disabled()
@@ -111,13 +122,32 @@ def check(browser, form, width, height):
         expect(server).to_have_value("")
         expect(buttons.last).to_be_disabled()
         paste(page, "http://https://example.test:8080/")
-        expect(board.locator(".value")).to_have_text("http://example.test:8080/")
+        shows(board, "example.test:8080/", "http://")
         expect(server).to_have_value("example.test:8080/")
         expect(protocol).to_have_text("http://")
         page.keyboard.press("Enter")
         page.keyboard.type("example.test/live")
         expect(server).to_have_value("example.test/live")
-        expect(board.locator(".value")).to_have_text("http://example.test/live")
+        shows(board, "example.test/live", "http://")
+        page.keyboard.press("ArrowDown")
+        entry = board.locator("input")
+        expect(entry).to_be_focused()
+        expect(entry).not_to_be_editable()
+        page.keyboard.press("Enter")
+        expect(entry).to_be_editable()
+        for _ in range(4):
+            page.keyboard.press("ArrowLeft")
+        page.keyboard.type("on/")
+        expect(server).to_have_value("example.test/on/live")
+        page.keyboard.press("ArrowDown")
+        key = board.locator("button:focus").text_content()
+        page.keyboard.press("Enter")
+        expect(server).to_have_value(f"example.test/on/{key}live")
+        page.keyboard.type("0")
+        expect(server).to_have_value(f"example.test/on/{key}0live")
+        for _ in range(5):
+            page.keyboard.press("Backspace")
+        expect(server).to_have_value("example.test/live")
         page.keyboard.press("Escape")
         expect(server).to_be_focused()
         page.keyboard.press("ArrowLeft")
@@ -129,11 +159,15 @@ def check(browser, form, width, height):
             page.keyboard.press("ArrowDown")
         expect(password).to_be_focused()
         page.keyboard.press("Enter")
-        expect(board.get_by_text("https://", exact=True)).to_have_count(0)
+        expect(board.get_by_role("button", name="https://")).to_have_count(0)
         expect(board.locator("[data-focus-default]")).to_be_focused()
-        for key in ["Enter", "ArrowUp", "ArrowUp", "ArrowRight", "Enter"]:
+        for key in ["Enter", "ArrowUp", "ArrowUp"]:
             page.keyboard.press(key)
-        expect(board.locator(".value")).to_have_text("q")
+        expect(board.locator("input")).to_have_attribute("type", "password")
+        for key in ["ArrowUp", "ArrowRight", "Enter"]:
+            page.keyboard.press(key)
+        shows(board, "q")
+        expect(board.locator("input")).to_have_attribute("type", "text")
         expect(password).to_have_attribute("type", "password")
         for key in ["ArrowLeft", "Enter", "Escape"]:
             page.keyboard.press(key)
@@ -208,7 +242,7 @@ def check_protected_fields(browser):
     server.focus()
     page.keyboard.press("Enter")
     paste(page, "https://example.test/")
-    expect(board.locator(".value")).not_to_contain_text("example.test")
+    expect(board.locator(".value input")).to_have_attribute("type", "password")
     expect(server).to_have_value("example.test/")
     page.close()
     print("TV mixed and protected fields passed")

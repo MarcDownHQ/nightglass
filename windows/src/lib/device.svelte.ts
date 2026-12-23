@@ -11,6 +11,7 @@ interface Insets {
   bottom: number;
   left: number;
   keyboard: number;
+  typing?: boolean;
 }
 
 const ANDROID = typeof navigator !== 'undefined' && navigator.userAgent.includes('Android');
@@ -20,6 +21,8 @@ const EXIT_WINDOW = 3000;
 class Device {
   playStore = $state(false);
   exitPending = $state(false);
+  /** Android's own keyboard is on the screen. */
+  keyboard = $state(false);
   private exitDeadline = 0;
   private exitTimer?: ReturnType<typeof setTimeout>;
 
@@ -97,7 +100,13 @@ class Device {
     for (const f of ['desktop', 'phone', 'tv']) root.classList.toggle(`form-${f}`, f === this.form);
   }
 
+  /** Android's own keyboard, for the text field holding the focus. A box can have none. */
+  showKeyboard() {
+    if (ANDROID) void invoke('show_keyboard').catch((e) => console.warn(`keyboard: ${e}`));
+  }
+
   private applyInsets(i: Insets) {
+    this.keyboard = i.typing ?? i.keyboard > 0;
     const style = document.documentElement.style;
     for (const side of ['top', 'right', 'bottom', 'left', 'keyboard'] as const) style.setProperty(`--inset-${side}`, `${Math.round(i[side])}px`);
   }

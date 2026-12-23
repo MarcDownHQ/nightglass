@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -878,6 +879,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             .put("bottom", (bars?.bottom ?: 0) / d)
             .put("left", (bars?.left ?: 0) / d)
             .put("keyboard", keyboard / d)
+            // A keyboard that floats covers no edge.
+            .put("typing", insets?.isVisible(WindowInsetsCompat.Type.ime()) == true)
     }
 
     /** What the page lays itself out for: a television driven by a remote, or a touch screen, and the screen's edges. */
@@ -921,6 +924,19 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             activity.requestedOrientation =
                 if (args.on && args.landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
+    }
+
+    /** The page just made the focused field editable: the WebView connects it to the keyboard a moment later. */
+    @Command
+    fun showKeyboard(invoke: Invoke) {
+        onMain(invoke) { showKeyboard(20) }
+    }
+
+    private fun showKeyboard(tries: Int) {
+        val page = webView ?: return
+        val keyboard = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        if (keyboard.isActive(page) && keyboard.isAcceptingText) keyboard.showSoftInput(page, 0)
+        else if (tries > 0) main.postDelayed({ showKeyboard(tries - 1) }, 50)
     }
 
     @Command

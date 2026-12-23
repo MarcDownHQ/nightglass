@@ -243,7 +243,7 @@ async fn pip_close(app: AppHandle) -> Result<(), String> {
 }
 
 #[cfg(mobile)]
-use android::{device, immersive, mpv_command, mpv_play, mpv_seek_absolute, mpv_set, mpv_speed, pip_close, pip_open, video_place};
+use android::{device, immersive, mpv_command, mpv_play, mpv_seek_absolute, mpv_set, mpv_speed, pip_close, pip_open, show_keyboard, video_place};
 
 /// Write-locked while the plugins load, so commands wait for them rather than miss them.
 struct Registry {
@@ -789,6 +789,10 @@ fn immersive(on: bool, landscape: bool) {
     let _ = (on, landscape);
 }
 
+#[cfg(desktop)]
+#[tauri::command]
+fn show_keyboard() {}
+
 /// macOS and Linux replace the installed app without restarting it, unlike the Windows installer.
 #[cfg(desktop)]
 #[tauri::command]
@@ -925,6 +929,7 @@ pub fn run() {
             pip_close,
             device,
             immersive,
+            show_keyboard,
             providers,
             plugins,
             plugins_reload,

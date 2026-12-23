@@ -194,10 +194,17 @@ function typingIn(el: Element | null): el is HTMLInputElement | HTMLTextAreaElem
   return el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'button'].includes(el.type));
 }
 
+/** A text field keeps Left and Right while its caret has somewhere to go. */
+function caretMoves(field: HTMLInputElement | HTMLTextAreaElement, dir: Direction): boolean {
+  if (field.readOnly || !field.value || (dir !== 'left' && dir !== 'right')) return false;
+  const { selectionStart: from, selectionEnd: to } = field;
+  return from !== to || from === null || from !== (dir === 'left' ? 0 : field.value.length);
+}
+
 /**
  * Installs the remote on the page; returns the stop function. `ownKeyboard`: text fields are typed into with the
- * app's keyboard (the `tv-edit` event). They are read-only while they hold the focus: an editable one keeps OK for
- * the system's keyboard, which many boxes never show in a web page.
+ * app's keyboard (the `tv-edit` event). They are read-only while they hold the focus: on an editable one, OK goes to
+ * the system's keyboard, which not every box has. Only that keyboard's own entry (`data-tv-entry`) stays editable.
  */
 export function startFocus(ownKeyboard = false): () => void {
   let held: { el: HTMLElement; menu: boolean; timer: number } | null = null;
@@ -208,8 +215,7 @@ export function startFocus(ownKeyboard = false): () => void {
     if (e.key !== lastMove.key) arrive();
     const dir = KEYS[e.key];
     if (dir) {
-      // A text field keeps Left and Right for its caret.
-      if (typingIn(active) && !active.readOnly && (dir === 'left' || dir === 'right') && active.value) return;
+      if (typingIn(active) && caretMoves(active, dir)) return;
       e.preventDefault();
       const scroll = pace(e);
       if (scroll) move(dir, scroll === 'smooth');
@@ -253,7 +259,7 @@ export function startFocus(ownKeyboard = false): () => void {
   const onfocusin = (e: FocusEvent) => {
     if (!(e.target instanceof HTMLElement)) return;
     for (const g of groupsOf(e.target)) remembered.set(g, e.target);
-    if (ownKeyboard && typingIn(e.target) && !e.target.readOnly) {
+    if (ownKeyboard && typingIn(e.target) && !e.target.readOnly && !('tvEntry' in e.target.dataset)) {
       e.target.readOnly = true;
       e.target.dataset.tvField = '';
     }
