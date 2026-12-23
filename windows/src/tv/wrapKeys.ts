@@ -1,7 +1,7 @@
 import { focusOn } from './focus';
 
 interface Key {
-  button: HTMLButtonElement;
+  button: HTMLElement;
   x: number;
   y: number;
 }
@@ -14,9 +14,11 @@ export function wrapKeys(board: HTMLElement) {
     if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
     const horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
     if (!horizontal && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    // The caret takes Left and Right in the text.
+    if (horizontal && e.target instanceof HTMLInputElement) return;
     const step = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
     const rows: Key[][] = [];
-    for (const button of board.querySelectorAll<HTMLButtonElement>('button:enabled')) {
+    for (const button of board.querySelectorAll<HTMLElement>('button:enabled, input')) {
       const rect = button.getBoundingClientRect();
       if (!rect.width || !rect.height) continue;
       if (rows.at(-1)?.[0].y !== rect.top) rows.push([]);

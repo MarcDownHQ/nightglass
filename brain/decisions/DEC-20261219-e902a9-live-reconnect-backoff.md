@@ -14,7 +14,7 @@
 
 **Where** `windows/src/lib/player.svelte.ts#reconnect`
 
-**Tests** No automated check covers the delays. They live in `windows/src/lib/player.svelte.ts`.
+**Tests** `windows/src/lib/playerRecovery.test.ts` covers the number of attempts and when they start over.
 
 **Evidence** 192e487 (2026-11-07) "Lot 5": reconnection after 1, 2, 4 up to 30 seconds. 3c80c3f (2026-12-14) transferred streams do not reconnect.
 

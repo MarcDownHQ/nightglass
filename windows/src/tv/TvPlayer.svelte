@@ -249,6 +249,10 @@
     <div class="status" class:inset={panel === 'channels'}>
       <p>{player.reconnecting ? t('Signal lost: reconnecting (attempt {n})…', { n: player.reconnecting }) : t('Loading {name}…', { name: displayName(current?.title ?? '') })}</p>
     </div>
+  {:else if player.buffering && !player.paused}
+    <div class="status late" class:inset={panel === 'channels'}>
+      <p>{t('Buffering…')}</p>
+    </div>
   {/if}
 
   {#if hud !== 'hidden' && !panel}
@@ -501,6 +505,15 @@
   }
   .status.inset {
     padding: 18px;
+  }
+  /* A seek or a short dip buffers for a moment without a word. */
+  .status.late {
+    animation: late 0s 900ms both;
+  }
+  @keyframes late {
+    from {
+      visibility: hidden;
+    }
   }
   .status p {
     margin: 0;
