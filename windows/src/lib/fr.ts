@@ -105,6 +105,7 @@ export const FR: Record<string, string> = {
   '{n} channels ready': '{n} chaînes disponibles',
   'Previously loaded content remains available.': 'Les contenus déjà chargés restent disponibles.',
   'Loading…': 'Chargement…',
+  'Buffering…': 'Mise en mémoire tampon…',
   'Update {version}': 'Mise à jour {version}',
   'Updating {percent}%': 'Mise à jour {percent} %',
   'Install version {version}; Nightglass restarts': 'Installer la version {version} ; Nightglass redémarre',
