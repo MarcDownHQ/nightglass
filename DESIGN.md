@@ -62,7 +62,9 @@ The shells render shared state and actions from `windows/src/lib`, including `li
   schedule alongside the video. Right or OK shows controls. **More** groups playback handoff,
   Watch together and feed selection. During a movie, Left and Right seek in increasing steps.
   Number keys dial a channel.
-- **Text input.** Press OK in a field to open the on-screen keyboard. Search has its own letter grid.
+- **Text input.** Press OK in a field to open the on-screen keyboard. Search has its own letter grid. The entry above
+  the keys is a real field with a caret. On Android, press OK on it for the TV's keyboard and dictation.
+- **Held arrows** move at a steady pace with the focus always in view. Tabs passed on the way stay closed.
 
 ## Moving playback between screens
 

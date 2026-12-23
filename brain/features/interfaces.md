@@ -39,10 +39,12 @@ focus, and `data-focus-group` remembers the last control inside a row or column.
 The TV Back stack tries the last registered closer first. Shared dialogs handle Escape, and the on-screen
 [keyboard](../../windows/src/tv/TvKeyboard.svelte) takes precedence over the underlying dialog.
 The [keyboard navigation action](../../windows/src/tv/wrapKeys.ts) wraps within each row and
-between top and bottom, retaining the column through wide keys. Search provides a Results button
+between top and bottom, retaining the column through wide keys. The [entry](../../windows/src/tv/TvEntry.svelte)
+above the keys is a real input. On Android, OK on it makes it editable and asks for the system keyboard, which
+closes it again when it goes away. Check it with a keyboard that covers the page and one that floats. Search provides a Results button
 above the keys when matches exist. The [Search check](../../windows/scripts/check-tv-search.py)
 covers wrapping and moving to and from matches. On a [provider server field](sources.md), OK switches the
-protocol and Right enters the address. The keyboard shows the selected prefix in the preview.
+protocol and Right enters the address. The keyboard shows the selected prefix before the entry.
 Other URL inputs, including playlist locations, keep the HTTP and HTTPS keyboard shortcuts.
 Clear all empties the active field. Only protected source inputs offer Show on the keyboard.
 Closing the keyboard hides the preview. The [source controls check](../../windows/scripts/check-source-controls.py)
@@ -57,6 +59,9 @@ and the [built UI check](../../windows/scripts/check-exit-updates.py), which als
 The [TV series page](../../windows/src/tv/TvSeriesPage.svelte) shows the episode count for the selected
 season. Chevrons indicate more rows above or below. Episode rows use immediate scrolling, including
 when focus returns to a remembered row. Held arrows advance at most once every 110 ms.
+That pace applies to [every TV screen](../../windows/src/tv/focus.ts). Presses that follow fast scroll at once,
+and a category or season passed on the way opens only if the focus rests on it. The
+[held arrow check](../../windows/scripts/check-tv-scroll.py) covers walls, categories and seasons.
 Run the [episode navigation check](../../windows/scripts/check-tv-episodes.py) after building the app.
 
 Desktop adapts to the available space in CSS pixels after zoom. At 900 px wide or less,

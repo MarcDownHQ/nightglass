@@ -18,6 +18,13 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 - Store-managed desktop builds leave app updates to the store. Direct desktop downloads keep the in-app updater.
 
+### Fixed
+
+- On TV, text fields have a cursor. On Android TV, go up to the text above the letters and press OK for the TV's own keyboard, with dictation if it offers it.
+- On TV, holding an arrow in posters, lists, categories and seasons scrolls steadily. The highlighted item stays in view and no longer jumps to another column.
+- On Android, some live channels could show their first pictures and freeze while the sound went on. The app now reads these streams correctly, and restarts the video decoder if a picture still freezes.
+- A live channel that shows a few pictures and freezes no longer reopens forever: after several attempts, the channel's next feed is tried. The TV player shows when it is buffering.
+
 ## [0.24.0] - 2026-12-19
 
 ### Added

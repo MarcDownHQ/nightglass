@@ -12,7 +12,7 @@
 
 **Why** Rapid presses on remotes that send separate key events restart smooth scrolling. Focus can move several rows past the bottom before the animation catches up.
 
-**Where** `windows/src/tv/TvSeriesPage.svelte#step`, `windows/src/tv/TvSeriesPage.svelte#watchList`, `windows/src/tv/focus.ts#reveal`.
+**Where** `windows/src/tv/TvSeriesPage.svelte#step`, `windows/src/tv/focus.ts#pace`, `windows/src/tv/TvSeriesPage.svelte#watchList`, `windows/src/tv/focus.ts#reveal`.
 
 **Tests** `windows/scripts/check-tv-episodes.py` uses `windows/scripts/built_app.py` to check the production UI with motion enabled, including season changes, rapid key presses and held keys.
 
