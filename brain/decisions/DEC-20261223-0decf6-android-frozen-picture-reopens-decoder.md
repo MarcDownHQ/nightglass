@@ -8,7 +8,7 @@
 
 **When** 2026-12-23
 
-**What** When playback goes on for 4 seconds without a new picture, the Android player reopens the stream with a new decoder, at the same position for a film and at the live edge for a channel. If the picture freezes again, it reopens once more with that decoder tried last. It then stops trying for that stream. The next stream starts with the usual decoder again.
+**What** When playback goes on for 4 seconds without a new picture, the Android player reopens the stream with a new decoder, at the same position for a film and at the live edge for a channel. If the picture freezes again, it reopens once more with that decoder tried last. It then stops trying for that stream. The next stream starts with the usual decoder again. A video out of sight is not watched: some boxes have no decoder for it.
 
 **Why** A decoder that hangs raises neither an error nor buffering while the sound goes on, so nothing recovered. Media3 only falls back to another decoder when one fails to start. A second try with the same decoder comes first because a software decoder can be too slow for the picture on a small box. The limit keeps a stream that sends a picture only every few seconds from reopening forever.
 
