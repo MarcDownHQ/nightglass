@@ -420,7 +420,9 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             it.ensureUpdated()
             it.renderedOutputBufferCount.toLong() + it.skippedOutputBufferCount + it.droppedBufferCount
         }
-        if (picture.check(p.isPlaying && pictures != null, pictures ?: 0, now) && picture.stuck) {
+        // Some boxes have no video decoder while the video is out of sight.
+        val watched = p.isPlaying && pictures != null && view?.visibility == View.VISIBLE
+        if (picture.check(watched, pictures ?: 0, now) && picture.stuck) {
             reopenPicture(p)
             return
         }
