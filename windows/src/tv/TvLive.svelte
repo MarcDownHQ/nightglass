@@ -1,7 +1,7 @@
 <script lang="ts">
   import TvSearchButton from './TvSearchButton.svelte';
   import { tick, untrack } from 'svelte';
-  import { focusOn, layer } from './focus';
+  import { focusOn, layer, onRest } from './focus';
   import TvStation from './TvStation.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { programmeLength } from '../lib/guideActions';
@@ -81,7 +81,7 @@
     </button>
     <div class="scroll">
       {#snippet tab(entry: SideEntry)}
-        <button class="tv-row tab" aria-current={live.tab === entry.id ? 'true' : undefined} onfocus={() => open(entry)} onclick={() => open(entry)}>
+        <button class="tv-row tab" aria-current={live.tab === entry.id ? 'true' : undefined} onfocus={() => onRest(() => open(entry))} onclick={() => open(entry)}>
           {#if entry.glyph}<span class="icon" style:color={entry.tint}>{entry.glyph}</span>{/if}
           <span class="name">{entry.label}</span>
           <span class="mono count">{entry.count}</span>

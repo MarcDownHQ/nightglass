@@ -9,6 +9,7 @@
   import VirtualList from '../lib/VirtualList.svelte';
   import { locked } from '../lib/widevine.svelte';
   import { tv, type TvPage } from './state.svelte';
+  import { onRest } from './focus';
   import TvPosterCard from './TvPosterCard.svelte';
 
   /** Films or series: their genres down the side, and a wall of posters for the one the focus is on. */
@@ -75,7 +76,7 @@
     <div class="scroll">
       <RatingControls bind:order bind:minimum items={selected} info={about} tv />
       {#snippet tab(id: string, label: string, count: number)}
-        <button class="tv-row tab" aria-current={category === id ? 'true' : undefined} onfocus={() => { if (!ratings.enabled || (!minimum && order === 'source')) open(id); }} onclick={() => open(id)}>
+        <button class="tv-row tab" aria-current={category === id ? 'true' : undefined} onfocus={() => { if (!ratings.enabled || (!minimum && order === 'source')) onRest(() => open(id)); }} onclick={() => open(id)}>
           <span class="name">{label}</span>
           <span class="mono count">{count}</span>
         </button>

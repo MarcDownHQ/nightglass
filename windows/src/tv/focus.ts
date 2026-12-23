@@ -8,6 +8,8 @@
  * - `data-focus-default`: where the focus starts in a layer.
  * - `data-focus-keys`: the control handles the arrows itself while they have somewhere to go (a slider, a grid).
  */
+import { flushSync } from 'svelte';
+
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
 const KEYS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
@@ -15,6 +17,10 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([di
 const LAYER = '[data-layer], [role=dialog], [role=menu]';
 /** OK held this long asks for the control's menu instead of pressing it. */
 const HOLD = 500;
+/** Held arrows move the focus this often at most: a wall of posters jumps a whole row each time. */
+const REPEAT = 110;
+/** Some remotes send a held arrow as separate presses. Closer than this, a smooth scroll would still be running. */
+const SETTLE = 400;
 
 const remembered = new WeakMap<Element, HTMLElement>();
 
@@ -151,6 +157,39 @@ export function move(dir: Direction, smooth = false): boolean {
   return focusOn(best, smooth);
 }
 
+let lastMove = { key: '', at: -Infinity };
+
+/** How an arrow moves the focus now, or null for a repeat that comes too soon. */
+export function pace(e: KeyboardEvent): 'smooth' | 'instant' | null {
+  const now = performance.now();
+  const since = now - lastMove.at;
+  if (e.repeat && e.key === lastMove.key && since < REPEAT) return null;
+  lastMove = { key: e.key, at: now };
+  rushing = e.repeat || since < SETTLE;
+  return rushing ? 'instant' : 'smooth';
+}
+
+let rushing = false;
+let resting: { open: () => void; timer: number } | null = null;
+
+/**
+ * For a tab that opens as the focus reaches it. Opening rebuilds the screen beside it, too slow on a box to do for each
+ * tab a held arrow passes: then only the one the focus rests on opens, or the one another key is pressed on.
+ */
+export function onRest(open: () => void) {
+  clearTimeout(resting?.timer);
+  resting = rushing ? { open, timer: window.setTimeout(arrive, REPEAT * 2) } : null;
+  if (!resting) open();
+}
+
+function arrive() {
+  if (!resting) return;
+  const { open, timer } = resting;
+  clearTimeout(timer);
+  resting = null;
+  flushSync(open);
+}
+
 function typingIn(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
   return el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'button'].includes(el.type));
 }
@@ -166,12 +205,14 @@ export function startFocus(ownKeyboard = false): () => void {
   const onkeydown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (e.key !== lastMove.key) arrive();
     const dir = KEYS[e.key];
     if (dir) {
       // A text field keeps Left and Right for its caret.
       if (typingIn(active) && !active.readOnly && (dir === 'left' || dir === 'right') && active.value) return;
       e.preventDefault();
-      move(dir, !e.repeat);
+      const scroll = pace(e);
+      if (scroll) move(dir, scroll === 'smooth');
       return;
     }
     if (e.key !== 'Enter' || !active || active === document.body || active instanceof HTMLSelectElement) return;
