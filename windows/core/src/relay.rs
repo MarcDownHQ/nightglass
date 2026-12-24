@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -53,6 +53,12 @@ const PROTECTED_IDLE: Duration = Duration::from_secs(120);
 /// A shared view nobody fetched from for this long is no longer played: the next sweep empties its pool.
 const POOL_IDLE: Duration = Duration::from_secs(60);
 const SWEEP_EVERY: Duration = if cfg!(test) { Duration::from_millis(50) } else { POOL_IDLE };
+
+/// iOS may take back the listening socket of an app it suspends: every accept fails from then on. Elsewhere a failing
+/// accept is only retried.
+const LISTENER_RECLAIMED: bool = cfg!(any(target_os = "ios", test));
+/// Failed accepts in a row, 100 ms apart, before the listener counts as lost.
+const LOST_AFTER: u32 = 5;
 
 /// Passed on from the upstream answer when the body is passed on as is.
 const PASSED_ON: [&str; 5] = ["content-type", "content-length", "content-range", "accept-ranges", "cache-control"];
@@ -333,29 +339,7 @@ impl RelayServer {
                 forget_idle(&mut lock(&inner.served));
             }
         });
-        tokio::spawn(async move {
-            loop {
-                let accepted = listener.accept().await;
-                let Some(inner) = inner.upgrade() else { return };
-                let stream = match accepted {
-                    Ok((stream, _)) => stream,
-                    Err(e) => {
-                        log::warn!("relay: {e}");
-                        drop(inner);
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                        continue;
-                    }
-                };
-                let server = RelayServer(inner);
-                tokio::spawn(async move {
-                    let service = hyper::service::service_fn(move |request| {
-                        let server = server.clone();
-                        async move { Ok::<_, Infallible>(server.answer(request, port).await) }
-                    });
-                    let _ = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), service).await;
-                });
-            }
-        });
+        tokio::spawn(accept(listener, port, inner));
         Ok(port)
     }
 
@@ -604,6 +588,49 @@ impl<K: Clone + Eq + std::hash::Hash> Urls<K> {
     }
 }
 
+/// Serves the relay's port until the last of its handles goes. Once the listener is lost, the same port is bound
+/// again: the addresses already given out keep working.
+async fn accept(listener: TcpListener, port: u16, inner: Weak<Inner>) {
+    let mut listener = Some(listener);
+    let mut failures = 0;
+    loop {
+        let accepted = match &listener {
+            Some(listener) => listener.accept().await,
+            None => match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+                Ok(bound) => {
+                    listener = Some(bound);
+                    continue;
+                }
+                Err(e) => Err(e),
+            },
+        };
+        let Some(inner) = inner.upgrade() else { return };
+        let stream = match accepted {
+            Ok((stream, _)) => stream,
+            Err(e) => {
+                log::warn!("relay: {e}");
+                drop(inner);
+                failures += 1;
+                if LISTENER_RECLAIMED && failures >= LOST_AFTER {
+                    // Closed first: it may still hold the port.
+                    listener = None;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        };
+        failures = 0;
+        let server = RelayServer(inner);
+        tokio::spawn(async move {
+            let service = hyper::service::service_fn(move |request| {
+                let server = server.clone();
+                async move { Ok::<_, Infallible>(server.answer(request, port).await) }
+            });
+            let _ = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), service).await;
+        });
+    }
+}
+
 /// `response` as it comes, its body kept in `pool` once whole: at its end, or once its announced length came, past
 /// which the server does not wait for the end. A body that fails on the way is not kept.
 fn keep(response: Response<Body>, pool: Arc<Pool>, held: Held) -> Response<Body> {
@@ -749,6 +776,36 @@ mod tests {
 
     pub(super) fn addresses(playlist: &str) -> Vec<String> {
         playlist.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).map(str::to_string).collect()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_lost_listener_is_bound_again_on_the_same_port() {
+        let server = MockServer::start().await;
+        Mock::given(path("/live/1.ts")).respond_with(ResponseTemplate::new(200).set_body_raw("segment", "video/mp2t")).mount(&server).await;
+        // The accepted end of a closed connection keeps the port and fails every accept, as a reclaimed listener does.
+        let first = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = first.local_addr().unwrap();
+        let peer = std::net::TcpStream::connect(address).unwrap();
+        let (dead, _) = first.accept().unwrap();
+        drop((first, peer));
+        dead.set_nonblocking(true).unwrap();
+        let dead = TcpListener::from_std(std::os::fd::OwnedFd::from(dead).into()).unwrap();
+        assert!(dead.accept().await.is_err());
+
+        let relay = RelayServer::new(Http::new());
+        relay.0.port.set(address.port()).unwrap();
+        tokio::spawn(accept(dead, address.port(), Arc::downgrade(&relay.0)));
+        let playback = Playback { url: Url::parse(&format!("{}/live/1.ts", server.uri())).unwrap(), headers: Default::default(), relay: Some(Relay::default()), tracks: Vec::new(), chapters: Vec::new(), drm: None };
+        let local = relay.open(provider(), Config::new(), playback, None).await.unwrap();
+        assert_eq!(local.port(), Some(address.port()));
+        for _ in 0..50 {
+            if reqwest::get(local.as_str()).await.is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(get(local.as_str(), None).await.0, 200);
     }
 
     #[tokio::test]
