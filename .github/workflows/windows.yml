@@ -13,30 +13,38 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  build:
+  check:
     runs-on: windows-latest
     defaults:
       run:
         working-directory: windows
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: windows/package-lock.json
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - &rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          toolchain: 1.97.1
           components: clippy
           # The plugin host's tests build plugin-example as a WebAssembly component.
           targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: windows
+          workspaces: |
+            windows
+            windows/plugin-example
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-      - run: npm ci
+      - &npm
+        run: npm ci
       # Tauri's build script checks the bundled resources exist, so libmpv comes before any cargo command.
-      - run: npm run fetch-libmpv
+      - &libmpv
+        run: npm run fetch-libmpv
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Check the UI on standalone builds
@@ -46,6 +54,22 @@ jobs:
       - run: cargo clippy --locked --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 -- -D warnings
       - run: cargo clippy --locked --manifest-path plugin-example/Cargo.toml --target wasm32-wasip2 --no-default-features -- -D warnings
       - run: cargo test --locked --workspace
+
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - *checkout
+      - *node
+      - *rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: windows
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+      - *npm
+      - *libmpv
       # With the update key (not on forks), the installer is also signed for the in-app updater (.sig next to it).
       - name: Build
         env:
@@ -72,7 +96,7 @@ jobs:
     needs: build
     runs-on: windows-latest
     steps:
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nightglass-windows-installer
           path: installer

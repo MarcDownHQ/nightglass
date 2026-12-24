@@ -149,7 +149,7 @@
         </div>
         <button class="ph-icon" aria-label={t('Lock controls')} onclick={()=>{phone.locked=true;shown=false}}>&#xE72E;</button>
         {#if hasTracks()}
-          <button class="ph-icon" aria-label={t('Audio and subtitles')} onclick={tracksSheet}>&#xE7F0;</button>
+          <button class="ph-icon" aria-label={t('Quality, audio and subtitles')} onclick={tracksSheet}>&#xE7F0;</button>
         {/if}
       </header>
 

@@ -14,7 +14,7 @@
   import ProgressLine from './ProgressLine.svelte';
   import { store } from './store.svelte';
   import Tag from './Tag.svelte';
-  import { displayName, progress, qualityTag } from './theme';
+  import { displayName, progress, qualityTag, startsLabel } from './theme';
   import VirtualList from './VirtualList.svelte';
   import { locked } from './widevine.svelte';
 
@@ -208,6 +208,7 @@
 {#snippet channelRow(item: LiveItem)}
   {@const ch = item.channel}
   {@const np = store.nowNext(ch)}
+  {@const soon = np.now ? undefined : np.next}
   {@const variants = item.variants?.length ?? 0}
   {@const quality = qualityTag(ch.name)}
   {@const star = live.starred(item.id)}
@@ -216,6 +217,7 @@
     class:on={isPlaying(item)}
     class:dragging={dragged === item.id}
     class:locked={locked(ch)}
+    class:upcoming={!!soon}
     role="listitem"
     ondragover={(e) => listId && e.preventDefault()}
     ondrop={(e) => {
@@ -225,7 +227,7 @@
   >
     <button
       class="main"
-      title={slim ? `${ch.number ?? ''} ${displayName(ch.name)}`.trim() : undefined}
+      title={`${ch.number ?? ''} ${ch.name}`.trim()}
       draggable={!!listId}
       onclick={() => onpick(item)}
       ondblclick={onexpand}
@@ -240,7 +242,7 @@
       <ChannelLogo channel={ch} size={44} />
       <span class="text">
         <span class="name"><b>{displayName(ch.name)}</b>{#if quality && variants <= 1}<Tag text={quality} />{/if}</span>
-        <small>{#if store.visibleSources.length>1}{item.source.name} · {/if}{np.now?.title ?? (ch.group ? categoryLabel(ch.group) : '')}</small>
+        <small>{#if store.visibleSources.length>1}{item.source.name} · {/if}{#if soon}{startsLabel(soon.start, store.now)} · {soon.title}{:else}{np.now?.title ?? (ch.group ? categoryLabel(ch.group) : '')}{/if}</small>
         <span class="progress"><ProgressLine value={np.now ? progress(np.now, store.now) : 0} /></span>
       </span>
     </button>
@@ -363,6 +365,8 @@
   }
   .num {
     flex: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
     width: 30px;
     text-align: right;
     font-size: 13px;
@@ -464,6 +468,9 @@
   .row.locked .main {
     opacity: 0.4;
   }
+  .row.upcoming:not(.on, .locked) .main {
+    opacity: 0.6;
+  }
   .channels.multi {
     flex: 1;
     width: 100%;
@@ -524,8 +531,30 @@
   }
   @media (max-width: 1180px) {
     .main { gap: 8px; padding-left: 2px; }
-    .num { width: 24px; }
+    .num { width: 34px; }
     .channels header { gap: 5px; padding-right: 6px; }
     .row { padding-right: 2px; }
+  }
+  @media (max-width: 640px) {
+    .channels:not(.drawer, .multi, .slim) { width: clamp(190px, 42vw, 264px); }
+    .channels:not(.drawer, .multi, .slim) .main :global(.logo) { display: none; }
+    .channels header { padding-left: 13px; height: 43px; gap: 2px; }
+    .caption { font-size: 14px; }
+    .channels :global(.viewport) { padding-inline: 4px; }
+    .main { gap: 4px; }
+    .name { gap: 4px; }
+    .num { font-size: 12px; }
+    .name b { font-size: 14px; }
+    .filter { margin: 0 7px 6px; }
+  }
+  @media (max-width: 480px) {
+    .channels:not(.drawer, .multi, .slim) { width: 38vw; }
+    .channels:not(.drawer, .multi) .count,
+    .channels:not(.drawer, .multi) .num { display: none; }
+    .side { flex-direction: column; gap: 0; }
+    .feeds { padding: 2px; }
+    .pick { padding-inline: 5px; gap: 4px; }
+    .tool { width: 27px; }
+    .filter { padding-inline: 6px; gap: 4px; }
   }
 </style>

@@ -102,7 +102,7 @@
 
 <style>
   .groups {
-    columns: 2;
+    columns: 320px 2;
     column-gap: 36px;
   }
   section {

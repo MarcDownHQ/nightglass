@@ -55,6 +55,13 @@
     offsets.set(key, {top:scrollTop, selected:remember.selected});
   }
 
+  /** Moving the focus scrolls the list: the next key can come before the browser reports it, and needs the rows there. */
+  function focused() {
+    queueMicrotask(() => {
+      if (viewport) scrolled();
+    });
+  }
+
   /** Scrolls just enough to show the row. */
   export function reveal(index: number) {
     const top = headerHeight + index * rowHeight;
@@ -65,7 +72,7 @@
   }
 </script>
 
-<div class="viewport" bind:this={viewport} onscroll={scrolled}>
+<div class="viewport" bind:this={viewport} onscroll={scrolled} onfocusin={focused}>
   <div class="content" style:height="{headerHeight + items.length * rowHeight}px">
     {#if header}<div class="header" style:height="{headerHeight}px">{@render header()}</div>{/if}
     {#each visible as item, i (key(item))}

@@ -19,6 +19,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       matrix:
         abi: [armv7, aarch64]
@@ -32,19 +33,29 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: windows/package-lock.json
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018'
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.97.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: windows
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
           key: android-${{ matrix.abi }}
+      # Maven Central answers 429 when runners ask for the same files too often, which failed the build. Like the Rust
+      # caches, only master writes this one.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: gradle-${{ hashFiles('windows/src-tauri/gen/android/**/*.gradle*', 'windows/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
       - run: npm ci
       - name: Check the UI on standalone builds
         if: github.event_name == 'workflow_dispatch' && github.workflow != 'Release'
@@ -62,15 +73,47 @@ jobs:
       - name: Build
         env:
           NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: sh scripts/android.sh build ${{ matrix.abi }}
+        run: sh scripts/android.sh apks ${{ matrix.abi }}
       - name: Signed with the release key
         if: env.NIGHTGLASS_ANDROID_KEYSTORE != ''
         run: |
           rm -f "$NIGHTGLASS_ANDROID_KEYSTORE"
           apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          "$apksigner" verify --print-certs "apk/nightglass-${{ matrix.abi }}.apk" | tee certs.txt
-          [ "$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | sort -u)" = "$RELEASE_CERT" ]
+          for apk in apk/*.apk; do
+            "$apksigner" verify --print-certs "$apk" > certs.txt
+            [ "$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | sort -u)" = "$RELEASE_CERT" ]
+          done
+      - name: Check migration packages and file transfers
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          import xml.etree.ElementTree as ET
+          android = '{http://schemas.android.com/apk/res/android}'
+          for suffix, package, enabled in [
+              ('', 'dev.marcdown.nightglass', 'false'),
+              ('-migration', 'com.marcdownhq.nightglass', 'true'),
+          ]:
+              apk = f'apk/nightglass-${{ matrix.abi }}{suffix}.apk'
+              manifest = ET.fromstring(subprocess.check_output(['apkanalyzer', 'manifest', 'print', apk]))
+              assert manifest.get('package') == package
+              assert all(p.get(android + 'name') != 'com.android.vending.BILLING' for p in manifest.findall('uses-permission'))
+              provider = next(p for p in manifest.findall('application/provider')
+                              if p.get(android + 'name') == 'dev.marcdown.nightglass.MigrationProvider')
+              assert provider.get(android + 'enabled') == enabled
+              assert provider.get(android + 'exported') == 'true'
+              assert provider.get(android + 'authorities') == package + '.migration'
+          PY
+          (cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest)
+      - name: Check Google Play billing and trial rules
+        if: matrix.abi == 'aarch64'
+        working-directory: windows/src-tauri/gen/android
+        run: ./gradlew -PnightglassPlay=true :app:testUniversalDebugUnitTest
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && matrix.abi == 'aarch64' && steps.gradle.outputs.cache-hit != 'true'
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightglass-android-${{ matrix.abi }}
-          path: windows/apk/nightglass-${{ matrix.abi }}.apk
+          path: windows/apk/*.apk

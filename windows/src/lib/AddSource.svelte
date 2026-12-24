@@ -1,24 +1,19 @@
 <script lang="ts">
+  import SourceInput from './SourceInput.svelte';
   import { onDestroy } from 'svelte';
   import { t } from './i18n.svelte';
   import { friendly, promptOf } from './errors';
-  import { invoke } from '@tauri-apps/api/core';
+  import { sourceField } from './sourceField';
   import HudPanel from './HudPanel.svelte';
   import type { Field, Preset, ProviderInfo, Source } from './models';
   import NeonTab from './NeonTab.svelte';
   import { store } from './store.svelte';
 
-  /** An Xtream account a local build fills in (`VITE_XTREAM_*` in `.env.local`, never committed): Connect is all that's left. */
-  const env = import.meta.env;
-  const localXtream = env.VITE_XTREAM_SERVER
-    ? { server: env.VITE_XTREAM_SERVER as string, username: (env.VITE_XTREAM_USERNAME as string) ?? '', password: (env.VITE_XTREAM_PASSWORD as string) ?? '' }
-    : null;
-
-  let chosen = $state<string | null>(localXtream ? 'xtream' : null);
+  let chosen = $state<string | null>(null);
   const provider = $derived(store.availableProviders.find((p) => p.id === chosen) ?? store.availableProviders[0]);
-  let name = $state(localXtream ? ((env.VITE_XTREAM_NAME as string) ?? '') : '');
+  let name = $state('');
   /** What was typed, per provider and field. */
-  let typed = $state<Record<string, Record<string, string>>>(localXtream ? { xtream: localXtream } : {});
+  let typed = $state<Record<string, Record<string, string>>>({});
   let message = $state<{ text: string; error: boolean } | null>(null);
   let busy = $state(false);
   let generation = 0;
@@ -49,12 +44,7 @@
     for (const f of p.fields) {
       const raw = value(p, f);
       if (!raw.trim()) continue;
-      config[f.key] =
-        f.kind === 'url' || f.kind === 'location'
-          ? await invoke<string>('parse_location', { input: raw, files: f.kind === 'location' })
-          : f.kind === 'mac'
-            ? raw.trim()
-            : raw;
+      config[f.key] = await sourceField(f, raw);
     }
     return config;
   }
@@ -105,20 +95,10 @@
         <NeonTab title={p.name} selected={p.id === provider?.id} onclick={() => choose(p)} />
       {/each}
     </div>
-    <label><span>{t('Name')}</span><input bind:value={name} placeholder={t('My provider')} spellcheck="false" /></label>
+    <SourceInput value={name} change={v => name = v} />
     {#if provider}
       {#each provider.fields as f (provider.id + f.key)}
-        <label>
-          <span>{t(f.label)}</span>
-          <input
-            type={f.kind === 'secret' ? 'password' : 'text'}
-            value={value(provider, f)}
-            oninput={(e) => set(f, e.currentTarget.value)}
-            placeholder={f.placeholder ?? ''}
-            autocomplete="off"
-            spellcheck="false"
-          />
-        </label>
+        <SourceInput field={f} value={value(provider, f)} change={v => set(f, v)} />
       {/each}
       {#each provider.presets as p (p.label)}
         <button type="button" class="preset" onclick={() => preset(p)}>{t(p.label)}</button>
@@ -141,33 +121,6 @@
   .kinds {
     display: flex;
     gap: 8px;
-  }
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-  label span {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--dim);
-  }
-  input {
-
-    font-size: 13px;
-    color: var(--text);
-    padding: 9px;
-    border-radius: 8px;
-    background: rgb(10 12 17 / 0.6);
-    border: 1px solid rgb(233 236 242 / 0.1);
-    outline: none;
-    user-select: text;
-  }
-  input:focus {
-    border-color: var(--cyan);
-  }
-  input::placeholder {
-    color: rgb(233 236 242 / 0.3);
   }
   .preset {
     align-self: flex-start;
@@ -197,5 +150,18 @@
   }
   .message.error {
     color: var(--live);
+  }
+  :global(.form-desktop) .kinds {
+    flex-wrap: wrap;
+  }
+  :global(.form-desktop) .kinds :global(button) {
+    max-width: 100%;
+    height: auto;
+    min-height: 34px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :global(.form-desktop) form {
+    overflow-wrap: anywhere;
   }
 </style>

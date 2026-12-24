@@ -22,3 +22,10 @@
 
 # Called from the native TLS verifier via JNI.
 -keep,includedescriptorclasses class org.rustls.platformverifier.** { *; }
+
+-keep class androidx.work.impl.WorkDatabase_Impl {
+    public <init>();
+}
+-keep class dev.marcdown.nightglass.AcknowledgeUnlock {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}

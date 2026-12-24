@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MacUnlock from './lib/MacUnlock.svelte';
+  import { mac } from './lib/macAccess.svelte';
   import NearbyDialog from './lib/NearbyDialog.svelte';
   import { nearby } from './lib/nearby.svelte';
   import { emitTo, listen } from '@tauri-apps/api/event';
@@ -7,8 +9,8 @@
   import { device } from './lib/device.svelte';
   import { startGamepad } from './lib/gamepad';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { MOBILE } from './lib/platform';
-  import { ANDROID, t } from './lib/i18n.svelte';
+  import { MOBILE, IOS } from './lib/platform';
+  import { ANDROID, MAC, t } from './lib/i18n.svelte';
   import ChannelNumberDialog from './lib/ChannelNumberDialog.svelte';
   import JoinDialog from './lib/JoinDialog.svelte';
   import { library } from './lib/library.svelte';
@@ -39,6 +41,14 @@
     tv: () => import('./tv/TvShell.svelte'),
   };
 
+  function cancelExit() {
+    device.cancelExit();
+  }
+
+  function cancelOnOtherKey(e: KeyboardEvent) {
+    if (!['Escape', 'GoBack', 'BrowserBack'].includes(e.key)) cancelExit();
+  }
+
   /** The mini player's window shows what plays; it asks once it opens. */
   function sendPip() {
     if (player.pip) void emitTo('pip', 'pip-info', { title: displayName(player.current?.title ?? ''), paused: player.paused });
@@ -46,12 +56,11 @@
   $effect(sendPip);
 
   onMount(async () => {
+    if (MAC) void mac.init();
     void listen('pip-ready', sendPip);
-    if (!MOBILE) {
-      void updater.check();
-      if (options.startFullscreen) void getCurrentWindow().setFullscreen(true);
-      void widevine.load();
-    }
+    if (!IOS) void updater.check('launch');
+    if (!MOBILE && options.startFullscreen) void getCurrentWindow().setFullscreen(true);
+    if (!IOS) void widevine.load();
     startGamepad();
     // A channel moved away from this device must not start again on the next launch.
     const start = options.startScreen === 'last' && prefs.get('movedAway') === '1' ? 'home' : options.startScreen;
@@ -64,7 +73,8 @@
   });
 </script>
 
-<svelte:window bind:innerWidth={W} bind:innerHeight={H} />
+<svelte:window bind:innerWidth={W} bind:innerHeight={H} onblur={cancelExit} onpointerdowncapture={cancelExit} onkeydowncapture={cancelOnOtherKey} />
+<svelte:document onvisibilitychange={cancelExit} />
 
 <div
   class="backdrop"
@@ -90,9 +100,10 @@
 {#if !ANDROID}<WidevineDialog />{/if}
 <PlayPromptDialog />
 <NearbyDialog />
+{#if MAC}<MacUnlock />{/if}
 
-{#if player.osd}
-  <div class="toast" role="status">{player.osd}</div>
+{#if device.exitPending || player.osd}
+  <div class="toast" role="status">{device.exitPending ? t('Press Back again to exit') : player.osd}</div>
 {/if}
 
 <style>

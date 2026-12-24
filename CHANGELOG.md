@@ -7,6 +7,107 @@ What changed for people using Nightglass. A release's section becomes its notes 
 ### Added
 
 - An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams.
+- Trial-enabled Mac builds show when seven days of playback end and offer a permanent unlock through Apple or a direct-download license key.
+
+- On Google Play for TV, play the public Lune sample without starting your trial or making a purchase.
+- On Google Play for TV, try playback for seven days, then unlock it with one purchase. The trial never charges you automatically. Restore a purchase or a redeemed code in Settings. GitHub downloads stay free.
+- Open the privacy policy in Android Settings. On TV, scan the QR code to read it on your phone.
+
+### Changed
+
+- Google Play TV shows the trial deadline on Home and in Settings. Restore purchase rechecks delayed purchases and redeemed codes while the dialog is open.
+
+- Store-managed desktop builds leave app updates to the store. Direct desktop downloads keep the in-app updater.
+
+### Fixed
+
+- On TV, text fields have a cursor. On Android TV, go up to the text above the letters and press OK for the TV's own keyboard, with dictation if it offers it.
+- On TV, holding an arrow in posters, lists, categories and seasons scrolls steadily. The highlighted item stays in view and no longer jumps to another column.
+- On Android, some live channels could show their first pictures and freeze while the sound went on. The app now reads these streams correctly, and restarts the video decoder if a picture still freezes.
+- A live channel that shows a few pictures and freezes no longer reopens forever: after several attempts, the channel's next feed is tried. The TV player shows when it is buffering.
+
+## [0.24.0] - 2026-12-19
+
+### Added
+
+- On Android and in TV mode, press Back twice within three seconds at Home to close Nightglass. The first press shows a reminder.
+- Use **Settings → Check for updates** on desktop and sideloaded Android builds at any time. Choose **Install** separately when an update is available.
+- TV keyboards wrap at all four edges. Choose **Results** above the Search keyboard to reach matches.
+- On TV, press OK on the **https://** or **http://** button before a server address to switch protocols. Pasting a full URL selects its protocol. Playlist fields that accept files keep both shortcuts on the keyboard.
+
+## [0.23.0] - 2026-12-19
+
+### Added
+
+- On TV, choose a movie or series by title and year when online subtitles cannot identify it automatically. Use **Search by title** to try another spelling or the original title.
+- Clear a provider field in one step and check a newly typed password with the eye button. On TV, use **Clear all** and **Show** on the keyboard. Saved passwords stay hidden.
+
+### Fixed
+
+- TV seasons show the episode count and arrows when more episodes are above or below. The highlighted episode stays in view when you hold Up or Down.
+- The source editor has a visible pencil icon. Cancel and Save stay in view when the fields scroll. Export and import buttons now fit longer labels.
+
+## [0.22.0] - 2026-12-19
+
+### Added
+
+- **Enter your password or MAC address again when switching servers.** Choose **Edit source** in Sources to update a server address, username, password or source name without removing the account. On a phone, open the source’s **More** menu. Favorites and playback progress stay linked to the same source. If saving fails, the previous offline catalogue stays available.
+- **Keep backups private. They contain passwords in plain text.** Settings backups include working provider plugins alongside sources and credentials. Import asks before installing missing plugins and keeps installed versions.
+- On TV, use **Search** in Live, Movies or Series to search just that section. Search on Home and in the side menu still covers all sections.
+- On desktop, phone and TV, movie and series posters show ratings. Choose highest or lowest first, or set a minimum score. Turn on **IMDb ratings** in Settings to look up scores through Cinemeta.
+- Turn on **Online subtitles** in Settings or in the TV subtitle menu to find subtitles for movies and numbered episodes. Choose a language marked **Online** to load it.
+- **Quality** defaults to **Auto**. You can choose a specific quality when the stream provides multiple playable video tracks.
+
+### Fixed
+
+- Android can save and open settings through the system file picker. TVs without a picker offer a confirmed backup location in Nightglass’s Downloads folder.
+- Desktop navigation, source forms, search, posters and playback controls now fit smaller tiled windows and larger interface scales. The guide shows two hours at a time in narrow windows. Video follows changes in display scale.
+- Xtream now makes live channels playable while movies and series load. Follow the remaining progress in **Sources**.
+- On TV, moving right in Sources skips disabled controls. Scrolling brings source cards and plugin rows into view.
+- TV movie and episode controls show **Audio** and **Subtitles** even when a track is unavailable. Android can now use supported separate audio and subtitle files supplied by a provider.
+
+### Security
+
+- **Enter Xtream credentials in Add source.** Builds no longer prefill them from local environment files.
+- Nightglass upgrades an existing parental PIN the next time you unlock a category. Repeated incorrect guesses trigger a short wait.
+- Android grants the installer access only to the downloaded update. The app restricts scripts to its own bundled code.
+
+## [0.21.0] - 2026-12-18
+
+### Added
+
+- On macOS, Nightglass explains why it needs Keychain access before macOS asks for your password. This can happen again after an update.
+
+## [0.20.0] - 2026-12-18
+
+### Added
+
+- On Android, an APK installed outside a store offers new versions in **Settings**. Nightglass downloads the update and opens the system installer. The first time, allow Nightglass to install apps.
+- On desktop, phone and TV, a channel whose event has not started yet, such as a match a source lists ahead of time, shows when it starts and appears dimmed until then.
+
+### Fixed
+
+- **If the update to this version stops at 100% on macOS or Linux, quit and reopen Nightglass once.** From this version on, installing an update restarts Nightglass on the new version instead of stopping at 100%.
+
+## [0.19.1] - 2026-12-17
+
+### Fixed
+
+- On Android TV, the arrow keys on Bluetooth remotes that Android also recognizes as joysticks can move focus again.
+- On TV, **Sources → Plugins** now shows a refresh icon for update checks so long labels no longer cover nearby controls.
+
+## [0.19.0] - 2026-12-16
+
+### Added
+
+- On desktop, drop one or more `.wasm` plugins into Nightglass and confirm the files to install.
+- On desktop, phone and TV, use **Sources → Plugins → Check for updates** for plugins that publish an update feed. You choose whether to install the new version.
+- **If you use Antenne 0.4.2 or earlier, install [Antenne 0.5.0](https://github.com/MarcDownHQ/Antenne/releases/tag/v0.5.0) manually once** to enable future checks.
+
+### Changed
+
+- Nightglass now uses `dev.marcdown.nightglass`. Desktop moves existing app folders automatically when the new folders are absent.
+- **On Android, install the matching Nightglass Migration APK over the old app first** to keep your settings, sources and plugins. Launch Nightglass Migration and wait for the ready message. Then install the regular APK and accept the transfer before adding sources or plugins. Keep the old app until you have checked the new one.
 
 ## [0.18.0] - 2026-12-15
 

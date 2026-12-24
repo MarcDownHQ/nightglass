@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Nightglass",
-  "version": "0.18.0",
-  "identifier": "com.marcdownhq.nightglass",
+  "version": "0.24.0",
+  "identifier": "dev.marcdown.nightglass",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
@@ -25,7 +25,8 @@
     ],
     "macOSPrivateApi": true,
     "security": {
-      "csp": null
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https: http:; connect-src ipc: http://ipc.localhost https://ipc.localhost https://*.strem.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https: http:; connect-src 'self' ws://localhost:5173 ipc: http://ipc.localhost https://ipc.localhost https://*.strem.io; base-uri 'none'; form-action 'none'"
     }
   },
   "plugins": {

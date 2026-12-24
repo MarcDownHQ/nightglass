@@ -12,9 +12,18 @@ interface Insets {
   bottom: number;
   left: number;
   keyboard: number;
+  typing?: boolean;
 }
 
+const EXIT_WINDOW = 3000;
 class Device {
+  playStore = $state(false);
+  exitPending = $state(false);
+  /** Android's own keyboard is on the screen. */
+  keyboard = $state(false);
+  private exitDeadline = 0;
+  private exitTimer?: ReturnType<typeof setTimeout>;
+
   /** What the hardware is, as far as the app can tell. */
   detected = $state<Form>(MOBILE ? 'phone' : 'desktop');
   /** The user's own pick in Settings: a box Android takes for a tablet, a computer plugged into a television. */
@@ -34,11 +43,12 @@ class Device {
   /** Before the first paint: the page must not flash the wrong interface. */
   async init() {
     if (ANDROID) {
-      const page = window as unknown as { __ngInsets?: (i: Insets) => void; __ngBack?: () => 'page' | 'leave' };
+      const page = window as unknown as { __ngInsets?: (i: Insets) => void; __ngBack?: () => 'page' | 'exit' | 'leave' };
       page.__ngInsets = (i) => this.applyInsets(i);
-      page.__ngBack = () => (this.back() ? 'page' : 'leave');
+      page.__ngBack = () => (this.back() ? 'page' : this.onBack ? 'exit' : 'leave');
       try {
-        const d = await invoke<{ tv: boolean; insets: Insets | null }>('device');
+        const d = await invoke<{ tv: boolean; play?: boolean; insets: Insets | null }>('device');
+        this.playStore = d.play === true;
         this.detected = d.tv ? 'tv' : 'phone';
         if (d.insets) this.applyInsets(d.insets);
       } catch (e) {
@@ -50,15 +60,33 @@ class Device {
   }
 
   set(choice: FormChoice) {
+    this.cancelExit();
     this.choice = choice;
     prefs.setJson('interface', choice);
     this.mark();
   }
 
-  /** Android's Back: the interface closes something, or the app is left. */
+  cancelExit() {
+    clearTimeout(this.exitTimer);
+    this.exitPending = false;
+  }
+
   back(): boolean {
-    if (this.onBack) return this.onBack();
-    return !window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    if (!this.onBack) return !window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    if (this.onBack()) {
+      this.cancelExit();
+      return true;
+    }
+    const now = performance.now();
+    if (this.exitPending && now < this.exitDeadline) {
+      this.cancelExit();
+      return false;
+    }
+    this.cancelExit();
+    this.exitDeadline = now + EXIT_WINDOW;
+    this.exitPending = true;
+    this.exitTimer = setTimeout(() => this.cancelExit(), EXIT_WINDOW);
+    return true;
   }
 
   /** The phone's full-screen player: system bars hidden, the screen turned to landscape. */
@@ -71,7 +99,13 @@ class Device {
     for (const f of ['desktop', 'phone', 'tv']) root.classList.toggle(`form-${f}`, f === this.form);
   }
 
+  /** Android's own keyboard, for the text field holding the focus. A box can have none. */
+  showKeyboard() {
+    if (ANDROID) void invoke('show_keyboard').catch((e) => console.warn(`keyboard: ${e}`));
+  }
+
   private applyInsets(i: Insets) {
+    this.keyboard = i.typing ?? i.keyboard > 0;
     const style = document.documentElement.style;
     for (const side of ['top', 'right', 'bottom', 'left', 'keyboard'] as const) style.setProperty(`--inset-${side}`, `${Math.round(i[side])}px`);
   }

@@ -1,5 +1,29 @@
 # Playback
 
+## Mac playback access
+
+In trial-enabled builds, [Swift](../../windows/src-tauri/mac/Access.swift) checks Apple entitlements
+or the direct license and tells the [native gate](../../windows/src-tauri/src/mac_access.rs) when
+access ends. Main playback and tiles pass through the same mpv command check. Expiry stops active
+players. Closing the offer leaves browsing available. [Tests](../../windows/src-tauri/mac/AccessTests.swift)
+cover the seven-day boundary, clock rollback and direct validation responses.
+
+## Google Play TV access
+
+The [native player](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt)
+checks access before opening or resuming media and pauses active playback at expiry. The
+[license](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/PlaybackLicense.kt)
+uses the local start time and seven elapsed days. App-data removal resets the trial.
+[Tests](../../windows/src-tauri/gen/android/app/src/playTest/java/dev/marcdown/nightglass/PlaybackLicenseTest.kt)
+cover expiry, signed receipts and the public sample. The exact Lune clip in the
+[review playlist](../../site/public/review.m3u) plays without a trial or purchase. Requests with headers,
+external tracks, a license URL or a manifest override follow normal access checks. Media3 keeps the
+exception on that item for pause and resume. Every new selection is checked separately.
+A denied switch stops and clears the old item before showing the offer, so Back cannot resume it.
+Only a completed purchase for this package and product can unlock.
+Google Play checks ownership on launch, resume and restore. A successful query with no purchase
+removes cached access. A failed query preserves it. See [distribution](../architecture/distribution.md#google-play).
+
 ## From a selection to a picture
 
 1. `store.tune` records the selection. `startLive` checks whether the request is still wanted after
@@ -9,13 +33,49 @@
    calls `stream_url`. Rust asks the provider and prepares the input, using a local relay when needed.
    Catch-up, films and episodes have separate commands. Each returns data for the same player.
 3. `player.svelte.ts` drives native playback and listens for properties, restarts and end events.
-   Live streams can reconnect or try another variant. On-demand progress belongs to the library,
+   Live streams can reconnect or try another variant. Attempts start over only after ten seconds of steady
+   playback, as the [recovery tests](../../windows/src/lib/playerRecovery.test.ts) check. On Android, a player whose
+   position [stands still](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/Standstill.kt)
+   counts as buffering, and a picture that stands still while the sound goes on reopens the video decoder. On-demand progress belongs to the library,
    which uses 92% as the watched threshold and keeps the information needed to resume.
 4. Desktop uses libmpv. Android's Kotlin plugin drives Media3 and emits compatible player events.
+   Raw transport streams go through [their own extractors](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/TsExtractors.kt),
+   which detect picture boundaries only when the stream does not mark them.
    On iOS, AVPlayer draws under the web view. The Rust relay handles HTTP sources and requests
    with provider headers. The player rejects Widevine streams.
    Protected content uses the desktop helper or Android MediaDrm. It never enters a shared
    [segment pool](sync.md).
+
+On [Home](interfaces.md), a confirmed native Back returns `exit` directly to Android. A TV keyboard
+can also request exit through `android_exit`. Both paths pause Media3 and finish the task. Activity destruction releases the player, ticker and multicast lock.
+
+## Audio, subtitles and picture quality
+
+The player lists **Quality** for two or more playable video tracks. Choosing a height saves that
+preference. **Auto** clears it and lets the backend choose. Android clears Media3 video overrides
+for Auto and resets all overrides between files. Media3 merges supported separate audio sources
+and recognizes subtitle files by extension or response type. Provider headers follow the declared
+track origin and are omitted on redirects to other origins. When a separate track fails to load,
+Media3 retries at the same position without that track and keeps the remaining audio and captions. Desktop opens provider tracks together in an mpv EDL.
+
+**Online subtitles** is a separate, device-local opt-in from [IMDb ratings](sources.md#how-movies-and-series-get-ratings).
+For a movie or numbered episode it resolves the IMDb ID and searches the OpenSubtitles add-on
+through Stremio. Lookup uses only a title or ID and, for series, season and episode numbers.
+When the catalogue title has no unique match, the [TV subtitle menu](../../windows/src/tv/TvSubtitleLookup.svelte)
+offers up to ten distinct candidates of the same kind with release years. An exact match comes first.
+Viewers can also search by an alternate title. A manual search requires an explicit selection.
+The choice lasts for the current video and does not change catalogue ratings. Retry repeats the failed lookup. The menu distinguishes unidentified titles,
+missing episode numbers, failed requests and empty subtitle lists. Searching again while watching
+the same video keeps the current online captions until a replacement downloads successfully.
+An empty result removes the previous title’s unselected tracks. A download started during a
+lookup can finish after the results change. If the results include that same track it appears only once.
+[Tests](../../windows/src/lib/onlineSubtitles.test.ts) cover localized titles, remakes, empty results
+and downloads that overlap a lookup.
+
+Choosing an online language downloads a bounded SRT file from a Stremio subtitle host. The main
+player renders plain text against the native playback clock. Negative track IDs stay in the
+interface. Switching files cancels the search and download. Choosing Off or a native subtitle
+clears the overlay.
 
 ## Moving playback between devices
 
@@ -30,7 +90,8 @@ and fingerprints for matching. Each device uses its own credentials and stream U
    reconnect delay (three seconds by default) and checks that playback has not changed.
 3. Only a `stopped` reply matching the session, offer token and request can trigger playback.
    Resolving a stream URL earlier could consume a second provider connection. Test stale replies,
-   competing receivers and shutdown failures when changing either side.
+   competing receivers and shutdown failures when changing either side. The receiver checks the
+   local category lock and hidden channels even when matching outside the current source filter.
 
 ## When video and controls disagree
 
@@ -46,12 +107,14 @@ reconnect state. Verify which tile is audible after a swap, a reconnect and a re
 
 ## Sources
 
+- [Online subtitles](../../windows/src/lib/onlineSubtitles.svelte.ts), [caption overlay](../../windows/src/lib/OnlineCaptions.svelte),
+  [TV controls](../../windows/src/tv/TvPlayer.svelte), [Android tracks](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/ProviderTrack.kt)
 - [Discovery and pairing](../../windows/src-tauri/src/nearby.rs), [handoff](../../windows/src/lib/nearby.svelte.ts),
   [matching and claims](../../windows/src/lib/handoff.ts), [transfer tests](../../windows/src/lib/nearby.test.ts),
   [matching tests](../../windows/src/lib/handoff.test.ts)
 - [Tuning and VOD](../../windows/src/lib/store.svelte.ts), [prompts](../../windows/src/lib/playPrompt.svelte.ts),
   [player](../../windows/src/lib/player.svelte.ts), [progress](../../windows/src/lib/library.svelte.ts)
 - [Native commands](../../windows/src-tauri/src/lib.rs), [relay](../../windows/core/src/relay.rs),
-  [desktop](../../windows/src-tauri/src/mpv.rs), [iOS](../../windows/src-tauri/ios/Sources/Player.swift), [Android](../../windows/src-tauri/gen/android/app/src/main/java/com/marcdownhq/nightglass/PlayerPlugin.kt)
+  [desktop](../../windows/src-tauri/src/mpv.rs), [iOS](../../windows/src-tauri/ios/Sources/Player.swift), [Android](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt)
 - [Placement](../../windows/src/lib/video.svelte.ts), [PiP startup](../../windows/src/main.ts),
   [tile state](../../windows/src/lib/tilesState.svelte.ts), [native tiles](../../windows/src-tauri/src/tiles.rs)

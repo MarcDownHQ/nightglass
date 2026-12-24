@@ -17,6 +17,7 @@ export interface Channel {
 
 /** What a player opens: `stream_url`, `catchup_url`, `movie_url` and `episode_url` answer with it. */
 export interface Playback {
+  tracks?: { url: string; language?: string | null; title?: string | null }[];
   /** Media3's manifest type and local license endpoint. Provider credentials stay in Rust. */
   drm?: { manifest: 'dash' | 'hls'; license: string };
   url: string;
@@ -45,6 +46,8 @@ export interface Chapter {
 }
 
 export interface Movie {
+  imdbId?: string | null;
+  year?: number | null;
   added?: number | null;
   id: string;
   name: string;
@@ -62,6 +65,8 @@ export interface Movie {
 }
 
 export interface Series {
+  imdbId?: string | null;
+  year?: number | null;
   added?: number | null;
   id: string;
   name: string;
@@ -161,6 +166,7 @@ export interface ProviderInfo {
 
 /** A file of the plugins folder: the provider it added, or why it didn't load. */
 export interface PluginStatus {
+  update: { version: string } | null;
   file: string;
   /** The `ProviderInfo.id` it adds, once loaded. */
   id: string | null;
@@ -168,8 +174,13 @@ export interface PluginStatus {
   error: string | null;
 }
 
+export function sourceCacheKey(source: Source) {
+  return source.cacheRevision ? source.id + '-' + source.cacheRevision : source.id;
+}
+
 export interface Source {
   id: string;
+  cacheRevision?: string;
   name: string;
   /** A `ProviderInfo.id`. */
   provider: string;

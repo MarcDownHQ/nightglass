@@ -3,6 +3,7 @@
   "name": "nightglass-site",
   "account_id": "3e8421c480b98a5c63dc657cd52312ce",
   "compatibility_date": "2026-11-23",
+  "main": "./worker/mac.mjs",
   "assets": { "directory": "./dist" },
   "routes": [{ "pattern": "nightglass.marcdown.dev", "custom_domain": true }],
   "workers_dev": false,

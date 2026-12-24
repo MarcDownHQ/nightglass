@@ -4,9 +4,20 @@
   import { dialogFocus } from './dialogs.svelte';
 
   /** A window over the app: Esc or a click outside closes it. */
-  let { title, close, width = 640, feature = false, children }: { title: string; close: () => void; width?: number; feature?: boolean; children: Snippet } = $props();
+  let { title, close, width = 640, feature = false, actions, children }: { title: string; close: () => void; width?: number; feature?: boolean; actions?: Snippet; children: Snippet } = $props();
 
   let dialog: HTMLElement;
+
+  function fitActions(node: HTMLElement) {
+    if (!actions) return;
+    const observer = new ResizeObserver(() => {
+      node.classList.toggle('compact', node.clientHeight < 260);
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && node.contains(active)) active.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    });
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  }
 
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && !e.defaultPrevented && dialog === [...document.querySelectorAll('[role=dialog]')].at(-1) && !document.querySelector('[data-tv-keyboard]')) {
@@ -20,12 +31,13 @@
 <svelte:window onkeydowncapture={onkeydown} />
 
 <div class="scrim" role="presentation" onmousedown={(e) => e.target === e.currentTarget && close()}>
-  <div class="dialog" class:feature bind:this={dialog} role="dialog" aria-label={title} use:dialogFocus style:width="min({width}px, calc(100vw - 80px))">
+  <div class="dialog" class:feature class:withActions={!!actions} use:fitActions bind:this={dialog} role="dialog" aria-label={title} use:dialogFocus style:width="min({width}px, calc(100vw - 80px))">
     {#if !feature}<header>
       <h2 class="display">{title}</h2>
       <button class="icon close" title={t('Close (Esc)')} onclick={close}>&#xE8BB;</button>
     </header>{/if}
-    <div class="body">{@render children()}</div>
+    <div class="body" class:scrolling={!!actions}>{@render children()}</div>
+    {@render actions?.()}
   </div>
 </div>
 
@@ -94,10 +106,27 @@
     padding: 6px;
     margin: -6px;
   }
+  .dialog.withActions { overflow-y: auto; }
+  .dialog:global(.compact) > .body { flex: none; overflow: visible; }
+  .body.scrolling { scroll-padding-block: 6px; }
   .body {
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: rgb(233 236 242 / 0.15) transparent;
+  }
+  :global(.form-desktop) .dialog {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 640px), (max-height: 500px) {
+    :global(.form-desktop) .dialog {
+      max-height: calc(100vh - 56px);
+      padding: 14px 16px;
+      gap: 10px;
+    }
+    :global(.form-desktop) h2 {
+      font-size: 20px;
+    }
   }
 </style>

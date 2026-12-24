@@ -54,6 +54,7 @@
           id,
           title: item.series.name,
           subtitle: episodeLine(r.episode),
+          media: item.series,
           poster: item.series.poster,
           progress: p.position / p.duration,
           play: () => void store.playEpisode(item, r.episode),

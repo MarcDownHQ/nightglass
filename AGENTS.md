@@ -4,6 +4,12 @@ Start with [brain/BRAIN.md](brain/BRAIN.md) and its question index. All platform
 Tauri 2, Rust and Svelte 5 app in `windows/`. The [provider contract](contract/README.md)
 and [Astro site](site/README.md) build separately. Read [DESIGN.md](DESIGN.md) for UI changes.
 
+Use `mise run why -- <path-or-symbol>` before changing a rule. Record who decided what, when,
+where and why in the [register](brain/decisions/README.md). Distinguish agent defaults from user
+requirements. Use an ADR for architecture or costly reversals. Follow the
+[brain skill](.claude/skills/brain/SKILL.md) and use `mise run decision new <slug>` for a rule or
+append `--adr` for an ADR. Keep existing IDs. List records with `mise run decision index`.
+
 ## Working here
 
 - Use a dedicated Worktrunk worktree for each change. From the main checkout, fetch `origin/master`,
@@ -11,8 +17,8 @@ and [Astro site](site/README.md) build separately. Read [DESIGN.md](DESIGN.md) f
   The main checkout may contain unrelated work. If already in the right worktree, stay there.
 - Prefix commit subjects with `[<branch>]`. Keep mechanical changes, behaviour and docs in
   reviewable layers. Keep each branch to at most 149 changed files.
-- Keep the [brain](.claude/skills/brain/SKILL.md) accurate in the same branch. The code settles
-  disagreements. [ROADMAP.md](ROADMAP.md) covers planned work and [TODO.md](TODO.md) smaller items.
+- Keep the brain accurate in the same branch. The code settles disagreements.
+  [ROADMAP.md](ROADMAP.md) covers planned work and [TODO.md](TODO.md) smaller items.
   Write code, comments and documentation in English. Record viewer-facing changes under `[Unreleased]`
   in [CHANGELOG.md](CHANGELOG.md). That section becomes the release notes.
 
@@ -28,7 +34,7 @@ and [Astro site](site/README.md) build separately. Read [DESIGN.md](DESIGN.md) f
 - Never put protected or provider-vetoed media in a shared pool. Preserve the difference between
   following a guest's own stream, repairing missing segments and opt-in restreaming.
 
-## Checks and skills
+## Checks
 
 Never use the desktop keyring for tests or start a keyring daemon in the host session. Linux
 unit tests use an in-memory key. Run Secret Service tests only through
@@ -37,12 +43,44 @@ a disposable container with private home, XDG directories, display, D-Bus and ke
 before starting any daemon. Stop if isolation is unavailable. Neither `dbus-run-session`
 alone nor `NG_KEYCHAIN_ACCOUNT` isolates credentials.
 
-Run `python3 scripts/check-docs.py` at the root. The [testing guide](brain/architecture/testing.md)
-lists the full commands, including Wasm, native prerequisites and the 98% coverage target.
-From `windows/` use `npm run check` and `npm test` for the UI, and
-`cargo clippy --locked --workspace --all-targets -- -D warnings` and `cargo test --locked --workspace` for Rust.
-From `site/` use `npm run build`. Run `npm ci` in each relevant npm project on first use.
+Run `mise run check` while editing and `BASE_REF=origin/master mise run gate` on committed work.
+`.repo/lint` and `.repo/test` hold the project checks; the [testing guide](brain/architecture/testing.md)
+lists their prerequisites, the platform checks left to CI and the 98% coverage target.
+Use `mise run audit` for full history, dependency and documentation checks.
+Run `npm ci` in `windows/` and `site/` on first use.
 
-Use [feature-treatment](.claude/skills/feature-treatment/SKILL.md) to review and land a finished
-branch and [release](.claude/skills/release/SKILL.md) for an app release. Project skills live in
-`.claude/skills/` and are also available through `.agents/skills/`.
+## Completion
+
+- Correct affected brain pages in the same branch. Cite implementation and tests.
+  Maintain [contract paths](brain/impact.json). For an unchanged mapped page,
+  explain why in a commit body with `Brain-unchanged: path.md | reason`.
+- Use the shared `babysit-pr` skill. Open a topic branch PR on
+  `MarcDownHQ/nightglass` and make it ready. Never push directly to master.
+  Use local OCR for the initial review and at most one delta. This project
+  has no hosted OCR enrollment.
+- The two-attempt limit covers OCR across the PR, including failures.
+  A corrective push can cause an automatic CodeRabbit reaction. Respect
+  its shared slot and push without asking again when delivery is authorized.
+  Keep fixing verified defects after the last delta, especially High and
+  Critical findings from any reviewer. Coordinate one batch per head,
+  add regression evidence, run the gate and push the branch without asking
+  for another review. Recheck earlier findings and the full corrective diff
+  from the last reviewed SHA. Never waive required checks or approvals.
+  Weigh these questions:
+  - **Correctness and lifetime.** Can a slow refresh, prompt or retry win after removal, a second
+    tune or a tile swap? Do stop and disconnect release native players, relay state and tasks?
+  - **Provider and data boundaries.** Old Wasm fixtures and absent optional exports, limits on
+    untrusted input, Rust and TypeScript shapes, credentials in URLs and encrypted cache recovery.
+  - **Playback and sync.** libmpv and Media3, view identity versus grid order, units on each clock,
+    user gestures versus recovery. Protected and vetoed streams must not reach peers through
+    repair or restreaming.
+  - **Interaction.** Remote focus, Back and held OK, touch and keyboard equivalents, the video
+    surface after scrolling or resizing, and English and French labels.
+  - **Reuse and tests.** Duplicated rules across shells or providers, failure paths, stale responses
+    and compatibility alongside success.
+- App and contract changes run under the Release workflow; check the jobs the changed paths start
+  and name any platform left untested. Merge the reviewed head with a merge commit to keep the
+  layers, verify it on `origin/master`, then remove the worktree with `wt remove`.
+- Keep changes in Unreleased until an app release is requested, then use the
+  [release](.claude/skills/release/SKILL.md) skill. Project skills live in `.claude/skills/`
+  and are also available through `.agents/skills/`.

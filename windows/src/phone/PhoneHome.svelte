@@ -10,7 +10,7 @@
   import type { LiveItem } from '../lib/models';
   import { nav } from '../lib/nav.svelte';
   import { store } from '../lib/store.svelte';
-  import { displayName, hm, progress } from '../lib/theme';
+  import { displayName, hm, progress, startsLabel } from '../lib/theme';
   import PhonePoster from './PhonePoster.svelte';
   import PhoneTopBar from './PhoneTopBar.svelte';
   import { longpress } from './press';
@@ -88,7 +88,7 @@
       <div class="rail posters">
         {#each continuing as c (c.id)}
           <div class="cell">
-            <PhonePoster title={c.title} url={c.poster} subtitle={c.subtitle} progress={c.progress} onclick={c.play} onhold={()=>phone.sheet={title:c.title,entries:[{label:t('Remove from Continue Watching'),action:()=>library.dismiss(c.id)}]}} />
+            <PhonePoster title={c.title} media={c.movie?.movie ?? c.series?.series} url={c.poster} subtitle={c.subtitle} progress={c.progress} onclick={c.play} onhold={()=>phone.sheet={title:c.title,entries:[{label:t('Remove from Continue Watching'),action:()=>library.dismiss(c.id)}]}} />
           </div>
         {/each}
       </div>
@@ -105,7 +105,7 @@
           <button class="tile" onclick={() => phone.watch(item, { title: listLabel(list), list: feed.favorites })} use:longpress={() => phone.channelSheet(item)}>
             <ChannelLogo channel={item.channel} size={40} />
             <b>{displayName(item.channel.name)}</b>
-            <small>{np.now?.title ?? item.channel.group ?? ''}</small>
+            <small>{!np.now && np.next ? `${startsLabel(np.next.start, store.now)} · ${np.next.title}` : (np.now?.title ?? item.channel.group ?? '')}</small>
             <span class="line"><span style:width="{np.now ? progress(np.now, store.now) * 100 : 0}%"></span></span>
           </button>
         {/each}
@@ -154,9 +154,9 @@
         {#each saved as item (item.id)}
           <div class="cell">
             {#if 'movie' in item}
-              <PhonePoster title={item.movie.name} url={item.movie.poster} onclick={() => phone.open({ kind: 'movie', item })} />
+              <PhonePoster title={item.movie.name} media={item.movie} url={item.movie.poster} onclick={() => phone.open({ kind: 'movie', item })} />
             {:else}
-              <PhonePoster title={item.series.name} url={item.series.poster} onclick={() => phone.open({ kind: 'series', item })} />
+              <PhonePoster title={item.series.name} media={item.series} url={item.series.poster} onclick={() => phone.open({ kind: 'series', item })} />
             {/if}
           </div>
         {/each}
@@ -184,9 +184,9 @@
         {#each feed.added as item (item.id)}
           <div class="cell">
             {#if 'movie' in item}
-              <PhonePoster title={item.movie.name} url={item.movie.poster} subtitle={item.source.name} onclick={()=>phone.open({kind:'movie',item})}/>
+              <PhonePoster title={item.movie.name} media={item.movie} url={item.movie.poster} subtitle={item.source.name} onclick={()=>phone.open({kind:'movie',item})}/>
             {:else}
-              <PhonePoster title={item.series.name} url={item.series.poster} subtitle={item.source.name} onclick={()=>phone.open({kind:'series',item})}/>
+              <PhonePoster title={item.series.name} media={item.series} url={item.series.poster} subtitle={item.source.name} onclick={()=>phone.open({kind:'series',item})}/>
             {/if}
           </div>
         {/each}
@@ -199,7 +199,7 @@
       <div class="rail posters">
         {#each films as item (item.id)}
           <div class="cell">
-            <PhonePoster title={item.movie.name} url={item.movie.poster} onclick={() => phone.open({ kind: 'movie', item })} />
+            <PhonePoster title={item.movie.name} media={item.movie} url={item.movie.poster} onclick={() => phone.open({ kind: 'movie', item })} />
           </div>
         {/each}
       </div>
@@ -212,7 +212,7 @@
       <div class="rail posters">
         {#each shows as item (item.id)}
           <div class="cell">
-            <PhonePoster title={item.series.name} url={item.series.poster} onclick={() => phone.open({ kind: 'series', item })} />
+            <PhonePoster title={item.series.name} media={item.series} url={item.series.poster} onclick={() => phone.open({ kind: 'series', item })} />
           </div>
         {/each}
       </div>

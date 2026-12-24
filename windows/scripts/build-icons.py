@@ -17,8 +17,8 @@ from fontTools.ttLib import TTFont
 
 # Segoe code point -> Fluent icon name; `:f` takes the filled style.
 ICONS = {
-    0xE70D: 'chevron_down', 0xE70E: 'chevron_up', 0xE710: 'add', 0xE711: 'dismiss', 0xE713: 'settings',
-    0xE718: 'pin', 0xE71C: 'filter', 0xE721: 'search', 0xE72C: 'arrow_clockwise', 0xE72E: 'lock_closed',
+    0xE70D: 'chevron_down', 0xE70E: 'chevron_up', 0xE70F: 'edit', 0xE710: 'add', 0xE711: 'dismiss', 0xE713: 'settings',
+    0xE714: 'camera', 0xE718: 'pin', 0xE71C: 'filter', 0xE721: 'search', 0xE72C: 'arrow_clockwise', 0xE72E: 'lock_closed',
     0xE734: 'star', 0xE735: 'star:f', 0xE738: 'subtract', 0xE73E: 'checkmark', 0xE73F: 'arrow_minimize',
     0xE740: 'full_screen_maximize', 0xE745: 'split_vertical', 0xE74A: 'arrow_up', 0xE74D: 'delete',
     0xE74F: 'speaker_mute', 0xE767: 'speaker_2', 0xE768: 'play:f', 0xE769: 'pause:f', 0xE76B: 'chevron_left',

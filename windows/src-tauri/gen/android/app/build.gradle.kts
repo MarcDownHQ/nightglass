@@ -14,16 +14,29 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val play = providers.gradleProperty("nightglassPlay").orNull == "true"
+
 android {
+    sourceSets.getByName("main").java.srcDir(if (play) "src/play/java" else "src/direct/java")
+    if (play) {
+        sourceSets.getByName("main").res.srcDir("src/play/res")
+        sourceSets.getByName("test").java.srcDir("src/playTest/java")
+    }
+    if (play) sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
     compileSdk = 36
-    namespace = "com.marcdownhq.nightglass"
+    namespace = "dev.marcdown.nightglass"
     defaultConfig {
         // IPTV panels serve their playlists and streams over plain http: release builds must play them too.
         manifestPlaceholders["usesCleartextTraffic"] = "true"
-        applicationId = "com.marcdownhq.nightglass"
+        val migration = providers.gradleProperty("nightglassMigration").orNull == "true"
+        require(!play || !migration)
+        buildConfigField("boolean", "PLAY_STORE", play.toString())
+        applicationId = if (migration) "com.marcdownhq.nightglass" else "dev.marcdown.nightglass"
+        manifestPlaceholders["migration"] = migration
+        manifestPlaceholders["appLabel"] = if (migration) "Nightglass Migration" else "@string/app_name"
         minSdk = 24
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt() + if (play) 4 else 0
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
     buildTypes {
@@ -70,6 +83,18 @@ rust {
     rootDirRel = "../../../"
 }
 
+// The build scripts of wry, tauri and the app write these files after the time Cargo compares them with. Unless they
+// look older, Cargo compiles all three again when Gradle asks for the library tauri has just built.
+tasks.withType<BuildTask>().configureEach {
+    val generated = files(
+        fileTree("src/main/java/dev/marcdown/nightglass/generated"),
+        "tauri.build.gradle.kts",
+        "../tauri.settings.gradle",
+        fileTree("../../../binaries"),
+    )
+    doFirst { generated.forEach { it.setLastModified(1_000_000_000_000) } }
+}
+
 // The JVM verifier is called through JNI. Keep it in sync with the Rust dependency.
 repositories {
     maven {
@@ -83,6 +108,10 @@ val verifierVersion = providers.fileContents(layout.projectDirectory.file("../..
     .first { it.startsWith("version = ") }.substringAfter('"').substringBefore('"')
 
 dependencies {
+    if (play) {
+        implementation("com.android.billingclient:billing:9.2.1")
+        implementation("androidx.work:work-runtime:2.10.1")
+    }
     implementation("org.rustls:rustls-platform-verifier:$verifierVersion")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")

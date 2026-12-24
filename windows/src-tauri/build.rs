@@ -5,11 +5,19 @@ use std::process::Command;
 const HELPER: &str = "nightglass-widevine";
 
 fn main() {
+  if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") && std::env::var("CARGO_CFG_TARGET_POINTER_WIDTH").as_deref() == Ok("64") {
+    println!("cargo:rustc-link-arg-cdylib=-Wl,-z,max-page-size=16384,-z,common-page-size=16384");
+  }
   // macOS: libmpv and the libraries it loads are found through @rpath: Contents/Frameworks in the app bundle
   // (an rpath tauri-build adds), and lib/macos (scripts/fetch-libmpv.sh) in dev builds, never in a release binary.
   if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") && std::env::var("PROFILE").as_deref() == Ok("debug") {
     let dir = std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir");
     println!("cargo:rustc-link-arg=-Wl,-rpath,{dir}/lib/macos");
+  }
+  println!("cargo:rustc-check-cfg=cfg(mac_billing)");
+  if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") && cfg!(any(feature = "mac-store", feature = "mac-direct")) {
+    build_access();
+    println!("cargo:rustc-cfg=mac_billing");
   }
   if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
     #[cfg(target_os = "macos")]
@@ -74,4 +82,37 @@ fn copy_if_changed(from: &Path, to: &Path) {
       let _ = std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o755));
     }
   }
+}
+
+fn build_access() {
+  let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+  let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+    "aarch64" => "arm64",
+    "x86_64" => "x86_64",
+    other => panic!("unsupported Mac architecture: {other}"),
+  };
+  println!("cargo:rerun-if-changed=mac/Access.swift");
+  let mut swift = Command::new("xcrun");
+  swift.args(["swiftc", "-parse-as-library", "-target", &format!("{arch}-apple-macosx13.0"), "-emit-library", "-static", "mac/Access.swift"]);
+  if cfg!(feature = "mac-store") {
+    swift.args(["-D", "APP_STORE"]);
+  } else {
+    assert!(std::env::var_os("CARGO_FEATURE_STORE_MANAGED").is_none(), "Direct checkout cannot be included in store packages");
+    if std::env::var("PROFILE").as_deref() == Ok("debug") {
+      swift.args(["-D", "SANDBOX"]);
+    }
+  }
+  assert!(swift.arg("-o").arg(out.join("libNightglassAccess.a")).status().unwrap().success(), "building Mac billing");
+  let xcrun = |args: &[&str]| {
+    let output = Command::new("xcrun").args(args).output().unwrap();
+    assert!(output.status.success());
+    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+  };
+  let compiler = xcrun(&["--find", "swiftc"]);
+  let sdk = xcrun(&["--sdk", "macosx", "--show-sdk-path"]);
+  for path in [out, compiler.parent().unwrap().join("../lib/swift/macosx"), sdk.join("usr/lib/swift")] {
+    println!("cargo:rustc-link-search=native={}", path.display());
+  }
+  println!("cargo:rustc-link-lib=static=NightglassAccess");
+  println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 }

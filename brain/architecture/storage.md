@@ -3,7 +3,7 @@
 | Data | Lifetime and location |
 | --- | --- |
 | Source configurations | App data, normally `sources.bin`. The entire list is encrypted and saved by writing a temporary file and renaming it. |
-| Catalogue, guide and guide channel names | App cache, keyed by source ID. The same encryption protects cached stream URLs that can include credentials. |
+| Catalogue, guide and guide channel names | App cache, keyed by source ID and optional configuration revision. The same encryption protects cached stream URLs that can include credentials. |
 | Favourites, hidden groups, progress and settings | WebView local storage through `prefs`. Use stable IDs here and keep credentials out. |
 | Plugin keys | Separate space per provider ID, with optional expiry. Persistent entries go in the plugin's JSON file. Treat this storage as distinct from the encrypted source list. |
 | Manual JSON export | Can include plaintext passwords. Never use a real export as a test fixture. |
@@ -15,13 +15,86 @@ Check key availability before diagnosing a corrupt file. A key readiness failure
 file in place. If decryption or parsing fails after that check, the loader tries to move the file
 aside with an `unreadable-…` suffix.
 
+On macOS, the main window waits for `keychain_prepare` before mounting the app. Release builds
+first try to read the current or previous key with Keychain dialogs disabled. A successful lookup
+caches the key for the process. If neither entry exists, key creation waits until first use.
+When access needs approval, the command returns the service name so Nightglass can explain
+the request before the viewer chooses **Continue** or **Quit Nightglass**. A failed request
+offers a retry. An update can require fresh approval even after the app ID migration.
+Development builds use a separate key file and skip the check.
+
+[Source edits](../features/sources.md#updating-an-account) save a random cache revision with changed
+provider fields. Older sources use their ID alone. The store requests deletion of the previous files
+only after the encrypted save succeeds. Even when deletion fails, the new configuration reads from
+a different key.
+
 A missing or unreadable cache entry is a miss. `store.init` restores the available snapshots, then starts
 refreshes in the background. The store tracks the current catalogue and guide requests separately per
 source so that a late response cannot replace a newer request's result. Check those guards when
 changing source removal, reconnects or manual guide matching.
 
+## Mac licenses
+
+[Direct Mac builds](../../windows/src-tauri/mac/Access.swift) store the trial start and verified key
+in a separate Keychain entry. A reinstall can reuse that entry. A successful activation survives
+a network outage. Nightglass checks direct licenses on launch and hourly, retries transient
+failures, and removes access after a confirmed invalid response. A digest of the rejected key in native preferences
+prevents offline reuse if the Keychain write fails. Cleanup retries independently. A recorded trial expiry
+prevents rolling the clock back to restart an expired trial. The Apple build reads
+verified StoreKit transactions instead. Neither channel exports a key in settings backups.
+See [license tests](../../windows/src-tauri/mac/AccessTests.swift).
+
+## Settings backups
+
+Version 3 JSON exports take the current sources from the store, including credentials, even when
+the page has no preferences. They include working provider components as Base64, up to 16 MiB each
+and 32 MiB combined. The file limit is 64 MiB. Plugin storage, nearby discovery, playback handoff
+state and consent to online lookups stay local. Desktop writes replace the selected file atomically.
+Android uses document URIs or a confirmed file inside the app’s Downloads folder on pickerless TVs.
+
+The native preview holds one parsed backup until the viewer confirms or cancels. Its single-use
+ID ensures that only the previewed components can be installed. Import accepts earlier files and
+asks separately before installing missing plugins. Existing providers and filenames take priority.
+The importer stages all missing plugins before publishing them and assigns a new filename on conflict.
+A failed preference write rolls back earlier writes before the source list changes. If a later settings
+step fails after successful plugin installation, the app refreshes the installed providers and reports it.
+If plugin collection fails during export, the viewer can approve a backup without plugins.
+
+## Application ID migration
+
+Desktop uses `dev.marcdown.nightglass`. A Tauri plugin runs before window creation and moves
+each old `com.marcdownhq.nightglass` directory to the new name if its destination is absent.
+This includes the WebView profile. A separate cache can be rebuilt if its move fails. Linux and macOS release builds look up the old key when the
+new service has no entry. They save the same key under the new service and retain the original.
+Windows continues to use the current user's DPAPI credentials.
+
+Android uses separate sandboxes. The [migration APK](../../windows/README.md#moving-an-existing-android-installation)
+updates the old app and snapshots portable WebView preferences on launch without starting playback. Only that build enables
+the read-only provider. Each side checks the other's package and signer. With confirmation, a
+fresh installation stages preferences, `sources.bin`, its data key, plugins and persistent plugin
+data in private storage. An interrupted transfer can resume from a completed staging directory. A failed transfer stays on a retry screen until the copy can finish. The new app
+keeps existing preferences, reloads plugins and restarts the page. Discovery consent, pairing
+identity and playback handoff state stay local.
+
+## Parental lock
+
+The [PIN verifier](../../windows/src/lib/pin.ts) uses a fresh 16-byte salt with PBKDF2-HMAC-SHA256
+and 600,000 iterations. The [library](../../windows/src/lib/library.svelte.ts) upgrades a legacy
+SHA-256 verifier on a successful unlock. After five failures the wait starts at 30 seconds and
+doubles up to five minutes. The attempt count and deadline survive a restart in WebView preferences.
+Malformed attempt records reset the counter. Only the latest PIN change can commit, so removal
+while a new PIN is being derived takes precedence. A failed derivation leaves the old PIN in place.
+Anyone able to edit those preferences can remove this shared-screen lock. Source encryption is separate.
+
 ## Sources
 
+- [Desktop migration](../../windows/src-tauri/src/migration.rs), [Android transfer](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/MigrationProvider.kt),
+  [staging](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/MigrationFiles.kt),
+  [preference transfer](../../windows/src/lib/androidMigration.ts)
+- [Main window startup](../../windows/src/main.ts), [Keychain warning](../../windows/src/lib/keychain.ts),
+  [permission tests](../../windows/src/lib/keychain.test.ts)
+- [Backup format and preview](../../windows/src-tauri/src/settings.rs), [plugin restore](../../windows/src-tauri/src/settings_plugins.rs),
+  [Android documents](../../windows/src-tauri/src/mobile.rs), [backup tests](../../windows/src/lib/settings.test.ts)
 - [Source protection and recovery](../../windows/src-tauri/src/sources.rs), [cache](../../windows/src-tauri/src/cache.rs)
 - [Store](../../windows/src/lib/store.svelte.ts), [preferences](../../windows/src/lib/prefs.ts),
   [library](../../windows/src/lib/library.svelte.ts), [import and export](../../windows/src/lib/settings.ts)

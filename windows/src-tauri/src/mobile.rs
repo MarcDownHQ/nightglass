@@ -1,14 +1,20 @@
 use std::collections::HashMap;
+#[cfg(target_os = "android")]
+use std::io::{Read, Write};
+#[cfg(target_os = "android")]
+use std::path::Path;
 
 use nightglass_core::{Config, Drm, Manifest, Provider, RelayServer};
 use serde_json::{Value, json};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Emitter, Manager, State, Wry};
+#[cfg(target_os = "android")]
+use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
 
 /// Called before Tauri starts, so every HTTPS client can use the Android trust store.
 #[cfg(target_os = "android")]
-#[jni::jni_mangle("com.marcdownhq.nightglass.MainActivity")]
+#[jni::jni_mangle("dev.marcdown.nightglass.MainActivity")]
 pub fn init_tls<'a>(
     mut env: jni::EnvUnowned<'a>,
     _activity: jni::objects::JObject<'a>,
@@ -37,16 +43,29 @@ impl Widevine {
     }
 }
 
-pub struct Player(PluginHandle<Wry>);
+pub struct Player(PluginHandle<Wry>, std::sync::Mutex<Vec<url::Url>>);
 
 #[cfg(target_os = "android")]
 pub fn multicast(app: &tauri::AppHandle, enable: bool) -> Result<(), String> {
     app.state::<Player>().call("command", json!({"args":[if enable { "discover" } else { "undiscover" }]}))
 }
 
+#[cfg(target_os = "android")]
+#[tauri::command(async)]
+pub fn android_migration(player: State<'_, Player>, operation: String, prefs: Option<String>) -> Result<Value, String> {
+    player.0.run_mobile_plugin::<Value>("migration", json!({ "operation": operation, "prefs": prefs.unwrap_or_default() })).map_err(|e| e.to_string())
+}
+
 impl Player {
-    pub fn stop_for_move(&self) -> Result<(), String> {
-        self.call("command", json!({"args":["release"]}))
+    pub async fn stop_for_move(&self, relay: &RelayServer) -> Result<(), String> {
+        let tracks = nightglass_core::lock(&self.1).clone();
+        self.call("command", json!({"args":["release"]}))?;
+        for url in tracks {
+            if !relay.retire(url.as_str()).await {
+                return Err("Playback still active".into());
+            }
+        }
+        Ok(())
     }
 
     fn call(&self, command: &str, payload: Value) -> Result<(), String> {
@@ -54,10 +73,65 @@ impl Player {
     }
 
     #[cfg(target_os = "android")]
+    /// The architecture of the release APK to offer, when this copy was sideloaded rather than installed by a store.
+    pub fn update_source(&self) -> Result<Option<String>, String> {
+        let r = self.0.run_mobile_plugin::<Value>("updateSource", json!({})).map_err(|e| e.to_string())?;
+        Ok(r["manual"].as_bool().unwrap_or(false).then(|| r["abi"].as_str().map(str::to_owned)).flatten())
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn install_apk(&self, path: &std::path::Path) -> Result<(), String> {
+        self.call("installApk", json!({ "path": path }))
+    }
+
+    #[cfg(target_os = "android")]
     pub fn plugin_inbox(&self) -> Result<Value, String> {
         self.0
             .run_mobile_plugin::<Value>("pluginInbox", json!({}))
             .map_err(|e| e.to_string())
+    }
+
+    #[cfg(target_os = "android")]
+    fn settings_path(&self, path: &str) -> Result<FilePath, String> {
+        const INVALID: &str = "Invalid settings file location.";
+        if let Ok(uri) = url::Url::parse(path) {
+            return if uri.scheme() == "content" && uri.has_host() {
+                Ok(FilePath::Url(uri))
+            } else {
+                Err(INVALID.into())
+            };
+        }
+        let inbox = self.plugin_inbox()?;
+        let dir = Path::new(inbox["dir"].as_str().ok_or(INVALID)?);
+        let file = dir.join("nightglass-settings.json");
+        if !dir.is_absolute() || file.as_os_str() != path || file.is_symlink() {
+            return Err(INVALID.into());
+        }
+        Ok(FilePath::Path(file))
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn settings_export(&self, app: &tauri::AppHandle, path: &str, bytes: &[u8]) -> Result<(), String> {
+        match self.settings_path(path)? {
+            FilePath::Path(_) => crate::settings::write_file(path, bytes),
+            FilePath::Url(uri) => {
+                let mut options = OpenOptions::new();
+                options.read(false).write(true).truncate(true);
+                app.fs().open(FilePath::Url(uri), options).and_then(|mut file| file.write_all(bytes))
+            }
+        }
+        .map_err(|_| "Cannot write the settings file.".into())
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn settings_import(&self, app: &tauri::AppHandle, path: &str, limit: usize) -> Result<Vec<u8>, String> {
+        const ERROR: &str = "Cannot read the settings file.";
+        let mut options = OpenOptions::new();
+        options.read(true);
+        let file = app.fs().open(self.settings_path(path)?, options).map_err(|_| ERROR)?;
+        let mut bytes = Vec::new();
+        file.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(|_| ERROR)?;
+        Ok(bytes)
     }
 
     #[cfg(target_os = "android")]
@@ -95,7 +169,7 @@ pub fn plugin() -> TauriPlugin<Wry> {
             #[cfg(target_os = "ios")]
             let handle = api.register_ios_plugin(init_nightglass_player)?;
             #[cfg(target_os = "android")]
-            let handle = api.register_android_plugin("com.marcdownhq.nightglass", "PlayerPlugin")?;
+            let handle = api.register_android_plugin("dev.marcdown.nightglass", "PlayerPlugin")?;
             let emitter = app.clone();
             let events: Channel<Value> = Channel::new(move |body| {
                 if let InvokeResponseBody::Json(json) = body
@@ -106,17 +180,19 @@ pub fn plugin() -> TauriPlugin<Wry> {
                 Ok(())
             });
             handle.run_mobile_plugin::<Value>("setEvents", json!({ "channel": events }))?;
-            app.manage(Player(handle));
+            app.manage(Player(handle, std::sync::Mutex::default()));
             Ok(())
         })
         .build()
 }
 
 #[tauri::command(async)]
-pub fn mpv_play(player: State<'_, Player>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>, drm: Option<NativeDrm>) -> Result<(), String> {
+pub fn mpv_play(player: State<'_, Player>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>, drm: Option<NativeDrm>, tracks: Option<Vec<nightglass_core::Track>>) -> Result<(), String> {
     opened.set(nightglass_sync::MAIN, &url);
+    let tracks = tracks.unwrap_or_default();
+    *nightglass_core::lock(&player.1) = tracks.iter().map(|track| track.url.clone()).collect();
     player.call("play", json!({
-        "url": url, "headers": headers, "options": options.unwrap_or_default(),
+        "url": url, "headers": headers, "options": options.unwrap_or_default(), "tracks": tracks,
         "licenseUrl": drm.as_ref().map(|d| &d.license),
         "manifest": drm.as_ref().map(|d| d.manifest),
     }))
@@ -160,10 +236,28 @@ pub fn device(player: State<'_, Player>) -> Result<Value, String> {
     player.0.run_mobile_plugin::<Value>("device", json!({})).map_err(|e| e.to_string())
 }
 
+#[cfg(target_os = "android")]
+#[tauri::command(async)]
+pub fn playback_access(player: State<'_, Player>, operation: String) -> Result<Value, String> {
+    player.0.run_mobile_plugin::<Value>("playbackAccess", json!({ "operation": operation })).map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command(async)]
+pub fn android_exit(player: State<'_, Player>) -> Result<(), String> {
+    player.call("exitApp", json!({}))
+}
+
 /// The phone's full-screen player: system bars hidden and, with `landscape`, the screen turned.
 #[tauri::command(async)]
 pub fn immersive(player: State<'_, Player>, on: bool, landscape: bool) -> Result<(), String> {
     player.call("immersive", json!({ "on": on, "landscape": landscape }))
+}
+
+/// The system's keyboard, for the text field holding the focus.
+#[tauri::command(async)]
+pub fn show_keyboard(player: State<'_, Player>) -> Result<(), String> {
+    player.call("showKeyboard", json!({}))
 }
 
 #[tauri::command]

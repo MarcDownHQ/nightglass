@@ -271,6 +271,14 @@ async fn a_folder_of_plugins() {
     assert_eq!(status.iter().map(|s| s.file.as_str()).collect::<Vec<_>>(), ["a.wasm", "b.wasm", "c.wasm"]);
     assert_eq!(status[0].provider.as_deref(), Some("JSON list"));
     assert_eq!(status[0].id.as_deref(), Some("json-list"));
+    let update = status[0].update.as_ref().unwrap();
+    assert_eq!(update.version.to_string(), "0.1.0");
+    assert_eq!(update.manifest.as_str(), "https://example.org/update.json");
+    assert_eq!(serde_json::to_value(update).unwrap(), serde_json::json!({"version": "0.1.0"}));
+    assert!(status[1..].iter().all(|p| p.update.is_none()));
+    for path in [bare(), &built_for_0_5(), &built_for_0_6_0()] {
+        assert!(nightglass_plugin_host::UpdateSource::read(path).is_none());
+    }
     assert!(status[1].error.as_deref().unwrap().contains("already exists"));
     assert!(status[2].error.is_some());
     assert!(providers.get("json-list").is_ok());

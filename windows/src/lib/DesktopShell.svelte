@@ -1,7 +1,8 @@
 <script lang="ts">
   import { MAC, mod, t } from './i18n.svelte';
-  import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { onMount } from 'svelte';
+  import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+  import { onMount, tick } from 'svelte';
+  import { confirmDrop } from './pluginFiles';
   import ContextMenu from './ContextMenu.svelte';
   import EpgMatchDialog from './EpgMatchDialog.svelte';
   import GuideView from './GuideView.svelte';
@@ -17,7 +18,6 @@
   import MultiView from './MultiView.svelte';
   import { library } from './library.svelte';
   import { dial, nav, SECTIONS, typing } from './nav.svelte';
-  import NeonText from './NeonText.svelte';
   import OrganizeDialog from './OrganizeDialog.svelte';
   import { player } from './player.svelte';
   import PlayerScreen from './PlayerScreen.svelte';
@@ -33,7 +33,7 @@
   /** The interface of a computer: a window, a mouse and a keyboard. */
   let { ready }: { ready: boolean } = $props();
 
-  const win = getCurrentWindow();
+  const win = getCurrentWebviewWindow();
   // Live, fullscreen and Multi-view share the same list and filter.
   const live = new LiveTabs();
 
@@ -65,8 +65,43 @@
     if (multiview.open) void multiview.applySound();
   }
 
+  let sources = $state<SourcesView>();
+  let dragging = $state(false);
+  let confirming = false;
+
+  async function drop(paths: string[]) {
+    if (confirming) return;
+    confirming = true;
+    try {
+      const files = await confirmDrop(paths);
+      if (!files.length) return;
+      nav.searching = false;
+      nav.section = 'sources';
+      await tick();
+      sources?.drop(files);
+    } catch (e) {
+      player.notify(e instanceof Error ? e.message : String(e));
+    } finally {
+      confirming = false;
+    }
+  }
+
   onMount(() => {
     void options.applyZoom();
+    let active = true;
+    const listen = win.onDragDropEvent(({ payload }) => {
+      if (!active || payload.type === 'over') return;
+      dragging = false;
+      if (!ready || sources?.installing() || player.expanded || multiview.open || document.querySelector('[role=dialog]')) return;
+      if (payload.type === 'enter') dragging = payload.paths.some((path) => path.endsWith('.wasm'));
+      if (payload.type === 'drop') void drop(payload.paths);
+    }).catch(() => {
+      if (active) player.notify(t('Drag and drop is unavailable. Use Sources → Plugins → From a file.'));
+    });
+    return () => {
+      active = false;
+      void listen.then((unlisten) => unlisten?.()).catch(() => {});
+    };
   });
 </script>
 
@@ -80,10 +115,10 @@
     {#if multiview.open}
       <MultiView {live} />
     {:else if nav.section === 'sources'}
-      <SourcesView />
+      <SourcesView bind:this={sources} />
     {:else if ready && !store.sources.length}
       <div class="empty">
-        <NeonText text={t('No source yet')} size={44} />
+        <h1>{t('No source yet')}</h1>
         <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
         <button class="primary" onclick={() => (nav.section = 'sources')}>{t('Add a source')}</button>
       </div>
@@ -94,10 +129,10 @@
         <LiveView {live} />
       {:else if nav.section === 'guide'}
         <GuideView />
-      {:else if nav.section === 'movies'}
-        <MoviesView />
       {:else}
-        <SeriesView />
+        <div class="library">
+          {#if nav.section === 'movies'}<MoviesView />{:else}<SeriesView />{/if}
+        </div>
       {/if}
     {:else}
       <p class="starting">{t('Loading…')}</p>
@@ -122,7 +157,24 @@
 <EpgMatchDialog />
 <ContextMenu />
 
+{#if dragging}
+  <div class="drop" role="status">{t('Drop to install plugins')}</div>
+{/if}
+
 <style>
+  .drop {
+    position: fixed;
+    inset: 12px;
+    z-index: 110;
+    display: grid;
+    place-items: center;
+    border: 2px dashed var(--accent);
+    border-radius: 18px;
+    background: rgb(9 11 16 / 85%);
+    color: var(--text);
+    font-size: 24px;
+    pointer-events: none;
+  }
   .app {
     position: relative;
     height: 100vh;
@@ -131,6 +183,13 @@
   .main {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .library {
+    position: relative;
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
   }
@@ -147,9 +206,15 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 18px;
-    padding-bottom: 64px;
+    justify-content: safe center;
+    gap: min(18px, 3vh);
+    padding: 12px 16px min(64px, 6vh);
+    overflow-y: auto;
+    text-align: center;
+  }
+  .empty h1 {
+    margin: 0;
+    font-size: clamp(24px, 6vw, 44px);
   }
   .empty p {
     margin: 0;

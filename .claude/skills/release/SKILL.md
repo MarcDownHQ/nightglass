@@ -12,7 +12,7 @@ Pushing an app tag builds the release. Never move or reuse a bad tag. Ship the f
 ## 0. What a release publishes
 
 One [draft release](../../../.github/workflows/release.yml) covers all platforms. It includes the Windows installer, the
-`.dmg` and the Mac update archive, the `.deb`, `.rpm`, Arch package (and its `.sig`) and AppImage, both Android APKs,
+`.dmg` and the Mac update archive, the `.deb`, `.rpm`, Arch package (and its `.sig`) and AppImage, regular and migration APKs for both Android architectures,
 `latest.json` (what installed copies read to update), and `SHA256SUMS` with its signature `SHA256SUMS.asc`
 and the public key. The notes are the version's `CHANGELOG.md` section plus a fixed Downloads paragraph.
 Publishing the draft is what makes installed copies offer the update.
@@ -45,8 +45,12 @@ wt switch --create "release-${version:?set the app version}" --base origin/maste
 ```sh
 scripts/release.sh bump "$version"
 git diff --stat
-git commit -am "[release-$version] Version $version"
+git commit -a -m "[release-$version] Version $version" -m "Decision: DEC-20261219-fed5e7"
 ```
+
+The `Decision:` line cites the [versioning record](../../../brain/decisions/DEC-20261219-fed5e7-one-version-across-app-manifests.md),
+which lists every file the bump writes, so the decision check accepts the release commit. If the bump
+touches a file the record does not list, add it to the record in the same commit.
 
 Open the PR titled `[release-<x.y.z>] Version <x.y.z>` with the changelog section as its body. The Release
 workflow runs the frontend checks, Windows, macOS, Linux and Android builds and a packaging dry run.

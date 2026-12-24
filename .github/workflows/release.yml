@@ -54,10 +54,35 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: windows/package-lock.json
+          package-manager-cache: false
       - run: npm ci && npm run check && npm test
         working-directory: windows
+      - name: Keep source presets out of production bundles
+        working-directory: windows
+        run: |
+          marker=nightglass-build-canary
+          VITE_XTREAM_SERVER="https://$marker.invalid" VITE_XTREAM_USERNAME="$marker" \
+            VITE_XTREAM_PASSWORD="$marker" VITE_XTREAM_NAME="$marker" npm run build
+          python3 - "$marker" <<'PYTHON'
+          import sys
+          from pathlib import Path
+          files = list(Path("dist").rglob("*.js"))
+          if not files or any(sys.argv[1].encode() in path.read_bytes() for path in files):
+              raise SystemExit("Missing app bundle or bundled source preset")
+          PYTHON
+      - name: Check desktop Rust notices
+        working-directory: windows
+        env:
+          CARGO_ABOUT: cargo-about-0.9.3-x86_64-unknown-linux-musl
+          CARGO_ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/cargo-about.tar.gz" "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$CARGO_ABOUT.tar.gz"
+          echo "$CARGO_ABOUT_SHA256  $RUNNER_TEMP/cargo-about.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/cargo-about.tar.gz" -C "$RUNNER_TEMP" --strip-components 1 "$CARGO_ABOUT/cargo-about"
+          export PATH="$RUNNER_TEMP:$PATH"
+          git ls-files --error-unmatch -- licenses/rust-crates.html
+          npm run licenses
+          git diff --exit-code --stat -- licenses/rust-crates.html
 
   windows:
     uses: ./.github/workflows/windows.yml
@@ -83,7 +108,7 @@ jobs:
       SECRETS: ${{ secrets.RELEASE_GPG_KEY != '' && secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           merge-multiple: true
@@ -105,7 +130,7 @@ jobs:
         if: env.SECRETS == 'true'
         env:
           DOWNLOADS: >-
-            Windows 10 and 11 (x64): the installer. macOS 13 or later (Apple silicon and Intel): ${{ secrets.APPLE_API_KEY_P8 != '' && 'the .dmg, signed and notarized.' || 'the .dmg; not notarized, so the first launch must be allowed in System Settings > Privacy & Security.' }} Linux (x64): the .deb (Debian, Ubuntu) or the .rpm (Fedora, openSUSE), or the .pkg.tar.zst (Arch, installed with pacman -U and updated the same way, not from the app), which install mpv's library as a dependency, or the .AppImage, which carries it and runs on any recent distribution (glibc 2.39, as on Ubuntu 24.04, or later). On Android phones, Android TV and Google TV (Android 7 or later), install nightglass-aarch64.apk for 64-bit ARM or nightglass-armv7.apk for 32-bit ARM. See windows/README.md for installation with adb. Licences and third-party notices come with the desktop builds. SHA256SUMS lists every file's checksum and SHA256SUMS.asc signs it with the release key (nightglass-release-key.asc, fingerprint 2EFE 9661 4E8C CABB BDD9 390F BB8B BD54 3600 48DB): see windows/README.md to check a download. Installed desktop copies offer this update from their title bar.
+            Windows 10 and 11 (x64): the installer. macOS 13 or later (Apple silicon and Intel): ${{ secrets.APPLE_API_KEY_P8 != '' && 'the .dmg, signed and notarized.' || 'the .dmg; not notarized, so the first launch must be allowed in System Settings > Privacy & Security.' }} Linux (x64): the .deb (Debian, Ubuntu) or the .rpm (Fedora, openSUSE), or the .pkg.tar.zst (Arch, installed with pacman -U and updated the same way, not from the app), which install mpv's library as a dependency, or the .AppImage, which carries it and runs on any recent distribution (glibc 2.39, as on Ubuntu 24.04, or later). On Android phones, Android TV and Google TV (Android 7 or later), install nightglass-aarch64.apk for 64-bit ARM or nightglass-armv7.apk for 32-bit ARM. To keep an existing Android installation’s settings and plugins, install the matching -migration.apk over the old app. Launch Nightglass Migration and wait for the ready message. Open the regular app and accept the copy prompt before adding sources or plugins. [Android migration guide](https://github.com/MarcDownHQ/nightglass/blob/master/windows/README.md#moving-an-existing-android-installation). See windows/README.md for installation with adb. Licences and third-party notices come with the desktop builds. SHA256SUMS lists every file's checksum and SHA256SUMS.asc signs it with the release key (nightglass-release-key.asc, fingerprint 2EFE 9661 4E8C CABB BDD9 390F BB8B BD54 3600 48DB): see windows/README.md to check a download. Installed desktop copies offer this update from their title bar.
         run: |
           set -eu
           version=$(jq -r .version windows/src-tauri/tauri.conf.json)
@@ -119,7 +144,9 @@ jobs:
           pkg=$(find artifacts -name '*.pkg.tar.zst')
           apk32=$(find artifacts -name 'nightglass-armv7.apk')
           apk64=$(find artifacts -name 'nightglass-aarch64.apk')
-          for f in "$exe" "$exe.sig" "$dmg" "$app" "$app.sig" "$deb" "$deb.sig" "$rpm" "$rpm.sig" "$appimage" "$appimage.sig" "$pkg" "$apk32" "$apk64"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
+          migration32=$(find artifacts -name 'nightglass-armv7-migration.apk')
+          migration64=$(find artifacts -name 'nightglass-aarch64-migration.apk')
+          for f in "$migration32" "$migration64" "$exe" "$exe.sig" "$dmg" "$app" "$app.sig" "$deb" "$deb.sig" "$rpm" "$rpm.sig" "$appimage" "$appimage.sig" "$pkg" "$apk32" "$apk64"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version"
           # What the apps' updater reads, at releases/latest/download/latest.json once the release is published.
           # The macOS app is universal: one archive for both architectures.
@@ -140,7 +167,7 @@ jobs:
           else notes=$(sh scripts/release.sh notes Unreleased 2>/dev/null || sh scripts/release.sh notes "$version" 2>/dev/null || true); fi
           { printf '%s\n' "$notes"; printf '\n## Downloads\n\n%s\n' "$DOWNLOADS"; } > notes.md
           mkdir dist
-          cp "$exe" "$dmg" "$app" "$deb" "$rpm" "$pkg" "$appimage" "$apk32" "$apk64" latest.json dist/
+          cp "$exe" "$dmg" "$app" "$deb" "$rpm" "$pkg" "$appimage" "$apk32" "$apk64" "$migration32" "$migration64" latest.json dist/
           gpg="gpg --batch --yes --pinentry-mode loopback --passphrase-file $RUNNER_TEMP/passphrase --local-user $SIGNING_KEY"
           # pacman checks a package against the detached signature next to it.
           $gpg --detach-sign --no-armor --output "dist/$(basename "$pkg").sig" "$pkg"

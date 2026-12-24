@@ -1,4 +1,10 @@
 <script lang="ts">
+  import { mac } from '../lib/macAccess.svelte';
+  import type { Access } from './access';
+  import PrivacyLink from '../lib/PrivacyLink.svelte';
+  import { onlineSubs } from '../lib/onlineSubtitles.svelte';
+  import { player } from '../lib/player.svelte';
+  import { ratings } from '../lib/ratings.svelte';
   import { nearby } from '../lib/nearby.svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from '../lib/device.svelte';
@@ -7,7 +13,17 @@
   import type { SortMode } from '../lib/lineup';
   import { options, type StartScreen } from '../lib/options.svelte';
   import { sync } from '../lib/sync.svelte';
+  import { updater } from '../lib/updater.svelte';
   import { widevine } from '../lib/widevine.svelte';
+
+  let { access, trial }: { access?: Access; trial: string } = $props();
+  const playback = $derived(
+    access?.access === 'owned' ? t('Playback unlocked') :
+    access?.status === 'pending' ? [trial, t('Payment pending. Playback unlocks once Google Play confirms it.')].filter(Boolean).join(' · ') :
+    access?.access === 'expired' ? t('Your 7-day trial has ended') :
+    access?.access === 'available' ? t('7-day trial available') :
+    trial || t('Checking Google Play…')
+  );
 
   /** Settings with a remote: each line shows its choice, OK moves to the next one. */
   let version = $state('');
@@ -38,13 +54,19 @@
   <h1 class="tv-screen-title display">{t('Settings')}</h1>
   <div class="list" data-focus-group>
     <button class="tv-row line" onclick={() => nearby.open('devices')}>{t('Nearby devices')}</button>
-    {#snippet line(label: string, hint: string, value: string, act: () => void, first = false)}
-      <button class="tv-row line" data-focus-default={first ? '' : undefined} onclick={act}>
+    {#snippet line(label: string, hint: string, value: string, act: () => void, first = false, busy = false)}
+      <button class="tv-row line" aria-disabled={busy} data-focus-default={first ? '' : undefined} onclick={act}>
         <span class="text"><b>{label}</b><small>{hint}</small></span>
         <span class="value">{value}</span>
       </button>
     {/snippet}
 
+    {#if mac.state}
+      {@render line(t('Playback access'), mac.label, mac.state.channel === 'apple' ? 'Mac App Store' : 'Paddle', () => { mac.open = true; })}
+    {/if}
+    {#if device.playStore}
+      {@render line(t('Playback access'), playback, 'Google Play', () => window.dispatchEvent(new Event('ng-access-prompt')))}
+    {/if}
     {#if device.forms.length > 1}
       {@render line(
         t('Interface'),
@@ -64,6 +86,8 @@
     {/if}
     {@render line(t('Language'), '', i18n.choice === 'auto' ? t(LANGUAGES.auto) : LANGUAGES[i18n.choice], () => i18n.set(after<Language>(['auto', 'en', 'fr'], i18n.choice)))}
     {@render line(t('Reload catalogs and guides'), '', t(RELOADS[options.refreshHours] ?? RELOADS[12]), () => options.set('refreshHours', after([6, 12, 24, 0], options.refreshHours)))}
+    {@render line(t('IMDb ratings'), t('Send movie and series titles or IMDb IDs to Cinemeta to look up ratings.'), ratings.enabled ? t('Turned on') : t('Turned off'), () => ratings.toggle())}
+    {@render line(t('Online subtitles'), t('Send titles to Cinemeta and IMDb IDs and episode numbers to OpenSubtitles via Stremio.'), onlineSubs.enabled ? t('Turned on') : t('Turned off'), () => onlineSubs.toggle(player.current?.media))}
     {@render line(t('Channel order'), '', t(SORTS[library.sort]), () => setLibrary('sort', after<SortMode>(['playlist', 'name', 'number', 'watched'], library.sort)))}
     {@render line(t('Merge HD, SD and backup feeds'), t('One line per channel, its feeds behind it.'), library.mergeDuplicates ? t('Turned on') : t('Turned off'), () =>
       setLibrary('mergeDuplicates', !library.mergeDuplicates),
@@ -75,6 +99,24 @@
       widevine.enabled ? t('Turned on') : t('Turned off'),
       protect,
     )}
+    {:else}
+      <PrivacyLink />
+    {/if}
+    {#if updater.canCheck}
+      <button class="tv-row line" aria-disabled={updater.busy} onclick={() => updater.check()}>
+        <span class="text"><b>{t('Check for updates')}</b><small role="status">{updater.status}</small></span>
+        <span class="value icon" aria-hidden="true">&#xE72C;</span>
+      </button>
+    {/if}
+    {#if updater.available}
+      {@render line(
+        t('Install {version}', { version: updater.available.version }),
+        updater.error ?? '',
+        updater.progress === null ? '' : t('Updating {percent}%', { percent: Math.round(updater.progress * 100) }),
+        () => updater.install(),
+        false,
+        updater.busy,
+      )}
     {/if}
   </div>
   <p class="tv-hint">Nightglass {version}</p>
@@ -104,6 +146,9 @@
     min-height: 58px;
     padding: 8px 16px;
     gap: 20px;
+  }
+  .line[aria-disabled='true']:not(:focus) {
+    opacity: 0.6;
   }
   .text {
     flex: 1;

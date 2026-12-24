@@ -8,6 +8,8 @@
  * - `data-focus-default`: where the focus starts in a layer.
  * - `data-focus-keys`: the control handles the arrows itself while they have somewhere to go (a slider, a grid).
  */
+import { flushSync } from 'svelte';
+
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
 const KEYS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
@@ -15,6 +17,10 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([di
 const LAYER = '[data-layer], [role=dialog], [role=menu]';
 /** OK held this long asks for the control's menu instead of pressing it. */
 const HOLD = 500;
+/** Held arrows move the focus this often at most: a wall of posters jumps a whole row each time. */
+const REPEAT = 110;
+/** Some remotes send a held arrow as separate presses. Closer than this, a smooth scroll would still be running. */
+const SETTLE = 400;
 
 const remembered = new WeakMap<Element, HTMLElement>();
 
@@ -43,8 +49,21 @@ function groupsOf(el: Element): Element[] {
 
 /** Shows the control, keeping what its scroller pads (a row's title above it, the next card peeking in). */
 function reveal(el: HTMLElement, smooth: boolean) {
-  const center = el.closest('[data-focus-scroll=center]');
-  el.scrollIntoView({ block: center ? 'center' : 'nearest', inline: 'nearest', behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+  if (el.closest('[data-focus-scroll=instant]')) smooth = false;
+  let center = !!el.closest('[data-focus-scroll=center]');
+  let target = el;
+  const card = el.closest<HTMLElement>('[data-focus-scroll=cards] > *');
+  if (card?.parentElement && !el.closest(LAYER)) {
+    const height = card.parentElement.clientHeight;
+    if (card.offsetHeight <= height) {
+      target = card;
+      center = true;
+    } else {
+      const row = el.closest<HTMLElement>('[data-focus-row]');
+      if (row && row.offsetHeight <= height) target = row;
+    }
+  }
+  target.scrollIntoView({ block: center ? 'center' : 'nearest', inline: 'nearest', behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
 }
 
 export function focusOn(el: HTMLElement | null | undefined, smooth = false): boolean {
@@ -70,7 +89,7 @@ export function focusStart(root: HTMLElement = layer()): boolean {
 export function focusInto(group: Element | null | undefined): boolean {
   if (!(group instanceof HTMLElement)) return false;
   const last = remembered.get(group);
-  if (last?.isConnected && visible(last)) return focusOn(last);
+  if (last && group.contains(last) && last.matches(FOCUSABLE) && visible(last) && !last.closest('[inert]')) return focusOn(last);
   const preferred = group.querySelector<HTMLElement>('[data-focus-default], [aria-current=true], [aria-current=page], [aria-selected=true]');
   if (preferred && visible(preferred)) return focusOn(preferred.matches(FOCUSABLE) ? preferred : candidates(preferred)[0]);
   return focusOn(candidates(group)[0]);
@@ -129,23 +148,63 @@ export function move(dir: Direction, smooth = false): boolean {
   const outer = entered.at(-1);
   if (outer && !outer.hasAttribute('data-focus-nearest')) {
     const last = remembered.get(outer);
-    if (last?.isConnected && visible(last)) best = last;
+    if (last && outer.contains(last) && pool.includes(last)) best = last;
     else {
       const current = outer.querySelector<HTMLElement>('[aria-current=true], [aria-current=page]');
-      if (current && visible(current) && current.matches(FOCUSABLE)) best = current;
+      if (current && pool.includes(current)) best = current;
     }
   }
   return focusOn(best, smooth);
+}
+
+let lastMove = { key: '', at: -Infinity };
+
+/** How an arrow moves the focus now, or null for a repeat that comes too soon. */
+export function pace(e: KeyboardEvent): 'smooth' | 'instant' | null {
+  const now = performance.now();
+  const since = now - lastMove.at;
+  if (e.repeat && e.key === lastMove.key && since < REPEAT) return null;
+  lastMove = { key: e.key, at: now };
+  rushing = e.repeat || since < SETTLE;
+  return rushing ? 'instant' : 'smooth';
+}
+
+let rushing = false;
+let resting: { open: () => void; timer: number } | null = null;
+
+/**
+ * For a tab that opens as the focus reaches it. Opening rebuilds the screen beside it, too slow on a box to do for each
+ * tab a held arrow passes: then only the one the focus rests on opens, or the one another key is pressed on.
+ */
+export function onRest(open: () => void) {
+  clearTimeout(resting?.timer);
+  resting = rushing ? { open, timer: window.setTimeout(arrive, REPEAT * 2) } : null;
+  if (!resting) open();
+}
+
+function arrive() {
+  if (!resting) return;
+  const { open, timer } = resting;
+  clearTimeout(timer);
+  resting = null;
+  flushSync(open);
 }
 
 function typingIn(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
   return el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'button'].includes(el.type));
 }
 
+/** A text field keeps Left and Right while its caret has somewhere to go. */
+function caretMoves(field: HTMLInputElement | HTMLTextAreaElement, dir: Direction): boolean {
+  if (field.readOnly || !field.value || (dir !== 'left' && dir !== 'right')) return false;
+  const { selectionStart: from, selectionEnd: to } = field;
+  return from !== to || from === null || from !== (dir === 'left' ? 0 : field.value.length);
+}
+
 /**
  * Installs the remote on the page; returns the stop function. `ownKeyboard`: text fields are typed into with the
- * app's keyboard (the `tv-edit` event). They are read-only while they hold the focus: an editable one keeps OK for
- * the system's keyboard, which many boxes never show in a web page.
+ * app's keyboard (the `tv-edit` event). They are read-only while they hold the focus: on an editable one, OK goes to
+ * the system's keyboard, which not every box has. Only that keyboard's own entry (`data-tv-entry`) stays editable.
  */
 export function startFocus(ownKeyboard = false): () => void {
   let held: { el: HTMLElement; menu: boolean; timer: number } | null = null;
@@ -153,12 +212,13 @@ export function startFocus(ownKeyboard = false): () => void {
   const onkeydown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (e.key !== lastMove.key) arrive();
     const dir = KEYS[e.key];
     if (dir) {
-      // A text field keeps Left and Right for its caret.
-      if (typingIn(active) && !active.readOnly && (dir === 'left' || dir === 'right') && active.value) return;
+      if (typingIn(active) && caretMoves(active, dir)) return;
       e.preventDefault();
-      move(dir, !e.repeat);
+      const scroll = pace(e);
+      if (scroll) move(dir, scroll === 'smooth');
       return;
     }
     if (e.key !== 'Enter' || !active || active === document.body || active instanceof HTMLSelectElement) return;
@@ -199,7 +259,7 @@ export function startFocus(ownKeyboard = false): () => void {
   const onfocusin = (e: FocusEvent) => {
     if (!(e.target instanceof HTMLElement)) return;
     for (const g of groupsOf(e.target)) remembered.set(g, e.target);
-    if (ownKeyboard && typingIn(e.target) && !e.target.readOnly) {
+    if (ownKeyboard && typingIn(e.target) && !e.target.readOnly && !('tvEntry' in e.target.dataset)) {
       e.target.readOnly = true;
       e.target.dataset.tvField = '';
     }

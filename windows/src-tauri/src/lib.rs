@@ -1,14 +1,23 @@
 #[cfg(mobile)]
 mod mobile;
+#[cfg(any(target_os = "android", test))]
+mod apk_update;
 mod cache;
 #[cfg(target_os = "linux")]
 mod host_linux;
 #[cfg(target_os = "macos")]
 mod host_macos;
+#[cfg(mac_billing)]
+mod mac_access;
+#[cfg(desktop)]
+mod migration;
 #[cfg(desktop)]
 mod mpv;
 mod plugin_transfer;
+mod plugin_update;
 mod nearby;
+mod settings;
+mod settings_plugins;
 mod sources;
 mod sync;
 #[cfg(desktop)]
@@ -23,7 +32,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(desktop)]
 use mpv::Mpv;
 use nightglass_core::{Catalog, Channel, Chapter, Episode, Http, Info, IptvError, Movie, Playback, Programme, Prompt, Provider, ProviderInfo, Providers, RelayServer, Series, Sharing, Source, chapters_in_order, poolable, xmltv};
-use nightglass_plugin_host::PluginStatus;
+use nightglass_plugin_host::{PluginStatus, UpdateSource};
 use qrcode::{QrCode, render::svg};
 use tauri::async_runtime::RwLock;
 use tauri::{AppHandle, Manager, State};
@@ -107,7 +116,7 @@ async fn stop_for_move(
         tauri::async_runtime::spawn_blocking(move || app.state::<Mpv>().stop_for_move()).await.map_err(|e| e.to_string())??;
     }
     #[cfg(mobile)]
-    app.state::<mobile::Player>().stop_for_move()?;
+    app.state::<mobile::Player>().stop_for_move(&relay).await?;
     if !relay.retire(&url).await || !matches() { return Err("Playback changed or still active".into()); }
     Ok(())
 }
@@ -234,7 +243,7 @@ async fn pip_close(app: AppHandle) -> Result<(), String> {
 }
 
 #[cfg(mobile)]
-use mobile::{device, immersive, mpv_command, mpv_play, mpv_seek_absolute, mpv_set, mpv_speed, pip_close, pip_open, video_place};
+use mobile::{device, immersive, mpv_command, mpv_play, mpv_seek_absolute, mpv_set, mpv_speed, pip_close, pip_open, show_keyboard, video_place};
 
 /// Write-locked while the plugins load, so commands wait for them rather than miss them.
 struct Registry {
@@ -270,10 +279,13 @@ impl Registry {
     }
 
     /// Loads the folder again, in place of what was loaded.
-    async fn reload(&self) -> Plugins {
+    async fn reload(&self, remove: Option<&str>) -> Result<Plugins, String> {
         let mut loaded = self.loaded.write().await;
+        if let Some(file) = remove {
+            nightglass_plugin_host::uninstall(&self.dir, file).map_err(|e| e.to_string())?;
+        }
         *loaded = Loaded::scan(self.host.as_deref().ok(), &self.dir, &self.http).await;
-        Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone(), installed: vec![] }
+        Ok(Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone(), installed: vec![] })
     }
 }
 
@@ -292,7 +304,7 @@ async fn plugins(registry: State<'_, Registry>) -> Result<Plugins, String> {
 
 #[tauri::command]
 async fn plugins_reload(registry: State<'_, Registry>) -> Result<Plugins, String> {
-    Ok(registry.reload().await)
+    registry.reload(None).await
 }
 
 #[tauri::command]
@@ -308,16 +320,45 @@ async fn plugin_add(_app: AppHandle, registry: State<'_, Registry>, path: String
     #[cfg(target_os = "android")]
     return plugin_transfer::document(&_app, &registry, &path).await;
     #[cfg(not(target_os = "android"))]
-    registry.install(std::path::Path::new(&path)).await
+    {
+        let bytes = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
+        registry.install(std::path::Path::new(&path), &bytes, Install::Add).await
+    }
+}
+
+enum Install<'a> {
+    Add,
+    Update(&'a PluginStatus, &'a semver::Version),
+    Restore(&'a str),
 }
 
 impl Registry {
     /// Keep the validated instance. Compiling it and every other plugin again is costly on a TV.
-    async fn install(&self, path: &std::path::Path) -> Result<Plugins, String> {
-        let provider = self.host()?.load(path).await?;
+    async fn install(&self, path: &std::path::Path, bytes: &[u8], mode: Install<'_>) -> Result<Plugins, String> {
+        let file = path.file_name().and_then(|n| n.to_str()).filter(|n| n.ends_with(".wasm")).ok_or("not a .wasm file")?.to_owned();
+        let update = UpdateSource::parse(bytes);
+        if let Install::Update(old, version) = mode {
+            let source = old.update.as_ref().ok_or(plugin_update::CHANGED)?;
+            let candidate = update.as_ref().ok_or(plugin_update::INVALID)?;
+            if &candidate.version != version || candidate.manifest != source.manifest {
+                return Err(plugin_update::INVALID.into());
+            }
+        }
+        let provider = self.host()?.load_bytes(path, bytes).await?;
         let info = provider.info().clone();
-        let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if let Install::Restore(id) = mode && info.id != id {
+            return Err("The plugin does not match the saved provider.".into());
+        }
+        tokio::fs::create_dir_all(&self.dir).await.map_err(|e| e.to_string())?;
+        let staged = tempfile::NamedTempFile::new_in(&self.dir).map_err(|e| e.to_string())?.into_temp_path();
+        tokio::fs::write(&staged, bytes).await.map_err(|e| e.to_string())?;
         let mut loaded = self.loaded.write().await;
+        if let Install::Update(old, _) = mode
+            && (!loaded.plugins.contains(old) || old.id.as_ref() != Some(&info.id) || old.file != file
+                || tokio::fs::read(self.dir.join(&file)).await.ok().and_then(|b| UpdateSource::parse(&b)) != old.update)
+        {
+            return Err(plugin_update::CHANGED.into());
+        }
         if let Ok(existing) = loaded.providers.get(&info.id) {
             match loaded.plugins.iter().find(|p| p.id.as_deref() == Some(info.id.as_str())) {
                 Some(p) if p.file == file => {}
@@ -338,10 +379,15 @@ impl Registry {
             }
         }
         providers.add(provider)?;
-        nightglass_plugin_host::install(path, &self.dir).map_err(|e| e.to_string())?;
+        let destination = self.dir.join(&file);
+        if matches!(mode, Install::Restore(_)) {
+            staged.persist_noclobber(destination).map_err(|e| e.to_string())?;
+        } else {
+            staged.persist(destination).map_err(|e| e.to_string())?;
+        }
         loaded.providers = providers;
         loaded.plugins.retain(|p| p.file != file);
-        loaded.plugins.push(PluginStatus { file, id: Some(info.id.clone()), provider: Some(info.name), error: None });
+        loaded.plugins.push(PluginStatus { file, id: Some(info.id.clone()), provider: Some(info.name), error: None, update });
         loaded.plugins.sort_by(|a, b| a.file.cmp(&b.file));
         Ok(Plugins { dir: self.dir.clone(), plugins: loaded.plugins.clone(), installed: vec![info.id] })
     }
@@ -349,8 +395,7 @@ impl Registry {
 
 #[tauri::command]
 async fn plugin_remove(registry: State<'_, Registry>, file: String) -> Result<Plugins, String> {
-    nightglass_plugin_host::uninstall(&registry.dir, &file).map_err(|e| e.to_string())?;
-    Ok(registry.reload().await)
+    registry.reload(Some(&file)).await
 }
 
 /// The source types the add form offers, and what each one asks for.
@@ -400,7 +445,7 @@ impl From<IptvError> for Failure {
 /// `reduced` turns the small catalog (known platforms, US/FR/ES) on or off; only Xtream filters, and it is on by
 /// default on Android.
 async fn catalog(app: AppHandle, registry: State<'_, Registry>, source: Source, reduced: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Catalog, Failure> {
-    let mut refresh = cache::Refresh::start(source.id.to_string(), "catalog");
+    let mut refresh = cache::Refresh::start(source.cache_key(), "catalog");
     let mut config = source.config.clone();
     if let Some(on) = reduced {
         config.insert(nightglass_core::REDUCED.into(), on.to_string());
@@ -478,6 +523,9 @@ struct PlayerInput {
     #[cfg(mobile)]
     #[serde(skip_serializing_if = "Option::is_none")]
     drm: Option<mobile::NativeDrm>,
+    #[cfg(mobile)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tracks: Vec<nightglass_core::Track>,
 }
 
 /// Provider headers take precedence. Android plays encrypted media directly and sends
@@ -522,6 +570,8 @@ async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Pr
         chapters,
         #[cfg(mobile)]
         drm,
+        #[cfg(mobile)]
+        tracks: playback.tracks,
     })
 }
 
@@ -566,7 +616,7 @@ fn open_url(url: Url) -> Result<(), String> {
 }
 
 /// Programmes from 3 days ago (for replay) to 24 h ahead, grouped by `xmltv::epg_key` and sorted. Only `keys` are kept when given.
-/// `cache` is the source id to keep the guide under for the next launch.
+/// `cache` is the source cache key to keep the guide under for the next launch.
 #[tauri::command]
 async fn guide(app: AppHandle, http: State<'_, Http>, url: Url, keys: Vec<String>, cache: Option<String>) -> Result<Guide, String> {
     let refresh = cache.map(|id| cache::Refresh::start(id, "guide"));
@@ -694,6 +744,43 @@ fn parse_location(input: String, files: bool) -> Result<Url, String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn mac_access(operation: String, key: Option<String>) -> Result<bool, String> {
+    #[cfg(mac_billing)]
+    return mac_access::request(operation, key);
+    #[cfg(not(mac_billing))]
+    {
+        let _ = (operation, key);
+        Ok(false)
+    }
+}
+
+#[cfg(desktop)]
+#[derive(Clone, Copy)]
+struct StoreManaged(bool);
+
+#[cfg(desktop)]
+fn store_managed() -> bool {
+    if cfg!(feature = "store-managed") {
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        objc2_foundation::NSBundle::mainBundle()
+            .appStoreReceiptURL()
+            .is_some_and(|url| url.to_file_path().is_none_or(|path| path.try_exists().unwrap_or(true)))
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn app_updates_enabled(managed: State<'_, StoreManaged>) -> bool {
+    !managed.0
+}
+
 /// A computer: neither a television nor a touch screen, and a window with no system bars over it.
 #[cfg(desktop)]
 #[tauri::command]
@@ -705,6 +792,17 @@ fn device() -> serde_json::Value {
 #[tauri::command]
 fn immersive(on: bool, landscape: bool) {
     let _ = (on, landscape);
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn show_keyboard() {}
+
+/// macOS and Linux replace the installed app without restarting it, unlike the Windows installer.
+#[cfg(desktop)]
+#[tauri::command]
+fn relaunch(app: AppHandle) {
+    app.restart();
 }
 
 /// Debug-only test hooks, read from the environment (see `src/lib/automation.ts`).
@@ -735,6 +833,8 @@ fn load_plugins(dir: std::path::PathBuf, data: std::path::PathBuf, http: &Http) 
 
 #[cfg(desktop)]
 fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(mac_billing)]
+    mac_access::setup(app.handle());
     let window = app.get_webview_window("main").expect("main window");
     let main = native!(window)?;
     let host = mpv::video_host(main);
@@ -784,13 +884,18 @@ fn window_event(_: &tauri::Window, _: &tauri::WindowEvent) {}
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    let builder = {
+        let managed = store_managed();
+        let builder = builder.plugin(migration::plugin()).manage(StoreManaged(managed));
+        if managed { builder } else { builder.plugin(tauri_plugin_updater::Builder::new().build()) }
+    };
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_fs::init());
     #[cfg(mobile)]
     let builder = builder.plugin(mobile::plugin());
     builder
         .manage(nearby::Nearby::default())
+        .manage(settings::Pending::default())
         .manage(plugin_transfer::Transfers::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -831,16 +936,29 @@ pub fn run() {
             pip_close,
             device,
             immersive,
+            show_keyboard,
             providers,
             plugins,
             plugins_reload,
+            #[cfg(target_os = "android")]
+            mobile::android_migration,
+            #[cfg(target_os = "android")]
+            mobile::playback_access,
+            #[cfg(target_os = "android")]
+            mobile::android_exit,
             plugin_inbox,
             plugin_add,
+            plugin_update::plugin_check,
+            plugin_update::plugin_update,
             plugin_transfer::plugin_url,
             plugin_transfer::plugin_pair,
             plugin_transfer::plugin_receive,
             plugin_transfer::plugin_finish,
             plugin_remove,
+            #[cfg(target_os = "macos")]
+            sources::keychain_prepare,
+            #[cfg(target_os = "macos")]
+            mac_access,
             sources_load,
             sources_save,
             catalog,
@@ -859,8 +977,9 @@ pub fn run() {
             catchup_url,
             record_path,
             recordings,
-            sources::settings_export,
-            sources::settings_import,
+            settings::settings_export,
+            settings::settings_import,
+            settings::settings_finish,
             tiles::tile_play,
             tiles::tile_rect,
             tiles::tile_mute,
@@ -871,6 +990,14 @@ pub fn run() {
             open_link,
             link_qr,
             automation,
+            #[cfg(desktop)]
+            app_updates_enabled,
+            #[cfg(desktop)]
+            relaunch,
+            #[cfg(target_os = "android")]
+            apk_update::commands::apk_update_check,
+            #[cfg(target_os = "android")]
+            apk_update::commands::apk_update_install,
             #[cfg(desktop)]
             widevine::widevine_status,
             #[cfg(desktop)]
@@ -895,6 +1022,12 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(desktop, feature = "store-managed"))]
+    #[test]
+    fn store_build_skips_the_updater_without_a_receipt() {
+        assert!(store_managed());
+    }
 
     #[test]
     fn qr_codes_only_for_web_links_that_fit() {

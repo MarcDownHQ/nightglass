@@ -2,6 +2,7 @@
   import { ANDROID, dateLocale, plural, t } from './i18n.svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { device } from './device.svelte';
+  import EditSource from './EditSource.svelte';
   import AddSource from './AddSource.svelte';
   import HudPanel from './HudPanel.svelte';
   import CatalogProgress from './CatalogProgress.svelte';
@@ -38,6 +39,16 @@
     store.setActive(store.activeSource === s.id ? null : s.id);
   }
 
+  let plugins = $state<Plugins>();
+  export function installing() {
+    return plugins?.installing();
+  }
+
+  export function drop(paths: string[]) {
+    plugins?.drop(paths);
+  }
+
+  let editing = $state.raw<Source | null>(null);
   let removeError = $state('');
 
   async function remove(s: Source) {
@@ -52,7 +63,7 @@
 </script>
 
 <div class="sources">
-  <div class="library" class:tv={device.form === 'tv'} data-focus-group data-focus-wall="up down">
+  <div class="library" class:tv={device.form === 'tv'} data-focus-group data-focus-wall="up down" data-focus-scroll="cards">
     <HudPanel caption={t('Sources')} trailing={String(store.sources.length)}>
       <div class="rows">
         {#if removeError}<p class="empty unreadable" role="alert">{removeError}</p>{/if}
@@ -62,7 +73,7 @@
         {#each store.sources as s (s.id)}
           {@const kind = store.provider(s)?.name ?? s.provider}
           {@const cat = store.catalogs[s.id]}
-          <div class="row" class:on={store.activeSource === s.id}>
+          <div class="row" data-focus-row class:on={store.activeSource === s.id}>
             <span class="kind"><Tag text={kind} color={neon(kind)} /></span>
             <div class="text">
               <button class="toggle" aria-pressed={store.activeSource === s.id} title={t('Click to show only this source')} onclick={() => toggle(s)}>{s.name}</button>
@@ -83,6 +94,9 @@
               {/if}
             </div>
             <button class="icon" title={t('Refresh')} aria-label={t('Refresh')} onclick={() => void store.refresh(s)}>&#xE72C;</button>
+            {#if store.provider(s) && !store.sourcesError}
+              <button class="icon edit" title={t('Edit source')} aria-label={t('Edit source')} onclick={() => editing = s}>&#xE70F;</button>
+            {/if}
             <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} onclick={() => void remove(s)}>&#xE74D;</button>
           </div>
         {/each}
@@ -90,7 +104,7 @@
     </HudPanel>
     {#if device.form === 'tv'}<Plugins />{/if}
   </div>
-  <div class="side" data-focus-group data-focus-wall="up down">
+  <div class="side" data-focus-group data-focus-wall="up down" data-focus-scroll="cards">
     <AddSource />
     {#if ANDROID}
       <label class="reduced">
@@ -99,29 +113,44 @@
       </label>
     {/if}
     <div class="transfer">
-      <button onclick={exportSettings} title={t('Sources, favourites, lists, hidden categories, progress: to a file')}
+      <button onclick={exportSettings} title={t('Back up sources, plugins, favourites, lists, hidden categories and progress')}
         ><span class="icon">&#xEDE1;</span> {t('Export settings…')}</button
       >
       <button onclick={importSettings} title={t('From a file exported on this computer or another')}><span class="icon">&#xE8B5;</span> {t('Import settings…')}</button>
     </div>
-    {#if device.form !== 'tv'}<Plugins />{/if}
+    {#if device.form !== 'tv'}<Plugins bind:this={plugins} />{/if}
   </div>
 </div>
+
+{#if editing}
+  <EditSource source={editing} close={() => editing = null} />
+{/if}
 
 <style>
   .sources {
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: 1fr 460px;
+    grid-template-columns: minmax(0, 1fr) 460px;
+    grid-template-rows: minmax(0, 1fr);
     align-items: start;
     gap: 32px;
     padding: 16px 28px;
   }
+  .library:not(.tv) > :global(.hud) { max-height: 100%; }
   .library { display: contents; }
-  .library.tv { display: flex; flex-direction: column; gap: 14px; max-height: 100%; overflow-y: auto; padding: 5px; scrollbar-width: none; }
+  .library.tv {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-height: 100%;
+    overflow-y: auto;
+  }
   .library.tv :global(.hud) { flex-shrink: 0; }
+  .side > :global(*) { flex-shrink: 0; }
   .side {
+    max-height: 100%;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 16px;
@@ -139,17 +168,20 @@
   }
   .transfer {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
   }
   .transfer button {
-    flex: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    height: 39px;
+    min-height: 39px;
     box-sizing: border-box;
-    padding: 0 12px;
+    padding: 8px 12px;
     border-radius: 999px;
     border: 1px solid rgb(233 236 242 / 0.1);
     font-size: 15px;
@@ -246,10 +278,55 @@
     padding: 6px;
     color: var(--dim);
   }
+  .row:has(button.edit) {
+    gap: 8px;
+  }
   .row button:hover {
     color: var(--text);
   }
   .row .remove:hover {
     color: var(--magenta);
+  }
+  :global(.form-desktop) .sources {
+    grid-template-columns: minmax(0, 1fr) min(48%, 460px);
+    gap: clamp(14px, 2vw, 32px);
+    padding: 14px clamp(12px, 2vw, 28px);
+  }
+  :global(.form-desktop) .text {
+    overflow-wrap: anywhere;
+  }
+  :global(.form-desktop) .kind :global(.tag) {
+    box-sizing: border-box;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 920px) {
+    :global(.form-desktop) .row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto auto;
+      gap: 6px;
+      padding: 10px 14px;
+    }
+    :global(.form-desktop) .kind {
+      width: auto;
+    }
+    :global(.form-desktop) .text {
+      grid-area: 2 / 1 / 3 / -1;
+    }
+  }
+  @media (max-width: 735px) {
+    :global(.form-desktop) .sources {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: max-content max-content;
+      align-content: start;
+      overflow-y: auto;
+    }
+    :global(.form-desktop) .library > :global(.hud) {
+      max-height: clamp(180px, 46vh, 360px);
+    }
+    :global(.form-desktop) .side {
+      max-height: none;
+      overflow: visible;
+    }
   }
 </style>

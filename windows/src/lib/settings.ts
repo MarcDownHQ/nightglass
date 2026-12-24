@@ -1,16 +1,18 @@
-import { t } from './i18n.svelte';
 import { invoke } from '@tauri-apps/api/core';
 import { ask, open, save } from '@tauri-apps/plugin-dialog';
+import { ANDROID, t } from './i18n.svelte';
 import type { Source } from './models';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
 
+const filename = 'nightglass-settings.json';
 const filters = () => [{ name: t('Nightglass settings'), extensions: ['json'] }];
+const localOnly = new Set(['nearby', 'movedAway', 'imdbRatings', 'onlineSubtitles']);
+type Inbox = { dir?: string; picker: boolean; savePicker: boolean; settingsFile: boolean };
+type Preview = { id: string; sources: number; plugins: string[] };
+type Imported = [Source[], Record<string, string> | null, string[]];
+type Counts = { sources: number; plugins: number };
 
-// Network discovery requires consent on each device. A moved-away flag describes this player only.
-const localOnly = new Set(['nearby', 'movedAway']);
-
-/** Every portable setting kept in the page's storage: favourites, lists, hidden and locked categories, progress… */
 function pagePrefs(): Record<string, string> {
   const out: Record<string, string> = {};
   try {
@@ -19,51 +21,120 @@ function pagePrefs(): Record<string, string> {
       if (key && !localOnly.has(key)) out[key] = localStorage.getItem(key) ?? '';
     }
   } catch {
-    // Storage unavailable: only the sources go.
+    return {};
   }
   return out;
 }
 
-/** Sources and settings to a JSON file, for another PC. The file holds the passwords in clear. */
-export async function exportSettings() {
-  const ok = await ask(t('The file will hold your sources with their passwords in clear. Keep it somewhere private.'), {
-    title: t('Export the settings'),
-    kind: 'warning',
-    okLabel: t('Export'),
+function checkSources() {
+  if (store.loadingSources) throw Error(t('Loading…'));
+  if (store.sourcesError) throw Error(t('Saved sources could not be read; changes are not saved until the next launch.'));
+}
+
+async function destination() {
+  const inbox = ANDROID ? await invoke<Inbox>('plugin_inbox') : null;
+  const fallback = inbox && !inbox.savePicker;
+  if (fallback && !inbox.dir) throw Error(t('No file picker or app download folder is available.'));
+  const path = fallback ? `${inbox.dir}/${filename}` : null;
+  const warning = t('The backup includes installed plugins and sources with passwords in plain text. Keep it private.');
+  const ok = await ask(path ? warning + '\n\n' + t('Save to {path}? This replaces the previous backup. Uninstalling Nightglass deletes this copy.', { path }) : warning, {
+    title: t('Export the settings'), kind: 'warning', okLabel: t('Export'), cancelLabel: t('Cancel'),
   });
-  if (!ok) return;
-  const path = await save({ defaultPath: 'nightglass-settings.json', filters: filters() });
-  if (!path) return;
+  if (!ok) return null;
+  return path ?? save({ defaultPath: filename, filters: filters() });
+}
+
+export async function exportSettings() {
   try {
-    await invoke('settings_export', { path, prefs: pagePrefs() });
-    player.notify(t('Settings exported'));
+    checkSources();
+    const path = await destination();
+    if (!path) return;
+    const args = { path, sources: store.sources, prefs: pagePrefs() };
+    let counts = await invoke<Counts | { pluginError: string }>('settings_export', args);
+    if ('pluginError' in counts) {
+      const confirmed = await ask(t(counts.pluginError) + '\n\n' + t('Export sources and settings without plugins?'), {
+        title: t('Export the settings'), kind: 'warning', okLabel: t('Export'), cancelLabel: t('Cancel'),
+      });
+      if (!confirmed) return;
+      counts = await invoke<Counts>('settings_export', { ...args, skipPlugins: true });
+    }
+    player.notify(t('Backup saved · {sources} source(s) · {plugins} plugin(s)', counts), 4500);
   } catch (e) {
-    player.notify(t('Export failed: {error}', { error: String(e) }), 4000);
+    player.notify(t('Export failed: {error}', { error: t(String(e)) }), 5000);
   }
 }
 
-/** Sources (added, or replaced when they are the same) and settings (replaced) from such a file; the app reloads. */
-export async function importSettings() {
-  const path = await open({ multiple: false, directory: false, filters: filters() });
-  if (!path) return;
-  try {
-    const [sources, prefs] = await invoke<[Source[], Record<string, string> | null]>('settings_import', { path });
-    const ok = await ask(t('{n} source(s) and your favourites, lists, hidden categories and progress will replace what is here.', { n: sources.length }), {
-      title: t('Import the settings'),
-      kind: 'warning',
-      okLabel: t('Import'),
-    });
-    if (!ok) return;
-    await store.importSources(sources);
-    try {
-      for (const [key, value] of Object.entries(prefs ?? {})) {
-        if (!localOnly.has(key)) localStorage.setItem(key, value);
-      }
-    } catch {
-      // Storage unavailable: the sources are in, the rest is lost.
+async function chooseBackup() {
+  if (ANDROID) {
+    const inbox = await invoke<Inbox>('plugin_inbox');
+    if (!inbox.picker && !inbox.dir) throw Error(t('No file picker or app download folder is available.'));
+    const path = `${inbox.dir}/${filename}`;
+    if (!inbox.picker && !inbox.settingsFile) throw Error(t('Place your backup at {path} before importing.', { path }));
+    if (inbox.settingsFile) {
+      if (await ask(t('Import the backup from {path}?', { path }), {
+        title: t('Import the settings'), okLabel: t('Import'), cancelLabel: inbox.picker ? t('Choose another file') : t('Cancel'),
+      })) return path;
+      if (!inbox.picker) return null;
     }
+  }
+  return open({ multiple: false, directory: false, filters: ANDROID ? [] : filters() });
+}
+
+async function confirmImport({ id, sources, plugins }: Preview) {
+  let choice: 'cancel' | 'withPlugins' | 'settings' = 'cancel';
+  try {
+    const ok = await ask(t('Import {n} source(s) and settings? Sources with the same ID and matching settings will be replaced.', { n: sources }), {
+      title: t('Import the settings'), kind: 'warning', okLabel: t('Import'), cancelLabel: t('Cancel'),
+    });
+    if (ok) {
+      const install = plugins.length > 0 && await ask(t('Install missing plugins from this backup? Only install code you trust. Existing plugins will be kept.') + '\n\n' + plugins.join('\n'), {
+        title: t('Plugins'), kind: 'warning', okLabel: t('Install'), cancelLabel: t('Skip plugins'),
+      });
+      choice = install ? 'withPlugins' : 'settings';
+    }
+  } finally {
+    if (choice === 'cancel') await invoke('settings_finish', { id, choice });
+  }
+  return choice === 'cancel' ? null : invoke<Imported>('settings_finish', { id, choice });
+}
+
+async function applySettings(sources: Source[], prefs: Record<string, string> | null) {
+  const changed: [string, string | null][] = [];
+  try {
+    for (const [key, value] of Object.entries(prefs ?? {})) {
+      if (localOnly.has(key)) continue;
+      const previous = localStorage.getItem(key);
+      localStorage.setItem(key, value);
+      changed.push([key, previous]);
+    }
+    await store.importSources(sources);
+  } catch (error) {
+    for (const [key, previous] of changed.reverse()) {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    }
+    throw error;
+  }
+}
+
+export async function importSettings() {
+  let installed: string[] = [];
+  try {
+    checkSources();
+    const path = await chooseBackup();
+    if (!path) return;
+    const result = await confirmImport(await invoke<Preview>('settings_import', { path }));
+    if (!result) return;
+    const [sources, prefs, plugins] = result;
+    installed = plugins;
+    await applySettings(sources, prefs);
     location.reload();
   } catch (e) {
-    player.notify(t('Import failed: {error}', { error: String(e) }), 4000);
+    if (installed.length) {
+      await store.pluginsChanged(new Set(installed));
+      player.notify(t('Plugins installed. Settings import failed: {error}', { error: t(String(e)) }), 5000);
+    } else {
+      player.notify(t('Import failed: {error}', { error: t(String(e)) }), 5000);
+    }
   }
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
+  import TvSearchButton from './TvSearchButton.svelte';
   import { tick, untrack } from 'svelte';
-  import { focusOn, layer } from './focus';
+  import { focusOn, layer, onRest } from './focus';
   import TvStation from './TvStation.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { programmeLength } from '../lib/guideActions';
@@ -73,13 +74,14 @@
 <section class="screen" bind:this={root}>
   <div class="tabs" data-focus-group>
     <h1 class="tv-screen-title display">{t('Live')}</h1>
+    <TvSearchButton scope="live" />
     <button class="tv-row source" aria-haspopup="menu" onclick={(e) => tv.sourceMenu(e)}>
       <span class="name"><small>{t('Switch source')}</small>{store.sourceLabel}</span>
       <span class="icon">&#xE70D;</span>
     </button>
     <div class="scroll">
       {#snippet tab(entry: SideEntry)}
-        <button class="tv-row tab" aria-current={live.tab === entry.id ? 'true' : undefined} onfocus={() => open(entry)} onclick={() => open(entry)}>
+        <button class="tv-row tab" aria-current={live.tab === entry.id ? 'true' : undefined} onfocus={() => onRest(() => open(entry))} onclick={() => open(entry)}>
           {#if entry.glyph}<span class="icon" style:color={entry.tint}>{entry.glyph}</span>{/if}
           <span class="name">{entry.label}</span>
           <span class="mono count">{entry.count}</span>

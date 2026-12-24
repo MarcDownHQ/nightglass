@@ -81,8 +81,8 @@
         <div class="prog" role="presentation" oncontextmenu={(e) => item && programmeMenu(e, item, p, (row) => void store.tune(row))}>
           <span class="mono time">{hm(p.start)}</span>
           <span class="title">{p.title}</span>
-          <button class="chip small" class:on aria-pressed={on} onclick={() => remind(p)}>
-            <span class="icon">&#xEA8F;</span>{on ? t('Reminder set') : t('Remind me')}
+          <button class="chip small" aria-label={on ? t('Reminder set') : t('Remind me')} title={on ? t('Reminder set') : t('Remind me')} class:on aria-pressed={on} onclick={() => remind(p)}>
+            <span class="icon">&#xEA8F;</span><span class="reminder">{on ? t('Reminder set') : t('Remind me')}</span>
           </button>
         </div>
       {:else}
@@ -303,7 +303,7 @@
     .when { margin-top: 8px; gap: 8px; flex-wrap: wrap; }
     .bar { min-width: 32px; }
     .meta { flex-wrap: wrap; row-gap: 4px; white-space: normal; }
-    .meta b { overflow-wrap: anywhere; }
+    .meta b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 62%; }
     .actions { gap: 6px; }
     .chip { padding-inline: 9px; }
   }
@@ -311,5 +311,20 @@
     .prog { gap: 8px; padding-inline: 5px; }
     .chip.small { padding-inline: 7px; }
     .next header { padding-inline: 5px; gap: 6px; }
+  }
+  @container (max-width: 350px) {
+    .reminder { display: none; }
+    .chip.small { padding-inline: 9px; }
+    .time { min-width: 0; }
+    .source { overflow-wrap: anywhere; }
+    .title { font-size: 13px; }
+    .link { white-space: nowrap; }
+  }
+  @container (max-width: 220px) {
+    .chip { font-size: 12px; padding-inline: 6px; }
+    .actions .chip { white-space: normal; min-height: 34px; height: auto; }
+    .next { padding: 4px; }
+    .prog { gap: 5px; }
+    .next header { flex-wrap: wrap; }
   }
 </style>

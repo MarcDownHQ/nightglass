@@ -8,9 +8,12 @@ import { library } from './library.svelte';
 import { chapterAt, nextChapter, previousChapter } from './chapters';
 import type { Chapter, LiveItem, Playback } from './models';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
-import { videoQualities, type Track } from './tracks';
+import { qualityLabel, videoQualities, type Track } from './tracks';
 import { playPrompt } from './playPrompt.svelte';
+import { onlineSubs } from './onlineSubtitles.svelte';
 import { hole } from './video.svelte';
+
+type VideoVariant = Track & { group?: number };
 
 /** What the player is showing. */
 export interface Playable {
@@ -20,6 +23,7 @@ export interface Playable {
   url: string;
   headers?: Record<string, string>;
   drm?: Playback['drm'];
+  tracks?: Playback['tracks'];
   live: boolean;
   media?: import('./handoff').Media;
   /** A transferred stream cannot automatically retry or fall back on refusal. */
@@ -49,6 +53,11 @@ type MpvEvent =
 
 const win = getCurrentWindow();
 
+/** A live stream stuck buffering this long is as good as dropped. */
+const STALL = 20_000;
+/** A live stream that played this long without buffering is steady again: its next drop gets every attempt. */
+const STEADY = 10_000;
+
 export interface MoveSettings {
   audio?: string;
   subtitles?: string;
@@ -70,7 +79,8 @@ class Player {
   seekable = $state(!MOBILE);
   width = $state(0);
   height = $state(0);
-  tracks = $state<Track[]>([]);
+  private nativeTracks = $state<Track[]>([]);
+  tracks = $derived(onlineSubs.tracks(this.nativeTracks));
   error = $state<string | null>(null);
   /** End of what the cache holds, in the timeline of `time`: on live TV, the live edge. */
   cacheTime = $state(0);
@@ -86,8 +96,7 @@ class Player {
   osd = $state<string | null>(null);
   private osdTimer: ReturnType<typeof setTimeout> | undefined;
   private started = false;
-  /** The preferred video height was looked for in this file's tracks, or a track was picked by hand. */
-  private qualityChosen = false;
+  private quality = $state<number | 'auto'>('auto');
   /** A subtitle track was picked by hand in this file: the captions preference no longer overrides mpv. */
   private subtitleChosen = false;
   private retunes = 0;
@@ -95,6 +104,7 @@ class Player {
   reconnecting = $state(0);
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private stallTimer: ReturnType<typeof setTimeout> | undefined;
+  private steadyTimer: ReturnType<typeof setTimeout> | undefined;
   private onOnline: (() => void) | null = null;
   private wasFullscreen = false;
   /** Called when the user pauses or moves the picture (not when the app does). */
@@ -153,7 +163,7 @@ class Player {
     if (!settings || !this.tracks.length) return;
     for (const [type, lang] of [['audio', settings.audio], ['sub', settings.subtitles]] as const) {
       if (!lang) continue;
-      const track = this.tracks.find(tr => tr.type === type && trackLanguage(tr.lang) === lang);
+      const track = this.nativeTracks.find(tr => tr.type === type && trackLanguage(tr.lang) === lang);
       const value = type === 'sub' && lang === 'off' ? 'no' : track?.id;
       if (value === undefined) continue;
       if (type === 'sub') this.subtitleChosen = true;
@@ -175,8 +185,17 @@ class Player {
     return this.tracks.filter((t) => t.type === 'audio');
   }
 
-  get videoTracks() {
-    return videoQualities(this.tracks);
+  get qualityOptions(): { id: number | 'auto'; name: string; selected: boolean }[] {
+    const video = videoQualities(this.tracks);
+    if (video.length < 2) return [];
+    return [
+      { id: 'auto' as const, name: t('Auto'), selected: this.quality === 'auto' },
+      ...video.map((tr) => ({
+        id: tr.id,
+        name: qualityLabel(tr) || t('Track {n}', { n: tr.id }),
+        selected: this.quality === tr.id,
+      })),
+    ];
   }
 
   /** Those that start before the end, once the duration is known: seeking past it would end the film. */
@@ -245,11 +264,15 @@ class Player {
   private load(p: Playable) {
     this.generation++;
     this.clearMove();
-    this.tracks = [];
+    this.nativeTracks = [];
+    onlineSubs.start(p.media);
     this.error = null;
     this.loading = true;
+    this.buffering = false;
     this.started = false;
-    this.qualityChosen = false;
+    // A player already buffering says nothing when it opens the next attempt: this one is watched from here.
+    if (this.reconnecting) this.watchStall(p);
+    this.quality = 'auto';
     this.subtitleChosen = false;
     this.time = 0;
     this.absoluteTime = null;
@@ -261,7 +284,7 @@ class Player {
     this.seekable = !MOBILE;
     // Per-file options: the start position and the subtitle choice must not carry over to the next file.
     const options = [p.start ? `start=${Math.floor(p.start)}` : '', 'vid=auto', 'aid=auto', `sid=${initialSid(library.subtitles)}`].filter(Boolean).join(',');
-    this.opening = invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options, drm: p.drm }).catch((e) => (this.error = String(e)));
+    this.opening = invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options, drm: p.drm, tracks: p.tracks }).catch((e) => (this.error = String(e)));
   }
 
   /** Tells the film or episode where it is; `final` when it stops being played. */
@@ -282,7 +305,8 @@ class Player {
     playPrompt.cancel();
     const generation = this.generation;
     this.current = null;
-    this.tracks = [];
+    this.nativeTracks = [];
+    onlineSubs.start();
     this.absoluteTime = null;
     try {
       await this.opening;
@@ -311,7 +335,8 @@ class Player {
     this.current = null;
     this.loading = false;
     this.error = null;
-    this.tracks = [];
+    this.nativeTracks = [];
+    onlineSubs.start();
     this.absoluteTime = null;
     void (this.pip ? invoke('pip_close') : this.leaveFullscreen());
   }
@@ -382,8 +407,31 @@ class Player {
   private cancelTimers() {
     clearTimeout(this.retryTimer);
     clearTimeout(this.stallTimer);
+    clearTimeout(this.steadyTimer);
     if (this.onOnline) removeEventListener('online', this.onOnline);
     this.onOnline = null;
+  }
+
+  /** A live stream dropped, or stuck for `STALL`: tune again, then try another feed, then give up. */
+  private dropped(p: Playable, error: string | null, retry: boolean) {
+    if (retry && this.reconnect(p)) return;
+    this.cancelReconnect();
+    if (!p.transferred && p.fallback) return p.fallback();
+    this.loading = false;
+    this.error = error ?? 'Stream ended.';
+  }
+
+  private watchStall(p: Playable) {
+    clearTimeout(this.stallTimer);
+    this.stallTimer = setTimeout(() => {
+      if (this.current === p) this.dropped(p, null, true);
+    }, STALL);
+  }
+
+  /** A stream that shows a few pictures and stops again must run out of attempts, not start over each time. */
+  private watchSteady() {
+    clearTimeout(this.steadyTimer);
+    if (this.current?.live && this.started && !this.buffering) this.steadyTimer = setTimeout(() => (this.retunes = 0), STEADY);
   }
 
   private cancelReconnect() {
@@ -498,15 +546,20 @@ class Player {
     return invoke('mpv_speed', { speed });
   }
 
-  /** The language of the track picked becomes the preferred one, for every next file; for a video, its height. */
-  selectTrack(type: 'video' | 'audio' | 'sub', id: number | 'no') {
-    void invoke('mpv_set', { name: { video: 'vid', audio: 'aid', sub: 'sid' }[type], value: String(id) });
-    if (type === 'video') {
-      this.qualityChosen = true;
-      const height = this.tracks.find((t) => t.type === 'video' && t.id === id)?.['demux-h'];
-      if (height) library.setVideoHeight(height);
-      return;
+  selectTrack(type: 'audio' | 'sub', id: number | 'no') {
+    if (type === 'sub') {
+      if (typeof id === 'number' && id < 0) {
+        void onlineSubs.select(id, () => {
+          this.subtitleChosen = true;
+          void invoke('mpv_set', { name: 'sid', value: 'no' });
+          library.setSubtitles(subtitleChoice(this.tracks, id, library.subtitles));
+          void this.applyLanguages();
+        }, () => this.notify(t('Could not load online subtitles')));
+        return;
+      }
+      onlineSubs.clear();
     }
+    void invoke('mpv_set', { name: type === 'audio' ? 'aid' : 'sid', value: String(id) });
     if (type === 'audio') {
       const lang = this.tracks.find((t) => t.type === 'audio' && t.id === id)?.lang;
       if (lang) library.setAudioLang(lang);
@@ -517,12 +570,39 @@ class Player {
     void this.applyLanguages();
   }
 
-  private applyQuality() {
-    const height = library.videoHeight;
-    const track = height ? videoQualities(this.tracks).find((t) => t['demux-h'] === height) : undefined;
-    if (this.qualityChosen || !track) return;
-    this.qualityChosen = true;
-    if (!track.selected) void invoke('mpv_set', { name: 'vid', value: String(track.id) });
+  selectQuality(id: number | 'auto') {
+    const track = this.tracks.find((t) => t.type === 'video' && t.id === id);
+    if (id !== 'auto' && !track) return;
+    this.quality = id;
+    library.setVideoHeight(track?.['demux-h'] ?? null);
+    this.setVideo(id);
+  }
+
+  private setVideo(id: number | 'auto') {
+    const generation = this.generation;
+    void invoke('mpv_set', { name: 'vid', value: String(id) }).catch(() => {
+      if (this.generation === generation && this.quality === id) {
+        this.quality = 'auto';
+        library.setVideoHeight(null);
+        this.notify(t('Could not change quality'));
+      }
+    });
+  }
+
+  private applyQuality(previous?: VideoVariant) {
+    const video: VideoVariant[] = videoQualities(this.tracks);
+    const matches = previous && video.filter((tr) =>
+      tr['demux-h'] === previous['demux-h'] && tr['hls-bitrate'] === previous['hls-bitrate'] &&
+      tr['demux-fps'] === previous['demux-fps'] && tr.codec === previous.codec && tr.title === previous.title
+    );
+    if (matches?.some((tr) => tr.id === this.quality && tr.group === previous?.group)) return;
+    this.quality = 'auto';
+    if (video.length < 2) return;
+    const track = matches?.[0] ?? (library.videoHeight && video.find((tr) => tr['demux-h'] === library.videoHeight));
+    if (track) {
+      this.quality = track.id;
+      this.setVideo(track.id);
+    }
   }
 
   private applyCaptions() {
@@ -571,22 +651,17 @@ class Player {
         }
         this.started = true;
         this.applyMove();
-        // Playing again: the next drop gets the whole series of attempts.
-        this.retunes = 0;
+        clearTimeout(this.stallTimer);
         this.reconnecting = 0;
+        this.watchSteady();
         break;
       case 'end-file': {
         const p = this.current;
         if (!p || (e.reason !== 'eof' && e.reason !== 'error')) break;
-        // A live stream never ends on its own: the server dropped it, so tune again, a bounded number of times.
-        if (p.live && (this.started || this.reconnecting) && this.reconnect(p)) {
-          // Waiting for the next attempt.
-        } else if (p.live && !p.transferred && p.fallback) {
-          this.reconnecting = 0;
-          p.fallback();
-        } else if (e.reason === 'error' || p.live) {
+        // A live stream never ends on its own: the server dropped it.
+        if (p.live) this.dropped(p, e.error, this.started || this.reconnecting > 0);
+        else if (e.reason === 'error') {
           this.loading = false;
-          this.reconnecting = 0;
           this.error = e.error ?? 'Stream ended.';
         } else {
           // Watched to the end: tell it so, then the next episode if there is one.
@@ -614,13 +689,8 @@ class Player {
       case 'paused-for-cache':
         this.buffering = value === true;
         clearTimeout(this.stallTimer);
-        // A live stream stuck buffering for 20 s is as good as dropped: tune again.
-        if (this.buffering && this.current?.live) {
-          const p = this.current;
-          this.stallTimer = setTimeout(() => {
-            if (this.current === p && this.buffering && !this.reconnect(p)) this.error = 'Stream ended.';
-          }, 20_000);
-        }
+        if (this.buffering && this.current?.live) this.watchStall(this.current);
+        this.watchSteady();
         break;
       case 'time-pos':
         this.time = n;
@@ -646,11 +716,13 @@ class Player {
       case 'height':
         this.height = n;
         break;
-      case 'track-list':
-        this.tracks = Array.isArray(value) ? (value as Track[]) : [];
-        this.applyQuality();
+      case 'track-list': {
+        const previous = this.nativeTracks.find((tr) => tr.type === 'video' && tr.id === this.quality);
+        this.nativeTracks = Array.isArray(value) ? (value as Track[]) : [];
+        this.applyQuality(previous);
         this.applyCaptions();
         break;
+      }
     }
     if (this.started && (this.resumeDelay || name === 'track-list')) this.applyMove();
   }

@@ -1,17 +1,19 @@
 <script lang="ts">
+  import { mac } from './macAccess.svelte';
   import { MAC, t } from './i18n.svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import Menu from './Menu.svelte';
   import { nav, SECTIONS } from './nav.svelte';
-  import { player } from './player.svelte';
+  import { unlock } from './parental';
   import { store } from './store.svelte';
   import { updater } from './updater.svelte';
-  import { prompt } from './dialogs.svelte';
   import { library } from './library.svelte';
   import { multiview } from './tilesState.svelte';
 
   const win = getCurrentWindow();
   const ALL = '';
+  const percent = $derived(updater.progress === null ? null : Math.round(updater.progress * 100));
+  const updating = $derived(percent === null ? undefined : t('Updating {percent}%', { percent }));
 
   const title = $derived(multiview.open ? t('Multi-view') : t(SECTIONS.find((s) => s.id === nav.section)?.title ?? ''));
   const choices = $derived([
@@ -24,10 +26,7 @@
       library.unlocked = false;
       return;
     }
-    const pin = await prompt.ask(t('Parental PIN'), '', { secret: true });
-    if (pin === null) return;
-    if (await library.checkPin(pin)) library.unlocked = true;
-    else player.notify(t('Wrong PIN'));
+    await unlock();
   }
 </script>
 
@@ -35,14 +34,20 @@
   <h1 class="display" data-tauri-drag-region>{title}</h1>
   {#if store.loading.size}<span class="loading">{t('Loading…')}</span>{/if}
   <div class="spacer" data-tauri-drag-region></div>
+  {#if mac.state && mac.state.access !== 'owned'}
+    <button class="pill access" title={mac.label} onclick={() => { mac.open = true; }}><span>{mac.label}</span></button>
+  {/if}
   {#if updater.available}
     <button
       class="pill update"
-      title={updater.error ?? t('Install version {version}; Nightglass restarts', { version: updater.available.version })}
+      disabled={updater.busy}
+      aria-label={updating ?? t('Update {version}', { version: updater.available.version })}
+      title={updater.error ?? updating ?? t('Install version {version}; Nightglass restarts', { version: updater.available.version })}
       onclick={() => updater.install()}
     >
-      <span class="icon">&#xE896;</span>
-      {updater.progress === null ? t('Update {version}', { version: updater.available.version }) : t('Updating {percent}%', { percent: Math.round(updater.progress * 100) })}
+      <span class="icon" class:installing={updating}>&#xE896;</span>
+      <span class="version">{updating ?? t('Update {version}', { version: updater.available.version })}</span>
+      {#if percent !== null}<span class="percent mono">{percent}%</span>{/if}
     </button>
   {/if}
   {#if library.pinHash && library.lockedGroups.size}
@@ -57,7 +62,7 @@
       {/snippet}
     </Menu>
   {/if}
-  <button class="pill search" onclick={() => (nav.searching = true)}>
+  <button class="pill search" aria-label={t('Search')} title={t('Search')} onclick={() => (nav.searching = true)}>
     <span class="icon">&#xE721;</span><span class="hint">{t('Channels, programmes, movies, series')}</span><kbd>{t('Ctrl K')}</kbd>
   </button>
   {#if !MAC}<div class="controls">
@@ -116,6 +121,8 @@
     white-space: nowrap;
     transition: background 0.15s, color 0.15s;
   }
+  .access { min-width: 64px; }
+  .access span { overflow: hidden; text-overflow: ellipsis; }
   .pill:hover {
     background: var(--hover);
     color: #fff;
@@ -124,6 +131,7 @@
     font-size: 14px;
   }
   .square {
+    flex: none;
     width: 36px;
     padding: 0;
     justify-content: center;
@@ -134,7 +142,7 @@
   }
   .search {
     width: min(390px, 36vw);
-    min-width: 0;
+    min-width: 42px;
     color: var(--muted);
   }
   .search .hint {
@@ -190,7 +198,33 @@
     .name { max-width: 104px; }
     .controls { margin-left: 0; }
     .controls button { width: 36px; }
-    .loading, kbd { display: none; }
     .search { width: min(200px, 24vw); }
+  }
+  .percent { display: none; }
+  @media (max-width: 1080px) {
+    .version, .loading, kbd, .installing { display: none; }
+    .percent { display: inline; font-size: 11px; }
+    .update { justify-content: center; padding: 0; width: 36px; }
+  }
+  @media (max-width: 700px) {
+    header { gap: 4px; padding-left: 8px; height: 44px; }
+    .search .hint { display: none; }
+    .search, .square, .update {
+      flex: none;
+      width: 32px;
+      min-width: 0;
+      height: 32px;
+      justify-content: center;
+      padding: 0;
+    }
+    .controls button { width: 30px; }
+    .pill { gap: 5px; }
+    .name { max-width: 16vw; }
+  }
+  @media (max-width: 550px) {
+    h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .name { display: none; }
+    .pill:has(.name) { padding: 0 8px; }
+    header.mac { padding-left: 36px; }
   }
 </style>

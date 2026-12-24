@@ -34,7 +34,11 @@ for name in filter(None, files.split("\0")):
     if not path.exists():  # An unstaged deletion.
         continue
     text = "\n".join(prose_lines(path.read_text(encoding="utf-8")))
-    if name.startswith("brain/") and path.name not in {"BRAIN.md", "index.md"}:
+    if (
+        name.startswith("brain/")
+        and not name.startswith("brain/decisions/")
+        and path.name not in {"BRAIN.md", "index.md"}
+    ):
         sources = text.rsplit("\n## Sources\n", 1)
         if len(sources) != 2 or "](" not in sources[1] or "\n## " in sources[1]:
             errors.append(f"{name}: end with a Sources section linking to the implementation")

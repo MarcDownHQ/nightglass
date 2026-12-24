@@ -34,6 +34,10 @@ pub struct Movie {
     /// When added to this catalogue, if supplied by the provider.
     #[serde(default)]
     pub added: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imdb_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<i64>,
     pub id: String,
     pub name: String,
     pub group: Option<String>,
@@ -53,10 +57,15 @@ pub struct Movie {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Series {
     /// When added to this catalogue, if supplied by the provider.
     #[serde(default)]
     pub added: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imdb_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<i64>,
     pub id: String,
     pub name: String,
     pub group: Option<String>,
@@ -321,6 +330,8 @@ pub struct Account {
 #[serde(from = "StoredSource")]
 pub struct Source {
     pub id: Uuid,
+    #[serde(rename = "cacheRevision", skip_serializing_if = "Option::is_none")]
+    pub cache_revision: Option<Uuid>,
     pub name: String,
     /// A `ProviderInfo::id`.
     pub provider: String,
@@ -328,8 +339,15 @@ pub struct Source {
 }
 
 impl Source {
+    pub fn cache_key(&self) -> String {
+        match self.cache_revision {
+            Some(revision) => format!("{}-{revision}", self.id),
+            None => self.id.to_string(),
+        }
+    }
+
     pub fn new(name: impl Into<String>, provider: impl Into<String>, config: Config) -> Self {
-        Source { id: Uuid::new_v4(), name: name.into(), provider: provider.into(), config }
+        Source { id: Uuid::new_v4(), cache_revision: None, name: name.into(), provider: provider.into(), config }
     }
 }
 
@@ -337,18 +355,25 @@ impl Source {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum StoredSource {
-    Current { id: Uuid, name: String, provider: String, config: Config },
+    Current {
+        id: Uuid,
+        #[serde(rename = "cacheRevision")]
+        cache_revision: Option<Uuid>,
+        name: String,
+        provider: String,
+        config: Config,
+    },
     Legacy { id: Uuid, name: String, kind: BTreeMap<String, BTreeMap<String, Option<String>>> },
 }
 
 impl From<StoredSource> for Source {
     fn from(stored: StoredSource) -> Self {
         match stored {
-            StoredSource::Current { id, name, provider, config } => Source { id, name, provider, config },
+            StoredSource::Current { id, cache_revision, name, provider, config } => Source { id, cache_revision, name, provider, config },
             StoredSource::Legacy { id, name, kind } => {
                 let (provider, fields) = kind.into_iter().next().unwrap_or_default();
                 let config = fields.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
-                Source { id, name, provider, config }
+                Source { id, cache_revision: None, name, provider, config }
             }
         }
     }
@@ -402,6 +427,20 @@ mod tests {
         assert_eq!(json["availableUntil"], 1);
         let old: Episode = serde_json::from_str(r#"{"id":"e","title":"S1E1","season":1,"number":1,"stream":"http://s.test/1.mkv","plot":null}"#).unwrap();
         assert_eq!((old.season, old.aired), (Some(1), None), "an episode kept before 0.3.0 still reads");
+    }
+
+    #[test]
+    fn source_cache_revision_survives_storage_without_changing_the_account_id() {
+        let mut source = Source::new("Test", "xtream", Config::new());
+        assert_eq!(source.cache_key(), source.id.to_string());
+        assert!(serde_json::to_value(&source).unwrap().get("cacheRevision").is_none());
+        let revision = Uuid::new_v4();
+        source.cache_revision = Some(revision);
+        let json = serde_json::to_value(&source).unwrap();
+        assert_eq!(json["cacheRevision"], revision.to_string());
+        let saved: Source = serde_json::from_value(json).unwrap();
+        assert_eq!(saved.id, source.id);
+        assert_eq!(saved.cache_key(), format!("{}-{revision}", source.id));
     }
 
     #[test]

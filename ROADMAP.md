@@ -1,7 +1,7 @@
 # Roadmap
 
 This roadmap records planned work and the decisions made so far.
-See the [glossary](brain/glossary.md), [technical decisions](brain/decisions.md) and [open tasks](TODO.md).
+See the [glossary](brain/glossary.md), [technical decisions](brain/decisions/README.md) and [open tasks](TODO.md).
 
 ## Protected playback when Windows or macOS refuses Widevine
 

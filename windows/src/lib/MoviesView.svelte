@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { ratings } from './ratings.svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { ANDROID, t } from './i18n.svelte';
   import { contextMenu } from './menuState.svelte';
   import { library } from './library.svelte';
@@ -10,19 +11,17 @@
   import { clock } from './theme';
 
   const byId = $derived(new Map(store.movies.map((m) => [m.id, m])));
-  /** TV: a film opens its own page (plot, cast, trailer) before it plays. */
+  const narrow = new MediaQuery('(max-width: 900px)');
+  const fullPage = $derived(ANDROID || narrow.current);
   let opened = $state.raw<MovieItem | null>(null);
-  let returnTo: HTMLElement | null = null;
-
-  function open(i: MovieItem) {
-    returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    opened = i;
-  }
+  let browser: { focusItem: (id: string) => Promise<void> };
 
   /** Back puts the focus on the poster it left, so the D-pad carries on from there. */
   function closeDetail() {
+    if (!opened) return;
+    const id = opened.id;
     opened = null;
-    void tick().then(() => returnTo?.focus());
+    void browser.focusItem(id);
   }
 
   function status(i: MovieItem) {
@@ -56,6 +55,7 @@
           id,
           title: m.movie.name,
           subtitle: t('{time} left', { time: clock(p.duration - p.position) }),
+          media: m.movie,
           poster: m.movie.poster,
           progress: p.position / p.duration,
           play: () => void store.playMovie(m),
@@ -67,16 +67,17 @@
 </script>
 
 <!-- The grid stays mounted under the page, so Back returns to the same category and scroll. -->
-<div class="movies" class:covered={!!opened}>
+<div class="movies" inert={!!opened}>
 <PosterBrowser
+  bind:this={browser}
   items={store.movies}
   info={(i) => i.movie}
   empty={t('No movies. M3U playlists don’t carry any; add an Xtream account.')}
-  onpick={(i) => (ANDROID ? open(i) : void store.playMovie(i))}
+  onpick={(i) => { if (fullPage) opened = i; else void store.playMovie(i); }}
   {menu}
   {status}
   {continuing}
-  details={ANDROID ? undefined : details}
+  details={fullPage ? undefined : details}
 />
 </div>
 {#if opened}
@@ -85,13 +86,14 @@
 
 {#snippet details(i: MovieItem)}
   {@const p = library.progress[i.id]}
+  {@const rating = ratings.value(i.movie)}
   {@const started = library.startAt(i.id) > 0}
   {@const saved = library.myList.has(i.id)}
   <div class="detail">
     <div class="cover">{#if i.movie.poster}<img src={i.movie.poster} alt="" referrerpolicy="no-referrer" />{:else}<span>{i.movie.name}</span>{/if}</div>
     <h2>{i.movie.name}</h2>
     <div class="meta">
-      {#if i.movie.rating && i.movie.rating > 0}<span class="mono">★ {i.movie.rating.toFixed(1)}</span>{/if}
+      {#if rating}<span class="mono">★ {rating.toFixed(1)}</span>{/if}
       {#if i.movie.group}<span>{i.movie.group}</span>{/if}
       {#if p?.watched}<span>{t('Watched')}</span>{/if}
     </div>
@@ -114,10 +116,11 @@
     display: flex;
     flex-direction: column;
   }
-  .covered {
-    visibility: hidden;
+  .movies[inert] {
+    opacity: 0;
   }
   .detail {
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -159,6 +162,7 @@
     color: var(--muted);
   }
   .actions {
+    flex-wrap: wrap;
     display: flex;
     gap: 10px;
   }

@@ -39,19 +39,70 @@ build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
 - **Favorites.** Each list has a tab, its own order and numbers starting at one. Use the number
   pad to tune within a list. Reorder by dragging, pressing `Alt+↑/↓` or right-clicking.
   **Organize** manages lists and category order, names and visibility.
-- **Guide** displays a paged three-hour grid. Use the arrows to move between programs and Enter
+- **Guide** shows three hours, or two in narrow windows. Use the arrows to move between programs and Enter
   to watch, replay or set a reminder. Right-click a channel and choose **Match the guide…** to
   correct a missing or incorrect match.
 - **Search** (`Ctrl+K`) finds channels, guide programs, movies and series. Choose Show all for
   more results of a given type.
-- **Sources** shows Xtream account expiration and connection details. You can import and export
-  sources and settings as JSON. **The export contains plaintext passwords. Keep it private.**
+- **Sources** shows Xtream account expiration, connection details and [backup controls](#settings-backups).
+
+### Edit a source
+
+To change an account, choose the pencil beside the source on TV or desktop. On a phone, choose
+**More → Edit source**. Leave a masked field blank to keep its value. When changing the server, port or protocol,
+enter the password or MAC address again. **Save and refresh**
+saves the changes before connecting. If sign-in fails, reopen the editor to correct the account.
+
+On desktop and phone, use the cross to clear a field or the eye to check a newly typed password.
+On TV, press OK on a field and use **Clear all** or **Show** above the keyboard. Closing the keyboard
+hides the password. Clearing a replacement password keeps the saved one.
+
+### Settings backups
+
+Choose **Sources → Export settings** to save your sources, including Xtream credentials, working
+provider plugins, favorites, lists and progress. **The JSON file contains passwords in plain text.
+Keep it private.** The confirmation after saving shows the number of sources and plugins included.
+If a plugin cannot be backed up, you can still choose to save your sources and settings without plugins.
+
+On Android TV without a document picker, confirm the path shown on screen. Nightglass saves
+`nightglass-settings.json` in its own Downloads folder. A new export replaces the previous copy.
+Move the file somewhere private before uninstalling Nightglass, since Android deletes that folder.
+
+Use **Import settings** to restore the file. On a TV without a picker, place it at the same path
+shown by Nightglass. Older backups still work. Matching source IDs are replaced. Other sources
+and installed plugins stay in place. Only approve missing plugins from a backup you trust.
+Plugins may require a new sign-in because their private storage stays on the original device.
+
+### Smaller desktop windows
+
+Use `Ctrl++` and `Ctrl+-` to adjust the interface size and `Ctrl+0` to reset it. On macOS use
+`Cmd` instead of `Ctrl`. In narrow windows, click a movie to open its details and press `Esc`
+to return to the posters. Click the category name above the posters to find a category when the
+sidebar is hidden. In Multi-view, small tiles group actions under **More**.
+
+### Movie and series ratings
+
+On all three interfaces, use **Playlist order** to cycle through highest rated, lowest rated and
+the original order. **All ratings** cycles through minimum scores from 5 to 9 out of 10.
+A star on a poster shows the source score. **Settings → IMDb ratings** lets Nightglass send
+titles or IMDb IDs to Cinemeta. Matched scores are labeled IMDb. Unmatched titles keep their
+source scores. Lookups run as you browse. When sorting or filtering, use **Find more ratings**
+to check another batch of up to 40 unrated titles.
 
 ### Watch and record
 
 - The full-screen player supports audio tracks, subtitles, quality selection on streams with
   multiple video tracks, chapters, seeking through movies and switching live channels.
   Volume, audio and subtitle languages and preferred video height carry over between sessions.
+  Choose **Quality → Auto** to clear the saved height and let the player choose again. A stream
+  with one playable video track has no quality selector.
+- **Settings → Online subtitles** automatically searches for movies and numbered episodes.
+  Nightglass uses Cinemeta to match titles and sends IMDb IDs and episode numbers to the
+  OpenSubtitles add-on through Stremio. Choose a language marked **Online** under Subtitles
+  to download and display captions. On TV, if several films share a name or the title is translated,
+  choose the correct title and year. Use **Search by title** to try another spelling or the original title.
+  This choice applies only to the current video. Use **Off** to hide captions. Timing can vary between cuts.
+  Online captions appear in the main player. Both online options start off on each device.
 - **Movies and Series** show posters, seasons and episodes. Resume where you left off from
   Continue watching. Mark a title as watched manually or let the app do it at 92%. Start the
   next episode from the player or let it play automatically at the end.
@@ -74,6 +125,7 @@ build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
 
 ### Controls and settings
 
+- After five incorrect parental PINs, wait 30 seconds. Further failures double the wait up to five minutes.
 - A parental PIN hides live, movie and series categories. Use the title bar padlock to unlock them
   for the current session.
 - In Settings, choose Home, Live or the last channel at startup, launch in full screen, and adjust
@@ -88,6 +140,18 @@ build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
 The M3U reader parses the playlist as it downloads. XMLTV downloads to disk and the parser reads it
 incrementally. A debug build processed 50,000 channels in 1.2 seconds and a 67 MB guide with 291,000
 programs in 6.6 seconds.
+
+## Mac playback purchases
+
+In trial-enabled Mac builds, select **Start 7-day trial** for seven consecutive days.
+Playback stops at the deadline. You can still browse and manage sources. No automatic charge.
+The title bar and **Settings → Playback access** show the deadline.
+
+The Mac App Store uses your Apple Account for the free trial and one-time unlock.
+Use **Restore purchase** with that account. The separate direct DMG opens Paddle checkout.
+Enter the emailed license key under **Playback access** and keep it for reinstalls.
+A key is specific to the direct Mac download. Each storefront handles its own purchases.
+[Build configurations](../brain/architecture/distribution.md#mac-playback-builds) are opt-in.
 
 ## Move playback between devices
 
@@ -129,15 +193,46 @@ selects the interface for the device. On a phone you can also choose Television 
   the video. Bars mark the playing channel and **Previous** marks the last one watched. Artwork
   comes from the guide or source catalog. Dial a channel with the number keys. Change sources
   from the sidebar or the top of the Live category list. An on-screen keyboard handles text input.
-  Press OK then **Subtitles**, or use the remote's CC key, when a compatible track is available.
+  **Search** in Live includes channels and guide programs. In Movies or Series it searches that
+  section. For all results, use Search on Home or in the side menu. Back returns to the button.
+  Press OK during a movie or episode to open **Audio**, **Subtitles** or, when available,
+  **Quality**. The CC key also opens Subtitles. You can enable online lookup in that menu.
   If a provider asks you to sign in on another device, scan the QR code or open the link and enter
   the displayed code. The same interface works on a computer connected to a TV with a keyboard or
   gamepad (A to select, B to go back, Y for the selected item's menu).
 
+On Android and in TV mode, Back closes the current panel or page. At Home, press Back again
+within three seconds of the prompt to close Nightglass. Android also removes it from Recents.
+On a TV keyboard, arrows wrap at each edge. In Search, use **Results** above the keys to reach
+matches. On a provider server address, press OK on **https://** to switch to **http://** or back.
+Press Right to edit the host, port and path. Pasting a full URL sets the protocol too. Changing the
+server origin requires entering the password or MAC again. Fields that also accept local paths
+keep both shortcuts on the keyboard.
+
 Movie and series pages include a synopsis, cast and trailers that open in YouTube. The TV interface
 has been tested on a TCL television running Android 8 and on an emulator. The phone interface has
 been tested on an emulator. Android requires API 24 (Android 7) or later. System picture-in-picture
-and in-app updates are unavailable. See the [three interface designs](../DESIGN.md#three-interfaces).
+is unavailable. A sideloaded GitHub APK offers updates in **Settings**. Nightglass downloads the
+APK for the installed architecture and opens Android’s installer. Allow installation from Nightglass
+when Android prompts you. Store installations update through the store. The migration APK skips
+updates. See the [three interface designs](../DESIGN.md#three-interfaces).
+
+### Moving an existing Android installation
+
+The GitHub APK now uses `dev.marcdown.nightglass`, the same ID as Google Play. Android keeps the
+old `com.marcdownhq.nightglass` app separate. Keep it installed until you have checked the new copy.
+For a first installation, use the regular APK and skip these steps.
+
+1. Install the matching `nightglass-aarch64-migration.apk` or `nightglass-armv7-migration.apk` over
+   the old app. Open **Nightglass Migration** once and wait for the settings-ready message.
+2. Install the regular APK with the same architecture. Open **Nightglass** before adding any
+   sources or plugins, then accept the copy prompt. Both apps must have the same signing certificate.
+3. Check your sources, plugins and preferences before removing **Nightglass Migration**.
+   The guide and catalogue reload. Pair nearby devices again if needed.
+
+The transfer stays on the device. It includes the encrypted source list, plugin files and persistent
+plugin data. Existing sources or plugins in the new app prevent the copy. Existing preference values
+take priority. The old app keeps its data. Choose **Not now** to defer copying until another launch while the new installation is empty. If a copy fails, use **Retry** before adding data.
 
 ### Build and install on Android
 
@@ -151,6 +246,8 @@ cd windows
 sh scripts/android.sh check           # Report missing prerequisites
 sh scripts/android.sh build armv7     # 32-bit boxes, apk/nightglass-armv7.apk
 sh scripts/android.sh build aarch64   # 64-bit ARM
+sh scripts/android.sh migration aarch64  # Old-ID migration APK for the same signing key
+sh scripts/android.sh apks aarch64    # Both APKs from one compilation
 sh scripts/android.sh install armv7   # Build and install on a connected device
 sh scripts/android.sh dev x86_64      # Phone emulator with Vite
 sh scripts/android.sh dev x86         # 32-bit Android TV emulator
@@ -159,19 +256,37 @@ sh scripts/android.sh dev x86         # 32-bit Android TV emulator
 On a TV box enable USB or wireless debugging under Developer options. For Wi-Fi use
 `adb pair <ip>:<port>` with the six-digit code, then `adb connect <ip>:<port>`.
 
-To prefill Add source in a local build, set `VITE_XTREAM_SERVER`, `VITE_XTREAM_USERNAME`,
-`VITE_XTREAM_PASSWORD` and optionally `VITE_XTREAM_NAME` in the ignored `windows/.env.local`.
-Keep builds containing real credentials private.
+Enter Xtream credentials in **Add source**. Remove any old `VITE_XTREAM_*` entries from
+`windows/.env.local`. Earlier builds could include their values in the JavaScript bundle.
+Change the password if you shared such a build.
+
+For Google Play, set both release credentials below and run `sh scripts/android.sh bundle`.
+It produces `apk/nightglass.aab` for Android TV and Google TV with both ARM architectures.
+The bundle requires Leanback and disables APK installation. GitHub APKs still support phones.
+Only the Play bundle offers **Start 7-day trial**. Playback requires a one-time purchase after
+seven days. Home shows when the trial ends. There is no automatic charge. You can still browse and manage sources. Use
+**Settings → Playback access** for the end date, current local price and **Restore purchase**.
+Redeem a promo code in Google Play with the same account you use on the TV, then restore.
+Leave the dialog open for automatic retries. If ownership has not synced, **Open Play checkout**
+can prompt Play to refresh it. Back out if asked to pay again.
+See [Play setup and testing](../brain/architecture/distribution.md#google-play) before release.
+
+Set `BUNDLETOOL_CLASSPATH` to the standalone bundletool JAR and run
+`python3 scripts/check-play.py apk/nightglass.aab` to check the package, targeting, release
+certificate and 64-bit library alignment. Verify the [review sample](../site/README.md#demo-channels)
+and open the privacy policy in Settings before submission.
 
 With `NIGHTGLASS_ANDROID_KEYSTORE` (PKCS12, alias `nightglass`) and
 `NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD` set, the script signs with the release key. Otherwise
 it uses `~/.android/debug.keystore`, creating it if needed. Android requires the same signing key
 to update an installed package. Uninstall a debug build first if switching to a published APK.
-The [Android workflow](../.github/workflows/android.yml) produces both ARM APKs for each release.
+The [Android workflow](../.github/workflows/android.yml) produces regular and migration APKs for each ARM architecture.
 
 ### Small catalog
 
 Large Xtream catalogs can contain hundreds of thousands of titles, too many for a 32-bit TV box.
+Xtream adds the source once the server returns the account and live channels. You can start
+watching while movies and series load. **Sources** shows progress and title counts.
 Android enables **Small catalog** by default for Xtream.
 
 - Live TV includes `FR|` categories and `US|` and `ES|` categories for known platforms and sports.
@@ -227,13 +342,22 @@ Every source type implements [`Provider`](core/src/provider.rs). It describes th
 catalog, playback, replay and episode requests. A source stores a provider ID and settings, for example
 `{"provider":"xtream","config":{"server":…}}`. The older `{"kind":{"xtream":…}}` format still loads.
 
-On Windows the encrypted source list lives in `%APPDATA%\com.marcdownhq.nightglass\sources.bin`.
+The first desktop launch moves the previous app folders to `dev.marcdown.nightglass` before
+opening the window. An existing destination is left alone. Close older versions before upgrading.
+
+On Windows the encrypted source list lives in `%APPDATA%\dev.marcdown.nightglass\sources.bin`.
 DPAPI protects it for the current user. macOS uses ChaCha20-Poly1305 with a key in Keychain
 (a mode 0600 file for development builds). Linux uses the desktop Secret Service, such as GNOME
 Keyring or KWallet. Without it, sources cannot load. Catalog and guide caches (`catalog-*.bin`,
 `guide-*.bin`) use the same protection because Xtream URLs can contain passwords. Favorites, recent
 and hidden items, playback positions, volume and language preferences live in WebView storage.
 See [data and storage](../brain/architecture/storage.md) for recovery behavior.
+
+After an update, macOS may ask you to let Nightglass read its encryption key again.
+Nightglass first shows the name of the Keychain item. Choose **Continue** to open the macOS
+dialog. Check that the item matches, enter your login keychain password there and choose
+**Allow**. Only macOS receives the password. You can also quit and try later without changing
+your saved sources.
 
 ### Video under the interface
 
@@ -428,9 +552,12 @@ Nightglass loads `.wasm` files from the platform's plugins directory on startup.
 
 | Platform | Directory |
 | --- | --- |
-| Windows | `%APPDATA%\com.marcdownhq.nightglass\plugins` |
-| macOS | `~/Library/Application Support/com.marcdownhq.nightglass/plugins` |
-| Linux | `~/.local/share/com.marcdownhq.nightglass/plugins` |
+| Windows | `%APPDATA%\dev.marcdown.nightglass\plugins` |
+| macOS | `~/Library/Application Support/dev.marcdown.nightglass/plugins` |
+| Linux | `~/.local/share/dev.marcdown.nightglass/plugins` |
+
+In the desktop interface, drop one or more trusted `.wasm` files onto the main window while browsing.
+Confirm the filenames to open **Sources** and install them. Other files are ignored.
 
 **Sources** shows the directory and each file's load result. **From a file** copies selected plugins,
 replacing files with the same name only after validation. The trash button removes a plugin.
@@ -449,7 +576,7 @@ is loading and how many have finished.
 
 - **From a file** opens the Android document picker. On TVs without one, open the screen once,
   copy the file to the displayed folder, then open **From a file** again. For example, use
-  `adb push my-plugin.wasm /sdcard/Android/data/com.marcdownhq.nightglass/files/Download/`.
+  `adb push my-plugin.wasm /sdcard/Android/data/dev.marcdown.nightglass/files/Download/`.
 - **From a URL** accepts a direct HTTPS link to a `.wasm` file or an HTTP link on a private IPv4 LAN.
 - **Send from phone** on TV or **Receive via QR code** elsewhere displays a code to scan from
   another device on the same network. Select the file in the browser, send it and confirm on the
@@ -457,6 +584,17 @@ is loading and how many have finished.
   comes first. The transfer uses HTTP directly over the LAN. Use a trusted network and plugin.
 
 These transfers accept files up to 16 MiB.
+
+### Updating plugins
+
+Open **Sources → Plugins**. To check for updates, choose the refresh icon next to the plugin
+on TV or **Check for updates** on desktop and phone. Review the installed and proposed versions
+before accepting. Nightglass verifies the download and refreshes affected sources. Your settings
+and plugin data stay in place. A failed check or validation leaves the installed file intact.
+
+Only plugins that [declare a public feed](../contract/README.md#public-plugin-updates) offer this
+button. For private plugins and older builds, install a trusted replacement with the same filename.
+An older plugin needs one manual upgrade to a build with a feed before it can check for updates.
 
 ### Runtime and capabilities
 
@@ -485,7 +623,10 @@ mpv opens them together in an EDL with the same headers and relay. It uses langu
 falling back to the first track. The Quality menu lists video tracks by descending height, using
 the title or a label such as “1080p60 VP9” with height, frame rates above 30 fps and codec.
 The next movie uses the selected height when available. mpv opens all EDL tracks for inspection
-and downloads only the selected tracks during playback.
+and downloads only the selected tracks during playback. On Android, Media3 uses the filename
+extension to identify separate HTTP or HTTPS audio and subtitle tracks. See
+[ProviderTrack.kt](src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/ProviderTrack.kt)
+for supported extensions.
 
 **Filter.** With `relay.filter`, the plugin's `filter` interface receives the URL, type and full
 body of each response before the player sees it. A provider can use this to handle disguised
@@ -553,7 +694,7 @@ or movie can point to its license at `license`. Set `pending` to `yes` to try th
 rustup target add wasm32-wasip2
 cd plugin-example
 cargo build --release --target wasm32-wasip2
-Copy-Item target\wasm32-wasip2\release\nightglass_plugin_example.wasm "$env:APPDATA\com.marcdownhq.nightglass\plugins\"
+Copy-Item target\wasm32-wasip2\release\nightglass_plugin_example.wasm "$env:APPDATA\dev.marcdown.nightglass\plugins\"
 ```
 
 You can also install the resulting `.wasm` through Sources. Any language producing WASI 0.2
@@ -651,6 +792,9 @@ Follow the [release skill](../.claude/skills/release/SKILL.md) or use these step
 
 ### Updates and checksums
 
+Nightglass checks at launch. On desktop and sideloaded Android builds, use **Settings → Check for updates**
+to check again without restarting. If a new version appears, choose **Install** when ready.
+
 The desktop title bar offers **Update** when `releases/latest/download/latest.json` lists a newer
 version. One release covers all platforms so the manifest always describes the same version.
 The app downloads the appropriate installer or archive, verifies its signature, installs it and
@@ -718,8 +862,9 @@ Each release has a new file hash. Submit each published installer to Microsoft f
 
 ## Tests
 
-From `windows/`, run the following checks. See the [testing guide](../brain/architecture/testing.md)
-for Clippy, CI settings and native prerequisites.
+From the repository root, `mise run check` runs the linters and `BASE_REF=origin/master mise run gate`
+the full branch gate, tests included. To run the app suites alone, use the following checks from `windows/`.
+See the [testing guide](../brain/architecture/testing.md) for Clippy, CI settings and native prerequisites.
 
 ```sh
 rustup target add wasm32-wasip2
@@ -798,5 +943,6 @@ GPL-3.0 texts for libmpv and FFmpeg, the exact libmpv version in `libmpv-version
 `fetch-libmpv`, Rust crate notices in `rust-crates.html` and
 [THIRD-PARTY-NOTICES.txt](licenses/THIRD-PARTY-NOTICES.txt).
 
-When Rust dependencies change, regenerate notices with `npm run licenses`.
-Install the tool with `cargo install cargo-about --features cli`.
+Run `cargo install cargo-about --features cli --locked --version 0.9.3` once. When Rust
+dependencies change, run `npm run licenses` in `windows/` and commit the regenerated file.
+CI compares it with a fresh report for Windows, both Mac architectures and Linux.

@@ -53,12 +53,18 @@ The shells render shared state and actions from `windows/src/lib`, including `li
   through a side. A layer (`data-layer`, dialog or menu) holds focus until it closes.
 - **OK** activates a control. Hold OK for its menu, including favorites, guide, hide and mark as watched.
 - **Back** [closes one thing at a time](windows/src/tv/back.ts), from the top panel through player
-  controls, player, page, side menu and Home, then exits.
+  controls, player, page and side menu. At Home a pill asks for a second press within three seconds.
+- **Keyboard** arrows wrap across rows and between the first and last rows. Vertical movement keeps
+  the original column through wider keys. Search has a Results button above the keys.
+  Provider server addresses have a protocol button on the left. OK switches between HTTPS and HTTP.
+  Right moves to the rest of the address.
 - **Playback.** Up and Down follow the channel list you started from. Left shows channels and their
   schedule alongside the video. Right or OK shows controls. **More** groups playback handoff,
   Watch together and feed selection. During a movie, Left and Right seek in increasing steps.
   Number keys dial a channel.
-- **Text input.** Press OK in a field to open the on-screen keyboard. Search has its own letter grid.
+- **Text input.** Press OK in a field to open the on-screen keyboard. Search has its own letter grid. The entry above
+  the keys is a real field with a caret. On Android, press OK on it for the TV's keyboard and dictation.
+- **Held arrows** move at a steady pace with the focus always in view. Tabs passed on the way stay closed.
 
 ## Moving playback between screens
 
@@ -80,7 +86,7 @@ See [Move playback](windows/README.md#move-playback-between-devices) for pairing
 | Screen | Content |
 | --- | --- |
 | Home | Continue watching, favorites, recent channels, current and upcoming programs, replays, movies, series, reminders and local recordings. Hide empty rows. |
-| Live | Three columns for searchable, pinnable categories, channels with favorite stars, and a preview with controls and Up next. |
+| Live | Three columns for searchable, pinnable categories, channels with favorite stars, and a preview with controls and Up next. A channel with nothing on yet but a later programme in its guide is dimmed and shows when it starts. |
 | Guide | Program grid with replay where the source supports it. |
 | Movies / Series | Poster grid, My list, resume, seasons and episodes. |
 | Player | Full-frame video with channel, times, audio, subtitles and stream controls. Drag the buffer bar, return to live, browse channels, stop, minimize or record. Controls hide when the pointer is idle. |

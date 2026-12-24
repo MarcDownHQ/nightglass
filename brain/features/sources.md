@@ -5,9 +5,41 @@ that provider. Built-in M3U, Xtream and Stalker clients and [plugins](../archite
 return the same models. If an account needs sign-in, the store can keep the source with a pending prompt
 until the viewer completes it. A refresh first replaces the catalogue, then fetches any external guide.
 
+## Updating an account
+
+The [source editor](../../windows/src/lib/EditSource.svelte) opens from the pencil on desktop and TV
+or the phone’s More menu. It uses the installed provider’s fields and the same address parser as
+the add forms. Saved passwords, MACs, playlist locations and URLs with credentials or query strings stay out of the
+inputs. Blank protected fields retain the saved value unless explicitly cleared. A change of origin
+requires re-entering the password or MAC. Cancel and Back discard the draft.
+
+[Source inputs](../../windows/src/lib/SourceInput.svelte) offer Clear and temporary visibility for
+typed passwords. On TV those actions live on the [keyboard](../../windows/src/tv/TvKeyboard.svelte).
+A TV provider field of kind `url` shows the protocol beside the address. The
+[server address helper](../../windows/src/tv/serverAddress.ts) splits a full pasted address,
+keeps the host, port and path when the protocol changes, and leaves an empty draft empty.
+The [unit tests](../../windows/src/tv/serverAddress.test.ts) cover HTTPS defaults and switching.
+Fields of kind `location` can also take a path and keep the keyboard shortcuts.
+Clearing a draft leaves a saved password in place. The editor keeps Cancel and Save below the
+scrolling fields. If the keyboard leaves too little room for a field, the whole editor scrolls and
+the focused field comes into view. The [source controls check](../../windows/scripts/check-source-controls.py) runs
+against a production web build with mocked providers. From `windows/`, run `npm run build` and
+`uv run --no-project --with playwright --with fonttools --with brotli python scripts/check-source-controls.py`
+with Playwright’s headless Chromium shell installed.
+
+[The store](../../windows/src/lib/store.svelte.ts) serializes writes to encrypted source storage.
+A change to provider fields saves a fresh cache revision with the account. A failed save keeps the
+previous catalogue and guide available offline. A rename alone keeps the existing revision.
+After a successful configuration change the store discards stale requests and guide entries,
+retires the old cache and refreshes under the new key. The source ID, favorites, watch progress,
+source order and active selection stay intact. Movie and series
+metadata are tied to the source object. A failed sign-in leaves the updated
+account available for correction. [Tests](../../windows/src/lib/editSource.test.ts) cover failed saves,
+removal during validation and stale replies.
+
 ## When live channels appear
 
-For a [progressive plugin](../architecture/plugins.md), the first message on the catalogue command's
+For Xtream or a [progressive plugin](../architecture/plugins.md), the first message on the catalogue command's
 per-request channel contains the live catalogue. The store starts the guide and makes the channels
 playable immediately. Further messages report the current service, completed and total batches, and
 movie and series counts. The previous on-demand titles stay available until the complete catalogue
@@ -15,7 +47,22 @@ arrives. Only the complete response replaces the encrypted catalogue cache. A la
 superseded request or removed source cannot update the screen. The native cache tracks catalogue and
 guide requests separately, cancels superseded catalogue loads and checks ownership before publishing
 each encrypted file. Removal invalidates both requests and clears the guide channel index too.
-Other providers return one catalogue.
+Xtream authenticates and requests live groups and channels first. The total is unknown while it
+fetches the on-demand categories. Android loads up to six categories concurrently. Desktop loads
+the two full lists. A failed on-demand request can leave live channels usable. Other providers
+return one catalogue.
+
+## How movies and series get ratings
+
+Xtream accepts ten-point ratings or doubles a five-point fallback. It also retains valid IMDb IDs
+and release years. With **IMDb ratings** enabled, the app checks visible posters, search results and title pages
+through Cinemeta. Without an ID it requires one matching name, media type and, when available,
+release year. Ambiguous results leave the source score in place. A title chosen for [subtitles](playback.md) does not override this rule. Matches stay in memory.
+
+Rating controls apply to the current category or My list. A minimum score excludes unknown ratings.
+Otherwise they sort last in either direction. A rating filter or sort can check up to 40 distinct
+unresolved IMDb matches at a time, including titles with provider scores. On TV while these lookups
+are active, press OK to switch category so you can move up to the controls without losing the genre. The TV grid keeps its order while the remote is on a poster.
 
 ## Why a channel appears or disappears
 
@@ -39,12 +86,22 @@ when entries overlap by more than a minute. Check the ID, time window and overla
 the grid. Choosing a future programme toggles a reminder. A past programme also needs to fall within
 the channel's catch-up window for replay. The app asks the provider for a fresh link with start and end times.
 
+## Why a channel shows "Starts at"
+
+A channel is upcoming when its guide has no programme on now but has a later one, such as a plugin's
+event channel before kick-off. `store.nowNext` then returns only `next`. Channel rows, TV cards and
+Home favorites show `startsLabel` from `theme.ts` (minutes within the hour, otherwise the time and the
+weekday when it is not today). Rows and TV cards are dimmed unless focused or playing. Both follow `store.now`, which ticks every
+30 seconds, so a channel turns live without a catalogue reload.
+
 ## Sources
 
+- [Matching](../../windows/src/lib/onlineTitles.ts), [ratings](../../windows/src/lib/ratings.svelte.ts),
+  [rating controls](../../windows/src/lib/RatingControls.svelte), [poster scores](../../windows/src/lib/RatingBadge.svelte)
 - [Provider](../../windows/core/src/provider.rs), [built-ins](../../windows/core/src/builtin.rs),
   [Xtream filters](../../windows/core/src/xtream.rs)
 - [Store](../../windows/src/lib/store.svelte.ts), [lineup](../../windows/src/lib/lineup.ts),
   [library](../../windows/src/lib/library.svelte.ts)
 - [Guide command](../../windows/src-tauri/src/lib.rs), [XMLTV](../../windows/core/src/xmltv.rs),
   [UI models](../../windows/src/lib/models.ts), [overlaps](../../windows/src/lib/epg.ts),
-  [programme actions](../../windows/src/lib/guideActions.ts)
+  [programme actions](../../windows/src/lib/guideActions.ts), [start label](../../windows/src/lib/theme.ts)

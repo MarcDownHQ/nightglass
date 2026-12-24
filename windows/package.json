@@ -2,18 +2,19 @@
   "name": "nightglass-windows",
   "private": true,
   "license": "MIT",
-  "version": "0.18.0",
+  "version": "0.24.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
+    "coverage": "vitest run --testTimeout=30000 --maxWorkers=3 --coverage --coverage.provider=istanbul --coverage.include=\"src/**/*.{ts,svelte}\" --coverage.exclude=\"src/**/*.test.ts\" --coverage.reporter=json-summary --coverage.reporter=text-summary --coverage.thresholds.lines=23",
     "tauri": "tauri",
     "fetch-libmpv": "powershell -ExecutionPolicy Bypass -File scripts/fetch-libmpv.ps1",
     "android": "sh scripts/android.sh",
     "fetch-libmpv:mac": "sh scripts/fetch-libmpv.sh",
-    "licenses": "cargo about generate -m src-tauri/Cargo.toml about.hbs -o licenses/rust-crates.html"
+    "licenses": "cargo about generate --locked -m src-tauri/Cargo.toml about.hbs -o licenses/rust-crates.html && node scripts/normalize-notices.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",
@@ -25,10 +26,11 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@tauri-apps/cli": "^2.12.4",
     "@tsconfig/svelte": "^5.0.8",
+    "@vitest/coverage-istanbul": "^5.1.2",
     "svelte": "^5.57.3",
     "svelte-check": "^4.7.8",
     "typescript": "^6.0.3",
-    "vite": "^8.3.6",
-    "vitest": "^3.2.4"
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }

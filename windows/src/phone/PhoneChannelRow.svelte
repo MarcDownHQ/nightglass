@@ -3,7 +3,7 @@
   import { t } from '../lib/i18n.svelte';
   import type { LiveItem } from '../lib/models';
   import { store } from '../lib/store.svelte';
-  import { displayName, progress } from '../lib/theme';
+  import { displayName, progress, startsLabel } from '../lib/theme';
   import { locked } from '../lib/widevine.svelte';
   import { longpress } from './press';
   import { phone } from './state.svelte';
@@ -24,9 +24,10 @@
   } = $props();
 
   const np = $derived(store.nowNext(item.channel));
+  const soon = $derived(np.now ? undefined : np.next);
 </script>
 
-<div class="channel" class:playing class:locked={locked(item.channel)}>
+<div class="channel" class:playing class:locked={locked(item.channel)} class:upcoming={!!soon}>
   <button class="main ph-row" onclick={onpick} use:longpress={() => phone.channelSheet(item)}>
     <ChannelLogo channel={item.channel} size={44} />
     <span class="text">
@@ -34,7 +35,7 @@
         {#if item.channel.number !== null}<span class="num mono">{item.channel.number}</span>{/if}
         <b>{displayName(item.channel.name)}</b>
       </span>
-      <span class="now">{np.now?.title ?? (np.next ? t('Next: {title}', { title: np.next.title }) : (item.channel.group ?? ''))}</span>
+      <span class="now">{soon ? `${startsLabel(soon.start, store.now)} · ${soon.title}` : (np.now?.title ?? item.channel.group ?? '')}</span>
       {#if np.now}<span class="line"><span style:width="{progress(np.now, store.now) * 100}%"></span></span>{/if}
     </span>
   </button>
@@ -115,6 +116,9 @@
   }
   .locked .main {
     opacity: 0.45;
+  }
+  .upcoming:not(.playing, .locked) .main {
+    opacity: 0.6;
   }
   .star {
     font-size: 18px;

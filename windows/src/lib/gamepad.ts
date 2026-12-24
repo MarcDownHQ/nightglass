@@ -1,3 +1,5 @@
+import { ANDROID } from './i18n.svelte';
+
 /**
  * A gamepad (Xbox layout, the browser's "standard" mapping) drives the app through the keys every
  * screen already handles: the D-pad is the arrows, A is Enter, B is Escape… Only while the window has the
@@ -78,6 +80,9 @@ export function poll(pads: readonly (Pad | null)[], held: Map<number, number>, n
  * focus it lets go of the Gamepad API altogether, so the browser engine can release the pad to the game.
  */
 export function startGamepad(): () => void {
+  // Android WebView can consume a Bluetooth remote's D-pad as soon as the Gamepad API is active.
+  if (ANDROID) return () => {};
+
   const held = new Map<number, number>();
   let frame = 0;
   const pads = () => navigator.getGamepads?.() ?? [];

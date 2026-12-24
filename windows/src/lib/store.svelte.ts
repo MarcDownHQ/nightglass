@@ -5,6 +5,7 @@ import { episodeKey, episodeLabel, episodeLine, library } from './library.svelte
 import { categoryKey, categoryLabel, channelKey, fold, groupDuplicates, splitCountry } from './lineup';
 import {
   epgKey,
+  sourceCacheKey,
   type Catalog,
   type CatalogProgress,
   type Channel,
@@ -27,6 +28,7 @@ import { errorText, promptOf, protectedOff } from './errors';
 import { playPrompt } from './playPrompt.svelte';
 import { ANDROID, IOS } from './platform';
 import { prefs } from './prefs';
+import { hiddenField, sameOrigin, sourceField } from './sourceField';
 import { locked, widevine } from './widevine.svelte';
 
 interface TuneOptions {
@@ -43,6 +45,7 @@ function noSetup(p: ProviderInfo) {
 class Store {
   providers = $state.raw<ProviderInfo[]>([]);
   sources = $state.raw<Source[]>([]);
+  loadingSources = $state(true);
   catalogs = $state.raw<Record<string, Catalog>>({});
   loading = new SvelteSet<string>();
   progress = $state<Record<string, Omit<CatalogProgress, 'live'>>>({});
@@ -203,6 +206,7 @@ class Store {
         return [];
       }),
     ]);
+    this.loadingSources = false;
     // Last launch's catalogs and guides first, so the screens fill at once; then the network.
     await Promise.all(this.sources.map((s) => this.restore(s)));
     for (const s of this.sources) void this.refresh(s);
@@ -224,15 +228,15 @@ class Store {
   private async restore(source: Source) {
     try {
       const [catalog, guide] = await Promise.all([
-        invoke<Catalog | null>('catalog_cached', { id: source.id }),
-        invoke<Record<string, Programme[]> | null>('guide_cached', { id: source.id }),
+        invoke<Catalog | null>('catalog_cached', { id: sourceCacheKey(source) }),
+        invoke<Record<string, Programme[]> | null>('guide_cached', { id: sourceCacheKey(source) }),
       ]);
-      if (!this.sources.some((s) => s.id === source.id)) return;
+      if (!this.sources.includes(source)) return;
       if (catalog && !this.catalogs[source.id]) {
         this.catalogs = { ...this.catalogs, [source.id]: catalog };
-        this.mergeProgrammes(catalog);
+        this.mergeProgrammes(source.id, catalog);
       }
-      if (guide) this.mergeGuide(guide);
+      if (guide) this.mergeGuide(source.id, guide);
     } catch (e) {
       console.warn(`cache ${source.name}: ${e}`);
     }
@@ -240,6 +244,7 @@ class Store {
 
   private refreshes = new Map<string, symbol>();
   private guides = new Map<string, symbol>();
+  private editing = new Set<Source>();
 
   connect(source: Source, active: () => boolean = () => true): Promise<Catalog | undefined> {
     return new Promise((resolve, reject) => {
@@ -248,6 +253,7 @@ class Store {
   }
 
   refresh(source: Source) {
+    if (this.editing.has(source)) return Promise.resolve();
     return this.load(source);
   }
 
@@ -305,7 +311,7 @@ class Store {
         this.errors[id] = String(e);
       }
     } finally {
-      if (pending && current() && !pending.active() && !this.sources.some((s) => s.id === id)) void invoke('cache_drop', { id });
+      if (pending && current() && !pending.active() && !this.sources.some((s) => s.id === id)) void invoke('cache_drop', { id: sourceCacheKey(source) });
       pending?.resolve();
       if (current()) {
         this.refreshes.delete(id);
@@ -318,15 +324,15 @@ class Store {
   private setCatalog(source: Source, catalog: Catalog) {
     this.guides.delete(source.id);
     this.catalogs = { ...this.catalogs, [source.id]: catalog };
-    this.mergeProgrammes(catalog);
+    this.mergeProgrammes(source.id, catalog);
     if (catalog.epgUrl) void this.loadGuide(source, catalog.epgUrl, catalog.channels);
   }
 
-  private mergeProgrammes(catalog: Catalog) {
+  private mergeProgrammes(id: string, catalog: Catalog) {
     if (!catalog.programmes?.length) return;
     const guide: Record<string, Programme[]> = {};
     for (const p of catalog.programmes) (guide[epgKey(p.channel)] ??= []).push(p);
-    this.mergeGuide(guide);
+    this.mergeGuide(id, guide);
   }
 
   /** Downloads the source's guide again: after a channel was matched by hand. */
@@ -336,24 +342,43 @@ class Store {
   }
 
   async loadGuide(source: Source, url: string, channels: Channel[]) {
+    if (this.editing.has(source)) return;
     const ids = channels.map((c) => library.epgOverrides[source.id + c.id] ?? c.epgId);
     const keys = [...new Set(ids.flatMap((id) => (id ? [epgKey(id)] : [])))];
     if (!keys.length) return;
     const request = Symbol();
     this.guides.set(source.id, request);
     try {
-      const guide = await invoke<Record<string, Programme[]>>('guide', { url, keys, cache: source.id });
-      if (this.guides.get(source.id) === request) this.mergeGuide(guide);
+      const guide = await invoke<Record<string, Programme[]>>('guide', { url, keys, cache: sourceCacheKey(source) });
+      if (this.guides.get(source.id) === request) this.mergeGuide(source.id, guide);
     } catch (e) {
       console.warn(`guide ${source.name}: ${e}`);
     }
   }
 
-  /** Into the current guide, not a snapshot: several guides load at once. */
-  private mergeGuide(incoming: Record<string, Programme[]>) {
+  private guideBySource = new Map<string, Record<string, Programme[]>>();
+
+  private mergeGuide(id: string, incoming: Record<string, Programme[]>) {
+    const own = this.guideBySource.get(id) ?? {};
     const merged = { ...this.guide };
     for (const [key, list] of Object.entries(incoming)) {
-      merged[key] = withoutOverlaps(merged[key] ? [...merged[key], ...list] : list);
+      own[key] = withoutOverlaps([...(own[key] ?? []), ...list]);
+      merged[key] = withoutOverlaps([...(merged[key] ?? []), ...list]);
+    }
+    this.guideBySource.set(id, own);
+    this.guide = merged;
+  }
+
+  private forgetGuide(id: string) {
+    const old = this.guideBySource.get(id);
+    if (!old) return;
+    this.guideBySource.delete(id);
+    const merged = { ...this.guide };
+    const remaining = [...this.guideBySource.values()];
+    for (const key of Object.keys(old)) {
+      const entries = remaining.flatMap(guide => guide[key] ?? []);
+      if (entries.length) merged[key] = withoutOverlaps(entries);
+      else delete merged[key];
     }
     this.guide = merged;
   }
@@ -381,13 +406,72 @@ class Store {
   /** From a settings file: same ids replace, others are added; then everything reloads. */
   async importSources(list: Source[]) {
     const ids = new Set(list.map((s) => s.id));
-    this.sources = [...this.sources.filter((s) => !ids.has(s.id)), ...list];
-    await this.save();
+    if (!list.length) return;
+    if (this.sourcesError) throw Error(t('Saved sources could not be read; changes are not saved until the next launch.'));
+    const sources = [...this.sources.filter((s) => !ids.has(s.id)), ...list];
+    await invoke('sources_save', { sources });
+    this.sources = sources;
+  }
+
+  async editSource(original: Source, name: string, fields: Record<string, string>) {
+    const failed = () => Error(t('Could not save this source.'));
+    const provider = this.provider(original);
+    if (!provider || !name.trim() || this.sourcesError || !this.sources.includes(original)) throw failed();
+    const config = { ...original.config };
+    for (const field of provider.fields) {
+      if (!Object.hasOwn(fields, field.key) && original.config[field.key] && hiddenField(field, original.config[field.key])) continue;
+      const raw = fields[field.key] ?? '';
+      if (!raw.trim()) {
+        if (field.required) throw failed();
+        delete config[field.key];
+      } else {
+        try {
+          config[field.key] = await sourceField(field, raw);
+        } catch {
+          throw Error(t('Check the source address.'));
+        }
+      }
+    }
+    const moved = provider.fields.some(f => (f.kind === 'url' || f.kind === 'location') && !sameOrigin(original.config[f.key], config[f.key]));
+    if (moved) {
+      const kept = provider.fields.find(f => (f.kind === 'secret' || f.kind === 'mac') && config[f.key] && !Object.hasOwn(fields, f.key));
+      if (kept) throw Error(t('Re-enter {field} for the new server.', { field: t(kept.label) }));
+    }
+    const { id } = original;
+    const changed = provider.fields.some(f => original.config[f.key] !== config[f.key]);
+    const updated = { ...original, name: name.trim(), config };
+    if (changed) updated.cacheRevision = crypto.randomUUID();
+    try {
+      await this.writeSources(async () => {
+        if (!this.sources.includes(original) || this.provider(original) !== provider || this.sourcesError) throw failed();
+        this.editing.add(original);
+        const replace = (s: Source) => s === original ? updated : s;
+        await invoke('sources_save', { sources: this.sources.map(replace) });
+        if (!this.sources.includes(original)) return;
+        this.sources = this.sources.map(replace);
+        this.refreshes.delete(id);
+        this.guides.delete(id);
+        delete this.prompts[id];
+        delete this.progress[id];
+        if (changed) {
+          this.forgetGuide(id);
+          const { [id]: _, ...rest } = this.catalogs;
+          this.catalogs = rest;
+          void invoke('cache_drop', { id: sourceCacheKey(original) }).catch(() => {});
+        }
+        void this.refresh(updated);
+      });
+    } catch {
+      throw failed();
+    } finally {
+      this.editing.delete(original);
+    }
   }
 
   remove(source: Source) {
     this.refreshes.delete(source.id);
     this.guides.delete(source.id);
+    this.forgetGuide(source.id);
     this.loading.delete(source.id);
     delete this.progress[source.id];
     delete this.errors[source.id];
@@ -397,14 +481,24 @@ class Store {
     delete this.prompts[source.id];
     if (this.activeSource === source.id) this.setActive(null);
     if (player.current?.item?.source.id === source.id) player.stop();
-    void invoke('cache_drop', { id: source.id });
+    void invoke('cache_drop', { id: sourceCacheKey(source) });
     void this.save();
+  }
+
+  private writing?: Promise<void>;
+
+  private writeSources(write: () => Promise<void>) {
+    const work = this.writing ? this.writing.then(write, write) : write();
+    this.writing = work;
+    const done = () => { if (this.writing === work) this.writing = undefined; };
+    void work.then(done, done);
+    return work;
   }
 
   private async save() {
     if (this.sourcesError) return;
     try {
-      await invoke('sources_save', { sources: this.sources });
+      await this.writeSources(() => invoke<void>('sources_save', { sources: this.sources }));
     } catch (e) {
       console.error(`sources_save: ${e}`);
     }
@@ -462,7 +556,7 @@ class Store {
 
   async playable(item: LiveItem, shown?: number): Promise<Playable> {
     const { channel } = item;
-    const { url, headers, drm, shared } = await this.itemPlayback(item, shown);
+    const { url, headers, drm, tracks, shared } = await this.itemPlayback(item, shown);
     return {
       id: item.id,
       title: channel.name,
@@ -470,6 +564,7 @@ class Store {
       url,
       headers,
       drm,
+      tracks,
       live: true,
       media: { kind: 'live', item },
       number: channel.number ?? undefined,
@@ -487,7 +582,7 @@ class Store {
     if (locked(item.channel)) return widevine.blocked(p.title, again);
     const token = playPrompt.starting(id);
     try {
-      const { url, headers, drm, chapters } = await invoke<Playback>('catchup_url', { source: item.source, channel: item.channel, start: p.start, end: p.end });
+      const { url, headers, drm, tracks, chapters } = await invoke<Playback>('catchup_url', { source: item.source, channel: item.channel, start: p.start, end: p.end });
       if (!playPrompt.wanted(token)) return;
       playPrompt.done(id);
       player.play({
@@ -499,6 +594,7 @@ class Store {
         url,
         headers,
         drm,
+        tracks,
         live: false,
         chapters,
       });
@@ -576,6 +672,7 @@ class Store {
       url: playback.url,
       headers: playback.headers,
       drm: playback.drm,
+      tracks: playback.tracks,
       live: false,
       media: { kind: 'movie', item },
       start: position ?? (fromStart ? 0 : library.startAt(id)),
@@ -615,6 +712,7 @@ class Store {
       url: playback.url,
       headers: playback.headers,
       drm: playback.drm,
+      tracks: playback.tracks,
       live: false,
       media: { kind: 'episode', item, episode: e },
       start: position ?? (fromStart ? 0 : library.startAt(id)),
@@ -632,23 +730,28 @@ class Store {
     return invoke<Episode[]>('episodes', { source, series });
   }
 
-  private infos = new Map<string, Promise<Info>>();
+  private infos = new WeakMap<Source, Map<string, Promise<Info>>>();
 
   /** What the provider says about a film: asked once, then kept. A failed ask is not kept. */
   movieInfo({ source, movie }: MovieItem): Promise<Info> {
-    return this.info(`movie:${movie.id}`, () => invoke<Info>('movie_info', { source, movie }));
+    return this.info(source, `movie:${movie.id}`, () => invoke<Info>('movie_info', { source, movie }));
   }
 
   seriesInfo({ source, series }: SeriesItem): Promise<Info> {
-    return this.info(`series:${series.id}`, () => invoke<Info>('series_info', { source, series }));
+    return this.info(source, `series:${series.id}`, () => invoke<Info>('series_info', { source, series }));
   }
 
-  private info(key: string, ask: () => Promise<Info>): Promise<Info> {
-    let p = this.infos.get(key);
+  private info(source: Source, key: string, ask: () => Promise<Info>): Promise<Info> {
+    let cached = this.infos.get(source);
+    if (!cached) {
+      cached = new Map();
+      this.infos.set(source, cached);
+    }
+    let p = cached.get(key);
     if (!p) {
       p = ask();
-      this.infos.set(key, p);
-      p.catch(() => this.infos.delete(key));
+      cached.set(key, p);
+      p.catch(() => cached.delete(key));
     }
     return p;
   }

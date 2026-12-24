@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { mac } from '../lib/macAccess.svelte';
   import { onDestroy } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount, tick } from 'svelte';
@@ -7,7 +9,7 @@
   import { contextMenu } from '../lib/menuState.svelte';
   import { panels } from '../lib/dialogs.svelte';
   import { friendly } from '../lib/errors';
-  import { ANDROID, t } from '../lib/i18n.svelte';
+  import { ANDROID, dateLocale, t } from '../lib/i18n.svelte';
   import { dial, nav, typing } from '../lib/nav.svelte';
   import { options } from '../lib/options.svelte';
   import { playPrompt } from '../lib/playPrompt.svelte';
@@ -30,6 +32,8 @@
   import TvLive from './TvLive.svelte';
   import TvMenu from './TvMenu.svelte';
   import TvMoviePage from './TvMoviePage.svelte';
+  import { type Access, trialEnd } from './access';
+  import TvUnlock from './TvUnlock.svelte';
   import TvPlayer from './TvPlayer.svelte';
   import TvRail from './TvRail.svelte';
   import TvSearch from './TvSearch.svelte';
@@ -39,6 +43,9 @@
   /** The interface of a television: read from the sofa, driven with the arrows, OK and Back of a remote. */
   let { ready }: { ready: boolean } = $props();
 
+  let unlocking = $state(false);
+  let access = $state<Access>();
+  const trial = $derived(access?.access === 'trial' ? t('Your trial ends {date}', { date: trialEnd(access.ends, dateLocale()) }) : '');
   let rail = $state<HTMLElement>();
   /** The text field being typed into with the remote. */
   let editing = $state.raw<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -63,8 +70,8 @@
 
   /** Back on a screen: to the menu first, then to Home, then out of the app. */
   function leave(): boolean {
-    if (!rail?.contains(document.activeElement)) return focusOn(rail?.querySelector<HTMLElement>('[aria-current=page]'));
     if (nav.section === 'home' && !panels.settings) return false;
+    if (!rail?.contains(document.activeElement) && focusOn(rail?.querySelector<HTMLElement>('[aria-current=page]'))) return true;
     panels.settings = false;
     nav.section = 'home';
     void tick().then(() => focusOn(rail?.querySelector<HTMLElement>('[aria-current=page]')));
@@ -89,8 +96,12 @@
     if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
       if (foreignOnTop()) return;
       e.preventDefault();
-      goBack();
-    } else if (e.key === 'MediaPlayPause' && player.current) player.togglePause();
+      if (!e.repeat && !device.back()) {
+        const exit = ANDROID ? invoke('android_exit') : getCurrentWindow().close();
+        void exit.catch(() => player.notify(t('Could not close Nightglass. Try again.')));
+      }
+    } else if (unlocking) return;
+    else if (e.key === 'MediaPlayPause' && player.current) player.togglePause();
     else if (e.key === 'MediaStop' && player.current) player.stop();
     else if (/^[0-9]$/.test(e.key) && !typing(e) && !editing && !foreignOnTop() && !tv.searching && !contextMenu.entries.length && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
@@ -142,7 +153,7 @@
     await enter();
   }
   $effect(() => {
-    void [nav.section, tv.page, tv.searching, panels.settings, contextMenu.entries, player.expanded, editing, sync.joinOpen];
+    void [unlocking, nav.section, tv.page, tv.searching, panels.settings, contextMenu.entries, player.expanded, editing, sync.joinOpen];
     dial.cancel();
   });
   onDestroy(() => dial.cancel());
@@ -151,8 +162,14 @@
 <div class="tv" class:hidden={player.expanded} use:closes={leave}>
   <TvRail bind:element={rail} onpick={() => { nav.focusChannel = null; void enter(); }} />
   <main data-focus-group data-focus-default>
+    {#if mac.state?.access === 'trial' && !panels.settings && nav.section === 'home'}
+      <div class="trial">{mac.label} · {t('No automatic charge')}</div>
+    {/if}
+    {#if trial && !panels.settings && nav.section === 'home'}
+      <div class="trial">{trial} · {t('No automatic charge')}</div>
+    {/if}
     {#if panels.settings}
-      <TvSettings />
+      <TvSettings {access} {trial} />
     {:else if nav.section === 'sources'}
       <div class="shared"><SourcesView /></div>
     {:else if !ready}
@@ -186,6 +203,7 @@
 
 {#if player.expanded}<TvPlayer />{/if}
 <TvMenu />
+{#if device.playStore}<TvUnlock bind:open={unlocking} bind:current={access} />{/if}
 {#if editing}<TvKeyboard field={editing} close={() => (editing = null)} />{/if}
 
 {#if dial.digits}
@@ -212,6 +230,12 @@
     display: flex;
     flex-direction: column;
   }
+  .trial {
+    padding: var(--safe-y) var(--safe-x) 0 14px;
+    color: var(--accent);
+    font-size: 15px;
+    font-weight: 600;
+  }
   .shared {
     flex: 1;
     min-height: 0;
@@ -225,14 +249,10 @@
     gap: 18px;
     padding: 6px 6px var(--safe-y);
   }
-  .shared :global(.sources > .hud) {
-    max-height: 100%;
-  }
-  .shared :global(.sources > .side) {
-    max-height: 100%;
-    overflow-y: auto;
+  .shared :global(.sources > [data-focus-scroll='cards']) {
+    box-sizing: border-box;
     scrollbar-width: none;
-    scroll-padding: 42px 0;
+    scroll-padding: 76px 0;
     padding: 5px;
   }
   .shared :global(.side > *) {
@@ -240,7 +260,7 @@
   }
   .shared :global(.rows .row) {
     display: grid;
-    grid-template-columns: 1fr auto auto;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
     gap: 6px;
     padding: 12px 16px;
     border-radius: var(--r-m);
