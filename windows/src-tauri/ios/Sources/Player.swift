@@ -108,6 +108,10 @@ final class PlayerPlugin: Plugin {
     private func start(_ request: Play) {
         finished = false
         speed = 1
+        // Per-file options, written as mpv's: `start=93,aid=auto,sid=no`.
+        let options = Dictionary(request.options.split(separator: ",").compactMap { option in
+            option.firstIndex(of: "=").map { (String(option[..<$0]), String(option[option.index(after: $0)...])) }
+        }, uniquingKeysWith: { $1 })
         let item = AVPlayerItem(url: request.url)
         player.replaceCurrentItem(with: item)
         observations.append(item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
@@ -115,6 +119,9 @@ final class PlayerPlugin: Plugin {
                 guard let self, self.player.currentItem === item else { return }
                 if item.status == .failed { self.finish(item, failed: true) }
                 if item.status == .readyToPlay {
+                    if options["sid"] == "no", let group = item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible) {
+                        item.select(nil, in: group)
+                    }
                     self.property("width", item.presentationSize.width)
                     self.property("height", item.presentationSize.height)
                     self.updateTime(item)
@@ -142,9 +149,8 @@ final class PlayerPlugin: Plugin {
             [weak self, weak item] _ in
             if let self, let item, item === self.player.currentItem, !self.finished { self.updateTime(item) }
         }
-        if let start = request.options.split(separator: ",").first(where: { $0.hasPrefix("start=") }),
-           let seconds = Double(start.dropFirst(6)), seconds.isFinite, seconds > 0 {
-            player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
+        if let seconds = options["start"].flatMap(Double.init), seconds.isFinite, seconds > 0 {
+            seek(to: seconds, exact: true)
         }
         player.play()
     }
@@ -180,13 +186,21 @@ final class PlayerPlugin: Plugin {
                 self.pause(self.player.timeControlStatus != .paused)
             case "seek":
                 guard args.count > 1, let delta = Double(args[1]), delta.isFinite else { return invoke.reject("Invalid seek") }
-                let base = args.count > 2 && args[2].hasPrefix("absolute") ? 0 : self.player.currentTime().seconds
+                let mode = args.count > 2 ? args[2] : "relative"
+                let absolute = mode.hasPrefix("absolute")
+                let base = absolute ? 0 : self.player.currentTime().seconds
                 guard base.isFinite else { return invoke.reject("No playback position") }
-                self.player.seek(to: CMTime(seconds: max(0, base + delta), preferredTimescale: 600))
+                self.seek(to: max(0, base + delta), exact: absolute || mode.contains("exact"))
             default: return invoke.reject("Unsupported player command")
             }
             invoke.resolve()
         }
+    }
+
+    /// Without zero tolerance, AVPlayer lands on a keyframe that can be seconds away.
+    private func seek(to seconds: Double, exact: Bool) {
+        let tolerance: CMTime = exact ? .zero : .positiveInfinity
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: tolerance, toleranceAfter: tolerance)
     }
 
     private func pause(_ paused: Bool) {
@@ -228,6 +242,13 @@ final class PlayerPlugin: Plugin {
         property("track-list", tracks)
     }
 
+    /// Applied by AVPlayer to this stream and the next ones, until a track is picked by hand. Empty: its own choice.
+    private func prefer(_ language: String, for characteristic: AVMediaCharacteristic) {
+        let criteria = language.isEmpty ? nil : AVPlayerMediaSelectionCriteria(
+            preferredLanguages: [Locale.canonicalLanguageIdentifier(from: language)], preferredMediaCharacteristics: nil)
+        player.setMediaSelectionCriteria(criteria, forMediaCharacteristic: characteristic)
+    }
+
     @objc func set(_ invoke: Invoke) throws {
         let setting = try invoke.parseArgs(Setting.self)
         DispatchQueue.main.async {
@@ -247,6 +268,8 @@ final class PlayerPlugin: Plugin {
                     }
                     self.reportTracks(item)
                 }
+            case "alang": self.prefer(setting.value, for: .audible)
+            case "slang": self.prefer(setting.value, for: .legible)
             case "stream-record": return invoke.reject("Recording unavailable on iOS")
             default: break
             }
