@@ -1,6 +1,6 @@
 #[cfg(mobile)]
-mod android;
-#[cfg(any(mobile, test))]
+mod mobile;
+#[cfg(any(target_os = "android", test))]
 mod apk_update;
 mod cache;
 #[cfg(target_os = "linux")]
@@ -42,14 +42,14 @@ use url::Url;
 #[cfg(desktop)]
 use widevine::Widevine;
 #[cfg(mobile)]
-use android::Widevine;
+use mobile::Widevine;
 
 // Multi-view needs several decoders drawing into windows of their own: not on a TV. The commands exist so the page's calls resolve.
 #[cfg(mobile)]
 mod tiles {
     #[tauri::command]
     pub fn tile_play() -> Result<(), String> {
-        Err("Multi-view is not available on Android TV.".into())
+        Err("Multi-view is not available on this device.".into())
     }
     #[tauri::command]
     pub fn tile_rect() -> Result<(), String> {
@@ -116,7 +116,7 @@ async fn stop_for_move(
         tauri::async_runtime::spawn_blocking(move || app.state::<Mpv>().stop_for_move()).await.map_err(|e| e.to_string())??;
     }
     #[cfg(mobile)]
-    app.state::<android::Player>().stop_for_move(&relay).await?;
+    app.state::<mobile::Player>().stop_for_move(&relay).await?;
     if !relay.retire(&url).await || !matches() { return Err("Playback changed or still active".into()); }
     Ok(())
 }
@@ -243,7 +243,7 @@ async fn pip_close(app: AppHandle) -> Result<(), String> {
 }
 
 #[cfg(mobile)]
-use android::{device, immersive, mpv_command, mpv_play, mpv_seek_absolute, mpv_set, mpv_speed, pip_close, pip_open, show_keyboard, video_place};
+use mobile::{device, immersive, mpv_command, mpv_play, mpv_seek_absolute, mpv_set, mpv_speed, pip_close, pip_open, show_keyboard, video_place};
 
 /// Write-locked while the plugins load, so commands wait for them rather than miss them.
 struct Registry {
@@ -310,7 +310,7 @@ async fn plugins_reload(registry: State<'_, Registry>) -> Result<Plugins, String
 #[tauri::command]
 async fn plugin_inbox(_app: AppHandle) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "android")]
-    return _app.state::<android::Player>().plugin_inbox();
+    return _app.state::<mobile::Player>().plugin_inbox();
     #[cfg(not(target_os = "android"))]
     Ok(serde_json::Value::Null)
 }
@@ -321,9 +321,16 @@ async fn plugin_add(_app: AppHandle, registry: State<'_, Registry>, path: String
     return plugin_transfer::document(&_app, &registry, &path).await;
     #[cfg(not(target_os = "android"))]
     {
+        let path = picked_file(&path);
         let bytes = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
-        registry.install(std::path::Path::new(&path), &bytes, Install::Add).await
+        registry.install(&path, &bytes, Install::Add).await
     }
+}
+
+/// The iOS file picker answers with a `file:` address, the desktop ones with a path.
+#[cfg(not(target_os = "android"))]
+fn picked_file(picked: &str) -> std::path::PathBuf {
+    Url::parse(picked).ok().filter(|url| url.scheme() == "file").and_then(|url| url.to_file_path().ok()).unwrap_or_else(|| picked.into())
 }
 
 enum Install<'a> {
@@ -522,7 +529,7 @@ struct PlayerInput {
     chapters: Vec<Chapter>,
     #[cfg(mobile)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    drm: Option<android::NativeDrm>,
+    drm: Option<mobile::NativeDrm>,
     #[cfg(mobile)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tracks: Vec<nightglass_core::Track>,
@@ -539,6 +546,10 @@ async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Pr
     }
     let link = playback.url.to_string();
     let chapters = chapters_in_order(std::mem::take(&mut playback.chapters));
+    #[cfg(target_os = "ios")]
+    if playback.drm.is_some() {
+        return Err(Failure::Message("Widevine is unavailable on iOS.".into()));
+    }
     #[cfg(mobile)]
     let drm = if let Some(drm) = playback.drm.take() {
         let _ = shown;
@@ -552,7 +563,8 @@ async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Pr
         playback = widevine.open(&cdm, provider, source.config, playback, shown).await?;
         return Ok(PlayerInput { url: playback.player_url(), headers: playback.headers, link, chapters });
     }
-    if playback.relay.is_some() || sharing == Sharing::Allowed {
+    let needs_proxy = cfg!(target_os = "ios") && (playback.url.scheme() == "http" || !playback.headers.is_empty());
+    if playback.relay.is_some() || sharing == Sharing::Allowed || needs_proxy {
         playback = relay.relay(provider, source.config, playback, sharing).await.map_err(|e| e.to_string())?;
     }
     Ok(PlayerInput {
@@ -603,7 +615,7 @@ async fn series_info(registry: State<'_, Registry>, source: Source, series: Seri
 
 /// Opens an address in the system's own app: on a TV, a YouTube trailer opens the YouTube app.
 #[cfg(mobile)]
-use android::open_url;
+use mobile::open_url;
 #[cfg(desktop)]
 #[tauri::command]
 fn open_url(url: Url) -> Result<(), String> {
@@ -675,11 +687,11 @@ fn link_qr(url: &str) -> Option<String> {
 /// A link a plugin gave, in the system browser: http(s) only.
 #[cfg(mobile)]
 #[tauri::command(async)]
-fn open_link(player: State<'_, android::Player>, url: Url) -> Result<(), String> {
+fn open_link(player: State<'_, mobile::Player>, url: Url) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(format!("not a web address: {url}"));
     }
-    android::open_url(player, url.to_string())
+    mobile::open_url(player, url.to_string())
 }
 
 /// A link a plugin gave, in the system browser: http(s) only.
@@ -884,8 +896,10 @@ pub fn run() {
         let builder = builder.plugin(migration::plugin()).manage(StoreManaged(managed));
         if managed { builder } else { builder.plugin(tauri_plugin_updater::Builder::new().build()) }
     };
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_fs::init());
     #[cfg(mobile)]
-    let builder = builder.plugin(tauri_plugin_fs::init()).plugin(android::plugin());
+    let builder = builder.plugin(mobile::plugin());
     builder
         .manage(nearby::Nearby::default())
         .manage(settings::Pending::default())
@@ -934,11 +948,11 @@ pub fn run() {
             plugins,
             plugins_reload,
             #[cfg(target_os = "android")]
-            android::android_migration,
+            mobile::android_migration,
             #[cfg(target_os = "android")]
-            android::playback_access,
+            mobile::playback_access,
             #[cfg(target_os = "android")]
-            android::android_exit,
+            mobile::android_exit,
             plugin_inbox,
             plugin_add,
             plugin_update::plugin_check,
@@ -987,9 +1001,9 @@ pub fn run() {
             app_updates_enabled,
             #[cfg(desktop)]
             relaunch,
-            #[cfg(mobile)]
+            #[cfg(target_os = "android")]
             apk_update::commands::apk_update_check,
-            #[cfg(mobile)]
+            #[cfg(target_os = "android")]
             apk_update::commands::apk_update_install,
             #[cfg(desktop)]
             widevine::widevine_status,
@@ -1020,6 +1034,13 @@ mod tests {
     #[test]
     fn store_build_skips_the_updater_without_a_receipt() {
         assert!(store_managed());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn picked_files_are_paths_or_file_addresses() {
+        assert_eq!(picked_file("file:///tmp/my%20plugin.wasm"), std::path::Path::new("/tmp/my plugin.wasm"));
+        assert_eq!(picked_file("/tmp/my plugin.wasm"), std::path::Path::new("/tmp/my plugin.wasm"));
     }
 
     #[test]

@@ -33,6 +33,14 @@ describe('friendly', () => {
     i18n.set('en');
   });
 
+  it.each(['Unable to play this stream.', 'Unsupported stream', 'Audio session unavailable', 'Separate audio or subtitle files are unavailable on iOS.'])('translates the iOS player error %s', (raw) => {
+    i18n.set('fr');
+    const said = friendly(raw);
+    i18n.set('en');
+    expect(said).not.toBe(friendly(raw));
+    expect(said).not.toBe(raw);
+  });
+
   it('passes unknown messages through', () => {
     expect(friendly('Something else')).toBe('Something else');
   });

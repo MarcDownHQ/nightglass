@@ -5,7 +5,8 @@
   import { playPrompt } from './playPrompt.svelte';
   import { toggleReminder } from './guideActions';
   import type { HomeFeed } from './homeFeed.svelte';
-  import { ANDROID, t } from './i18n.svelte';
+  import { t } from './i18n.svelte';
+  import { MOBILE } from './platform';
   import { library } from './library.svelte';
   import type { LiveItem, Programme } from './models';
   import { programmeMenu } from './programmeMenu';
@@ -16,7 +17,7 @@
   let { feed, onfocus }: { feed: HomeFeed; onfocus?: (item: LiveItem, p: Programme) => void } = $props();
   let recordings = $state.raw<string[]>([]);
   $effect(() => {
-    if (ANDROID || player.recording || store.locking) return;
+    if (MOBILE || player.recording || store.locking) return;
     void invoke<string[]>('recordings')
       .then((files) => (recordings = files))
       .catch(() => {});

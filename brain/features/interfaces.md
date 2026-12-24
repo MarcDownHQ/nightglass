@@ -1,13 +1,14 @@
 # Desktop, phone and TV
 
 The selected interface and the native platform are separate choices. A computer in TV mode still
-plays with libmpv. A phone in TV mode still uses Media3. `device.init` asks Android about the device
+plays with libmpv. An Android phone in TV mode still uses Media3. `device.init` asks Android about the device
 and screen insets before first paint, then validates the saved preference. `App.svelte` imports only
 the selected shell. The store, player, language and common dialogs survive a shell switch.
 
 | Device | Available interfaces | Input to check |
 | --- | --- | --- |
 | Computer | Desktop, TV | Mouse, keyboard and gamepad |
+| iPhone and iPad | Phone | Touch, rotation and safe areas |
 | Android phone | Phone, TV | Touch, long press, rotation, system Back |
 | Android TV | TV | Direction pad, OK, held OK, Back and number keys |
 

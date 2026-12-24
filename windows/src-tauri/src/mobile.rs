@@ -1,10 +1,7 @@
-//! Android: the video is played by Media3 (ExoPlayer) in `PlayerPlugin.kt`, in a surface under the transparent
-//! webview. The page keeps talking to "mpv": these commands take the same arguments as on the desktop and hand them
-//! to the plugin, which answers with the same `mpv` events (see `PlayerPlugin.kt`). They run off the main thread
-//! (`async`) because a call into Kotlin waits for its answer.
-
 use std::collections::HashMap;
+#[cfg(target_os = "android")]
 use std::io::{Read, Write};
+#[cfg(target_os = "android")]
 use std::path::Path;
 
 use nightglass_core::{Config, Drm, Manifest, Provider, RelayServer};
@@ -12,9 +9,11 @@ use serde_json::{Value, json};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Emitter, Manager, State, Wry};
+#[cfg(target_os = "android")]
 use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
 
 /// Called before Tauri starts, so every HTTPS client can use the Android trust store.
+#[cfg(target_os = "android")]
 #[jni::jni_mangle("dev.marcdown.nightglass.MainActivity")]
 pub fn init_tls<'a>(
     mut env: jni::EnvUnowned<'a>,
@@ -46,10 +45,12 @@ impl Widevine {
 
 pub struct Player(PluginHandle<Wry>, std::sync::Mutex<Vec<url::Url>>);
 
+#[cfg(target_os = "android")]
 pub fn multicast(app: &tauri::AppHandle, enable: bool) -> Result<(), String> {
     app.state::<Player>().call("command", json!({"args":[if enable { "discover" } else { "undiscover" }]}))
 }
 
+#[cfg(target_os = "android")]
 #[tauri::command(async)]
 pub fn android_migration(player: State<'_, Player>, operation: String, prefs: Option<String>) -> Result<Value, String> {
     player.0.run_mobile_plugin::<Value>("migration", json!({ "operation": operation, "prefs": prefs.unwrap_or_default() })).map_err(|e| e.to_string())
@@ -71,22 +72,26 @@ impl Player {
         self.0.run_mobile_plugin::<Value>(command, payload).map(|_| ()).map_err(|e| e.to_string())
     }
 
+    #[cfg(target_os = "android")]
     /// The architecture of the release APK to offer, when this copy was sideloaded rather than installed by a store.
     pub fn update_source(&self) -> Result<Option<String>, String> {
         let r = self.0.run_mobile_plugin::<Value>("updateSource", json!({})).map_err(|e| e.to_string())?;
         Ok(r["manual"].as_bool().unwrap_or(false).then(|| r["abi"].as_str().map(str::to_owned)).flatten())
     }
 
+    #[cfg(target_os = "android")]
     pub fn install_apk(&self, path: &std::path::Path) -> Result<(), String> {
         self.call("installApk", json!({ "path": path }))
     }
 
+    #[cfg(target_os = "android")]
     pub fn plugin_inbox(&self) -> Result<Value, String> {
         self.0
             .run_mobile_plugin::<Value>("pluginInbox", json!({}))
             .map_err(|e| e.to_string())
     }
 
+    #[cfg(target_os = "android")]
     fn settings_path(&self, path: &str) -> Result<FilePath, String> {
         const INVALID: &str = "Invalid settings file location.";
         if let Ok(uri) = url::Url::parse(path) {
@@ -105,6 +110,7 @@ impl Player {
         Ok(FilePath::Path(file))
     }
 
+    #[cfg(target_os = "android")]
     pub fn settings_export(&self, app: &tauri::AppHandle, path: &str, bytes: &[u8]) -> Result<(), String> {
         match self.settings_path(path)? {
             FilePath::Path(_) => crate::settings::write_file(path, bytes),
@@ -117,6 +123,7 @@ impl Player {
         .map_err(|_| "Cannot write the settings file.".into())
     }
 
+    #[cfg(target_os = "android")]
     pub fn settings_import(&self, app: &tauri::AppHandle, path: &str, limit: usize) -> Result<Vec<u8>, String> {
         const ERROR: &str = "Cannot read the settings file.";
         let mut options = OpenOptions::new();
@@ -127,6 +134,7 @@ impl Player {
         Ok(bytes)
     }
 
+    #[cfg(target_os = "android")]
     pub fn document_name(&self, uri: &url::Url) -> Result<String, String> {
         let r = self
             .0
@@ -152,10 +160,15 @@ impl Player {
     }
 }
 
-/// Registers the Kotlin plugin and wires its events to the page's `mpv` listener.
+#[cfg(target_os = "ios")]
+tauri::ios_plugin_binding!(init_nightglass_player);
+
 pub fn plugin() -> TauriPlugin<Wry> {
     Builder::new("player")
         .setup(|app, api| {
+            #[cfg(target_os = "ios")]
+            let handle = api.register_ios_plugin(init_nightglass_player)?;
+            #[cfg(target_os = "android")]
             let handle = api.register_android_plugin("dev.marcdown.nightglass", "PlayerPlugin")?;
             let emitter = app.clone();
             let events: Channel<Value> = Channel::new(move |body| {
@@ -223,11 +236,13 @@ pub fn device(player: State<'_, Player>) -> Result<Value, String> {
     player.0.run_mobile_plugin::<Value>("device", json!({})).map_err(|e| e.to_string())
 }
 
+#[cfg(target_os = "android")]
 #[tauri::command(async)]
 pub fn playback_access(player: State<'_, Player>, operation: String) -> Result<Value, String> {
     player.0.run_mobile_plugin::<Value>("playbackAccess", json!({ "operation": operation })).map_err(|e| e.to_string())
 }
 
+#[cfg(target_os = "android")]
 #[tauri::command(async)]
 pub fn android_exit(player: State<'_, Player>) -> Result<(), String> {
     player.call("exitApp", json!({}))
@@ -247,7 +262,7 @@ pub fn show_keyboard(player: State<'_, Player>) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn pip_open() -> Result<(), String> {
-    Err("Picture in picture is not available on Android.".into())
+    Err("Picture in picture is not available on this device.".into())
 }
 
 #[tauri::command]

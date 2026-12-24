@@ -12,7 +12,7 @@
 
 **Why** A saved track number can refer to another file or language on the next play. A height can be matched against the new video tracks.
 
-**Where** `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt`, `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/ProviderTrack.kt#ProviderTrack`, `windows/src-tauri/src/android.rs`, `windows/src-tauri/src/lib.rs`, `windows/src/lib/TrackMenus.svelte`, `windows/src/lib/fr.ts`, `windows/src/lib/library.svelte.ts`, `windows/src/lib/models.ts`, `windows/src/lib/player.svelte.ts#Player`, `windows/src/lib/store.svelte.ts`, `windows/src/phone/PhoneFullscreen.svelte`, `windows/src/phone/PhoneWatch.svelte`, `windows/src/phone/state.svelte.ts`, `windows/src/tv/TvPlayer.svelte`.
+**Where** `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt`, `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/ProviderTrack.kt#ProviderTrack`, `windows/src-tauri/src/mobile.rs`, `windows/src-tauri/src/lib.rs`, `windows/src/lib/TrackMenus.svelte`, `windows/src/lib/fr.ts`, `windows/src/lib/library.svelte.ts`, `windows/src/lib/models.ts`, `windows/src/lib/player.svelte.ts#Player`, `windows/src/lib/store.svelte.ts`, `windows/src/phone/PhoneFullscreen.svelte`, `windows/src/phone/PhoneWatch.svelte`, `windows/src/phone/state.svelte.ts`, `windows/src/tv/TvPlayer.svelte`.
 
 **Tests** `windows/src-tauri/gen/android/app/src/test/java/dev/marcdown/nightglass/ProviderTrackTest.kt`, `windows/src/lib/playerTracks.test.ts`.
 

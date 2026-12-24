@@ -12,7 +12,7 @@
 
 **Why** An assistant button only dictates into an app through the active input method, so a field that never connects to one cannot be dictated into. A WebView opens the keyboard when an editable field receives the focus from a key press, even in passing, and then keeps OK to itself, so a closed keyboard could not be opened again. `virtualkeyboardpolicy=manual` showed a keyboard with no connection to the field. A floating keyboard covers nothing, so Android reports its visibility and not only its height.
 
-**Where** `windows/src/tv/TvEntry.svelte#edit` `windows/src/tv/TvKeyboard.svelte` `windows/src/tv/TvSearch.svelte` `windows/src/tv/wrapKeys.ts` `windows/src/lib/device.svelte.ts#showKeyboard` `windows/src-tauri/src/android.rs#show_keyboard` `windows/src-tauri/src/lib.rs#show_keyboard` `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt#showKeyboard`
+**Where** `windows/src/tv/TvEntry.svelte#edit` `windows/src/tv/TvKeyboard.svelte` `windows/src/tv/TvSearch.svelte` `windows/src/tv/wrapKeys.ts` `windows/src/lib/device.svelte.ts#showKeyboard` `windows/src-tauri/src/mobile.rs#show_keyboard` `windows/src-tauri/src/lib.rs#show_keyboard` `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt#showKeyboard`
 
 **Tests** `windows/scripts/check-tv-search.py` and `windows/scripts/check-source-controls.py` check typing at the caret, the read-only state on Android and Backspace. `windows/src/lib/device.test.ts` checks the reported visibility. No automated check opens a system keyboard.
 

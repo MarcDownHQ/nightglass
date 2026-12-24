@@ -22,7 +22,9 @@ const RULES: [RegExp, string][] = [
   [/fichier illisible|can't read the file|cannot read|no such file|introuvable/i, 'The file can’t be read: check the path.'],
   [/unrecognized file format|no video or audio/i, 'This address doesn’t lead to a video stream.'],
   [/ERROR_CODE_DECODING_FORMAT_(UNSUPPORTED|EXCEEDS_CAPABILITIES)/i, 'This device cannot decode this video format. Try another feed.'],
-  [/loading failed|failed to open|stream ended|ERROR_CODE_(PARSING|DECOD|IO_)/i, 'The stream didn’t play: the channel may be offline, blocked in this country, or refused by the provider.'],
+  [/^Separate audio or subtitle files/, 'Separate audio or subtitle files are unavailable on iOS.'],
+  [/^Unsupported stream$/, 'This device cannot decode this video format. Try another feed.'],
+  [/loading failed|failed to open|stream ended|^Unable to play this stream|^Audio session unavailable|ERROR_CODE_(PARSING|DECOD|IO_)/i, 'The stream didn’t play: the channel may be offline, blocked in this country, or refused by the provider.'],
 ];
 
 export function friendly(raw: string): string {

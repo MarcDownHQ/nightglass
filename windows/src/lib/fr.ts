@@ -60,6 +60,8 @@ export const FR: Record<string, string> = {
   'Could not copy Nightglass data. Keep the previous app installed and try again.': 'Impossible de copier les données de Nightglass. Gardez l’ancienne application et réessayez.',
   // Title bar and screens
   Home: 'Accueil',
+  'Separate audio or subtitle files are unavailable on iOS.': 'Les fichiers audio ou de sous-titres séparés ne sont pas disponibles sur iOS.',
+  'Widevine is unavailable on iOS.': 'Widevine n’est pas disponible sur iOS.',
   Live: 'Direct',
   Guide: 'Guide',
   Movies: 'Films',

@@ -12,7 +12,7 @@
 
 **Why** A single press can be accidental while backing out of playback. A confirmed exit should remove Nightglass from Android Recents and release playback resources.
 
-**Where** `windows/src/lib/device.svelte.ts#back` `windows/src/App.svelte` `windows/src/lib/fr.ts` `windows/src/tv/TvShell.svelte#leave` `windows/src/phone/PhoneShell.svelte#back` `windows/src-tauri/src/android.rs#android_exit` `windows/src-tauri/src/lib.rs` `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt#exitApp`
+**Where** `windows/src/lib/device.svelte.ts#back` `windows/src/App.svelte` `windows/src/lib/fr.ts` `windows/src/tv/TvShell.svelte#leave` `windows/src/phone/PhoneShell.svelte#back` `windows/src-tauri/src/mobile.rs#android_exit` `windows/src-tauri/src/lib.rs` `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt#exitApp`
 
 **Tests** `windows/src/lib/device.test.ts` covers the deadline and disarming. `windows/scripts/check-exit-updates.py` exercises the built interfaces with simulated native commands.
 

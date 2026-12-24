@@ -12,7 +12,7 @@
 
 **Why** android.rs: every HTTPS client can then use the Android trust store. On older TV kernels without getrandom(), AWS-LC can wait indefinitely for entropy, so ring's random source is used, as for source storage.
 
-**Where** `windows/src-tauri/src/android.rs#init_tls` `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/MainActivity.kt#initTls` `windows/src-tauri/gen/android/app/proguard-rules.pro` `windows/src-tauri/gen/android/app/build.gradle.kts#verifierVersion`
+**Where** `windows/src-tauri/src/mobile.rs#init_tls` `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/MainActivity.kt#initTls` `windows/src-tauri/gen/android/app/proguard-rules.pro` `windows/src-tauri/gen/android/app/build.gradle.kts#verifierVersion`
 
 **Tests** `.github/workflows/android.yml` builds minified release APKs. No runtime test.
 

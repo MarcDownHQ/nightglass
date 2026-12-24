@@ -6,11 +6,12 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Added
 
+- An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams.
 - Trial-enabled Mac builds show when seven days of playback end and offer a permanent unlock through Apple or a direct-download license key.
 
 - On Google Play for TV, play the public Lune sample without starting your trial or making a purchase.
 - On Google Play for TV, try playback for seven days, then unlock it with one purchase. The trial never charges you automatically. Restore a purchase or a redeemed code in Settings. GitHub downloads stay free.
-- Open the privacy policy in Android Settings. On TV, scan the QR code to read it on your phone.
+- Open the privacy policy in Android, iPhone and iPad Settings. On TV, scan the QR code to read it on your phone.
 
 ### Changed
 
@@ -20,6 +21,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Fixed
 
+- The first source added after a fresh install could be missing at the next launch. It is now kept.
 - On TV, text fields have a cursor. On Android TV, go up to the text above the letters and press OK for the TV's own keyboard, with dictation if it offers it.
 - On TV, holding an arrow in posters, lists, categories and seasons scrolls steadily. The highlighted item stays in view and no longer jumps to another column.
 - On Android, some live channels could show their first pictures and freeze while the sound went on. The app now reads these streams correctly, and restarts the video decoder if a picture still freezes.

@@ -50,7 +50,8 @@ each encrypted file. Removal invalidates both requests and clears the guide chan
 Xtream authenticates and requests live groups and channels first. The total is unknown while it
 fetches the on-demand categories. Android loads up to six categories concurrently. Desktop loads
 the two full lists. A failed on-demand request can leave live channels usable. Other providers
-return one catalogue.
+return one catalogue. Live and catch-up addresses use transport streams, or HLS on
+[iOS](../decisions/DEC-20261224-c30f60-ios-streams-go-through-avplayer-and-the-relay.md).
 
 ## How movies and series get ratings
 

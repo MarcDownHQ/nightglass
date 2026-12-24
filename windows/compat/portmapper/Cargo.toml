@@ -1,0 +1,9 @@
+[package]
+name = "portmapper"
+version = "0.19.3"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+portmapper = "0.20.3"

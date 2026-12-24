@@ -12,7 +12,7 @@
 
 **Why** Each device plays with its own sources, credentials and stream URL, so only a title and fingerprints need to travel. The code states that discovery carries nothing but the public key. The commits give no reason for the transport beyond that.
 
-**Where** `windows/src-tauri/src/nearby.rs#SERVICE` `windows/src-tauri/src/nearby.rs#ALPN` `windows/src-tauri/Info.plist` `windows/src-tauri/src/android.rs#multicast` `windows/src-tauri/gen/android/app/src/main/AndroidManifest.xml#CHANGE_WIFI_MULTICAST_STATE`
+**Where** `windows/src-tauri/src/nearby.rs#SERVICE` `windows/src-tauri/src/nearby.rs#ALPN` `windows/src-tauri/Info.plist` `windows/src-tauri/src/mobile.rs#multicast` `windows/src-tauri/gen/android/app/src/main/AndroidManifest.xml#CHANGE_WIFI_MULTICAST_STATE`
 
 **Tests** direct_endpoints_share_comparison_and_exchange_ordered_packets in `windows/src-tauri/src/nearby.rs`, `windows/src/lib/nearby.test.ts` and `windows/src/lib/handoff.test.ts`.
 

@@ -33,7 +33,7 @@ fn apk_url(offer: &Offer, abi: &str) -> Result<Url, String> {
         .map_err(|_| INVALID.into())
 }
 
-#[cfg(mobile)]
+#[cfg(target_os = "android")]
 pub mod commands {
     use std::io::Write;
     use std::path::Path;
@@ -43,7 +43,7 @@ pub mod commands {
     use tauri::{AppHandle, Manager};
 
     use super::*;
-    use crate::android::Player;
+    use crate::mobile::Player;
 
     const FEED: &str = "https://github.com/MarcDownHQ/nightglass/releases/latest/download/latest.json";
     const CHANGED: &str = "The release changed. Check again.";

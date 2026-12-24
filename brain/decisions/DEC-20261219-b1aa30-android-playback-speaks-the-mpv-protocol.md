@@ -12,7 +12,7 @@
 
 **Why** The page was written for mpv. Keeping its commands and events lets one player store drive both backends, as android.rs and PlayerPlugin.kt state. 92cb48c built the port that way.
 
-**Where** `windows/src-tauri/src/android.rs#plugin` `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt#PlayerPlugin`
+**Where** `windows/src-tauri/src/mobile.rs#plugin` `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt#PlayerPlugin`
 
 **Tests** No automated check runs the player. `.github/workflows/android.yml` builds both ABIs.
 

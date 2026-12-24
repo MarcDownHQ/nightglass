@@ -9,6 +9,8 @@
 | Manual JSON export | Can include plaintext passwords. Never use a real export as a test fixture. |
 
 On Windows the app uses DPAPI. Other platforms use a data key with platform-specific storage.
+The iOS build keeps its data key in Keychain under `dev.marcdown.nightglass`.
+The first saves run in parallel, so one caller at a time reads or creates the key.
 On Linux, if Secret Service is locked or unavailable, the app can start with an empty source list.
 Check key availability before diagnosing a corrupt file. A key readiness failure leaves the source
 file in place. If decryption or parsing fails after that check, the loader tries to move the file
@@ -93,7 +95,7 @@ Anyone able to edit those preferences can remove this shared-screen lock. Source
 - [Main window startup](../../windows/src/main.ts), [Keychain warning](../../windows/src/lib/keychain.ts),
   [permission tests](../../windows/src/lib/keychain.test.ts)
 - [Backup format and preview](../../windows/src-tauri/src/settings.rs), [plugin restore](../../windows/src-tauri/src/settings_plugins.rs),
-  [Android documents](../../windows/src-tauri/src/android.rs), [backup tests](../../windows/src/lib/settings.test.ts)
+  [Android documents](../../windows/src-tauri/src/mobile.rs), [backup tests](../../windows/src/lib/settings.test.ts)
 - [Source protection and recovery](../../windows/src-tauri/src/sources.rs), [cache](../../windows/src-tauri/src/cache.rs)
 - [Store](../../windows/src/lib/store.svelte.ts), [preferences](../../windows/src/lib/prefs.ts),
   [library](../../windows/src/lib/library.svelte.ts), [import and export](../../windows/src/lib/settings.ts)

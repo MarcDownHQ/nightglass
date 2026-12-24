@@ -1,13 +1,13 @@
-# Nightglass for Windows, macOS, Linux and Android
+# Nightglass for Windows, macOS, Linux, Android and iOS
 
 Nightglass uses **Tauri 2** for the Rust app and **Svelte 5** for the interface. On desktop
 **libmpv** plays video through FFmpeg with GPU decoding via D3D11VA on Windows, VideoToolbox on
-macOS and VA-API on Linux. Android uses **Media3**. The directory name `windows/` dates back to
+macOS and VA-API on Linux. Android uses **Media3** and iOS uses **AVPlayer**. The directory name `windows/` dates back to
 the Windows port. All platforms now build from this directory.
 
 [Download a release](https://github.com/MarcDownHQ/nightglass/releases/latest) or jump to the
 build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
-[Android](#build-and-install-on-android).
+[Android](#build-and-install-on-android). See also the [iOS build](#ios).
 
 ## Desktop features
 
@@ -300,6 +300,29 @@ Clear **Small catalog** under Sources to reload the full catalog, still one cate
 Desktop builds keep the full catalog. To change the filter, see `KNOWN`, `keep_live_category`,
 `keep_vod_category` and `language_ok` in [xtream.rs](core/src/xtream.rs), then run
 `cargo test -p nightglass-core`.
+
+## iOS
+
+For iPhone and iPad, use a Mac with Xcode, Node 24, Rust, XcodeGen and CocoaPods.
+Sign in to Xcode with the team that owns `dev.marcdown.nightglass`. Set
+`APPLE_DEVELOPMENT_TEAM` to its team ID and run these commands from `windows/`.
+
+```sh
+npm ci
+rustup target add aarch64-apple-ios
+sh scripts/ios.sh
+```
+
+The generated project lives in `src-tauri/gen/apple/`. Keep native player changes in
+`src-tauri/ios/` and app metadata in `src-tauri/Info.ios.plist` and `src-tauri/tauri.ios.conf.json`.
+The script archives without development signing, then requests App Store distribution signing
+during local export. Retry just the export with `sh scripts/ios-export.sh`. The archive and
+export live under `src-tauri/gen/apple/build/`. The IPA is intended for App Store Connect.
+The scripts never upload it. Increment the iOS bundle version for each new upload.
+
+Use the phone interface on both iPhone and iPad. Test a direct MP4 and an HLS playlist,
+pause, seek, resume, rotation and source persistence before distribution. Compatibility depends
+on AVPlayer's supported formats. Widevine, recording, multi-view and picture in picture are unavailable.
 
 ## Architecture
 

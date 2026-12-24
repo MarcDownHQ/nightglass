@@ -12,7 +12,7 @@
 
 **Why** Android has no Tauri updater, and the system installer accepts the APK only with the installed app's signature. A store keeps its own installs current. e023cf1 keeps a 32-bit APK on a 64-bit phone 32-bit and reads the feed in bounded chunks.
 
-**Where** `windows/src-tauri/src/apk_update.rs#apk_url` `windows/src-tauri/src/android.rs#install_apk` `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt#installApk` `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt#updateSource` `windows/src-tauri/gen/android/app/src/main/AndroidManifest.xml#REQUEST_INSTALL_PACKAGES` `windows/src-tauri/gen/android/app/src/main/res/xml/file_paths.xml`
+**Where** `windows/src-tauri/src/apk_update.rs#apk_url` `windows/src-tauri/src/mobile.rs#install_apk` `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt#installApk` `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt#updateSource` `windows/src-tauri/gen/android/app/src/main/AndroidManifest.xml#REQUEST_INSTALL_PACKAGES` `windows/src-tauri/gen/android/app/src/main/res/xml/file_paths.xml`
 
 **Tests** The unit tests in `windows/src-tauri/src/apk_update.rs` and `windows/src/lib/updater.test.ts`.
 

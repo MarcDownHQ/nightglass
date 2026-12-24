@@ -12,7 +12,7 @@
 
 **Why** The module is Google's and is never shipped with the app (third-party notices). Pinning Google's key and rechecking the receipt before each use means a tampered or swapped library never loads.
 
-**Where** `windows/core/src/widevine.rs#install` `windows/core/src/widevine.rs#WIDEVINE_KEY` `windows/src-tauri/src/widevine.rs#widevine_install` `windows/src-tauri/src/lib.rs#playable` `windows/src-tauri/src/android.rs#Widevine` `windows/src/lib/widevine.svelte.ts#Widevine` `windows/src/lib/widevine.svelte.ts#locked` `windows/src/lib/WidevineDialog.svelte`
+**Where** `windows/core/src/widevine.rs#install` `windows/core/src/widevine.rs#WIDEVINE_KEY` `windows/src-tauri/src/widevine.rs#widevine_install` `windows/src-tauri/src/lib.rs#playable` `windows/src-tauri/src/mobile.rs#Widevine` `windows/src/lib/widevine.svelte.ts#Widevine` `windows/src/lib/widevine.svelte.ts#locked` `windows/src/lib/WidevineDialog.svelte`
 
 **Tests** Unit tests in `windows/core/src/widevine.rs` sign CRX3 packages with `windows/core/testdata/crx-test-key.der` and reject a changed byte, another ID, CRX2, a truncated header and another version. An ignored test downloads the real module. `windows/src/lib/widevine.test.ts` covers the setting. protected_content_off_reaches_the_page_as_an_object in `windows/src-tauri/src/lib.rs` covers the failure shape. `windows/src/lib/widevine.test.ts` covers greying out, playing after install, failed installs, cancelled downloads and Android.
 

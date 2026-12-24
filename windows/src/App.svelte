@@ -9,6 +9,7 @@
   import { device } from './lib/device.svelte';
   import { startGamepad } from './lib/gamepad';
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { MOBILE, IOS } from './lib/platform';
   import { ANDROID, MAC, t } from './lib/i18n.svelte';
   import ChannelNumberDialog from './lib/ChannelNumberDialog.svelte';
   import JoinDialog from './lib/JoinDialog.svelte';
@@ -58,8 +59,8 @@
     if (MAC) void mac.init();
     void listen('pip-ready', sendPip);
     void updater.check('launch');
-    if (!ANDROID && options.startFullscreen) void getCurrentWindow().setFullscreen(true);
-    void widevine.load();
+    if (!MOBILE && options.startFullscreen) void getCurrentWindow().setFullscreen(true);
+    if (!IOS) void widevine.load();
     startGamepad();
     // A channel moved away from this device must not start again on the next launch.
     const start = options.startScreen === 'last' && prefs.get('movedAway') === '1' ? 'home' : options.startScreen;

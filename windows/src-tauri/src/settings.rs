@@ -89,7 +89,7 @@ pub(super) async fn settings_export(
     let counts = Export::Saved { sources: backup.sources.len(), plugins: backup.plugins.len() };
     let data = backup.encode()?;
     #[cfg(target_os = "android")]
-    _app.state::<crate::android::Player>().settings_export(&_app, &path, &data)?;
+    _app.state::<crate::mobile::Player>().settings_export(&_app, &path, &data)?;
     #[cfg(not(target_os = "android"))]
     write_file(&path, &data).map_err(|e| e.to_string())?;
     Ok(counts)
@@ -125,7 +125,7 @@ impl Pending {
 #[tauri::command(async)]
 pub(super) fn settings_import(_app: AppHandle, pending: State<'_, Pending>, path: String) -> Result<Preview, String> {
     #[cfg(target_os = "android")]
-    let data = _app.state::<crate::android::Player>().settings_import(&_app, &path, LIMIT)?;
+    let data = _app.state::<crate::mobile::Player>().settings_import(&_app, &path, LIMIT)?;
     #[cfg(not(target_os = "android"))]
     let data = read_file(&path).map_err(|e| e.to_string())?;
     let backup = Backup::decode(&data)?;

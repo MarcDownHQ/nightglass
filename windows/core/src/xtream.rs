@@ -106,6 +106,9 @@ fn parse_info(info: Option<&Value>) -> Info {
     }
 }
 
+/// AVPlayer cannot open a raw transport stream, so iOS asks the panel for HLS.
+const LIVE_FORMAT: &str = if cfg!(target_os = "ios") { "m3u8" } else { "ts" };
+
 impl XtreamClient {
     pub fn new(server: Url, username: &str, password: &str, http: Http) -> Self {
         XtreamClient { server, username: username.to_string(), password: password.to_string(), reduced: cfg!(target_os = "android"), http }
@@ -242,7 +245,7 @@ impl XtreamClient {
                     group: str(s.get("category_id")).and_then(|id| lc.get(&id).cloned()),
                     logo: url(s.get("stream_icon")),
                     epg_id: str(s.get("epg_channel_id")),
-                    stream: self.media("live", &id, "ts"),
+                    stream: self.media("live", &id, LIVE_FORMAT),
                     headers: HashMap::new(),
                     // `tv_archive_duration` is in days; some panels leave it empty with replay on.
                     catchup_window: (int(s.get("tv_archive")) == Some(1)).then(|| int(s.get("tv_archive_duration")).unwrap_or(1).max(1).saturating_mul(86_400)),
@@ -348,7 +351,7 @@ impl XtreamClient {
         let (y, m, d) = civil_from_days(at.div_euclid(86_400));
         let secs = at.rem_euclid(86_400);
         let stamp = format!("{y:04}-{m:02}-{d:02}:{:02}-{:02}", secs / 3600, secs / 60 % 60);
-        self.path(&["timeshift", &self.username, &self.password, &minutes.to_string(), &stamp, &format!("{id}.ts")])
+        self.path(&["timeshift", &self.username, &self.password, &minutes.to_string(), &stamp, &format!("{id}.{LIVE_FORMAT}")])
     }
 
     /// `get_vod_info`: plot, cast, director, genre, duration and trailer of a film.

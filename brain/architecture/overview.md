@@ -12,6 +12,9 @@ The Rust workspace has six members.
 | `drm` | Media formats and the protocol between the app and the desktop helper |
 | `cdm-helper` | Separate process that hosts the desktop content decryption module |
 
+The [port mapper package](../../windows/compat/portmapper/Cargo.toml) stands outside these members. It lets
+Wyrmyon use the [iOS-compatible version](../decisions/DEC-20261224-ee65ad-ios-providers-run-on-pulley.md) that iroh already links.
+
 The [plugin example](../../windows/plugin-example/Cargo.toml) and the [bindings crate](../../contract/Cargo.toml)
 each build separately for `wasm32-wasip2`. The [Astro site](../../site/README.md) has its own npm lockfile
 and simulated channels. It runs independently of the app.

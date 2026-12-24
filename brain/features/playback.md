@@ -41,6 +41,8 @@ removes cached access. A failed query preserves it. See [distribution](../archit
 4. Desktop uses libmpv. Android's Kotlin plugin drives Media3 and emits compatible player events.
    Raw transport streams go through [their own extractors](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/TsExtractors.kt),
    which detect picture boundaries only when the stream does not mark them.
+   On iOS, AVPlayer draws under the web view. The Rust relay handles HTTP sources and requests
+   with provider headers. The player rejects Widevine streams.
    Protected content uses the desktop helper or Android MediaDrm. It never enters a shared
    [segment pool](sync.md).
 
@@ -113,6 +115,6 @@ reconnect state. Verify which tile is audible after a swap, a reconnect and a re
 - [Tuning and VOD](../../windows/src/lib/store.svelte.ts), [prompts](../../windows/src/lib/playPrompt.svelte.ts),
   [player](../../windows/src/lib/player.svelte.ts), [progress](../../windows/src/lib/library.svelte.ts)
 - [Native commands](../../windows/src-tauri/src/lib.rs), [relay](../../windows/core/src/relay.rs),
-  [desktop](../../windows/src-tauri/src/mpv.rs), [Android](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt)
+  [desktop](../../windows/src-tauri/src/mpv.rs), [iOS](../../windows/src-tauri/ios/Sources/Player.swift), [Android](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt)
 - [Placement](../../windows/src/lib/video.svelte.ts), [PiP startup](../../windows/src/main.ts),
   [tile state](../../windows/src/lib/tilesState.svelte.ts), [native tiles](../../windows/src-tauri/src/tiles.rs)
