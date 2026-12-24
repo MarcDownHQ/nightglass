@@ -98,6 +98,7 @@ pub async fn keychain_prepare(interactive: bool) -> Result<Option<&'static str>,
 mod keychain {
     use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
     use ring::rand::{SecureRandom, SystemRandom};
+    use std::sync::{Mutex, OnceLock, PoisonError};
     #[cfg(any(target_os = "ios", all(target_os = "macos", not(debug_assertions))))]
     use security_framework::passwords::{get_generic_password, set_generic_password};
 
@@ -109,22 +110,31 @@ mod keychain {
     const ACCOUNT: &str = "data-key";
 
     /// Read once per launch: each keychain read may ask the user.
-    static KEY: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    static KEY: OnceLock<Vec<u8>> = OnceLock::new();
+    static READING: Mutex<()> = Mutex::new(());
 
     pub fn ready() -> Result<(), String> {
         key().map(|_| ())
     }
 
     fn key() -> Result<LessSafeKey, String> {
-        let bytes = match KEY.get() {
-            Some(bytes) => bytes,
-            None => {
-                let bytes = stored_key()?;
-                KEY.get_or_init(|| bytes)
-            }
-        };
+        let bytes = read_once(&KEY, &READING, stored_key)?;
         let key = UnboundKey::new(&CHACHA20_POLY1305, bytes).map_err(|_| "Bad data key".to_string())?;
         Ok(LessSafeKey::new(key))
+    }
+
+    /// One caller at a time: on a first launch the sources and their catalogue are saved together, and each would make
+    /// a key. The one kept here could then differ from the one stored, and nothing would open at the next launch.
+    fn read_once<'a>(key: &'a OnceLock<Vec<u8>>, reading: &Mutex<()>, stored: impl FnOnce() -> Result<Vec<u8>, String>) -> Result<&'a Vec<u8>, String> {
+        if let Some(bytes) = key.get() {
+            return Ok(bytes);
+        }
+        let _reading = reading.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(bytes) = key.get() {
+            return Ok(bytes);
+        }
+        let bytes = stored()?;
+        Ok(key.get_or_init(|| bytes))
     }
 
     fn new_key() -> Result<Vec<u8>, String> {
@@ -334,6 +344,48 @@ mod keychain {
         let mut buf = sealed.to_vec();
         let plain = key.open_in_place(nonce, Aad::empty(), &mut buf).map_err(|_| "Decryption failed".to_string())?;
         Ok(plain.to_vec())
+    }
+
+    #[cfg(test)]
+    mod first_key_tests {
+        use super::{Mutex, OnceLock, new_key, read_once};
+
+        #[test]
+        fn callers_at_the_same_time_all_get_the_key_that_is_stored() {
+            let (key, reading, store) = (OnceLock::new(), Mutex::new(()), Mutex::new(None::<Vec<u8>>));
+            let start = std::sync::Barrier::new(4);
+            let read_or_make = || {
+                let found = store.lock().unwrap().clone();
+                if let Some(bytes) = found {
+                    return Ok(bytes);
+                }
+                // Long enough for every caller to find the store empty.
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                let bytes = new_key()?;
+                *store.lock().unwrap() = Some(bytes.clone());
+                Ok(bytes)
+            };
+            let used: Vec<Vec<u8>> = std::thread::scope(|scope| {
+                let callers: Vec<_> = (0..4)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            start.wait();
+                            read_once(&key, &reading, read_or_make).unwrap().clone()
+                        })
+                    })
+                    .collect();
+                callers.into_iter().map(|caller| caller.join().unwrap()).collect()
+            });
+            let stored = store.into_inner().unwrap().unwrap();
+            assert!(used.iter().all(|bytes| *bytes == stored));
+        }
+
+        #[test]
+        fn a_failed_read_is_tried_again() {
+            let (key, reading) = (OnceLock::new(), Mutex::new(()));
+            assert!(read_once(&key, &reading, || Err("locked".into())).is_err());
+            assert_eq!(read_once(&key, &reading, || Ok(vec![1])).unwrap(), &[1]);
+        }
     }
 
     #[cfg(all(test, desktop))]
