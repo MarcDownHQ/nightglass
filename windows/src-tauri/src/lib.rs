@@ -321,9 +321,16 @@ async fn plugin_add(_app: AppHandle, registry: State<'_, Registry>, path: String
     return plugin_transfer::document(&_app, &registry, &path).await;
     #[cfg(not(target_os = "android"))]
     {
+        let path = picked_file(&path);
         let bytes = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
-        registry.install(std::path::Path::new(&path), &bytes, Install::Add).await
+        registry.install(&path, &bytes, Install::Add).await
     }
+}
+
+/// The iOS file picker answers with a `file:` address, the desktop ones with a path.
+#[cfg(not(target_os = "android"))]
+fn picked_file(picked: &str) -> std::path::PathBuf {
+    Url::parse(picked).ok().filter(|url| url.scheme() == "file").and_then(|url| url.to_file_path().ok()).unwrap_or_else(|| picked.into())
 }
 
 enum Install<'a> {
@@ -1027,6 +1034,13 @@ mod tests {
     #[test]
     fn store_build_skips_the_updater_without_a_receipt() {
         assert!(store_managed());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn picked_files_are_paths_or_file_addresses() {
+        assert_eq!(picked_file("file:///tmp/my%20plugin.wasm"), std::path::Path::new("/tmp/my plugin.wasm"));
+        assert_eq!(picked_file("/tmp/my plugin.wasm"), std::path::Path::new("/tmp/my plugin.wasm"));
     }
 
     #[test]
