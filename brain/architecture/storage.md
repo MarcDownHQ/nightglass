@@ -10,6 +10,7 @@
 
 On Windows the app uses DPAPI. Other platforms use a data key with platform-specific storage.
 The iOS build keeps its data key in Keychain under `dev.marcdown.nightglass`.
+The first saves run in parallel, so one caller at a time reads or creates the key.
 On Linux, if Secret Service is locked or unavailable, the app can start with an empty source list.
 Check key availability before diagnosing a corrupt file. A key readiness failure leaves the source
 file in place. If decryption or parsing fails after that check, the loader tries to move the file

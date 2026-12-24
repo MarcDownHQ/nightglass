@@ -21,6 +21,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Fixed
 
+- The first source added after a fresh install could be missing at the next launch. It is now kept.
 - On TV, text fields have a cursor. On Android TV, go up to the text above the letters and press OK for the TV's own keyboard, with dictation if it offers it.
 - On TV, holding an arrow in posters, lists, categories and seasons scrolls steadily. The highlighted item stays in view and no longer jumps to another column.
 - On Android, some live channels could show their first pictures and freeze while the sound went on. The app now reads these streams correctly, and restarts the video decoder if a picture still freezes.
