@@ -12,7 +12,7 @@
 
 **Why** The phone interface already handles touch, rotation and safe areas. An iPad reports a Mac user agent, so touch points tell them apart. The desktop interface needs windows and a pointer, and the TV one needs a remote.
 
-**Where** `windows/src/lib/platform.ts#IOS` `windows/src/lib/device.svelte.ts` `windows/scripts/ios.sh` `windows/scripts/ios-export.sh` `windows/src-tauri/tauri.ios.conf.json` `windows/src-tauri/Info.ios.plist` `windows/src-tauri/ios/AppIcon.appiconset/**`
+**Where** `windows/src/lib/platform.ts#IOS` `windows/src/lib/device.svelte.ts` `windows/scripts/ios.sh` `windows/scripts/ios-export.sh` `windows/src-tauri/tauri.ios.conf.json` `windows/src-tauri/Info.ios.plist` `windows/src-tauri/ios/AppIcon.appiconset/**` `windows/.gitignore` `windows/index.html` `windows/vite.config.ts` `windows/src/main.ts` `windows/src/app.css` `windows/src/lib/i18n.svelte.ts` `windows/src/lib/Highlights.svelte` `windows/src/lib/Plugins.svelte` `windows/src/phone/PhoneMoviePage.svelte` `windows/src/phone/PhoneSettings.svelte` `windows/src-tauri/capabilities/mobile.json` `windows/src-tauri/src/lib.rs#picked_file`
 
 **Tests** `windows/src/lib/device.test.ts` checks iPhone, iPad and Mac detection. `windows/src/lib/iosPlayback.test.ts` checks that app updates stay with the store. No CI job builds iOS. A Mac has to.
 

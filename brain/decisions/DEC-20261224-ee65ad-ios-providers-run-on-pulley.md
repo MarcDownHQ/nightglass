@@ -12,7 +12,7 @@
 
 **Why** iOS does not let an app generate machine code at run time. The older `portmapper` uses network interfaces that do not compile for iOS, and iroh already links the newer one.
 
-**Where** `windows/plugin-host/src/lib.rs#pulley64` `windows/compat/portmapper/**` `windows/Cargo.toml#portmapper`
+**Where** `windows/plugin-host/src/lib.rs#pulley64` `windows/compat/portmapper/**` `windows/Cargo.toml#portmapper` `windows/plugin-host/Cargo.toml`
 
 **Tests** `windows/plugin-host/tests/**` covers the shared host code with the native compiler. Nothing runs automatically on iOS.
 
