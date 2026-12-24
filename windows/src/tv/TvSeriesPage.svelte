@@ -9,7 +9,7 @@
   import { openTrailer } from '../lib/titleInfo';
   import { SeriesPage } from '../lib/titlePage.svelte';
   import { closes } from './back';
-  import { focusOn, focusStart, layer, takesFocus } from './focus';
+  import { focusOn, focusStart, layer, onRest, pace, takesFocus } from './focus';
   import { tv } from './state.svelte';
 
   /** A series' own page: carry on where it was left, or pick a season and an episode. */
@@ -21,9 +21,6 @@
   let root: HTMLElement;
   let above = $state(false);
   let below = $state(false);
-  let lastArrow = '';
-  let lastMove = 0;
-  const repeatInterval = 110;
 
   function watchList(list: HTMLElement) {
     function update() {
@@ -49,10 +46,7 @@
     if (!next && event.key === 'ArrowUp') return;
     event.preventDefault();
     if (!(next instanceof HTMLButtonElement)) return;
-    if (event.repeat && event.key === lastArrow && event.timeStamp - lastMove < repeatInterval) return;
-    lastArrow = event.key;
-    lastMove = event.timeStamp;
-    focusOn(next);
+    if (pace(event)) focusOn(next);
   }
 
   // The episode to carry on with is only known once the list came: the focus goes to it then.
@@ -114,7 +108,7 @@
       {#if page.seasons.length > 1}
         <div class="seasons" data-focus-group>
           {#each page.seasons as s (s)}
-            <button class="tv-pill" aria-current={page.season === s ? 'true' : undefined} onfocus={() => (page.season = s)} onclick={() => (page.season = s)}>
+            <button class="tv-pill" aria-current={page.season === s ? 'true' : undefined} onfocus={() => onRest(() => (page.season = s))} onclick={() => (page.season = s)}>
               {s === null ? t('Other') : t('Season {n}', { n: s })}
             </button>
           {/each}

@@ -52,6 +52,11 @@ type MpvEvent =
 
 const win = getCurrentWindow();
 
+/** A live stream stuck buffering this long is as good as dropped. */
+const STALL = 20_000;
+/** A live stream that played this long without buffering is steady again: its next drop gets every attempt. */
+const STEADY = 10_000;
+
 export interface MoveSettings {
   audio?: string;
   subtitles?: string;
@@ -98,6 +103,7 @@ class Player {
   reconnecting = $state(0);
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private stallTimer: ReturnType<typeof setTimeout> | undefined;
+  private steadyTimer: ReturnType<typeof setTimeout> | undefined;
   private onOnline: (() => void) | null = null;
   private wasFullscreen = false;
   /** Called when the user pauses or moves the picture (not when the app does). */
@@ -261,7 +267,10 @@ class Player {
     onlineSubs.start(p.media);
     this.error = null;
     this.loading = true;
+    this.buffering = false;
     this.started = false;
+    // A player already buffering says nothing when it opens the next attempt: this one is watched from here.
+    if (this.reconnecting) this.watchStall(p);
     this.quality = 'auto';
     this.subtitleChosen = false;
     this.time = 0;
@@ -397,8 +406,31 @@ class Player {
   private cancelTimers() {
     clearTimeout(this.retryTimer);
     clearTimeout(this.stallTimer);
+    clearTimeout(this.steadyTimer);
     if (this.onOnline) removeEventListener('online', this.onOnline);
     this.onOnline = null;
+  }
+
+  /** A live stream dropped, or stuck for `STALL`: tune again, then try another feed, then give up. */
+  private dropped(p: Playable, error: string | null, retry: boolean) {
+    if (retry && this.reconnect(p)) return;
+    this.cancelReconnect();
+    if (!p.transferred && p.fallback) return p.fallback();
+    this.loading = false;
+    this.error = error ?? 'Stream ended.';
+  }
+
+  private watchStall(p: Playable) {
+    clearTimeout(this.stallTimer);
+    this.stallTimer = setTimeout(() => {
+      if (this.current === p) this.dropped(p, null, true);
+    }, STALL);
+  }
+
+  /** A stream that shows a few pictures and stops again must run out of attempts, not start over each time. */
+  private watchSteady() {
+    clearTimeout(this.steadyTimer);
+    if (this.current?.live && this.started && !this.buffering) this.steadyTimer = setTimeout(() => (this.retunes = 0), STEADY);
   }
 
   private cancelReconnect() {
@@ -618,22 +650,17 @@ class Player {
         }
         this.started = true;
         this.applyMove();
-        // Playing again: the next drop gets the whole series of attempts.
-        this.retunes = 0;
+        clearTimeout(this.stallTimer);
         this.reconnecting = 0;
+        this.watchSteady();
         break;
       case 'end-file': {
         const p = this.current;
         if (!p || (e.reason !== 'eof' && e.reason !== 'error')) break;
-        // A live stream never ends on its own: the server dropped it, so tune again, a bounded number of times.
-        if (p.live && (this.started || this.reconnecting) && this.reconnect(p)) {
-          // Waiting for the next attempt.
-        } else if (p.live && !p.transferred && p.fallback) {
-          this.reconnecting = 0;
-          p.fallback();
-        } else if (e.reason === 'error' || p.live) {
+        // A live stream never ends on its own: the server dropped it.
+        if (p.live) this.dropped(p, e.error, this.started || this.reconnecting > 0);
+        else if (e.reason === 'error') {
           this.loading = false;
-          this.reconnecting = 0;
           this.error = e.error ?? 'Stream ended.';
         } else {
           // Watched to the end: tell it so, then the next episode if there is one.
@@ -661,13 +688,8 @@ class Player {
       case 'paused-for-cache':
         this.buffering = value === true;
         clearTimeout(this.stallTimer);
-        // A live stream stuck buffering for 20 s is as good as dropped: tune again.
-        if (this.buffering && this.current?.live) {
-          const p = this.current;
-          this.stallTimer = setTimeout(() => {
-            if (this.current === p && this.buffering && !this.reconnect(p)) this.error = 'Stream ended.';
-          }, 20_000);
-        }
+        if (this.buffering && this.current?.live) this.watchStall(this.current);
+        this.watchSteady();
         break;
       case 'time-pos':
         this.time = n;

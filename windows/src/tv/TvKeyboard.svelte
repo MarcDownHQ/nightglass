@@ -2,12 +2,13 @@
   import { tick } from 'svelte';
   import { t } from '../lib/i18n.svelte';
   import { closes } from './back';
+  import TvEntry from './TvEntry.svelte';
   import { wrapKeys } from './wrapKeys';
   import { takesFocus } from './focus';
 
   /**
-   * Typing with a remote: OK on a text field brings this keyboard, which writes into the field. A set's own
-   * keyboard cannot be counted on: many boxes show none in a web page.
+   * Typing with a remote: OK on a text field brings this keyboard, which writes into the field. A set's own keyboard
+   * opens from the entry above the keys, but cannot be counted on: not every box has one that works with a remote.
    */
   let { field, close }: { field: HTMLInputElement | HTMLTextAreaElement; close: () => void } = $props();
 
@@ -27,16 +28,9 @@
   const secret = field instanceof HTMLInputElement && field.type === 'password';
   // svelte-ignore state_referenced_locally
   const label = field.labels?.[0]?.textContent?.trim() || field.getAttribute('aria-label') || field.placeholder || '';
-  /** The end of a long address stays in view: that is where the typing goes. */
-  const shown = $derived.by(() => {
-    const text = secret && !visible ? '•'.repeat(value.length) : value;
-    return text.length > 46 ? `…${text.slice(-45)}` : text;
-  });
-  let preview = $state<HTMLElement>();
-  $effect(() => {
-    void shown;
-    if (preview) preview.scrollLeft = value ? preview.scrollWidth : 0;
-  });
+  // svelte-ignore state_referenced_locally
+  const mode = field.type === 'url' || field.inputMode === 'url' ? 'url' : field.inputMode === 'numeric' ? 'numeric' : 'text';
+  let entry = $state<TvEntry>();
   const rows = $derived((symbols ? SYMBOLS : LETTERS).map((row) => [...(caps && !symbols ? row.toUpperCase() : row)]));
 
   function write(next: string) {
@@ -50,15 +44,15 @@
   function onpaste(e: ClipboardEvent) {
     if (!protocol) return;
     const text = e.clipboardData?.getData('text/plain');
-    if (!text) return;
+    if (!text || (e.target instanceof HTMLInputElement && !e.target.readOnly && !/^\s*https?:\/\//i.test(text))) return;
     e.preventDefault();
     write(text);
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
-    if (e.key === 'Backspace') write(value.slice(0, -1));
-    else if (e.key.length === 1) write(value + e.key);
+    if (e.ctrlKey || e.altKey || e.metaKey || (e.target instanceof HTMLInputElement && !e.target.readOnly)) return;
+    if (e.key === 'Backspace') entry?.erase();
+    else if (e.key.length === 1) entry?.insert(e.key);
     else return;
     e.preventDefault();
   }
@@ -82,17 +76,19 @@
         </button>
       {/if}
     </div>
-    <p bind:this={preview} class="value" class:empty={!value}>{protocol ?? ''}{value ? shown : field.placeholder}</p>
+    <div class="value">
+      <TvEntry bind:this={entry} {value} {write} enter={close} {label} {mode} placeholder={field.placeholder} prefix={protocol} secret={secret && !visible} />
+    </div>
     <div class="keys" data-focus-nearest>
       {#each rows as row, r (r)}
         {#each row as key, i (i)}
-          <button class="tv-key" data-focus-default={r === 1 && i === 0 ? '' : undefined} onclick={() => write(value + key)}>{key}</button>
+          <button class="tv-key" data-focus-default={r === 1 && i === 0 ? '' : undefined} onclick={() => entry?.insert(key)}>{key}</button>
         {/each}
       {/each}
       <button class="tv-key wide" aria-pressed={caps} onclick={() => (caps = !caps)}>{caps ? 'ABC' : 'abc'}</button>
       <button class="tv-key wide" aria-pressed={symbols} onclick={() => (symbols = !symbols)}>#+=</button>
-      <button class="tv-key wide" onclick={() => write(value + ' ')}>{t('Space')}</button>
-      <button class="tv-key wide" aria-label={t('Erase')} onclick={() => write(value.slice(0, -1))}><span class="icon">&#xE72B;</span></button>
+      <button class="tv-key wide" onclick={() => entry?.insert(' ')}>{t('Space')}</button>
+      <button class="tv-key wide" aria-label={t('Erase')} onclick={() => entry?.erase()}><span class="icon">&#xE72B;</span></button>
       <button class="tv-key wide done" onclick={close}>{t('Done')}</button>
     </div>
   </div>
@@ -103,12 +99,20 @@
     position: fixed;
     inset: 0;
     z-index: 120;
-    display: grid;
-    place-items: end center;
-    padding-bottom: var(--safe-y);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 12px 0 var(--safe-y);
     background: rgb(5 6 10 / 0.72);
   }
+  /* The set's own keyboard pushes the board up, as far as the entry stays on the screen. */
+  .scrim::after {
+    content: '';
+    flex: 0 1 var(--inset-keyboard);
+  }
   .board {
+    flex: none;
     width: 560px;
     box-sizing: border-box;
     padding: 18px;
@@ -129,22 +133,8 @@
   .tv-key.action { padding: 0 12px; font-size: 15px; }
   .action .icon { margin-right: 4px; }
   .value {
-    margin: 0 0 14px;
-    min-height: 26px;
-    padding: 10px 14px;
-    border-radius: var(--r-m);
-    background: var(--bg);
-    border: 1px solid var(--border-strong);
-    font-size: 18px;
-    font-weight: 600;
-    line-height: 26px;
-    white-space: pre;
-    overflow: hidden;
-  }
-  .value.empty {
-    text-overflow: ellipsis;
-    font-weight: 500;
-    color: var(--faint);
+    --field: var(--bg);
+    margin-bottom: 14px;
   }
   .keys {
     display: grid;

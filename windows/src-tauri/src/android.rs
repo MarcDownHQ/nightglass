@@ -239,6 +239,12 @@ pub fn immersive(player: State<'_, Player>, on: bool, landscape: bool) -> Result
     player.call("immersive", json!({ "on": on, "landscape": landscape }))
 }
 
+/// The system's keyboard, for the text field holding the focus.
+#[tauri::command(async)]
+pub fn show_keyboard(player: State<'_, Player>) -> Result<(), String> {
+    player.call("showKeyboard", json!({}))
+}
+
 #[tauri::command]
 pub async fn pip_open() -> Result<(), String> {
     Err("Picture in picture is not available on Android.".into())

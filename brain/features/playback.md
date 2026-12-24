@@ -33,9 +33,14 @@ removes cached access. A failed query preserves it. See [distribution](../archit
    calls `stream_url`. Rust asks the provider and prepares the input, using a local relay when needed.
    Catch-up, films and episodes have separate commands. Each returns data for the same player.
 3. `player.svelte.ts` drives native playback and listens for properties, restarts and end events.
-   Live streams can reconnect or try another variant. On-demand progress belongs to the library,
+   Live streams can reconnect or try another variant. Attempts start over only after ten seconds of steady
+   playback, as the [recovery tests](../../windows/src/lib/playerRecovery.test.ts) check. On Android, a player whose
+   position [stands still](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/Standstill.kt)
+   counts as buffering, and a picture that stands still while the sound goes on reopens the video decoder. On-demand progress belongs to the library,
    which uses 92% as the watched threshold and keeps the information needed to resume.
 4. Desktop uses libmpv. Android's Kotlin plugin drives Media3 and emits compatible player events.
+   Raw transport streams go through [their own extractors](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/TsExtractors.kt),
+   which detect picture boundaries only when the stream does not mark them.
    Protected content uses the desktop helper or Android MediaDrm. It never enters a shared
    [segment pool](sync.md).
 
