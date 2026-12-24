@@ -9,7 +9,9 @@ private struct Play: Decodable {
     let options: String
     let licenseUrl: String?
     let headers: [String: String]
+    let tracks: [Sidecar]
 }
+private struct Sidecar: Decodable { let url: String }
 private struct Place: Decodable { let x, y, w, h: CGFloat }
 private struct Command: Decodable { let args: [String] }
 private struct Setting: Decodable { let name, value: String }
@@ -104,7 +106,6 @@ final class PlayerPlugin: Plugin {
     }
 
     private func start(_ request: Play) {
-        stop()
         finished = false
         speed = 1
         let item = AVPlayerItem(url: request.url)
@@ -148,11 +149,15 @@ final class PlayerPlugin: Plugin {
         player.play()
     }
 
-    @objc func play(_ invoke: Invoke) throws {
-        let request = try invoke.parseArgs(Play.self)
-        guard request.licenseUrl == nil, request.headers.isEmpty,
-              ["http", "https"].contains(request.url.scheme) else { return invoke.reject("Unsupported stream") }
+    @objc func play(_ invoke: Invoke) {
         DispatchQueue.main.async {
+            // The previous stream ends even when this one is refused.
+            self.stop()
+            guard let request = try? invoke.parseArgs(Play.self), request.licenseUrl == nil, request.headers.isEmpty,
+                  ["http", "https"].contains(request.url.scheme) else { return invoke.reject("Unsupported stream") }
+            guard request.tracks.isEmpty else {
+                return invoke.reject("Separate audio or subtitle files are unavailable on iOS.")
+            }
             do {
                 try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
                 try AVAudioSession.sharedInstance().setActive(true)
