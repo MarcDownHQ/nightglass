@@ -14,7 +14,7 @@
 
 **Where** `windows/plugin-host/src/lib.rs#pulley64` `windows/compat/portmapper/**` `windows/Cargo.toml#portmapper`
 
-**Tests** None run on iOS. The desktop plugin host tests cover the shared host code with the native compiler.
+**Tests** `windows/plugin-host/tests/**` covers the shared host code with the native compiler. Nothing runs automatically on iOS.
 
 **Evidence** 72e9789 and feb8a78 (2026-12-15), PR #134.
 
