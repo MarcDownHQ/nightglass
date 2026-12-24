@@ -11,7 +11,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 - On Google Play for TV, play the public Lune sample without starting your trial or making a purchase.
 - On Google Play for TV, try playback for seven days, then unlock it with one purchase. The trial never charges you automatically. Restore a purchase or a redeemed code in Settings. GitHub downloads stay free.
-- Open the privacy policy in Android Settings. On TV, scan the QR code to read it on your phone.
+- Open the privacy policy in Android, iPhone and iPad Settings. On TV, scan the QR code to read it on your phone.
 
 ### Changed
 

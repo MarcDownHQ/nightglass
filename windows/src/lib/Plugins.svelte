@@ -14,6 +14,7 @@
   import { device } from './device.svelte';
   import Modal from './Modal.svelte';
   import { ANDROID, t } from './i18n.svelte';
+  import { MOBILE } from './platform';
   import HudPanel from './HudPanel.svelte';
   import { store } from './store.svelte';
   import { checkPlugin, installFiles, type PluginList as Plugins } from './pluginFiles';
@@ -195,7 +196,7 @@
         <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} disabled={busy} onclick={() => remove(p)}>&#xE74D;</button>
       </div>
     {/each}
-    {#if !ANDROID && device.form !== 'tv'}
+    {#if !MOBILE && device.form !== 'tv'}
       <small>{t('Drop .wasm files into Nightglass or copy them here:')}</small>
       <code>{dir}</code>
     {/if}
@@ -211,7 +212,7 @@
       {#if device.form !== 'tv'}
         <button disabled={busy} onclick={pair}>{t('Receive via QR code')}</button>
       {/if}
-      {#if !ANDROID}
+      {#if !MOBILE}
         <button disabled={busy} onclick={reload} title={t('Load the folder again, after changing its files')}><span class="icon">&#xE72C;</span> {t('Reload')}</button>
       {/if}
     </div>

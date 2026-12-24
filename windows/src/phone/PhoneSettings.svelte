@@ -6,7 +6,7 @@
   import { nearby } from '../lib/nearby.svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from '../lib/device.svelte';
-  import { ANDROID, MOBILE } from '../lib/platform';
+  import { MOBILE } from '../lib/platform';
   import { i18n, t, type Language } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import type { SortMode } from '../lib/lineup';
@@ -167,7 +167,7 @@
     </section>
   {/if}
 
-  {#if ANDROID}
+  {#if MOBILE}
     <section><PrivacyLink /></section>
   {/if}
 

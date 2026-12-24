@@ -19,3 +19,12 @@ it('resolves even direct iOS channels through Rust so provider headers stay with
   expect(await store.playback(source, channel)).toEqual({ ...local, shared: false });
   expect(invoke).toHaveBeenCalledWith('stream_url', { source, channel, shown: null, share: false });
 });
+
+it('leaves app updates to the App Store', async () => {
+  vi.stubEnv('DEV', false);
+  invoke.mockRejectedValueOnce('Command app_updates_enabled not found');
+  const { updater } = await import('./updater.svelte');
+  await updater.prepare();
+  expect(updater.canCheck).toBe(false);
+  vi.unstubAllEnvs();
+});

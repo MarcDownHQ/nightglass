@@ -58,7 +58,7 @@
   onMount(async () => {
     if (MAC) void mac.init();
     void listen('pip-ready', sendPip);
-    if (!IOS) void updater.check('launch');
+    void updater.check('launch');
     if (!MOBILE && options.startFullscreen) void getCurrentWindow().setFullscreen(true);
     if (!IOS) void widevine.load();
     startGamepad();
