@@ -1,6 +1,8 @@
 #!/bin/sh
 # Builds (and installs) the Android phone and TV app. Usage, from windows/:
 #   sh scripts/android.sh build [armv7|aarch64]     signed APK -> apk/nightglass-<abi>.apk   (default: armv7, 32-bit boxes)
+#   sh scripts/android.sh migration [armv7|aarch64] the same app under the old ID -> apk/nightglass-<abi>-migration.apk
+#   sh scripts/android.sh apks [armv7|aarch64]      both APKs from one compilation, as CI does
 #   sh scripts/android.sh install [armv7|aarch64]   build, then `adb install -r` on the connected device
 #   sh scripts/android.sh dev <x86_64|x86>          debug app on the running emulator, its page served by Vite (hot reload)
 #   sh scripts/android.sh bundle                    signed Android TV bundle for Google Play
@@ -99,34 +101,50 @@ fi
 # Release build (stripped, ~60 MB instead of ~350 MB). Signed with the release key when NIGHTGLASS_ANDROID_KEYSTORE (a PKCS12
 # file, alias nightglass) and NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD are set, otherwise with the debug key: an APK only replaces
 # an installed one signed with the same key.
-name=nightglass-$abi
-package=dev.marcdown.nightglass
-export ORG_GRADLE_PROJECT_nightglassMigration=false
-if [ "$cmd" = migration ]; then
-  export ORG_GRADLE_PROJECT_nightglassMigration=true
-  package=com.marcdownhq.nightglass
-  name=nightglass-$abi-migration
-fi
-npm run tauri android build -- --target "$target" --apk
-unsigned=$(ls src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk | head -1)
-aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort | tail -1)
-if [ "$("$aapt" dump packagename "$unsigned")" != "$package" ]; then
-  echo "Expected Android package $package" >&2
-  exit 1
-fi
-if [ -n "${NIGHTGLASS_ANDROID_KEYSTORE:-}" ]; then
-  key=$NIGHTGLASS_ANDROID_KEYSTORE alias=nightglass pass=pass:${NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD:?}
-else
-  key=$HOME/.android/debug.keystore alias=androiddebugkey pass=pass:android
-  if [ ! -f "$key" ]; then
-    mkdir -p "$HOME/.android"
-    keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+sign_apk() {
+  package=$1
+  name=$2
+  unsigned=$(ls src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk | head -1)
+  aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort | tail -1)
+  if [ "$("$aapt" dump packagename "$unsigned")" != "$package" ]; then
+    echo "Expected Android package $package" >&2
+    exit 1
   fi
+  if [ -n "${NIGHTGLASS_ANDROID_KEYSTORE:-}" ]; then
+    key=$NIGHTGLASS_ANDROID_KEYSTORE alias=nightglass pass=pass:${NIGHTGLASS_ANDROID_KEYSTORE_PASSWORD:?}
+  else
+    key=$HOME/.android/debug.keystore alias=androiddebugkey pass=pass:android
+    if [ ! -f "$key" ]; then
+      mkdir -p "$HOME/.android"
+      keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+    fi
+  fi
+  apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort | tail -1)
+  mkdir -p apk
+  "$apksigner" sign --ks "$key" --ks-pass "$pass" --key-pass "$pass" --ks-key-alias "$alias" --out "apk/$name.apk" "$unsigned"
+  echo "built: apk/$name.apk"
+}
+
+if [ "$cmd" = migration ]; then
+  ORG_GRADLE_PROJECT_nightglassMigration=true npm run tauri android build -- --target "$target" --apk
+  sign_apk com.marcdownhq.nightglass "nightglass-$abi-migration"
+  exit 0
 fi
-apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort | tail -1)
-mkdir -p apk
-"$apksigner" sign --ks "$key" --ks-pass "$pass" --key-pass "$pass" --ks-key-alias "$alias" --out "apk/$name.apk" "$unsigned"
-echo "built: apk/$name.apk"
+ORG_GRADLE_PROJECT_nightglassMigration=false npm run tauri android build -- --target "$target" --apk
+sign_apk dev.marcdown.nightglass "nightglass-$abi"
+if [ "$cmd" = apks ]; then
+  # The migration app differs only in its manifest and resources: package it again around the library just built.
+  case "$abi" in
+    armv7) arch=arm rust=rustBuildArmRelease ;;
+    aarch64) arch=arm64 rust=rustBuildArm64Release ;;
+    x86_64) arch=x86_64 rust=rustBuildX86_64Release ;;
+    x86) arch=x86 rust=rustBuildX86Release ;;
+  esac
+  rm -r src-tauri/gen/android/app/build/outputs/apk
+  (cd src-tauri/gen/android && ./gradlew :app:assembleUniversalRelease -PnightglassMigration=true \
+    -PabiList="$android_abi" -ParchList="$arch" -PtargetList="$target" -x "$rust")
+  sign_apk com.marcdownhq.nightglass "nightglass-$abi-migration"
+fi
 if [ "$cmd" = install ]; then
   adb devices
   adb install -r "apk/$name.apk"

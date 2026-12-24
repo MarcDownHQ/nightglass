@@ -98,7 +98,9 @@ From `site/`, run `npm ci && npm run build`. Astro checks the types and builds b
 including PRs and pushes to `master`. Markdown-only edits skip native builds. The frontend job
 runs Svelte checks and Vitest once on Node 24. The four reusable platform workflows build in
 parallel, including both Android ABIs. A standalone platform dispatch also runs its own UI checks.
-The desktop jobs retain native Clippy, tests, packaging and install checks.
+Each desktop workflow runs Clippy and the tests in one job and packages the app in another at the
+same time. The install checks wait for the packages, and a pull request needs every job.
+The Android job compiles the app once per ABI and packages it as the regular and migration APKs.
 
 On a PR, the frontend job compares the merge commit with its first parent to decide whether
 the packaging inputs changed. A release preview uses the same packages that passed installation.
@@ -106,7 +108,7 @@ New commits cancel superseded PR runs. Tags build fresh packages and wait for ev
 and the frontend before publication can start.
 
 Only pushes to `master` save Rust caches. PRs, tags and manual builds can restore those dependencies.
-Android uses separate keys per ABI. To reproduce the smaller CI builds locally, set
+Android uses separate keys per ABI and shares one cache of Gradle's downloads. To reproduce the smaller CI builds locally, set
 `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0` for the Cargo commands above.
 This removes debug symbols from development builds in CI and leaves local defaults alone.
 

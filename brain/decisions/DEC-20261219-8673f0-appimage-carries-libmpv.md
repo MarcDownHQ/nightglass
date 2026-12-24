@@ -8,7 +8,7 @@
 
 **When** 2026-12-06
 
-**What** `windows/scripts/appimage.sh` copies the system libmpv.so.2 into the bundle with JACK, PipeWire and libusb, and linuxdeploy adds the other libraries it links. Releases build it on Ubuntu 24.04, which sets the glibc floor stated in the release notes.
+**What** `windows/scripts/appimage.sh` copies the system libmpv.so.2 into the bundle with JACK, PipeWire and libusb, and linuxdeploy adds the other libraries it links. CI passes `--bundles deb,rpm` so that one compilation makes the three packages. Releases build it on Ubuntu 24.04, which sets the glibc floor stated in the release notes.
 
 **Why** The app loads libmpv at runtime, so the bundler does not see it, and linuxdeploy leaves JACK, PipeWire and libusb to a system that may not have them (9b1fc01, 4d3a2f2). The AppImage is the download for distributions without a native package.
 

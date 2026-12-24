@@ -15,22 +15,26 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  build:
+  check:
     runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: windows
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &packages
+        run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libdbus-1-dev pkg-config gnome-keyring dbus libglib2.0-bin bubblewrap apparmor cmake libclang-dev libmpv2
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: windows/package-lock.json
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - &rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: 1.97.1
           components: clippy
@@ -38,9 +42,12 @@ jobs:
           targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: windows
+          workspaces: |
+            windows
+            windows/plugin-example
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-      - run: npm ci
+      - &npm
+        run: npm ci
       - name: Check the UI on standalone builds
         if: github.event_name == 'workflow_dispatch' && github.workflow != 'Release'
         run: npm run check && npm test
@@ -64,6 +71,22 @@ jobs:
           sudo apparmor_parser -a "$profile"
           trap 'sudo apparmor_parser -R "$profile"; sudo rm "$sandbox/bwrap"; sudo rmdir "$sandbox"' EXIT
           PATH="$sandbox:$PATH" bash scripts/test-keyring.sh
+
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - *checkout
+      - *packages
+      - *node
+      - *rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: windows
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+      - *npm
       # With the update key (not on forks), the packages are also signed for the in-app updater (.sig).
       - name: Build
         env:
@@ -72,8 +95,7 @@ jobs:
         run: |
           set --
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then set -- --config src-tauri/tauri.updater.conf.json; fi
-          npm run tauri build -- "$@"
-          sh scripts/appimage.sh "$@"
+          sh scripts/appimage.sh --bundles deb,rpm "$@"
       - name: Arch package
         env:
           NFPM: 2.47.0

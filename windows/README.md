@@ -247,6 +247,7 @@ sh scripts/android.sh check           # Report missing prerequisites
 sh scripts/android.sh build armv7     # 32-bit boxes, apk/nightglass-armv7.apk
 sh scripts/android.sh build aarch64   # 64-bit ARM
 sh scripts/android.sh migration aarch64  # Old-ID migration APK for the same signing key
+sh scripts/android.sh apks aarch64    # Both APKs from one compilation
 sh scripts/android.sh install armv7   # Build and install on a connected device
 sh scripts/android.sh dev x86_64      # Phone emulator with Vite
 sh scripts/android.sh dev x86         # 32-bit Android TV emulator

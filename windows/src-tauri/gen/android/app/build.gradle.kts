@@ -83,6 +83,18 @@ rust {
     rootDirRel = "../../../"
 }
 
+// The build scripts of wry, tauri and the app write these files after the time Cargo compares them with. Unless they
+// look older, Cargo compiles all three again when Gradle asks for the library tauri has just built.
+tasks.withType<BuildTask>().configureEach {
+    val generated = files(
+        fileTree("src/main/java/dev/marcdown/nightglass/generated"),
+        "tauri.build.gradle.kts",
+        "../tauri.settings.gradle",
+        fileTree("../../../binaries"),
+    )
+    doFirst { generated.forEach { it.setLastModified(1_000_000_000_000) } }
+}
+
 // The JVM verifier is called through JNI. Keep it in sync with the Rust dependency.
 repositories {
     maven {
