@@ -22,6 +22,6 @@
 
 **Alternatives** Accounts would add sign-up and personal data. A hidden second copy of the date only slows down whoever looks for it. Selling separately in each store was rejected by the maintainer.
 
-**Consequences** The service must be reachable to start a trial. Changing the machine identifier as administrator or factory-resetting an Android device still gives a new trial. A key has no device quota. Checking a Play purchase needs a Google service account. Store builds never link to Paddle. Merging deploys the service, and sales stay closed until `SALES` is set.
+**Consequences** The service must be reachable to start a trial. Changing the machine identifier as administrator or factory-resetting an Android device still gives a new trial. A key has no device quota. Checking a Play purchase needs a Google service account. Store builds never link to Paddle. Merging deploys the service, and sales stay closed until `SALES` is set. Agent default: a refund of tax or of part of the price keeps the licence.
 
 **Supersedes** DEC-20261220-0dcf99 DEC-20261220-59acae

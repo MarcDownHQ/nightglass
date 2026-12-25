@@ -51,8 +51,10 @@ the signature fails, or the service returns the same date again.
 
 Without an identifier the app writes a random one to its data folder. App Store builds use Apple's
 dated zero-price trial purchase instead. The app also keeps the latest time it has seen and counts from it,
-so setting the clock back does not extend a trial. It contacts the service at launch and hourly. An outage
-leaves the signed copy in force. A confirmed refund removes access. D1 stores a SHA-256 of each licence
+so setting the clock back does not extend a trial. If the clock is behind that time, the service's time
+settles it, so a clock that was once ahead does not end a trial early. The app contacts the service at
+launch and hourly. An outage leaves the signed copy in force. Only a confirmed full refund or a chargeback
+removes access. D1 stores a SHA-256 of each licence
 key, never the key. Backups do not export the licence. An administrator who changes the machine
 identifier still gets a new trial.
 
