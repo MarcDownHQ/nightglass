@@ -100,13 +100,12 @@ export async function appleSigned(jws, root = APPLE_ROOT) {
     const [head, body, signature] = jws.split('.');
     const { alg, x5c } = JSON.parse(new TextDecoder().decode(decode(head)));
     if (alg !== 'ES256' || x5c?.length !== 3) return null;
-    const ders = x5c.map(decode);
-    const chain = ders.map(der => new X509Certificate(der));
+    const chain = x5c.map(entry => new X509Certificate(decode(entry)));
     const now = Date.now();
     if (chain[2].fingerprint256 !== root) return null;
     if (chain.some(cert => now < Date.parse(cert.validFrom) || now > Date.parse(cert.validTo))) return null;
     if (!chain[0].verify(chain[1].publicKey) || !chain[1].verify(chain[2].publicKey) || !chain[1].ca) return null;
-    if (!hasExtension(ders[0], APPLE_SIGNS_RECEIPTS) || !hasExtension(ders[1], APPLE_ISSUES_SIGNERS)) return null;
+    if (!hasExtension(chain[0].raw, APPLE_SIGNS_RECEIPTS) || !hasExtension(chain[1].raw, APPLE_ISSUES_SIGNERS)) return null;
     const spki = chain[0].publicKey.export({ type: 'spki', format: 'der' });
     const key = await crypto.subtle.importKey('spki', spki, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
     const valid = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, decode(signature), bytes(head + '.' + body));

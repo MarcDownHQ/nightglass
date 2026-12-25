@@ -312,9 +312,10 @@ test('App Store purchases need a chain that ends at the pinned root', async t =>
     openssl('x509', '-req', '-in', name + '.csr', '-CA', parent + '.pem', '-CAkey', parent + '.key', '-CAcreateserial', '-days', '2', '-out', name + '.pem', ...extra);
   }
   const certs = Object.fromEntries(names.map(name => [name, new X509Certificate(readFileSync(join(dir, name + '.pem')))]));
-  const jws = (payload, chain = ['leaf', 'middle', 'root']) => {
-    const text = encode(JSON.stringify({ alg: 'ES256', x5c: chain.map(name => certs[name].raw.toString('base64')) })) + '.' + encode(JSON.stringify(payload));
-    return text + '.' + encode(sign('sha256', Buffer.from(text), { key: readFileSync(join(dir, chain[0] + '.key')), dsaEncoding: 'ieee-p1363' }));
+  const x5c = { smuggled: Buffer.concat([certs.leaf.raw, Buffer.from('\n' + certs.pay)]).toString('base64') };
+  const jws = (payload, chain = ['leaf', 'middle', 'root'], signer = chain[0]) => {
+    const text = encode(JSON.stringify({ alg: 'ES256', x5c: chain.map(name => x5c[name] ?? certs[name].raw.toString('base64')) })) + '.' + encode(JSON.stringify(payload));
+    return text + '.' + encode(sign('sha256', Buffer.from(text), { key: readFileSync(join(dir, signer + '.key')), dsaEncoding: 'ieee-p1363' }));
   };
   const env = environment({ APPLE_ROOT: certs.root.fingerprint256 });
   const purchase = { bundleId: 'dev.marcdown.nightglass', productId: 'dev.marcdown.nightglass.mac.playback', type: 'Non-Consumable', environment: 'Sandbox', originalTransactionId: '20001' };
@@ -324,7 +325,7 @@ test('App Store purchases need a chain that ends at the pinned root', async t =>
   assert.equal((await call(env, '/api/activate', { device, key })).status, 200);
   const forged = receipt.split('.');
   forged[1] = encode(JSON.stringify({ ...purchase, originalTransactionId: '7' }));
-  for (const bad of [forged.join('.'), jws({ ...purchase, bundleId: 'other' }), jws({ ...purchase, productId: 'dev.marcdown.nightglass.mac.trial' }), jws(purchase, ['pay', 'middle', 'root']), jws(purchase, ['below', 'plain', 'root']), 'x.y.z', 4]) {
+  for (const bad of [forged.join('.'), jws({ ...purchase, bundleId: 'other' }), jws({ ...purchase, productId: 'dev.marcdown.nightglass.mac.trial' }), jws(purchase, ['pay', 'middle', 'root']), jws(purchase, ['below', 'plain', 'root']), jws(purchase, ['smuggled', 'middle', 'root'], 'pay'), 'x.y.z', 4]) {
     assert.equal((await call(env, '/api/claim', { provider: 'apple', receipt: bad })).status, 403);
   }
   assert.equal((await call(environment(), '/api/claim', { provider: 'apple', receipt })).status, 403);
