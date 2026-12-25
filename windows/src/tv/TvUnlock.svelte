@@ -1,9 +1,11 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
+  import { playback } from '../lib/access.svelte';
+  import LicenseLink from '../lib/LicenseLink.svelte';
   import { dateLocale, t } from '../lib/i18n.svelte';
   import { player } from '../lib/player.svelte';
-  import { type Access, type Operation, offerVisible, RestoreChecks, trialEnd } from './access';
+  import { type Access, fromStore, type Operation, offerVisible, RestoreChecks, trialEnd } from './access';
   import { closes } from './back';
   import { takesFocus } from './focus';
 
@@ -33,7 +35,12 @@
     if (operation === 'restore') restore = 'checking';
     if (operation === 'buy' || operation === 'trial') stopChecks();
     try {
-      const next = await invoke<Access>('playback_access', { operation });
+      const reply = await invoke<Access | null>('access', { operation });
+      if (!reply) {
+        open = false;
+        return;
+      }
+      const next = fromStore(reply);
       if (sequence !== id || (id === timedOut && next.access !== 'owned')) return;
       failed = false;
       if (current?.access === 'available' && next.access === 'trial') {
@@ -66,6 +73,7 @@
 
   function dismiss() {
     open = false;
+    if (pairing) void playback.run('cancel');
     stopChecks();
   }
 
@@ -86,6 +94,13 @@
     };
   });
 
+  // A code approved elsewhere, or a trial that ran out, is reported by the app and not by Google Play.
+  $effect(() => {
+    const access = playback.state?.access;
+    if (access) untrack(() => { if (current && current.access !== access) void run(); });
+  });
+
+  const pairing = $derived(!!playback.state?.pairing);
   const owned = $derived(current?.access === 'owned');
   const ready = $derived(!failed && restore !== 'checking' && current?.status === 'ready');
   const delayed = $derived(restore === 'waiting' || restore === 'finished');
@@ -109,6 +124,9 @@
       </h1>
       {#if owned}
         <p>{t('Your one-time purchase is active.')}</p>
+        {#if playback.state?.key}<LicenseLink />{/if}
+      {:else if pairing}
+        <LicenseLink button="tv-pill" />
       {:else}
         {#if current?.access === 'available'}
           <p>{t('Select “Start 7-day trial” to begin. You’ll need your own TV source.')}</p>
@@ -122,6 +140,8 @@
             {restore === 'waiting' ? t('Still checking. Keep this screen open to retry automatically.') : t('Google Play has not confirmed your purchase.')}
             {t('Check that your TV uses the same Google account.')}
             {#if price}{t('Open Play checkout to refresh. Already paid or redeemed a code? Do not confirm another payment.')}{/if}
+          {:else if playback.state?.status === 'invalid'}{t('This license key is invalid or has been refunded.')}
+          {:else if playback.failed || playback.state?.status === 'error'}{t('Could not reach the license service. Check your connection and try again.')}
           {:else if current?.status === 'unavailable'}{t('Purchase unavailable on this Google Play account.')}
           {:else if current?.status === 'pending'}{t('Payment pending. Playback unlocks once Google Play confirms it.')}
           {:else if current?.status === 'buying'}{t('Complete your purchase in Google Play.')}
@@ -130,15 +150,16 @@
         </p>
       {/if}
       <div class="actions">
-        {#if current?.access === 'available'}
+        {#if current?.access === 'available' && !pairing}
           <button class="tv-pill" data-focus-default onclick={() => void run('trial')}>{t('Start 7-day trial')}</button>
         {/if}
-        {#if !owned && price}
+        {#if !owned && !pairing && price}
           <button class="tv-pill" aria-disabled={!ready} onclick={() => ready && void run('buy')}>{#if !ready}{t('Checking Google Play…')}{:else if delayed}{t('Open Play checkout · {price}', { price })}{:else}{t('Unlock forever · {price}', { price })}{/if}</button>
         {/if}
-        {#if !owned}
+        {#if !owned && !pairing}
           <button class="tv-pill" onclick={() => checks.start()}>{t('Restore purchase')}</button>
         {/if}
+        {#if current && !pairing && !playback.state?.key}<LicenseLink button="tv-pill" />{/if}
         <button class="tv-pill" onclick={dismiss}>{t('Close')}</button>
       </div>
     </div>
@@ -159,5 +180,6 @@
     p { font-size: 15px; margin: 6px 0; }
     .panel .actions { margin-top: 12px; }
   }
+  .actions :global(button) { margin-top: 0; }
   .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
 </style>

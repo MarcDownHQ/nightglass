@@ -1,0 +1,35 @@
+---
+import type { Copy } from '../copy';
+
+interface Props {
+  t: Copy;
+}
+
+const { t } = Astro.props;
+const p = t.price;
+const lang = t.other.short === 'FR' ? 'en' : 'fr';
+---
+
+<section class="section" id="price" data-i18n data-section>
+  <div class="wrap">
+    <div class="intro">
+      <h2>{p.title}</h2>
+      <p class="lede">{p.lede}</p>
+      <p>{p.after}</p>
+    </div>
+    <p class="buy">
+      <a class="button" href={`/buy?lang=${lang}`}>{p.buy}</a>
+      <a href={t.path + 'license/'}>{p.find}</a>
+    </p>
+    <div class="thirds">
+      {
+        p.points.map(([name, text]) => (
+          <div>
+            <h3>{name}</h3>
+            <p>{text}</p>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>

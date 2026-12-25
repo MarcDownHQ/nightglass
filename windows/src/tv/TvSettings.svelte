@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { mac } from '../lib/macAccess.svelte';
+  import { playback } from '../lib/access.svelte';
   import type { Access } from './access';
   import PrivacyLink from '../lib/PrivacyLink.svelte';
   import { onlineSubs } from '../lib/onlineSubtitles.svelte';
@@ -17,7 +17,7 @@
   import { widevine } from '../lib/widevine.svelte';
 
   let { access, trial }: { access?: Access; trial: string } = $props();
-  const playback = $derived(
+  const play = $derived(
     access?.access === 'owned' ? t('Playback unlocked') :
     access?.status === 'pending' ? [trial, t('Payment pending. Playback unlocks once Google Play confirms it.')].filter(Boolean).join(' · ') :
     access?.access === 'expired' ? t('Your 7-day trial has ended') :
@@ -61,11 +61,11 @@
       </button>
     {/snippet}
 
-    {#if mac.state}
-      {@render line(t('Playback access'), mac.label, mac.state.channel === 'apple' ? 'Mac App Store' : 'Paddle', () => { mac.open = true; })}
+    {#if playback.state && !device.playStore}
+      {@render line(t('Playback access'), playback.label, playback.state.channel === 'apple' ? 'App Store' : 'Paddle', () => { playback.open = true; })}
     {/if}
-    {#if device.playStore}
-      {@render line(t('Playback access'), playback, 'Google Play', () => window.dispatchEvent(new Event('ng-access-prompt')))}
+    {#if playback.state && device.playStore}
+      {@render line(t('Playback access'), play, 'Google Play', () => window.dispatchEvent(new Event('ng-access-prompt')))}
     {/if}
     {#if device.forms.length > 1}
       {@render line(

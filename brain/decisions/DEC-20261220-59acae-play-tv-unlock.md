@@ -2,7 +2,7 @@
 
 **Kind** ADR
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer chose a seven-day trial, €4.99 one-time base price, Play promo codes and license testers. The agent chose explicit trial start, per-installation storage and local receipt checks.
 

@@ -1,0 +1,105 @@
+---
+import Base from '../layouts/Base.astro';
+import { copy, type Lang } from '../copy';
+
+interface Props {
+  lang: Lang;
+  page: 'license' | 'activate';
+}
+
+const { lang, page } = Astro.props;
+const t = copy[lang];
+const w = t[page];
+const messages = { license: { 202: t.license.sent, 400: t.license.wrong, other: t.license.failed }, activate: { 200: t.activate.done, 404: t.activate.code404, 403: t.activate.key403, other: t.activate.failed } }[page];
+---
+
+<Base lang={lang} meta={{ title: w.title + ' | Nightglass', description: w.lede }} route={page + '/'}>
+  <main class="plain">
+    <nav>
+      <a href={t.path}>Nightglass</a>
+      <a href={t.other.path + page + '/'} lang={t.other.short.toLowerCase()} data-keep-code>{t.other.label}</a>
+    </nav>
+    <h1>{w.title}</h1>
+    <p class="lede">{w.lede}</p>
+    {page === 'license' ? (
+      <form data-api="recover" data-lang={lang}>
+        <label>{t.license.email}<input name="email" type="email" autocomplete="email" required maxlength="254" /></label>
+        <button class="button">{t.license.send}</button>
+      </form>
+    ) : (
+      <form data-api="approve">
+        <label>{t.activate.code}<input name="code" class="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" required maxlength="16" /></label>
+        <label>{t.activate.key}<input name="key" class="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="NG-XXXX-XXXX-XXXX-XXXX" required maxlength="64" /></label>
+        <button class="button">{t.activate.send}</button>
+      </form>
+    )}
+    <p id="answer" role="status"></p>
+    {page === 'license' ? (
+      <>
+        <h2>{t.license.stores}</h2>
+        <p>{t.license.storesText}</p>
+        <p>{t.license.help} <a href="mailto:support@marcdown.dev">support@marcdown.dev</a>.</p>
+        <p><a href={`/buy?lang=${lang}`}>{t.license.buy}</a></p>
+      </>
+    ) : (
+      <p><a href={t.path + 'license/'}>{t.activate.lost}</a></p>
+    )}
+    <script type="application/json" id="messages" set:html={JSON.stringify(messages)} />
+  </main>
+</Base>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>('form[data-api]')!;
+  const button = form.querySelector('button')!;
+  const answer = document.querySelector('#answer')!;
+  const messages: Record<string, string> = JSON.parse(document.querySelector('#messages')!.textContent!);
+  const code = form.querySelector<HTMLInputElement>('[name=code]');
+  if (code && location.hash) {
+    code.value = decodeURIComponent(location.hash.slice(1));
+    form.querySelector<HTMLInputElement>('[name=key]')!.focus();
+    document.querySelector<HTMLAnchorElement>('[data-keep-code]')!.hash = location.hash;
+  }
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    answer.textContent = '';
+    let status = 'other';
+    try {
+      const body = JSON.stringify({ ...Object.fromEntries(new FormData(form)), lang: form.dataset.lang });
+      status = String((await fetch('/api/' + form.dataset.api, { method: 'POST', body })).status);
+    } catch {
+      status = 'other';
+    }
+    answer.textContent = messages[status] ?? messages.other;
+    button.disabled = status === '200';
+  });
+</script>
+
+<style>
+  .plain {
+    width: min(60ch, 100% - 2 * var(--gutter));
+    margin: 0 auto;
+    padding: 2rem 0 5rem;
+    overflow-wrap: anywhere;
+  }
+  nav { display: flex; justify-content: space-between; margin-bottom: 3rem; }
+  h1 { font-size: clamp(2.2rem, 6vw, 3.2rem); }
+  h2 { font-size: 1.65rem; margin-top: 2.5rem; }
+  p { margin-top: 1rem; }
+  form { display: grid; gap: 1.1rem; margin-top: 2rem; justify-items: start; }
+  label { display: grid; gap: 0.35rem; width: 100%; color: var(--text); font-weight: 500; }
+  input {
+    width: 100%;
+    padding: 0.7em 0.9em;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+  }
+  .code { font-family: var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
+  .code::placeholder { color: var(--muted); opacity: 0.6; }
+  .button { cursor: pointer; font-family: inherit; font-size: inherit; }
+  .button:disabled { opacity: 0.5; cursor: default; }
+  #answer { min-height: 1.6em; color: var(--text); }
+</style>

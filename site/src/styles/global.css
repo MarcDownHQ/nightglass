@@ -636,6 +636,20 @@ pre {
   font-size: 1.0625rem;
 }
 
+/* Price */
+
+.buy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 28px;
+}
+
+.thirds h3 {
+  margin-bottom: 0.4rem;
+  font-size: 1.25rem;
+}
+
 /* Guide */
 
 .guide {

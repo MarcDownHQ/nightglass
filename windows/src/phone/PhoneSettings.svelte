@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { playback } from '../lib/access.svelte';
   import PrivacyLink from '../lib/PrivacyLink.svelte';
   import { onlineSubs } from '../lib/onlineSubtitles.svelte';
   import { player } from '../lib/player.svelte';
@@ -76,6 +77,14 @@
 
 <PhonePage title={t('Settings')}>
     <section><button class="ph-setting ph-row" onclick={() => nearby.open('devices')}>{t('Nearby devices')}</button></section>
+  {#if playback.state && !device.playStore}
+    <section>
+      <button class="ph-setting ph-row" onclick={() => { playback.open = true; }}>
+        <span><b>{t('Playback access')}</b><small>{playback.label}</small></span>
+        <span class="icon">&#xE76C;</span>
+      </button>
+    </section>
+  {/if}
   <section>
     <h2>{t('Interface')}</h2>
     <div class="segments" role="radiogroup" aria-label={t('Interface')}>

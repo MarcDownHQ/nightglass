@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Access, offerVisible, RestoreChecks, trialEnd } from './access';
+import { type Access, fromStore, offerVisible, RestoreChecks, trialEnd } from './access';
 
 const available: Access = { access: 'available', ends: 0, status: 'checking' };
 const trial: Access = { ...available, access: 'trial' };
@@ -7,6 +7,12 @@ const expired: Access = { ...available, access: 'expired' };
 const paid: Access = { ...available, access: 'owned' };
 
 describe('Google Play TV offer', () => {
+  it('keeps the price and Buy button when only the licence service fails', () => {
+    expect(fromStore({ ...expired, status: 'error', store: 'ready' }).status).toBe('ready');
+    expect(fromStore({ ...expired, status: 'ready', store: 'pending' }).status).toBe('pending');
+    expect(fromStore({ ...expired, status: 'error', store: null }).status).toBe('error');
+  });
+
   it('explains the trial on first launch without reopening on every price update', () => {
     expect(offerVisible(available, undefined, false)).toBe(true);
     expect(offerVisible({ ...available, price: '4,99 €', status: 'ready' }, available, false)).toBe(false);

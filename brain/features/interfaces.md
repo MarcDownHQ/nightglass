@@ -21,6 +21,10 @@ Only **Start 7-day trial** starts the clock. Home and Settings → Playback acce
 date and time during the trial. Expiry leaves browsing and source management available. The TV
 shows the local price when Play supplies it. There is no automatic charge.
 
+The Play dialog offers **Already unlocked on another device?**. It shows a short code to approve on the
+[activation page](../../site/src/pages/activate.astro), and **Use on other devices** shows the key of a Play
+purchase. It never mentions another way to pay.
+
 After **Restore purchase**, keep the dialog open to retry an empty result for about ten minutes.
 Use the same Google account that bought the unlock or redeemed the code. **Open Play checkout**
 is a separate action that can refresh stale ownership. If Play asks for payment after a purchase
@@ -80,13 +84,16 @@ Use `t` with the English string as the key. Keep named placeholders in the Frenc
 Check translated text at TV size and in phone portrait. The [design guide](../../DESIGN.md) covers
 the shared style and how each interface uses it.
 
-## Mac offer
+## Offer outside Google Play
 
-[MacUnlock](../../windows/src/lib/MacUnlock.svelte) is shared by the Mac desktop and TV layouts.
-The title bar and Settings show the current trial state. The [state model](../../windows/src/lib/macAccess.svelte.ts)
-opens the direct offer at launch. Apple customers open it from the interface or by attempting playback.
-The Mac App Store build offers Restore purchase. The direct download accepts a license key.
-[Tests](../../windows/src/lib/macAccess.test.ts) cover transitions and duplicate actions.
+[Unlock](../../windows/src/lib/Unlock.svelte) is shared by computers, phones and televisions. The title bar
+and Settings show the current trial state. The [state model](../../windows/src/lib/access.svelte.ts)
+opens the direct offer at launch. App Store customers open it from the interface or by attempting playback.
+Computers and phones take a typed license key. [Phone settings](../../windows/src/phone/PhoneSettings.svelte) open the offer at any time. A television shows a QR code to pay and a
+[short code](../../windows/src/lib/LicenseLink.svelte) to approve from a phone. The focus starts on the button
+that starts the trial or unlocks playback, and returns there after a code is cancelled.
+[State tests](../../windows/src/lib/access.test.ts) cover transitions and duplicate actions. The
+[offer check](../../windows/scripts/check-offer.py) covers focus in English and French.
 
 ## Sources
 

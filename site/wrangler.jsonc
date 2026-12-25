@@ -3,9 +3,13 @@
   "name": "nightglass-site",
   "account_id": "3e8421c480b98a5c63dc657cd52312ce",
   "compatibility_date": "2026-11-23",
-  "main": "./worker/mac.mjs",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "./worker/license.mjs",
   "assets": { "directory": "./dist" },
   "routes": [{ "pattern": "nightglass.marcdown.dev", "custom_domain": true }],
+  "d1_databases": [{ "binding": "DB", "database_name": "nightglass-licenses", "database_id": "d15483c6-29a3-4736-8dc8-a1d313cd0c4e", "migrations_dir": "worker/migrations" }],
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "4101", "simple": { "limit": 20, "period": 60 } }],
+  "vars": { "TOKEN_PUBLIC": "cy0EAwFPGvihikz5rC1So0yQGrxyRolOoWz2PZv0Ok4" },
   "workers_dev": false,
   "preview_urls": false
 }

@@ -12,7 +12,7 @@ const { t } = Astro.props;
   <div class="wrap">
     <p>{t.foot.none}</p>
     <p>{t.foot.licence}</p>
-    <p><a href={t.path + 'privacy/'}>{t.foot.privacy}</a> · <a href="mailto:support@marcdown.dev">{t.foot.support}</a></p>
+    <p><a href={t.path + 'license/'}>{t.foot.license}</a> · <a href={t.path + 'activate/'}>{t.foot.activate}</a> · <a href={t.path + 'privacy/'}>{t.foot.privacy}</a> · <a href="mailto:support@marcdown.dev">{t.foot.support}</a></p>
     <p><a data-language href={t.other.path} lang={t.other.short.toLowerCase()}>{t.other.label}</a></p>
   </div>
 </footer>

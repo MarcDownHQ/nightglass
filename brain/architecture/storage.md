@@ -34,16 +34,29 @@ refreshes in the background. The store tracks the current catalogue and guide re
 source so that a late response cannot replace a newer request's result. Check those guards when
 changing source removal, reconnects or manual guide matching.
 
-## Mac licenses
+## Trials and licences
 
-[Direct Mac builds](../../windows/src-tauri/mac/Access.swift) store the trial start and verified key
-in a separate Keychain entry. A reinstall can reuse that entry. A successful activation survives
-a network outage. Nightglass checks direct licenses on launch and hourly, retries transient
-failures, and removes access after a confirmed invalid response. A digest of the rejected key in native preferences
-prevents offline reuse if the Keychain write fails. Cleanup retries independently. A recorded trial expiry
-prevents rolling the clock back to restart an expired trial. The Apple build reads
-verified StoreKit transactions instead. Neither channel exports a key in settings backups.
-See [license tests](../../windows/src-tauri/mac/AccessTests.swift).
+The [licence service](../../site/worker/license.mjs) keeps the first trial start of each device in D1,
+under a SHA-256 of the machine identifier. A second request returns the first date. The reply is
+signed with Ed25519 and bound to the device. The [app](../../windows/src-tauri/src/license.rs) keeps that
+signed copy as `access.json` in its data folder. An edited, copied or deleted file gives no more time:
+the signature fails, or the service returns the same date again.
+
+| System | Identifier, hashed before it is sent |
+| --- | --- |
+| Linux | `/etc/machine-id` |
+| Windows | `MachineGuid` in the registry |
+| macOS direct | the hardware UUID |
+| Android | `ANDROID_ID`, distinct per signing key and reset by a factory reset |
+
+Without an identifier the app writes a random one to its data folder. App Store builds use Apple's
+dated zero-price trial purchase instead, measured against the service's time rather than the device clock
+alone. The app also keeps the latest time it has seen and counts from it, so setting the clock back does not
+extend a trial. The service's time settles a clock that is wrong either way. The app contacts the service at
+launch and hourly. An outage leaves the signed copy in force. Only a confirmed full refund or a chargeback
+removes access. D1 stores a SHA-256 of each licence
+key, never the key. Backups do not export the licence. An administrator who changes the machine
+identifier still gets a new trial.
 
 ## Settings backups
 

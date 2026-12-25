@@ -1,5 +1,6 @@
 package dev.marcdown.nightglass
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.UiModeManager
 import android.content.Context
@@ -11,6 +12,7 @@ import android.media.MediaDrm
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -62,6 +64,11 @@ import org.json.JSONObject
 @InvokeArg
 class AccessArgs {
     lateinit var operation: String
+}
+
+@InvokeArg
+class SetAccessArgs {
+    var allowed = false
 }
 
 @InvokeArg
@@ -159,8 +166,11 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         storeAccess(activity) { accessChanged() }
     }
 
+    @Volatile
+    private var licensed = false
+
     private val currentAllowed: Boolean
-        get() = playbackAllowed(store?.allowed != false, player?.currentMediaItem?.mediaId)
+        get() = playbackAllowed(licensed || store?.owned == true, player?.currentMediaItem?.mediaId)
 
     private fun accessChanged(prompt: Boolean = false) {
         val blocked = !currentAllowed
@@ -170,8 +180,24 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     @Command
+    fun setAccess(invoke: Invoke) {
+        licensed = invoke.parseArgs(SetAccessArgs::class.java).allowed
+        main.post { accessChanged() }
+        invoke.resolve()
+    }
+
+    @SuppressLint("HardwareIds")
+    @Command
     fun playbackAccess(invoke: Invoke) {
         val operation = invoke.parseArgs(AccessArgs::class.java).operation
+        if (operation == "identity") {
+            invoke.resolve(JSObject().apply {
+                put("play", BuildConfig.PLAY_STORE)
+                put("device", Settings.Secure.getString(activity.contentResolver, Settings.Secure.ANDROID_ID))
+                put("started", store?.started ?: 0)
+            })
+            return
+        }
         main.post {
             try {
                 invoke.resolve(checkNotNull(store).action(operation))
@@ -540,7 +566,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     fun play(invoke: Invoke) {
         val args = invoke.parseArgs(PlayArgs::class.java)
         onMain(invoke) {
-            val mediaId = args.playbackId(store?.allowed != false) {
+            val mediaId = args.playbackId(licensed || store?.owned == true) {
                 stopPlayback(player)
                 accessChanged(prompt = true)
             }
