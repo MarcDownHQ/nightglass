@@ -337,6 +337,12 @@ test('App Store purchases need a chain that ends at the pinned root', async t =>
   assert.equal((await call(env, '/api/activate', { device, key })).status, 200);
 });
 
+test('the time comes without naming a device', async () => {
+  const { status, at } = await call(environment(), '/api/time', {});
+  assert.equal(status, 200);
+  assert.ok(Math.abs(at - now()) <= 1);
+});
+
 test('keys differ by provider and an unexpected failure stays a 503', async () => {
   assert.notEqual(await licenseKey('s', 'paddle', '1'), await licenseKey('s', 'google', '1'));
   const env = environment({ DB: { prepare: () => { throw new Error('down'); } } });

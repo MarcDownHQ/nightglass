@@ -237,6 +237,7 @@ async function apple({ env, input }) {
 }
 
 const ROUTES = {
+  '/api/time': { run: () => reply(200, { at: clock() }) },
   '/api/trial': { run: trial, device: true, limited: true },
   '/api/activate': { run: activate, device: true, limited: true },
   '/api/refresh': { run: refresh, device: true },

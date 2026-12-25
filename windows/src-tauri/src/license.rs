@@ -87,11 +87,22 @@ impl License {
 
     pub fn accept(&mut self, raw: &str, wall: i64) -> bool {
         let Some(token) = read(&self.public, &self.device, raw) else { return false };
-        (self.base, self.since, self.offset) = (token.at, Instant::now(), token.at - wall);
-        self.saved = Saved { token: Some(raw.into()), seen: token.at };
+        let at = token.at;
+        self.saved.token = Some(raw.into());
         self.token = Some(token);
-        self.store();
+        self.correct(at, wall);
         true
+    }
+
+    /// Whether this clock is behind a time already seen: either it was ahead then, or it was set back since.
+    pub fn behind(&self, wall: i64) -> bool {
+        self.saved.seen > wall + self.offset + 600
+    }
+
+    pub fn correct(&mut self, at: i64, wall: i64) {
+        (self.base, self.since, self.offset) = (at, Instant::now(), at - wall);
+        self.saved.seen = at;
+        self.store();
     }
 
     pub fn clear(&mut self) {
@@ -269,6 +280,20 @@ mod tests {
         license.accept(&trial(NOW, NOW + 60), NOW + 30 * 86400);
         assert_eq!(license.access(NOW + 30 * 86400), Access::Trial);
         assert_eq!(license.access(NOW + 38 * 86400), Access::Expired);
+    }
+
+    #[test]
+    fn a_clock_that_was_ahead_is_corrected_without_a_token() {
+        let dir = tempfile::tempdir().unwrap();
+        open(&dir, NOW).mark(NOW + 30 * 86400);
+        let mut license = open(&dir, NOW + 60);
+        assert!(license.now(NOW + 60) >= NOW + 30 * 86400);
+        assert!(license.behind(NOW + 60));
+        license.correct(NOW + 61, NOW + 60);
+        assert!(!license.behind(NOW + 60));
+        let reopened = open(&dir, NOW + 90);
+        assert!(!reopened.behind(NOW + 90));
+        assert_eq!(reopened.now(NOW + 90), NOW + 90);
     }
 
     #[test]

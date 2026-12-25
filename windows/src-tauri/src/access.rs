@@ -141,6 +141,7 @@ mod paywall {
                 "price": if self.channel == Channel::Direct { json!("€4.99") } else { self.store["price"].clone() },
                 "canTrial": self.store["canTrial"].as_bool().unwrap_or(true),
                 "status": store.unwrap_or(self.status),
+                "store": self.store["status"],
                 "busy": self.busy || self.store["busy"] == true,
                 "pairing": self.pairing.as_ref().map(|p| json!({ "code": p.code, "url": format!("{}/activate/#{}", SERVER.0, p.code), "expires": p.expires * 1000 })),
                 "key": self.key,
@@ -245,7 +246,8 @@ mod paywall {
     }
 
     async fn refresh(app: &AppHandle) {
-        let Some(token) = lock(&paywall(app).state).license.raw().map(str::to_owned) else { return };
+        let token = lock(&paywall(app).state).license.raw().map(str::to_owned);
+        let Some(token) = token else { return correct(app).await };
         let reply = call(app, "refresh", json!({ "token": token })).await;
         if lock(&paywall(app).state).license.raw() != Some(&token) {
             return;
@@ -256,12 +258,25 @@ mod paywall {
                     update(app, |state| state.status = "invalid");
                 }
             }
-            Err(Failure::Refused(403, _)) => update(app, |state| {
+            Err(Failure::Refused(403, reason)) if reason == "revoked" => update(app, |state| {
                 state.license.clear();
                 state.status = "invalid";
             }),
             _ => lock(&paywall(app).state).failures += 1,
         }
+    }
+
+    /// An App Store trial has no token to carry the server's time.
+    async fn correct(app: &AppHandle) {
+        let reply = paywall(app).api.post("time", json!({})).await;
+        let at = reply.ok().and_then(|reply| reply["at"].as_i64());
+        update(app, |state| match at {
+            Some(at) => {
+                state.license.correct(at, unix_now());
+                (state.checked, state.failures) = (at, 0);
+            }
+            None => state.failures += 1,
+        });
     }
 
     /// Rechecks the licence at launch and every hour, and ends the trial on time.
@@ -281,7 +296,7 @@ mod paywall {
                     state.license.mark(unix_now());
                 }
                 let pause = if state.failures == 0 { 3600 } else { 60 << state.failures.min(5) };
-                let due = state.license.raw().is_some() && now >= state.checked + pause;
+                let due = (state.license.raw().is_some() || state.license.behind(unix_now())) && now >= state.checked + pause;
                 if due {
                     state.checked = now;
                 }
