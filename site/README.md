@@ -74,33 +74,32 @@ single-precision FFTW and FFmpeg with libx264, then run this from `site/`.
 bash scripts/render-sea.sh
 ```
 
-## Mac checkout
+## Licence service
 
-The [Worker](worker/mac.mjs) handles only the direct Mac download. Sales are closed by default.
-Static assets still serve the main website. Use `node --test worker/mac.test.mjs` to test without
-sending email or contacting Paddle.
+The [Worker](worker/license.mjs) serves `/api/*` and `/buy`. Static assets serve the rest. It keeps trial
+dates, licence hashes and pairing codes in D1 and signs what the apps store. Run
+`node --test worker/license.test.mjs` to test without sending email or contacting a store.
 
 Use [wrangler.sandbox.jsonc](wrangler.sandbox.jsonc) and `nightglass-sandbox.marcdown.dev` for
-sandbox tests. The production host is `nightglass.marcdown.dev`. Keep secrets and price IDs separate
-for each environment and product. Use Wrangler secrets for private values.
-The sandbox config references the tax-inclusive price for Nightglass for Mac
-(`pro_01maa0ztk5j7693fkmchqebk1r`). Never reuse it for live payments.
+sandbox tests. The production host is `nightglass.marcdown.dev`. Keep secrets, price IDs and databases
+separate. The sandbox price is `pri_01maa14584kh80zvb4h8xtt5x0`. Never reuse it for live payments.
 
-- Bind a separate Cloudflare KV namespace as `DELIVERIES` in each Worker configuration
-  before enabling checkout. It stores fulfilled transaction IDs to deduplicate email delivery.
-- For production create a dedicated Paddle one-time €4.99 price for one copy, fixed quantity one. Set
-  `PADDLE_PRICE` and the matching public client token `PADDLE_TOKEN`. Use the approved checkout
-  URL `/mac/checkout`. When replacing a price, retain its ID in the comma-separated
-  `PADDLE_PREVIOUS_PRICES` so old keys stay valid. Keep the account default payment link for other products unchanged.
-- Create a `transaction.completed` notification for `/mac/webhook`. Set `PADDLE_WEBHOOK_SECRET`
-  and a read-only `PADDLE_API_KEY` for the transaction, customer and adjustment data.
-- Set `LICENSE_SECRET` to a unique random 32-byte value encoded as hex. Back it up securely.
-  Changing this value invalidates issued keys. Set `RESEND_API_KEY` for a verified
-  support@marcdown.dev sender and set `TEST_RECIPIENT` in the sandbox. Email retries use the
-  same order key and Resend idempotency key.
-- Set `MAC_SALES` to `sandbox` for the test host. Only use `live` after merchant approval,
-  legal pages, checkout, email, activation and refund tests, and an explicit launch decision.
-  Removing the switch closes checkout and validation. Existing validated keys work offline.
-- The [validator](worker/mac.mjs) checks the authenticated key and fetches the order including
-  adjustments at activation, at launch and hourly while running. An approved refund, credit or chargeback revokes access.
-  API errors leave existing access alone. A license is a bearer key and has no device quota.
+- Apply [migrations](worker/migrations/0001_licenses.sql) before deploying:
+  `npx wrangler d1 migrations apply nightglass-licenses --remote`.
+- `TOKEN_KEY` is the private Ed25519 key that signs trials and licences. `TOKEN_PUBLIC` is its public half and
+  is compiled into the app. Changing the pair locks out every installed build.
+- `LICENSE_SECRET` derives licence keys from orders. Changing it makes old keys impossible to send again.
+  Back up both secrets.
+- For checkout, create a tax-inclusive Paddle one-time €4.99 price, fixed quantity one. Set `PADDLE_PRICE`,
+  the public `PADDLE_TOKEN` and a read-only `PADDLE_API_KEY` for transaction, customer and adjustment data.
+  When replacing a price, keep its ID in the comma-separated `PADDLE_PREVIOUS_PRICES`.
+- Send `transaction.completed` to `/api/paddle` and set `PADDLE_WEBHOOK_SECRET`.
+- Set `RESEND_API_KEY` for a verified support@marcdown.dev sender. Set `TEST_RECIPIENT` in the sandbox.
+- Set `GOOGLE_SERVICE_ACCOUNT` to the JSON key of an account that can read orders in Play Console. Without it a
+  Play purchase still unlocks the TV that bought it, but gives no key for other devices.
+- Set `SALES` to `sandbox` for the test host. Only use `live` after merchant approval, legal pages, checkout,
+  email, activation and refund tests, and an explicit launch decision. Without it `/buy` says sales are closed.
+  Trials and issued licences keep working.
+
+The app checks its licence at launch and hourly. An approved refund, credit or chargeback revokes it. Service or
+store errors leave existing access alone. A license is a bearer key and has no device quota.

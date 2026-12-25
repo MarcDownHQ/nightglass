@@ -14,7 +14,7 @@
 
 **Where** `windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt#isSample` `windows/src-tauri/gen/android/app/build.gradle.kts#nightglassPlay` `site/public/review.m3u`
 
-**Tests** `windows/src-tauri/gen/android/app/src/playTest/java/dev/marcdown/nightglass/PlaybackLicenseTest.kt`
+**Tests** `windows/src-tauri/gen/android/app/src/test/java/dev/marcdown/nightglass/PlaybackGateTest.kt`
 
 **Evidence** Google Play Console, Sign in details for Nightglass, checked 2026-12-20. The maintainer requested help completing reviewer access on that date.
 

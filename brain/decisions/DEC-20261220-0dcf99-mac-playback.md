@@ -2,7 +2,7 @@
 
 **Kind** ADR
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer requested both Mac channels, the seven-day trial and €4.99 permanent unlock and identified Paddle as the existing merchant setup. The agent chose separate billing integrations, opt-in builds, Resend delivery and offline access after validation.
 

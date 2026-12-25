@@ -68,12 +68,13 @@ The [build script](../../windows/scripts/ios.sh) generates the Xcode project, ar
 and [exports](../../windows/scripts/ios-export.sh) a distribution IPA for `dev.marcdown.nightglass`.
 Export uses the team's App Store profile and leaves the file on the build Mac.
 
-## Mac playback builds
+## Paid builds
 
-Regular builds stay free. For the direct DMG, the [macOS workflow](../../.github/workflows/macos.yml)
-adds `mac-direct` when the repository variable `NIGHTGLASS_MAC_DIRECT` is `enabled`.
-Only enable it after testing [Paddle fulfillment](../../site/README.md#mac-checkout).
-Debug direct builds use a dedicated sandbox host and Keychain service.
+Every published build has the seven-day trial and the €4.99 unlock. Direct builds use the
+[licence service](../../site/README.md#licence-service). Set `NIGHTGLASS_PAYWALL=off` to
+[build](../../windows/src-tauri/build.rs) without a trial, offer or licence check. The build refuses it on a
+tag and for the Mac App Store. Debug builds and `NIGHTGLASS_LICENSE=sandbox` use the sandbox service, which a
+tag also refuses. One purchase unlocks every platform through its licence key.
 
 [mac-store.sh](../../windows/scripts/mac-store.sh) builds a sandboxed app with the updater off.
 Configure two non-consumables in App Store Connect. Set `dev.marcdown.nightglass.mac.trial`
@@ -82,7 +83,7 @@ base price. StoreKit supplies the displayed price and original trial date. See
 [Apple’s trial rules](https://developer.apple.com/app-store/review/guidelines/#in-app-purchase).
 This is a test build. Submission still needs store provisioning, replacement of the
 private WebKit transparency path, validation of the sandboxed media helper and live product setup.
-[Native checks](../../windows/scripts/check-mac-access.sh) run for both channels without a purchase.
+[Native checks](../../windows/scripts/check-apple-access.sh) run for both channels without a purchase.
 
 ## Google Play
 
@@ -103,7 +104,8 @@ preserve the WorkManager database and worker constructors. Launch the optimized 
 Play may reconnect on a worker thread. Deliver its callbacks on the main thread and ignore them after
 the store closes. With Play signed out, start the trial and wait for a reconnect. Check the trial expiry in
 Settings and check the log for WebView thread errors.
-Installing a Play update over a direct APK changes the playback terms.
+A Play purchase becomes a licence key only when the service can check it: set `GOOGLE_SERVICE_ACCOUNT`
+to an account that can read orders for this app.
 
 Before sending a release for review:
 
@@ -114,7 +116,7 @@ Before sending a release for review:
 2. Disclose the seven-day playback limit and one-time unlock in both listings and reviewer instructions.
    Close the offer without starting a trial. Import the [review playlist](../../site/public/review.m3u)
    and play Lune. Verify a different stream still requires access.
-   Review the privacy policy and Data safety. Only the trial starts when the viewer selects it.
+   Review the privacy policy. Declare the hashed device identifier and purchase token in Data safety. Only the trial starts when the viewer selects it.
 3. Run `./gradlew -PnightglassPlay=true :app:testUniversalDebugUnitTest` in
    `windows/src-tauri/gen/android` after Tauri generates the Android files. On a TV with a
    [license tester](https://developer.android.com/google/play/billing/test), verify purchase, decline,

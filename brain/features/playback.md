@@ -1,21 +1,22 @@
 # Playback
 
-## Mac playback access
+## Trial and purchase
 
-In trial-enabled builds, [Swift](../../windows/src-tauri/mac/Access.swift) checks Apple entitlements
-or the direct license and tells the [native gate](../../windows/src-tauri/src/mac_access.rs) when
-access ends. Main playback and tiles pass through the same mpv command check. Expiry stops active
-players. Closing the offer leaves browsing available. [Tests](../../windows/src-tauri/mac/AccessTests.swift)
-cover the seven-day boundary, clock rollback and direct validation responses.
+Every published build plays for seven days and then needs one purchase. The [access state](../../windows/src-tauri/src/access.rs)
+holds the signed trial or licence and tells the players when access ends. On computers the
+[mpv command check](../../windows/src-tauri/src/mpv.rs) covers the main player and tiles. Expiry stops active
+players. Closing the offer leaves browsing available. `NIGHTGLASS_PAYWALL=off` compiles the check out.
+App Store builds read StoreKit in [Swift](../../windows/src-tauri/apple/Access.swift).
+See [how the date is kept](../architecture/storage.md#trials-and-licences) and the
+[service checks](../../site/worker/license.test.mjs).
 
-## Google Play TV access
+## Android access
 
 The [native player](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt)
-checks access before opening or resuming media and pauses active playback at expiry. The
-[license](../../windows/src-tauri/gen/android/app/src/play/java/dev/marcdown/nightglass/PlaybackLicense.kt)
-uses the local start time and seven elapsed days. App-data removal resets the trial.
-[Tests](../../windows/src-tauri/gen/android/app/src/playTest/java/dev/marcdown/nightglass/PlaybackLicenseTest.kt)
-cover expiry, signed receipts and the public sample. The exact Lune clip in the
+checks access before opening or resuming media and pauses active playback at expiry. The app hands the
+player the end time it got from the signed trial. Removing the app data does not reset it.
+[Gate tests](../../windows/src-tauri/gen/android/app/src/test/java/dev/marcdown/nightglass/PlaybackGateTest.kt) cover expiry and the public sample.
+[Receipt tests](../../windows/src-tauri/gen/android/app/src/playTest/java/dev/marcdown/nightglass/PlayReceiptTest.kt) cover signed Play purchases. The exact Lune clip in the
 [review playlist](../../site/public/review.m3u) plays without a trial or purchase. Requests with headers,
 external tracks, a license URL or a manifest override follow normal access checks. Media3 keeps the
 exception on that item for pause and resume. Every new selection is checked separately.

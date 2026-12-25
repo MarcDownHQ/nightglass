@@ -24,7 +24,7 @@
     "windows/src/lib/pin.ts",
     "windows/src/lib/parental.ts",
     "windows/src/lib/library.svelte.ts",
-    "windows/src-tauri/mac/Access.swift"
+    "windows/src-tauri/apple/Access.swift"
   ],
   "brain/architecture/distribution.md": [
     ".github/workflows/release.yml",
@@ -47,7 +47,10 @@
     "windows/src/lib/updater.svelte.ts",
     "windows/vite.config.ts",
     "windows/src-tauri/gen/android/app/src/main/res/xml/file_paths.xml",
-    "site/worker/mac.mjs",
+    "site/worker/license.mjs",
+    "site/worker/providers.mjs",
+    "site/worker/migrations/0001_licenses.sql",
+    "windows/src-tauri/build.rs",
     "site/wrangler.jsonc",
     "site/wrangler.sandbox.jsonc",
     "windows/scripts/mac-store.sh",
@@ -74,8 +77,8 @@
     "windows/src/lib/onlineSubtitles.svelte.ts",
     "windows/src/tv/TvSubtitleLookup.svelte",
     "windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/ProviderTrack.kt",
-    "windows/src-tauri/src/mac_access.rs",
-    "windows/src-tauri/mac/Access.swift"
+    "windows/src-tauri/src/access.rs",
+    "windows/src-tauri/apple/Access.swift"
   ],
   "brain/features/interfaces.md": [
     "windows/src/tv/TvUnlock.svelte",
@@ -91,8 +94,9 @@
     "windows/src/tv/wrapKeys.ts",
     "windows/src/tv/TvSearch.svelte",
     "windows/src/lib/PosterBrowser.svelte",
-    "windows/src/lib/MacUnlock.svelte",
-    "windows/src/lib/macAccess.svelte.ts"
+    "windows/src/lib/Unlock.svelte",
+    "windows/src/lib/LicenseLink.svelte",
+    "windows/src/lib/access.svelte.ts"
   ],
   "brain/features/sources.md": [
     "windows/src/lib/EditSource.svelte",

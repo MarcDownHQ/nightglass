@@ -141,17 +141,27 @@ The M3U reader parses the playlist as it downloads. XMLTV downloads to disk and 
 incrementally. A debug build processed 50,000 channels in 1.2 seconds and a 67 MB guide with 291,000
 programs in 6.6 seconds.
 
-## Mac playback purchases
+## Trial and purchase
 
-In trial-enabled Mac builds, select **Start 7-day trial** for seven consecutive days.
-Playback stops at the deadline. You can still browse and manage sources. No automatic charge.
-The title bar and **Settings → Playback access** show the deadline.
+Select **Start 7-day trial** for seven consecutive days of playback. Playback then stops until you
+unlock it once for €4.99. You can still browse and manage sources. No automatic charge.
+**Settings → Playback access** shows the deadline. Starting the trial needs a connection.
 
-The Mac App Store uses your Apple Account for the free trial and one-time unlock.
-Use **Restore purchase** with that account. The separate direct DMG opens Paddle checkout.
-Enter the emailed license key under **Playback access** and keep it for reinstalls.
-A key is specific to the direct Mac download. Each storefront handles its own purchases.
-[Build configurations](../brain/architecture/distribution.md#mac-playback-builds) are opt-in.
+One purchase works on all your devices, wherever you bought it:
+
+- Direct downloads open Paddle checkout. Enter the emailed license key under **Playback access**.
+- On a TV, choose **Already have a license?** and approve the code at `nightglass.marcdown.dev/activate`.
+- After buying on Google Play or the App Store, choose **Use on other devices** to see your license key.
+- Lost key? Request it again at `nightglass.marcdown.dev/license`.
+
+Set `NIGHTGLASS_PAYWALL=off` when you build to leave out the trial, offer and license check:
+
+```sh
+NIGHTGLASS_PAYWALL=off npm run tauri build
+NIGHTGLASS_PAYWALL=off sh scripts/android.sh build aarch64
+```
+
+Published releases refuse this option. See [paid builds](../brain/architecture/distribution.md#paid-builds).
 
 ## Move playback between devices
 
@@ -263,8 +273,7 @@ Change the password if you shared such a build.
 For Google Play, set both release credentials below and run `sh scripts/android.sh bundle`.
 It produces `apk/nightglass.aab` for Android TV and Google TV with both ARM architectures.
 The bundle requires Leanback and disables APK installation. GitHub APKs still support phones.
-Only the Play bundle offers **Start 7-day trial**. Playback requires a one-time purchase after
-seven days. Home shows when the trial ends. There is no automatic charge. You can still browse and manage sources. Use
+The Play bundle takes payment through Google Play. Use
 **Settings → Playback access** for the end date, current local price and **Restore purchase**.
 Redeem a promo code in Google Play with the same account you use on the TV, then restore.
 Leave the dialog open for automatic retries. If ownership has not synced, **Open Play checkout**
