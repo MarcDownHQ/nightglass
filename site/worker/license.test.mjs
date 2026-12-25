@@ -119,6 +119,10 @@ test('checkout never exposes server secrets and speaks both languages', async ()
   assert.match(html, /Paddle.Environment.set\("sandbox"\)/);
   assert.match(html, /€4\.99, tax included/);
   assert.match(await page('fr'), /4,99 €, taxes comprises/);
+  for (const path of ['terms', 'refunds', 'privacy']) {
+    assert.match(html, new RegExp(`href="/${path}/"`));
+    assert.match(await page('fr'), new RegExp(`href="/fr/${path}/"`));
+  }
   for (const name of ['PADDLE_API_KEY', 'RESEND_API_KEY', 'PADDLE_WEBHOOK_SECRET', 'LICENSE_SECRET', 'TOKEN_KEY']) assert.ok(!html.includes(env[name]));
   assert.doesNotMatch(await page('en', environment({ PADDLE_TOKEN: 'live_x' })), /paddle\.js/);
 });

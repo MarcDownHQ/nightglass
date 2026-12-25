@@ -14,6 +14,10 @@ The Android privacy policy lives at `/privacy/` and `/fr/privacy/`. The site foo
 Settings link to these routes. The two pages share [Privacy.astro](src/components/Privacy.astro)
 and work without JavaScript.
 
+The terms (`/terms/`, `/fr/terms/`) and the refund policy (`/refunds/`, `/fr/refunds/`) come from
+[Legal.astro](src/components/Legal.astro). The footer and `/buy` link to them. Paddle checks these pages and
+their price against the live catalogue, so change them together.
+
 ## Deployment
 
 The [Site workflow](../.github/workflows/site.yml) checks and builds PRs that change `site/` or
@@ -93,9 +97,10 @@ separate. The sandbox price is `pri_01mapjnfbdapkb86mqga3adjhd`. Never reuse it 
 - For checkout, create a tax-inclusive Paddle one-time €4.99 price, fixed quantity one. Set `PADDLE_PRICE`,
   the public `PADDLE_TOKEN` and a read-only `PADDLE_API_KEY` for transaction, customer and adjustment data.
   When replacing a price, keep its ID in the comma-separated `PADDLE_PREVIOUS_PRICES`.
+  The live `PADDLE_API_KEY` expires on 2027-12-20. Replace it before then or orders stop getting a key.
 - Send `transaction.completed` to `/api/paddle` and set `PADDLE_WEBHOOK_SECRET`.
 - Set `RESEND_API_KEY` for a verified support@marcdown.dev sender. In the sandbox, set `TEST_RECIPIENT`, which
-  gets every message. `MAIL_FROM` replaces the sender there while the domain has no Resend DNS records.
+  gets every message. `MAIL_FROM` replaces the sender there. Production does not need it, since marcdown.dev is verified in Resend.
 - Set `GOOGLE_SERVICE_ACCOUNT` to the JSON key of an account that can read orders in Play Console. Without it a
   Play purchase still unlocks the TV that bought it, but gives no key for other devices.
 - Set `SALES` to `sandbox` for the test host. Only use `live` after merchant approval, legal pages, checkout,

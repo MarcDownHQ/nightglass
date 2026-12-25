@@ -5,7 +5,7 @@ const WORDS = {
     key: 'We email your license key to the address you enter at checkout.',
     buy: 'Buy · €4.99', test: 'Test checkout', done: 'Payment received. Check your email for your license key.',
     failed: 'Checkout unavailable. Reload the page or contact support@marcdown.dev.', closed: 'Sales are not open yet.',
-    lost: 'Find a license you already bought', privacy: 'Privacy', support: 'Support', root: '/',
+    lost: 'Find a license you already bought', terms: 'Terms', refunds: 'Refunds', privacy: 'Privacy', support: 'Support', root: '/',
   },
   fr: {
     title: 'Débloquer Nightglass', once: 'Un seul paiement de 4,99 €, taxes comprises. Sans abonnement.',
@@ -13,7 +13,7 @@ const WORDS = {
     key: 'Nous envoyons la clé de licence à l’adresse indiquée lors du paiement.',
     buy: 'Acheter · 4,99 €', test: 'Paiement de test', done: 'Paiement reçu. La clé de licence arrive par e-mail.',
     failed: 'Paiement indisponible. Rechargez la page ou écrivez à support@marcdown.dev.', closed: 'Les ventes ne sont pas encore ouvertes.',
-    lost: 'Retrouver une licence déjà achetée', privacy: 'Confidentialité', support: 'Assistance', root: '/fr/',
+    lost: 'Retrouver une licence déjà achetée', terms: 'Conditions', refunds: 'Remboursements', privacy: 'Confidentialité', support: 'Assistance', root: '/fr/',
   },
 };
 
@@ -49,7 +49,7 @@ button:disabled{opacity:.5;cursor:default}a{color:#8fa8ff}p{color:#c5cbd7}h1{lin
 <button id="buy" disabled>${sandbox ? t.test : t.buy}</button>
 <p id="message" role="status">${open ? '' : t.closed}</p>
 <p><a href="${t.root}license/">${t.lost}</a></p>
-<a href="${t.root}privacy/">${t.privacy}</a> · <a href="mailto:support@marcdown.dev">${t.support}</a></main>${open ? script : ''}</html>`, {
+<a href="${t.root}terms/">${t.terms}</a> · <a href="${t.root}refunds/">${t.refunds}</a> · <a href="${t.root}privacy/">${t.privacy}</a> · <a href="mailto:support@marcdown.dev">${t.support}</a></main>${open ? script : ''}</html>`, {
     status: open ? 200 : 503,
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
   });

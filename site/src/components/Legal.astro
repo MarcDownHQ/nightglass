@@ -1,0 +1,113 @@
+---
+import Base from '../layouts/Base.astro';
+import { copy, type Lang } from '../copy';
+
+interface Props {
+  lang: Lang;
+  page: 'terms' | 'refunds';
+}
+
+const { lang, page } = Astro.props;
+const t = copy[lang];
+const fr = lang === 'fr';
+const title = t.foot[page];
+const route = page + '/';
+const description = {
+  terms: fr
+    ? 'Ce que comprennent l’essai et la licence Nightglass, et les règles qui s’y appliquent.'
+    : 'What the Nightglass trial and license include, and the rules that apply to them.',
+  refunds: fr
+    ? 'Remboursement intégral pendant 14 jours, sans justification. Comment le demander.'
+    : 'Full refund for 14 days, no reason needed. How to ask for one.',
+}[page];
+---
+
+<Base lang={lang} meta={{ title: title + ' | Nightglass', description }} route={route}>
+  <main>
+    <nav>
+      <a href={t.path}>Nightglass</a>
+      <a href={t.other.path + route} lang={t.other.short.toLowerCase()}>{t.other.label}</a>
+    </nav>
+    <h1>{title}</h1>
+    {page === 'terms' && (fr ? (
+      <>
+        <p>MarcDown SAS, au capital de 900 €, immatriculée sous le numéro 132 937 830 au R.C.S. de Lyon, édite Nightglass. Les <a href="https://marcdown.dev/fr/mentions-legales/">mentions légales</a> présentent la société. Pour toute question, écrivez à <a href="mailto:support@marcdown.dev">support@marcdown.dev</a>. Ces conditions s’appliquent depuis le 25 décembre 2026.</p>
+        <h2>Un lecteur, pas une offre TV</h2>
+        <p>Nightglass lit les sources TV et vidéo que vous ajoutez, par exemple une playlist M3U ou l’accès donné par votre fournisseur. MarcDown ne vend ni chaîne, ni playlist, ni abonnement TV, et n’héberge aucun programme.</p>
+        <p>N’ajoutez que des sources que vous avez le droit d’utiliser. Leur contenu et leur disponibilité dépendent de ceux qui les fournissent.</p>
+        <h2>Essai et licence</h2>
+        <p>La lecture est gratuite pendant sept jours. L’essai se termine sans aucun prélèvement. Vous pouvez ensuite parcourir et gérer vos sources, mais la lecture demande une licence.</p>
+        <p>La licence coûte 4,99 €, taxes comprises, en un seul paiement. Elle n’a pas de date de fin et débloque la lecture sur vos ordinateurs, téléphones et TV. La clé est réservée à vos propres appareils. Ne la publiez pas et ne la revendez pas.</p>
+        <p>Nightglass contacte MarcDown pour démarrer l’essai, activer la licence et la vérifier. La <a href={t.path + 'privacy/'}>politique de confidentialité</a> indique les données envoyées.</p>
+        <h2>Paiement</h2>
+        <p>Sur ce site, Paddle vend la licence en tant que revendeur officiel. Paddle encaisse le paiement, applique la TVA et émet la facture. Ses <a href="https://www.paddle.com/legal/checkout-buyer-terms">conditions d’achat</a> régissent la vente. Pour un achat dans Google Play ou l’App Store, ce sont les conditions de la boutique.</p>
+        <h2>Remboursement</h2>
+        <p>Vous avez 14 jours pour demander un remboursement intégral, sans vous justifier. La <a href={t.path + 'refunds/'}>politique de remboursement</a> explique comment faire. Un remboursement intégral ou une contestation du paiement auprès de la banque met fin à la licence.</p>
+        <h2>Code source</h2>
+        <p>Le code source de Nightglass est publié sous <a href="https://github.com/MarcDownHQ/nightglass/blob/master/LICENSE">licence MIT</a>. Ces conditions ne limitent pas les droits qu’elle vous donne sur ce code.</p>
+        <h2>Garanties et responsabilité</h2>
+        <p>Si vous êtes un consommateur, vous bénéficiez des garanties légales, dont la garantie légale de conformité. Rien dans ces conditions ne les réduit. MarcDown ne répond pas des sources que vous ajoutez, ni des coupures chez votre fournisseur ou sur votre réseau.</p>
+        <h2>Droit applicable</h2>
+        <p>Le droit français s’applique. Si vous êtes un consommateur vivant dans un autre pays, vous gardez les protections obligatoires de ce pays. Si ces conditions changent, celles en vigueur le jour de votre achat continuent de s’appliquer à votre licence.</p>
+      </>
+    ) : (
+      <>
+        <p>MarcDown SAS publishes Nightglass. It is a French company with a share capital of €900, registered as 132 937 830 R.C.S. Lyon. The <a href="https://marcdown.dev/legal/">legal notice</a> has the company details. For any question, email <a href="mailto:support@marcdown.dev">support@marcdown.dev</a>. These terms apply from 25 December 2026.</p>
+        <h2>A player, not a TV service</h2>
+        <p>Nightglass plays the TV and video sources you add, such as an M3U playlist or the access your provider gave you. MarcDown sells no channels, playlists or TV subscriptions and hosts no programmes.</p>
+        <p>Only add sources you have the right to use. Their content and availability depend on whoever supplies them.</p>
+        <h2>Trial and license</h2>
+        <p>Playback is free for seven days. The trial ends without charging you. After that you can still browse and manage your sources, but playback needs a license.</p>
+        <p>The license costs €4.99, tax included, in one payment. It has no end date and unlocks playback on your computers, phones and TVs. The key is for your own devices. Do not publish or resell it.</p>
+        <p>Nightglass contacts MarcDown to start the trial, activate the license and check it. The <a href={t.path + 'privacy/'}>privacy policy</a> lists the data it sends.</p>
+        <h2>Payment</h2>
+        <p>On this website, Paddle sells the license as the reseller of record. Paddle takes the payment, charges VAT and issues the invoice. Its <a href="https://www.paddle.com/legal/checkout-buyer-terms">buyer terms</a> govern the sale. For a purchase in Google Play or the App Store, the store’s terms apply.</p>
+        <h2>Refunds</h2>
+        <p>You have 14 days to ask for a full refund, no reason needed. The <a href={t.path + 'refunds/'}>refund policy</a> explains how. A full refund or a payment disputed with your bank ends the license.</p>
+        <h2>Source code</h2>
+        <p>The Nightglass source code is published under the <a href="https://github.com/MarcDownHQ/nightglass/blob/master/LICENSE">MIT license</a>. These terms do not limit the rights it gives you over that code.</p>
+        <h2>Guarantees and liability</h2>
+        <p>If you are a consumer, you keep your legal guarantees, including the guarantee of conformity. Nothing in these terms reduces them. MarcDown is not responsible for the sources you add, or for outages at your provider or on your network.</p>
+        <h2>Governing law</h2>
+        <p>French law applies. If you are a consumer living in another country, you keep that country’s mandatory protections. If these terms change, the ones in force on the day you bought your license still apply to it.</p>
+      </>
+    ))}
+    {page === 'refunds' && (fr ? (
+      <>
+        <p>MarcDown SAS édite Nightglass. Après l’achat d’une licence sur ce site, vous avez 14 jours pour demander un remboursement intégral, sans vous justifier.</p>
+        <h2>Demander un remboursement</h2>
+        <p>Écrivez à <a href="mailto:support@marcdown.dev">support@marcdown.dev</a> depuis l’adresse utilisée lors du paiement. N’envoyez pas votre numéro de carte. Vous pouvez aussi faire la demande à Paddle, qui a encaissé le paiement, sur <a href="https://paddle.net">paddle.net</a>.</p>
+        <p>Paddle rembourse la totalité du prix, taxes comprises, sur le moyen de paiement utilisé. Le délai dépend ensuite de votre banque. Une fois le remboursement effectué, la clé ne fonctionne plus.</p>
+        <h2>Après 14 jours</h2>
+        <p>Si Nightglass ne fonctionne pas comme prévu, écrivez à la même adresse, même après 14 jours. Vos garanties légales restent valables.</p>
+        <h2>Achats dans Google Play ou l’App Store</h2>
+        <p>La boutique gère le paiement et le remboursement selon ses propres règles. Faites la demande auprès de <a href="https://support.google.com/googleplay/answer/2479637?hl=fr">Google</a> ou d’<a href="https://support.apple.com/fr-fr/118223">Apple</a>.</p>
+        <p>Les <a href={t.path + 'terms/'}>conditions d’utilisation</a> décrivent la licence.</p>
+      </>
+    ) : (
+      <>
+        <p>MarcDown SAS publishes Nightglass. After buying a license on this website, you have 14 days to ask for a full refund, no reason needed.</p>
+        <h2>How to ask</h2>
+        <p>Email <a href="mailto:support@marcdown.dev">support@marcdown.dev</a> from the address you used at checkout. Do not send your card number. You can also ask Paddle, which took the payment, at <a href="https://paddle.net">paddle.net</a>.</p>
+        <p>Paddle returns the full price, tax included, to the payment method you used. How long it takes to arrive then depends on your bank. Once the refund goes through, the key stops working.</p>
+        <h2>After 14 days</h2>
+        <p>If Nightglass does not work as described, email the same address, even after 14 days. Your legal guarantees still apply.</p>
+        <h2>Google Play and App Store purchases</h2>
+        <p>The store handles payment and refunds under its own rules. Ask <a href="https://support.google.com/googleplay/answer/2479637?hl=en">Google</a> or <a href="https://support.apple.com/en-us/118223">Apple</a>.</p>
+        <p>The <a href={t.path + 'terms/'}>terms of service</a> describe the license.</p>
+      </>
+    ))}
+  </main>
+</Base>
+
+<style>
+  main {
+    width: min(68ch, 100% - 2 * var(--gutter));
+    margin: 0 auto;
+    padding: 2rem 0 5rem;
+    overflow-wrap: anywhere;
+  }
+  nav { display: flex; justify-content: space-between; margin-bottom: 3rem; }
+  h2 { font-size: 1.65rem; margin-top: 2.5rem; }
+  p { margin-top: 1rem; }
+</style>
