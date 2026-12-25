@@ -6,6 +6,12 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Added
 
+- An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams. Open the privacy policy in its Settings.
+
+## [0.26.0] - 2026-12-25
+
+### Added
+
 - **Playback now needs a trial or a license key, including after an update from an earlier version.** Try it for seven days on every device, then unlock it once for €4.99. No subscription or automatic charge. You can still browse and manage sources after the trial.
 - One purchase works on your computers, phones and TVs, wherever you bought it. On a TV, approve a short code from your phone. On a computer, enter your license key.
 - Lost your license key? Ask for it again on the website.
