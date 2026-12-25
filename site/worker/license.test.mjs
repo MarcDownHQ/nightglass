@@ -166,6 +166,8 @@ test('a payment sends one key that unlocks any number of devices', async () => {
   const { status, mails, key } = await buy(env);
   assert.equal(status, 200);
   assert.deepEqual(mails[0].to, ['sandbox@example.invalid']);
+  assert.equal(mails[0].from, 'Nightglass <support@marcdown.dev>');
+  assert.equal((await buy(environment({ MAIL_FROM: 'test@example.invalid' }))).mails[0].from, 'Nightglass <test@example.invalid>');
   assert.match(mails[0].text, /nightglass-sandbox\.marcdown\.dev\/activate\//);
   assert.equal((await buy(env)).mails.length, 0);
   for (const id of [device, other]) {

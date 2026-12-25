@@ -178,7 +178,7 @@ async function mail(env, send, address, keys, lang, idempotency) {
   const response = await send('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json', 'Idempotency-Key': idempotency },
-    body: JSON.stringify({ from: 'Nightglass <support@marcdown.dev>', to: [to], subject: words.subject, text: words.text(keys.join('\n'), site(env)) }),
+    body: JSON.stringify({ from: `Nightglass <${env.MAIL_FROM ?? 'support@marcdown.dev'}>`, to: [to], subject: words.subject, text: words.text(keys.join('\n'), site(env)) }),
   });
   if (!response.ok) throw new Unavailable('mail');
 }

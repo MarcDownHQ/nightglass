@@ -82,7 +82,7 @@ dates, licence hashes and pairing codes in D1 and signs what the apps store. Run
 
 Use [wrangler.sandbox.jsonc](wrangler.sandbox.jsonc) and `nightglass-sandbox.marcdown.dev` for
 sandbox tests. The production host is `nightglass.marcdown.dev`. Keep secrets, price IDs and databases
-separate. The sandbox price is `pri_01maa14584kh80zvb4h8xtt5x0`. Never reuse it for live payments.
+separate. The sandbox price is `pri_01mapjnfbdapkb86mqga3adjhd`. Never reuse it for live payments.
 
 - Apply [migrations](worker/migrations/0001_licenses.sql) before deploying:
   `npx wrangler d1 migrations apply nightglass-licenses --remote`.
@@ -94,7 +94,8 @@ separate. The sandbox price is `pri_01maa14584kh80zvb4h8xtt5x0`. Never reuse it 
   the public `PADDLE_TOKEN` and a read-only `PADDLE_API_KEY` for transaction, customer and adjustment data.
   When replacing a price, keep its ID in the comma-separated `PADDLE_PREVIOUS_PRICES`.
 - Send `transaction.completed` to `/api/paddle` and set `PADDLE_WEBHOOK_SECRET`.
-- Set `RESEND_API_KEY` for a verified support@marcdown.dev sender. Set `TEST_RECIPIENT` in the sandbox.
+- Set `RESEND_API_KEY` for a verified support@marcdown.dev sender. In the sandbox, set `TEST_RECIPIENT`, which
+  gets every message. `MAIL_FROM` replaces the sender there while the domain has no Resend DNS records.
 - Set `GOOGLE_SERVICE_ACCOUNT` to the JSON key of an account that can read orders in Play Console. Without it a
   Play purchase still unlocks the TV that bought it, but gives no key for other devices.
 - Set `SALES` to `sandbox` for the test host. Only use `live` after merchant approval, legal pages, checkout,
