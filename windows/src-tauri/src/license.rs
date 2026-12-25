@@ -297,6 +297,18 @@ mod tests {
     }
 
     #[test]
+    fn a_clock_wrong_since_the_first_launch_is_corrected_without_a_token() {
+        for wrong in [NOW - 30 * 86400, NOW + 30 * 86400] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut license = open(&dir, wrong);
+            assert!(!license.behind(wrong));
+            license.correct(NOW, wrong);
+            assert_eq!(license.now(wrong), NOW);
+            assert_eq!(license.now(wrong + 60), NOW + 60);
+        }
+    }
+
+    #[test]
     fn edited_foreign_and_incomplete_tokens_are_ignored() {
         let dir = tempfile::tempdir().unwrap();
         let mut license = open(&dir, NOW);

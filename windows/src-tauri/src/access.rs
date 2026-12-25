@@ -296,7 +296,8 @@ mod paywall {
                     state.license.mark(unix_now());
                 }
                 let pause = if state.failures == 0 { 3600 } else { 60 << state.failures.min(5) };
-                let due = (state.license.raw().is_some() || state.license.behind(unix_now())) && now >= state.checked + pause;
+                let dated = state.license.raw().is_some() || state.ends() > 0 || state.license.behind(unix_now());
+                let due = dated && now >= state.checked + pause;
                 if due {
                     state.checked = now;
                 }
