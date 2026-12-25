@@ -73,6 +73,21 @@ impl Player {
     }
 
     #[cfg(target_os = "android")]
+    pub fn access(&self, operation: &str) -> Result<Value, String> {
+        self.0.run_mobile_plugin::<Value>("playbackAccess", json!({ "operation": operation })).map_err(|e| e.to_string())
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn set_access(&self, allowed: bool) -> Result<(), String> {
+        self.call("setAccess", json!({ "allowed": allowed }))
+    }
+
+    #[cfg(target_os = "ios")]
+    pub fn stop(&self) -> Result<(), String> {
+        self.call("command", json!({ "args": ["stop"] }))
+    }
+
+    #[cfg(target_os = "android")]
     /// The architecture of the release APK to offer, when this copy was sideloaded rather than installed by a store.
     pub fn update_source(&self) -> Result<Option<String>, String> {
         let r = self.0.run_mobile_plugin::<Value>("updateSource", json!({})).map_err(|e| e.to_string())?;
@@ -188,6 +203,8 @@ pub fn plugin() -> TauriPlugin<Wry> {
 
 #[tauri::command(async)]
 pub fn mpv_play(player: State<'_, Player>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>, drm: Option<NativeDrm>, tracks: Option<Vec<nightglass_core::Track>>) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    crate::access::require_playback()?;
     opened.set(nightglass_sync::MAIN, &url);
     let tracks = tracks.unwrap_or_default();
     *nightglass_core::lock(&player.1) = tracks.iter().map(|track| track.url.clone()).collect();
@@ -234,12 +251,6 @@ pub fn open_url(player: State<'_, Player>, url: String) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn device(player: State<'_, Player>) -> Result<Value, String> {
     player.0.run_mobile_plugin::<Value>("device", json!({})).map_err(|e| e.to_string())
-}
-
-#[cfg(target_os = "android")]
-#[tauri::command(async)]
-pub fn playback_access(player: State<'_, Player>, operation: String) -> Result<Value, String> {
-    player.0.run_mobile_plugin::<Value>("playbackAccess", json!({ "operation": operation })).map_err(|e| e.to_string())
 }
 
 #[cfg(target_os = "android")]

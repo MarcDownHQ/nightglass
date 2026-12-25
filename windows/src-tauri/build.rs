@@ -14,21 +14,48 @@ fn main() {
     let dir = std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir");
     println!("cargo:rustc-link-arg=-Wl,-rpath,{dir}/lib/macos");
   }
-  println!("cargo:rustc-check-cfg=cfg(mac_billing)");
-  if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") && cfg!(any(feature = "mac-store", feature = "mac-direct")) {
-    build_access();
-    println!("cargo:rustc-cfg=mac_billing");
-  }
+  paywall();
   if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
     #[cfg(target_os = "macos")]
     {
       println!("cargo:rerun-if-changed=ios");
+      println!("cargo:rerun-if-changed=apple");
       tauri_utils::build::link_apple_library("NightglassPlayer", "ios");
     }
   } else {
     build_helper();
   }
   tauri_build::build()
+}
+
+/// Every build has the paywall unless NIGHTGLASS_PAYWALL=off, which store packages refuse.
+fn paywall() {
+  println!("cargo:rustc-check-cfg=cfg(paywall, apple_store, license_sandbox)");
+  println!("cargo:rerun-if-env-changed=NIGHTGLASS_PAYWALL");
+  println!("cargo:rerun-if-env-changed=NIGHTGLASS_LICENSE");
+  let os = std::env::var("CARGO_CFG_TARGET_OS").expect("target OS");
+  let mac_store = os == "macos" && cfg!(feature = "mac-store");
+  let sandbox = std::env::var("NIGHTGLASS_LICENSE").as_deref() == Ok("sandbox");
+  let released = std::env::var("GITHUB_REF_TYPE").as_deref() == Ok("tag");
+  assert!(!released || !sandbox, "A release cannot use the sandbox licence service");
+  match std::env::var("NIGHTGLASS_PAYWALL").as_deref() {
+    Ok("off") => {
+      assert!(!mac_store && !released, "A release cannot leave out the paywall");
+      return;
+    }
+    Ok("" | "on") | Err(_) => {}
+    Ok(other) => panic!("NIGHTGLASS_PAYWALL is on or off, not {other}"),
+  }
+  println!("cargo:rustc-cfg=paywall");
+  if sandbox || std::env::var("PROFILE").as_deref() == Ok("debug") {
+    println!("cargo:rustc-cfg=license_sandbox");
+  }
+  if mac_store || os == "ios" {
+    println!("cargo:rustc-cfg=apple_store");
+  }
+  if mac_store {
+    build_access();
+  }
 }
 
 /// The CDM helper (crate nightglass-cdm) as tauri-build wants the sidecar: `binaries/<name>-<target triple>`, which it
@@ -91,18 +118,10 @@ fn build_access() {
     "x86_64" => "x86_64",
     other => panic!("unsupported Mac architecture: {other}"),
   };
-  println!("cargo:rerun-if-changed=mac/Access.swift");
+  println!("cargo:rerun-if-changed=apple/Access.swift");
   let mut swift = Command::new("xcrun");
-  swift.args(["swiftc", "-parse-as-library", "-target", &format!("{arch}-apple-macosx13.0"), "-emit-library", "-static", "mac/Access.swift"]);
-  if cfg!(feature = "mac-store") {
-    swift.args(["-D", "APP_STORE"]);
-  } else {
-    assert!(std::env::var_os("CARGO_FEATURE_STORE_MANAGED").is_none(), "Direct checkout cannot be included in store packages");
-    if std::env::var("PROFILE").as_deref() == Ok("debug") {
-      swift.args(["-D", "SANDBOX"]);
-    }
-  }
-  assert!(swift.arg("-o").arg(out.join("libNightglassAccess.a")).status().unwrap().success(), "building Mac billing");
+  swift.args(["swiftc", "-parse-as-library", "-target", &format!("{arch}-apple-macosx13.0"), "-emit-library", "-static", "apple/Access.swift"]);
+  assert!(swift.arg("-o").arg(out.join("libNightglassAccess.a")).status().unwrap().success(), "building App Store purchases");
   let xcrun = |args: &[&str]| {
     let output = Command::new("xcrun").args(args).output().unwrap();
     assert!(output.status.success());

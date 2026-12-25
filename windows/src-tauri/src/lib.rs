@@ -7,8 +7,9 @@ mod cache;
 mod host_linux;
 #[cfg(target_os = "macos")]
 mod host_macos;
-#[cfg(mac_billing)]
-mod mac_access;
+mod access;
+#[cfg_attr(not(paywall), allow(dead_code))]
+mod license;
 #[cfg(desktop)]
 mod migration;
 #[cfg(desktop)]
@@ -751,18 +752,6 @@ fn parse_location(input: String, files: bool) -> Result<Url, String> {
     }
 }
 
-#[cfg(target_os = "macos")]
-#[tauri::command]
-fn mac_access(operation: String, key: Option<String>) -> Result<bool, String> {
-    #[cfg(mac_billing)]
-    return mac_access::request(operation, key);
-    #[cfg(not(mac_billing))]
-    {
-        let _ = (operation, key);
-        Ok(false)
-    }
-}
-
 #[cfg(desktop)]
 #[derive(Clone, Copy)]
 struct StoreManaged(bool);
@@ -840,8 +829,6 @@ fn load_plugins(dir: std::path::PathBuf, data: std::path::PathBuf, http: &Http) 
 
 #[cfg(desktop)]
 fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(mac_billing)]
-    mac_access::setup(app.handle());
     let window = app.get_webview_window("main").expect("main window");
     let main = native!(window)?;
     let host = mpv::video_host(main);
@@ -860,6 +847,22 @@ fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
     let handle = app.handle().clone();
     std::thread::spawn(move || handle.state::<Mpv>().pump(&handle, "mpv", None));
     Ok(())
+}
+
+/// Ends every playback when access to it ends.
+#[cfg(all(paywall, desktop))]
+fn stop_all(app: &AppHandle) {
+    let _ = app.state::<Mpv>().command(&["stop"]);
+    for index in 0..tiles::MAX {
+        if let Some(mpv) = app.state::<tiles::Tiles>().mpv(index) {
+            let _ = mpv.command(&["stop"]);
+        }
+    }
+}
+
+#[cfg(all(paywall, target_os = "ios"))]
+fn stop_all(app: &AppHandle) {
+    let _ = app.state::<mobile::Player>().stop();
 }
 
 #[cfg(desktop)]
@@ -925,10 +928,12 @@ pub fn run() {
             app.manage(Widevine(relay.clone()));
             app.manage(http);
             sync::setup(app.handle(), relay, opened);
+            access::setup(app.handle())?;
             Ok(())
         })
         .on_window_event(window_event)
         .invoke_handler(tauri::generate_handler![
+            access::access,
             stop_for_move,
             nearby::nearby_enable,
             nearby::nearby_peers,
@@ -950,8 +955,6 @@ pub fn run() {
             #[cfg(target_os = "android")]
             mobile::android_migration,
             #[cfg(target_os = "android")]
-            mobile::playback_access,
-            #[cfg(target_os = "android")]
             mobile::android_exit,
             plugin_inbox,
             plugin_add,
@@ -964,8 +967,6 @@ pub fn run() {
             plugin_remove,
             #[cfg(target_os = "macos")]
             sources::keychain_prepare,
-            #[cfg(target_os = "macos")]
-            mac_access,
             sources_load,
             sources_save,
             catalog,

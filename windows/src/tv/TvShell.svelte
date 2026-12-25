@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { mac } from '../lib/macAccess.svelte';
+  import { playback } from '../lib/access.svelte';
   import { onDestroy } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -162,8 +162,8 @@
 <div class="tv" class:hidden={player.expanded} use:closes={leave}>
   <TvRail bind:element={rail} onpick={() => { nav.focusChannel = null; void enter(); }} />
   <main data-focus-group data-focus-default>
-    {#if mac.state?.access === 'trial' && !panels.settings && nav.section === 'home'}
-      <div class="trial">{mac.label} · {t('No automatic charge')}</div>
+    {#if !device.playStore && playback.state?.access === 'trial' && !panels.settings && nav.section === 'home'}
+      <div class="trial">{playback.label} · {t('No automatic charge')}</div>
     {/if}
     {#if trial && !panels.settings && nav.section === 'home'}
       <div class="trial">{trial} · {t('No automatic charge')}</div>

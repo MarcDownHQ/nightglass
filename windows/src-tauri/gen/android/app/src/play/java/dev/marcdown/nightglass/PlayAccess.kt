@@ -15,7 +15,10 @@ internal fun storeAccess(activity: Activity, changed: () -> Unit): StoreAccess =
 
 private class PlayAccess(private val activity: Activity, private val changed: () -> Unit) : StoreAccess {
     private val prefs = activity.getSharedPreferences("play_access", Activity.MODE_PRIVATE)
-    private var license = PlaybackLicense(prefs.getLong("started", 0), prefs.getBoolean("owned", false))
+    override val started = prefs.getLong("started", 0)
+    override var owned = prefs.getBoolean("owned", false)
+        private set
+    private var receipt: String? = null
     private val main = Handler(Looper.getMainLooper())
     private var closed = false
     private var generation = 0
@@ -52,18 +55,10 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
         main.post { if (!closed) action() }
     }
 
-    override val allowed get() = !closed && license.allowed(System.currentTimeMillis())
-
-    private val expiry = Runnable { update(status) }
     private val retry = Runnable { refresh() }
 
     private fun update(next: String) {
         status = next
-        main.removeCallbacks(expiry)
-        val now = System.currentTimeMillis()
-        if (!license.owned && license.started > 0 && now < license.started + WEEK) {
-            main.postDelayed(expiry, minOf(60_000L, license.started + WEEK - now))
-        }
         if (next == "error") {
             main.removeCallbacks(retry)
             main.postDelayed(retry, 30_000)
@@ -71,27 +66,24 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
         changed()
     }
 
-    private fun save(value: PlaybackLicense) {
-        if (license == value) return
-        license = value
-        prefs.edit().putLong("started", value.started).putBoolean("owned", value.owned).apply()
+    private fun save(paid: Purchase?) {
+        receipt = paid?.purchaseToken
+        if (owned == (paid != null)) return
+        owned = paid != null
+        prefs.edit().putBoolean("owned", owned).apply()
     }
 
     override fun action(operation: String): JSObject {
         check(!closed)
         when (operation) {
-            "trial" -> {
-                save(license.start(System.currentTimeMillis()))
-                update(status)
-            }
             "buy" -> buy()
             "restore" -> refresh()
             "status" -> Unit
             else -> error("Unknown store action")
         }
         return JSObject().apply {
-            put("access", license.state(System.currentTimeMillis()))
-            put("ends", license.started + WEEK)
+            put("access", if (owned) "owned" else "available")
+            put("receipt", receipt)
             put("price", offer?.formattedPrice)
             put("status", when {
                 status == "checking" || status == "error" -> status
@@ -150,11 +142,11 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
         if (paid != null && !runCatching {
             signedReceipt(publicKey, paid.originalJson, Base64.decode(paid.signature, Base64.DEFAULT))
         }.getOrDefault(false)) {
-            save(license.copy(owned = false))
+            save(null)
             update("error")
             return
         }
-        save(license.copy(owned = paid != null))
+        save(paid)
         if (paid != null) {
             buying = false
             if (!paid.isAcknowledged) acknowledgeUnlock(activity.applicationContext, paid.purchaseToken)
@@ -182,7 +174,7 @@ private class PlayAccess(private val activity: Activity, private val changed: ()
     }
 
     private fun buy() {
-        if (license.owned || pending || buying || status != "ready") return
+        if (owned || pending || buying || status != "ready") return
         val details = product ?: return
         val item = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details)
         offer?.offerToken?.takeIf { it.isNotBlank() }?.let { item.setOfferToken(it) }

@@ -17,9 +17,8 @@ bridge.invoke = async (command, args) => {
     events[args.event] = args.handler;
     return 1;
   }
-  if (command === 'mac_access') {
-    events['mac-access']({payload: {channel, access:'available', ends:0, price:'€4.99', status:'ready', busy:false, canTrial:true}});
-    return true;
+  if (command === 'access') {
+    return {channel, access:'available', ends:0, price:'€4.99', status:'ready', busy:false, canTrial:true, site:'nightglass.marcdown.dev'};
   }
   return replies[command] ?? null;
 };
