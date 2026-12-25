@@ -66,6 +66,11 @@
       {:else if access.access === 'owned'}
         <p>{t('Your one-time purchase is active.')}</p>
         <LicenseLink />
+        <div role="status">
+          {#if playback.busy}{t('Checking playback access…')}
+          {:else if access.status === 'invalid'}{t('The license service could not confirm this purchase. Please try again later.')}
+          {:else if access.status === 'error'}{t('Could not reach the license service. Check your connection and try again.')}{/if}
+        </div>
       {:else if access.pairing}
         <LicenseLink />
       {:else}

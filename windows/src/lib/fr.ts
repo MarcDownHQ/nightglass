@@ -27,6 +27,7 @@ export const FR: Record<string, string> = {
   'Waiting for Apple to confirm the purchase.': 'En attente de la confirmation de l’achat par Apple.',
   'No purchase found for this Apple Account.': 'Aucun achat trouvé pour ce compte Apple.',
   'This license key is invalid or has been refunded.': 'Cette clé de licence est invalide ou a été remboursée.',
+  'The license service could not confirm this purchase. Please try again later.': 'Le service de licence n’a pas pu confirmer cet achat. Réessayez plus tard.',
   'Could not reach the license service. Check your connection and try again.': 'Service de licence inaccessible. Vérifiez votre connexion puis réessayez.',
   'Payment and restoration through the App Store.': 'Paiement et restauration via l’App Store.',
   'Secure checkout with Paddle. One license works on your computers, phones and TVs.': 'Paiement sécurisé avec Paddle. Une licence suffit pour vos ordinateurs, téléphones et TV.',
