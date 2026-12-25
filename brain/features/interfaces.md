@@ -89,7 +89,7 @@ the shared style and how each interface uses it.
 [Unlock](../../windows/src/lib/Unlock.svelte) is shared by computers, phones and televisions. The title bar
 and Settings show the current trial state. The [state model](../../windows/src/lib/access.svelte.ts)
 opens the direct offer at launch. App Store customers open it from the interface or by attempting playback.
-Computers and phones take a typed license key. A television shows a QR code to pay and a
+Computers and phones take a typed license key. [Phone settings](../../windows/src/phone/PhoneSettings.svelte) open the offer at any time. A television shows a QR code to pay and a
 [short code](../../windows/src/lib/LicenseLink.svelte) to approve from a phone. The focus starts on the button
 that starts the trial or unlocks playback, and returns there after a code is cancelled.
 [State tests](../../windows/src/lib/access.test.ts) cover transitions and duplicate actions. The
