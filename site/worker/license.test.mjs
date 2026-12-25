@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import worker, { handle } from './license.mjs';
-import { encode, licenseKey, readCode, readKey, readToken } from './signing.mjs';
+import { encode, licenseKey, readCode, readKey, readToken, sha256 } from './signing.mjs';
 
 const schema = readFileSync(new URL('./migrations/0001_licenses.sql', import.meta.url), 'utf8');
 function database() {
@@ -48,6 +48,7 @@ const read = (env, token) => readToken(env.TOKEN_PUBLIC, token);
 
 const orderFor = env => ({
   id: 'txn_' + 'b'.repeat(26), status: 'completed', customer: { email: 'buyer@example.invalid' },
+  details: { totals: { total: '499' } },
   items: [{ quantity: 1, price: { id: env.PADDLE_PRICE, billing_cycle: null } }],
 });
 function provider(env, { adjustments = [], down = false, google = { purchaseState: 0, refundableQuantity: 1 }, mails = [] } = {}) {
@@ -93,6 +94,22 @@ test('nothing answers until it is configured for its own host', async () => {
     assert.equal((await handle(new Request(base + '/buy'), env, unexpected)).status, 503);
   }
   assert.equal((await call(environment({ TEST_RECIPIENT: undefined }), '/api/recover', { email: 'a@b.co' })).status, 503);
+});
+
+test('closed sales leave trials and issued keys working', async () => {
+  const host = 'https://nightglass.marcdown.dev';
+  const env = environment({ SALES: undefined });
+  const post = (path, input) => handle(new Request(host + path, { method: 'POST', body: JSON.stringify(input) }), env, unexpected);
+  const key = await licenseKey(env.LICENSE_SECRET, 'paddle', 'txn_issued');
+  env.DB.raw.prepare('INSERT INTO licenses (digest, provider, reference, created, checked) VALUES (?, ?, ?, ?, ?)').run(await sha256(key), 'paddle', 'txn_issued', now(), now());
+  assert.equal((await post('/api/trial', { device })).status, 200);
+  assert.equal((await post('/api/pair', { device })).status, 200);
+  const activated = await post('/api/activate', { device, key });
+  assert.equal(activated.status, 200);
+  assert.equal((await post('/api/refresh', { device, token: (await activated.json()).token })).status, 200);
+  const page = await handle(new Request(host + '/buy'), env, unexpected);
+  assert.equal(page.status, 503);
+  assert.match(await page.text(), /Sales are not open yet/);
 });
 
 test('checkout never exposes server secrets and speaks both languages', async () => {
@@ -184,7 +201,7 @@ test('a refund takes the licence away and an outage does not', async () => {
   const { token } = await call(env, '/api/activate', { device, key }, provider(env));
   later(env, 4000);
   assert.equal((await call(env, '/api/refresh', { device, token }, provider(env, { down: true }))).status, 200);
-  const adjustments = [{ transaction_id: orderFor(env).id, status: 'approved', action: 'refund' }];
+  const adjustments = [{ transaction_id: orderFor(env).id, status: 'approved', action: 'refund', type: 'full' }];
   const refused = await call(env, '/api/refresh', { device, token }, provider(env, { adjustments }));
   assert.deepEqual(refused, { status: 403, error: 'revoked' });
   assert.equal((await call(env, '/api/activate', { device: other, key })).status, 403);
@@ -198,11 +215,29 @@ test('a refund brings back the trial this device already had, not a new one', as
   const { key } = await buy(env);
   const { token } = await call(env, '/api/activate', { device, key }, provider(env));
   later(env, 4000);
-  const adjustments = [{ transaction_id: orderFor(env).id, status: 'approved', action: 'refund' }];
+  const adjustments = [{ transaction_id: orderFor(env).id, status: 'approved', action: 'refund', type: 'full' }];
   const refunded = await call(env, '/api/refresh', { device, token }, provider(env, { adjustments }));
   assert.equal(refunded.revoked, true);
   const left = await readToken(env.TOKEN_PUBLIC, refunded.token);
   assert.deepEqual([left.kind, left.device, left.started], ['trial', device, started]);
+});
+
+test('only a whole refund or a chargeback takes a Paddle licence away', async () => {
+  const env = environment();
+  const { key } = await buy(env);
+  const entry = (action, kind, total, type = 'partial') => ({ transaction_id: orderFor(env).id, status: 'approved', action, type, items: [{ type: kind }], totals: { total } });
+  const cases = [
+    [[entry('refund', 'tax', '83')], 200],
+    [[entry('refund', 'partial', '200')], 200],
+    [[entry('refund', 'tax', '83'), entry('refund', 'full', '416')], 403],
+    [[entry('refund', 'partial', '200'), entry('refund', 'partial', '299')], 403],
+    [[entry('credit', 'partial', '499', 'full')], 403],
+    [[entry('chargeback', 'partial', '100')], 403],
+  ];
+  for (const [adjustments, status] of cases) {
+    later(env, 4000);
+    assert.equal((await call(env, '/api/activate', { device, key }, provider(env, { adjustments }))).status, status, JSON.stringify(adjustments));
+  }
 });
 
 test('a Google Play purchase becomes the same key each time and follows its refund', async () => {
@@ -260,19 +295,26 @@ test('App Store purchases need a chain that ends at the pinned root', async t =>
   const dir = mkdtempSync(join(tmpdir(), 'nightglass-apple-'));
   t.after(() => rmSync(dir, { recursive: true }));
   const openssl = (...args) => execFileSync('openssl', args, { cwd: dir, stdio: 'pipe' });
-  writeFileSync(join(dir, 'ca.ext'), 'basicConstraints=critical,CA:TRUE');
-  for (const name of ['root', 'middle', 'leaf']) openssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', name + '.key');
+  writeFileSync(join(dir, 'ca.ext'), 'basicConstraints=critical,CA:TRUE\n1.2.840.113635.100.6.2.1=DER:0500');
+  writeFileSync(join(dir, 'plain-ca.ext'), 'basicConstraints=critical,CA:TRUE');
+  writeFileSync(join(dir, 'leaf.ext'), '1.2.840.113635.100.6.11.1=DER:0500');
+  writeFileSync(join(dir, 'pay.ext'), '1.2.840.113635.100.6.32=DER:0500');
+  const names = ['root', 'middle', 'leaf', 'pay', 'plain', 'below'];
+  for (const name of names) openssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', name + '.key');
   openssl('req', '-x509', '-new', '-key', 'root.key', '-subj', '/CN=root', '-days', '2', '-out', 'root.pem');
-  for (const [name, parent, extra] of [['middle', 'root', ['-extfile', 'ca.ext']], ['leaf', 'middle', []]]) {
+  for (const [name, parent, extra] of [
+    ['middle', 'root', ['-extfile', 'ca.ext']], ['leaf', 'middle', ['-extfile', 'leaf.ext']], ['pay', 'middle', ['-extfile', 'pay.ext']],
+    ['plain', 'root', ['-extfile', 'plain-ca.ext']], ['below', 'plain', ['-extfile', 'leaf.ext']],
+  ]) {
     openssl('req', '-new', '-key', name + '.key', '-subj', '/CN=' + name, '-out', name + '.csr');
     openssl('x509', '-req', '-in', name + '.csr', '-CA', parent + '.pem', '-CAkey', parent + '.key', '-CAcreateserial', '-days', '2', '-out', name + '.pem', ...extra);
   }
-  const certs = ['leaf', 'middle', 'root'].map(name => new X509Certificate(readFileSync(join(dir, name + '.pem'))));
-  const jws = payload => {
-    const text = encode(JSON.stringify({ alg: 'ES256', x5c: certs.map(cert => cert.raw.toString('base64')) })) + '.' + encode(JSON.stringify(payload));
-    return text + '.' + encode(sign('sha256', Buffer.from(text), { key: readFileSync(join(dir, 'leaf.key')), dsaEncoding: 'ieee-p1363' }));
+  const certs = Object.fromEntries(names.map(name => [name, new X509Certificate(readFileSync(join(dir, name + '.pem')))]));
+  const jws = (payload, chain = ['leaf', 'middle', 'root']) => {
+    const text = encode(JSON.stringify({ alg: 'ES256', x5c: chain.map(name => certs[name].raw.toString('base64')) })) + '.' + encode(JSON.stringify(payload));
+    return text + '.' + encode(sign('sha256', Buffer.from(text), { key: readFileSync(join(dir, chain[0] + '.key')), dsaEncoding: 'ieee-p1363' }));
   };
-  const env = environment({ APPLE_ROOT: certs[2].fingerprint256 });
+  const env = environment({ APPLE_ROOT: certs.root.fingerprint256 });
   const purchase = { bundleId: 'dev.marcdown.nightglass', productId: 'dev.marcdown.nightglass.mac.playback', type: 'Non-Consumable', environment: 'Sandbox', originalTransactionId: '20001' };
   const receipt = jws(purchase);
   const { key } = await call(env, '/api/claim', { provider: 'apple', receipt });
@@ -280,11 +322,13 @@ test('App Store purchases need a chain that ends at the pinned root', async t =>
   assert.equal((await call(env, '/api/activate', { device, key })).status, 200);
   const forged = receipt.split('.');
   forged[1] = encode(JSON.stringify({ ...purchase, originalTransactionId: '7' }));
-  for (const bad of [forged.join('.'), jws({ ...purchase, bundleId: 'other' }), jws({ ...purchase, productId: 'dev.marcdown.nightglass.mac.trial' }), 'x.y.z', 4]) {
+  for (const bad of [forged.join('.'), jws({ ...purchase, bundleId: 'other' }), jws({ ...purchase, productId: 'dev.marcdown.nightglass.mac.trial' }), jws(purchase, ['pay', 'middle', 'root']), jws(purchase, ['below', 'plain', 'root']), 'x.y.z', 4]) {
     assert.equal((await call(env, '/api/claim', { provider: 'apple', receipt: bad })).status, 403);
   }
   assert.equal((await call(environment(), '/api/claim', { provider: 'apple', receipt })).status, 403);
   assert.equal((await call(env, '/api/apple', { signedPayload: 'x' })).status, 401);
+  const fake = jws({ notificationType: 'REFUND', data: { signedTransactionInfo: receipt } }, ['pay', 'middle', 'root']);
+  assert.equal((await call(env, '/api/apple', { signedPayload: fake })).status, 401);
   const notice = notificationType => ({ signedPayload: jws({ notificationType, data: { signedTransactionInfo: receipt } }) });
   assert.equal((await call(env, '/api/apple', notice('REFUND'))).status, 200);
   assert.equal((await call(env, '/api/activate', { device, key })).status, 403);

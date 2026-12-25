@@ -250,14 +250,12 @@ const ROUTES = {
 };
 
 function configured(env, hostname) {
-  const sandbox = env.SALES === 'sandbox';
-  return 'https://' + hostname === site(env) &&
-    (sandbox || env.SALES === 'live') && !!env.DB && !!env.TOKEN_KEY && !!env.TOKEN_PUBLIC && env.LICENSE_SECRET?.length >= 32;
+  return 'https://' + hostname === site(env) && !!env.DB && !!env.TOKEN_KEY && !!env.TOKEN_PUBLIC && env.LICENSE_SECRET?.length >= 32;
 }
 
 async function handle(request, env, send, later = () => {}) {
   const { pathname, hostname, searchParams } = new URL(request.url);
-  if (pathname === '/buy' && request.method === 'GET') return buyPage(env, configured(env, hostname), searchParams.get('lang'));
+  if (pathname === '/buy' && request.method === 'GET') return buyPage(env, ['sandbox', 'live'].includes(env.SALES) && configured(env, hostname), searchParams.get('lang'));
   const route = ROUTES[pathname];
   if (!route) return refuse(404, 'path');
   if (request.method !== 'POST') return refuse(405, 'method');

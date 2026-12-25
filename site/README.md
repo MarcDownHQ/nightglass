@@ -101,5 +101,6 @@ separate. The sandbox price is `pri_01maa14584kh80zvb4h8xtt5x0`. Never reuse it 
   email, activation and refund tests, and an explicit launch decision. Without it `/buy` says sales are closed.
   Trials and issued licences keep working.
 
-The app checks its licence at launch and hourly. An approved refund, credit or chargeback revokes it. Service or
+The app checks its licence at launch and hourly. A full refund, a full credit or a chargeback revokes it.
+A refund of tax alone or of part of the price does not. Service or
 store errors leave existing access alone. A license is a bearer key and has no device quota.
