@@ -1,4 +1,6 @@
 03cd7065d663009d4ed9b072149083093ae8a635:.github/workflows/release.yml:generic-api-key:14
+0634d50f62430648a9e4045bebce17736553f71d:site/wrangler.jsonc:generic-api-key:12
+0634d50f62430648a9e4045bebce17736553f71d:site/wrangler.sandbox.jsonc:generic-api-key:12
 192e487cfe2401f17d9fa8fa9d54e411205b827c:windows/src/lib/fr.ts:generic-password:199
 3c80c3f50f616196fbf1ab50df1854d83cfe4da6:windows/src/lib/handoff.test.ts:generic-password:6
 46eaeae4aef0acd45020bdd68de34def34481cbe:windows/src/lib/fr.ts:generic-password:694
