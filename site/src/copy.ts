@@ -191,6 +191,8 @@ const en = {
   },
   foot: {
     privacy: 'Privacy policy',
+    terms: 'Terms of service',
+    refunds: 'Refund policy',
     license: 'Find my license',
     activate: 'Unlock a device',
     support: 'Support',
@@ -422,6 +424,8 @@ const fr: Copy = {
   },
   foot: {
     privacy: 'Confidentialité',
+    terms: 'Conditions d’utilisation',
+    refunds: 'Remboursements',
     license: 'Retrouver ma licence',
     activate: 'Débloquer un appareil',
     support: 'Assistance',
