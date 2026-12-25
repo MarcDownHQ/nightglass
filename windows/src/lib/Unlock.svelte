@@ -8,6 +8,7 @@
   import { player } from './player.svelte';
   import { MOBILE } from './platform';
   import { multiview } from './tilesState.svelte';
+  import { focusStart } from '../tv/focus';
 
   let key = $state('');
   let buying = $state(false);
@@ -16,6 +17,7 @@
   /** A remote has no browser to pay in and types slowly: a phone does both. */
   const remote = $derived(MOBILE && device.form === 'tv');
   const qr = $derived(buying && access ? invoke<string | null>('link_qr', { url: `https://${access.site}/buy?lang=${i18n.lang}` }).catch(() => null) : null);
+  let offer = $state<HTMLElement>();
   let previous: string | undefined;
 
   $effect(() => {
@@ -39,6 +41,12 @@
     }
   });
 
+  // The control that opened the next step is gone or was disabled meanwhile, which leaves a remote on Close.
+  $effect(() => {
+    void [access?.access, access?.pairing];
+    if (remote && offer && !playback.busy && !offer.contains(document.activeElement)) focusStart(offer);
+  });
+
   function activate() {
     if (key.trim()) void playback.run('activate', key.trim());
   }
@@ -51,7 +59,7 @@
 
 {#if playback.open && (access || playback.failed)}
   <Modal title={playback.label} width={570} {close}>
-    <div class="offer">
+    <div class="offer" bind:this={offer}>
       {#if playback.failed || !access}
         <p>{t('Could not read playback access. Please try again.')}</p>
         <button disabled={playback.busy} onclick={() => playback.retry(key.trim())}>{t('Retry')}</button>
@@ -72,7 +80,7 @@
             <button class="primary" data-focus-default disabled={playback.busy || (apple && !access.canTrial)} onclick={() => playback.run('trial')}>{t('Start 7-day trial')}</button>
           {/if}
           {#if access.price && access.status !== 'pending'}
-            <button class:primary={access.access !== 'available'} disabled={playback.busy} onclick={() => (remote ? (buying = true) : playback.run('buy', i18n.lang))}>{t('Unlock forever · {price}', { price: access.price })}</button>
+            <button class:primary={access.access !== 'available'} data-focus-default={access.access === 'available' ? undefined : ''} disabled={playback.busy} onclick={() => (remote ? (buying = true) : playback.run('buy', i18n.lang))}>{t('Unlock forever · {price}', { price: access.price })}</button>
           {/if}
           {#if apple}
             <button disabled={playback.busy} onclick={() => playback.run('restore')}>{t('Restore purchase')}</button>

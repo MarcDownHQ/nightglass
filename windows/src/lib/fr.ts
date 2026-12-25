@@ -31,6 +31,7 @@ export const FR: Record<string, string> = {
   'Payment and restoration through the App Store.': 'Paiement et restauration via l’App Store.',
   'Secure checkout with Paddle. One license works on your computers, phones and TVs.': 'Paiement sécurisé avec Paddle. Une licence suffit pour vos ordinateurs, téléphones et TV.',
   'Playback access': 'Accès à la lecture',
+  'Unlock playback to watch.': 'Débloquez la lecture pour regarder.',
   '7-day trial available': 'Essai de 7 jours disponible',
   'No automatic charge': 'Aucun prélèvement automatique',
   'Playback unlocked': 'Lecture débloquée',
