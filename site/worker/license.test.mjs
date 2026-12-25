@@ -191,6 +191,20 @@ test('a refund takes the licence away and an outage does not', async () => {
   assert.equal((await buy(environment(), { adjustments })).mails.length, 0);
 });
 
+test('a refund brings back the trial this device already had, not a new one', async () => {
+  const env = environment();
+  await call(env, '/api/trial', { device });
+  const { started } = await env.DB.prepare('SELECT started FROM trials WHERE device = ?').bind(device).first();
+  const { key } = await buy(env);
+  const { token } = await call(env, '/api/activate', { device, key }, provider(env));
+  later(env, 4000);
+  const adjustments = [{ transaction_id: orderFor(env).id, status: 'approved', action: 'refund' }];
+  const refunded = await call(env, '/api/refresh', { device, token }, provider(env, { adjustments }));
+  assert.equal(refunded.revoked, true);
+  const left = await readToken(env.TOKEN_PUBLIC, refunded.token);
+  assert.deepEqual([left.kind, left.device, left.started], ['trial', device, started]);
+});
+
 test('a Google Play purchase becomes the same key each time and follows its refund', async () => {
   const env = environment();
   const receipt = 'token.' + 'x'.repeat(40);

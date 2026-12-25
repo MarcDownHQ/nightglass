@@ -93,7 +93,10 @@ async function refresh({ env, send, input }) {
   const token = await readToken(env.TOKEN_PUBLIC, input.token);
   if (token?.v !== 1 || token.device !== input.device) return refuse(403, 'invalid');
   if (token.kind === 'trial') return trial({ env, input: { device: token.device, started: token.started } });
-  if (!await valid(env, send, await find(env, token.license))) return refuse(403, 'revoked');
+  if (!await valid(env, send, await find(env, token.license))) {
+    const used = await env.DB.prepare('SELECT started FROM trials WHERE device = ?').bind(token.device).first();
+    return used ? reply(200, { token: await trialToken(env, token.device, used.started), revoked: true }) : refuse(403, 'revoked');
+  }
   return reply(200, { token: await ownedToken(env, token.device, token.license) });
 }
 

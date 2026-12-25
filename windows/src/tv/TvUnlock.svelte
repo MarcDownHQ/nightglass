@@ -139,7 +139,8 @@
             {restore === 'waiting' ? t('Still checking. Keep this screen open to retry automatically.') : t('Google Play has not confirmed your purchase.')}
             {t('Check that your TV uses the same Google account.')}
             {#if price}{t('Open Play checkout to refresh. Already paid or redeemed a code? Do not confirm another payment.')}{/if}
-          {:else if playback.state?.status === 'invalid' || playback.failed}{t('Could not reach the license service. Check your connection and try again.')}
+          {:else if playback.state?.status === 'invalid'}{t('This license key is invalid or has been refunded.')}
+          {:else if playback.failed || playback.state?.status === 'error'}{t('Could not reach the license service. Check your connection and try again.')}
           {:else if current?.status === 'unavailable'}{t('Purchase unavailable on this Google Play account.')}
           {:else if current?.status === 'pending'}{t('Payment pending. Playback unlocks once Google Play confirms it.')}
           {:else if current?.status === 'buying'}{t('Complete your purchase in Google Play.')}

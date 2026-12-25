@@ -251,8 +251,15 @@ mod paywall {
             return;
         }
         match reply {
-            Ok(reply) if accept(app, &reply) => {}
-            Err(Failure::Refused(403, _)) => update(app, |state| state.license.clear()),
+            Ok(reply) if accept(app, &reply) => {
+                if reply["revoked"] == true {
+                    update(app, |state| state.status = "invalid");
+                }
+            }
+            Err(Failure::Refused(403, _)) => update(app, |state| {
+                state.license.clear();
+                state.status = "invalid";
+            }),
             _ => lock(&paywall(app).state).failures += 1,
         }
     }
