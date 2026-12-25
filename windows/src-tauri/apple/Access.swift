@@ -59,6 +59,7 @@ final class Access {
             publish()
         }
         status = "ready"
+        if action != "status" { publish() }
         do { try await store(action) } catch { status = "error" }
     }
 
