@@ -9,7 +9,7 @@
   "routes": [{ "pattern": "nightglass.marcdown.dev", "custom_domain": true }],
   "d1_databases": [{ "binding": "DB", "database_name": "nightglass-licenses", "database_id": "d15483c6-29a3-4736-8dc8-a1d313cd0c4e", "migrations_dir": "worker/migrations" }],
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "4101", "simple": { "limit": 20, "period": 60 } }],
-  "vars": { "TOKEN_PUBLIC": "cy0EAwFPGvihikz5rC1So0yQGrxyRolOoWz2PZv0Ok4" },
+  "vars": { "PADDLE_PRICE": "pri_01maqp1x5gzqpwhy08nh64c5qn", "TOKEN_PUBLIC": "cy0EAwFPGvihikz5rC1So0yQGrxyRolOoWz2PZv0Ok4" },
   "workers_dev": false,
   "preview_urls": false
 }
