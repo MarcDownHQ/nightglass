@@ -1,11 +1,15 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "nightglass-mac-sandbox",
-  "main": "./worker/mac.mjs",
+  "name": "nightglass-license-sandbox",
   "account_id": "3e8421c480b98a5c63dc657cd52312ce",
   "compatibility_date": "2026-11-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "./worker/license.mjs",
+  "assets": { "directory": "./dist" },
   "routes": [{ "pattern": "nightglass-sandbox.marcdown.dev", "custom_domain": true }],
-  "vars": { "PADDLE_PRICE": "pri_01maa14584kh80zvb4h8xtt5x0" },
+  "d1_databases": [{ "binding": "DB", "database_name": "nightglass-licenses-sandbox", "database_id": "153a2353-b7ea-468c-a3d6-60507682f4d6", "migrations_dir": "worker/migrations" }],
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "4102", "simple": { "limit": 60, "period": 60 } }],
+  "vars": { "SALES": "sandbox", "PADDLE_PRICE": "pri_01maa14584kh80zvb4h8xtt5x0", "TOKEN_PUBLIC": "eZIiuoZ1WQqxtzIi3Ihl4kAQD8zu74OHV-djhy4lHqA" },
   "workers_dev": false,
   "preview_urls": false
 }
