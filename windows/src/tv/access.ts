@@ -3,6 +3,12 @@ export interface Access {
   ends: number;
   price?: string;
   status: 'checking' | 'ready' | 'unavailable' | 'pending' | 'buying' | 'error';
+  /** What the store itself last said, whatever the licence service answers. */
+  store?: Access['status'] | null;
+}
+
+export function fromStore(next: Access): Access {
+  return { ...next, status: next.store ?? next.status };
 }
 
 export type Operation = 'status' | 'trial' | 'buy' | 'restore';

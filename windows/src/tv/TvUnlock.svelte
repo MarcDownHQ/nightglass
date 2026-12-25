@@ -5,7 +5,7 @@
   import LicenseLink from '../lib/LicenseLink.svelte';
   import { dateLocale, t } from '../lib/i18n.svelte';
   import { player } from '../lib/player.svelte';
-  import { type Access, type Operation, offerVisible, RestoreChecks, trialEnd } from './access';
+  import { type Access, fromStore, type Operation, offerVisible, RestoreChecks, trialEnd } from './access';
   import { closes } from './back';
   import { takesFocus } from './focus';
 
@@ -35,11 +35,12 @@
     if (operation === 'restore') restore = 'checking';
     if (operation === 'buy' || operation === 'trial') stopChecks();
     try {
-      const next = await invoke<Access | null>('access', { operation });
-      if (!next) {
+      const reply = await invoke<Access | null>('access', { operation });
+      if (!reply) {
         open = false;
         return;
       }
+      const next = fromStore(reply);
       if (sequence !== id || (id === timedOut && next.access !== 'owned')) return;
       failed = false;
       if (current?.access === 'available' && next.access === 'trial') {
