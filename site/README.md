@@ -110,3 +110,31 @@ separate. The sandbox price is `pri_01mapjnfbdapkb86mqga3adjhd`. Never reuse it 
 The app checks its licence at launch and hourly. A full refund, a full credit or a chargeback revokes it.
 A refund of tax alone or of part of the price does not. Service or
 store errors leave existing access alone. A license is a bearer key and has no device quota.
+
+## Local license dashboard
+
+Run `mise run admin` from the repository root. It opens a private link to a local server with **live data**.
+Use `mise run admin --no-open` to print the link only. Keep the link private. Stop the server with Ctrl+C.
+The admin files stay outside the deployed site. No app build is needed.
+
+Install site dependencies with `npm ci` in this directory. Wrangler needs a Cloudflare login with D1 read
+access and write access for gifts. In the operator's private directory `~/.local/share/nightglass-release/`,
+`license-live.json` supplies the production `LICENSE_SECRET` and `paddle-live.json` supplies the read-only
+`site_key`. Keep both files private. The browser receives no service credentials. Paddle outages leave
+the D1 report available. Before deploying a changed trial schema, apply pending migrations to sandbox
+and production from this directory after checking the list.
+
+```sh
+npx wrangler d1 migrations apply nightglass-licenses-sandbox --config wrangler.sandbox.jsonc --remote
+npx wrangler d1 migrations apply nightglass-licenses --remote
+```
+
+Choose **Gift license**, give each friend a unique non-personal label such as `friend-01`, then create and
+copy the key. Send it privately. Select an active gift label in the table to retrieve the same key.
+A gift never bills, sends email or creates a Paddle order. It works while checkout is closed.
+For direct downloads, enter the key under Playback access or pair a TV at the [activation page](https://nightglass.marcdown.dev/activate/).
+
+Refresh for a new snapshot. License state and email delivery come from D1. A recorded order check is
+not a sign of viewing activity. Paddle totals cover completed Nightglass transactions, by currency,
+with net earnings after adjustments and separate approved refunds, credits and chargebacks.
+The [distribution guide](../brain/architecture/distribution.md#license-reporting) defines the trial counts.

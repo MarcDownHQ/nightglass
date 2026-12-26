@@ -8,6 +8,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 - An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams. Open the privacy policy in its Settings.
 
+### Changed
+
+- The privacy policy explains how Nightglass counts trial devices that unlock playback, including with a gift key.
+
 ## [0.26.0] - 2026-12-25
 
 ### Added

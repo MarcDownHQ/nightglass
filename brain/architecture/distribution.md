@@ -85,6 +85,23 @@ This is a test build. Submission still needs store provisioning, replacement of 
 private WebKit transparency path, validation of the sandboxed media helper and live product setup.
 [Native checks](../../windows/scripts/check-apple-access.sh) run for both channels without a purchase.
 
+## License reporting
+
+Use the [local dashboard](../../site/README.md#local-license-dashboard) for live licenses and gifts.
+The [server](../../site/admin/server.mjs) listens on loopback. Its per-launch token travels in the
+URL fragment. Only a same-origin request with the token can load a report or create or retrieve
+a gift. The [report](../../site/admin/data.mjs) pages through D1 and Paddle, omits store receipts and
+groups earnings by transaction currency. Refunds can precede the next license check. Revoked share
+is the fraction of all issued keys currently revoked. Lifetime keys have no subscription churn.
+
+[Trial unlocks](../../site/worker/migrations/0002_trial_unlock.sql) count devices. The
+[Worker](../../site/worker/license.mjs) marks a trial when it returns a key activation or redeemed
+pairing, including gifts. The flag survives later revocation. A late unlock moves the device from
+expired to unlocked. The dashboard divides expired trials without a recorded unlock by all expired
+without unlock plus unlocked trials. Running trials and unknown outcomes from before the migration
+are excluded. Missing activation reports and store purchases made without a key limit this measure.
+The service stores no link from a trial to an order.
+
 ## Google Play
 
 The [Android script](../../windows/scripts/android.sh) builds a signed Android TV bundle separately
@@ -131,6 +148,8 @@ The contract workflow checks that the tag, crate and WIT package versions agree.
 `contract/registries.toml`, and the crate comes from this repository at the contract tag.
 
 ## Sources
+
+- [Dashboard tests](../../site/admin/admin.test.mjs), [trial and gift tests](../../site/worker/license.test.mjs)
 
 - [Version script](../../scripts/release.sh), [assembly](../../.github/workflows/release.yml),
   [updater](../../windows/src/lib/updater.svelte.ts), [APK updater](../../windows/src-tauri/src/apk_update.rs), [public key](../../nightglass-release-key.asc)

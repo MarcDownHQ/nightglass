@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nightglass · License admin</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="/icon.svg" width="38" height="38" alt=""> Nightglass <span>Admin</span></div>
+    <div class="actions">
+      <span id="sync" role="status"></span>
+      <button id="refresh">Refresh</button>
+      <button class="primary" id="new" disabled>＋ Gift license</button>
+    </div>
+  </header>
+  <main>
+    <p id="error" role="alert" hidden></p>
+    <section id="report" hidden>
+      <div class="overview">
+        <section>
+          <h1>Playback access</h1>
+          <dl id="access"></dl>
+          <div class="heading"><h2>Trial starts</h2><span>Last 30 days · UTC</span></div>
+          <div id="chart" aria-label="Daily trial starts"></div>
+          <div class="range"><span id="first"></span><span id="hover" aria-live="polite"></span><span>Today</span></div>
+          <dl id="trials"></dl>
+          <p id="note"></p>
+        </section>
+        <section class="money">
+          <div class="heading"><h2>Paddle earnings</h2><span>All time</span></div>
+          <div id="money"></div>
+          <p>Completed Nightglass orders after adjustments. Store proceeds and gifts are excluded.</p>
+        </section>
+      </div>
+      <section class="ledger">
+        <nav aria-label="Records">
+          <button data-view="licenses" aria-pressed="true">Licenses</button>
+          <button data-view="trials">Trials by start date</button>
+          <button data-view="orders">Paddle orders</button>
+        </nav>
+        <div id="filters">
+          <input type="search" id="search" aria-label="Find a license" placeholder="Gift label or reference">
+          <select aria-label="Provider" id="provider"><option value="">All providers</option><option>Gift</option><option>Paddle</option><option>Google</option><option>Apple</option></select>
+          <select aria-label="License state" id="state"><option value="">All states</option><option>Active</option><option>Revoked</option></select>
+        </div>
+        <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+        <p id="empty"></p>
+        <div class="actions" id="pages"><span id="count"></span><button id="back">Previous</button><button id="next">Next</button></div>
+        <p id="scope"></p>
+      </section>
+    </section>
+  </main>
+  <dialog aria-labelledby="gift-title">
+    <form>
+      <div class="heading"><h2 id="gift-title">Gift license</h2><button id="close" type="button" aria-label="Close">×</button></div>
+      <p>One permanent license for all of a friend’s devices. No charge or email. Choose a different label for each friend.</p>
+      <label for="label">Private label</label>
+      <input id="label" placeholder="friend-01" maxlength="48" pattern="[a-z0-9_\-]{1,48}" required autofocus autocomplete="off">
+      <p>Use lowercase letters, digits, hyphens or underscores. Avoid personal details.</p>
+      <button id="create" class="primary">Create key</button>
+      <div id="result" hidden>
+        <output id="key"></output>
+        <button id="copy" type="button">Copy key</button>
+        <p>Share privately. Enter the key in Playback access, or pair a TV at nightglass.marcdown.dev/activate/.</p>
+      </div>
+      <p id="gift-error" role="alert"></p>
+    </form>
+  </dialog>
+</body>
+</html>

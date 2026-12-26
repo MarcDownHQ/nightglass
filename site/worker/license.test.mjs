@@ -9,7 +9,8 @@ import { DatabaseSync } from 'node:sqlite';
 import worker, { handle } from './license.mjs';
 import { encode, licenseKey, readCode, readKey, readToken, sha256 } from './signing.mjs';
 
-const schema = readFileSync(new URL('./migrations/0001_licenses.sql', import.meta.url), 'utf8');
+const schema = ['0001_licenses.sql', '0002_trial_unlock.sql']
+  .map(file => readFileSync(new URL('./migrations/' + file, import.meta.url), 'utf8')).join('\n');
 function database() {
   const db = new DatabaseSync(':memory:');
   db.exec(schema);
@@ -361,4 +362,53 @@ test('keys differ by provider and an unexpected failure stays a 503', async () =
   } finally {
     console.error = quiet;
   }
+});
+
+test('only a successful unlock marks an existing trial, including an approved TV pairing', async () => {
+  const env = environment();
+  const flag = id => env.DB.raw.prepare('SELECT unlocked FROM trials WHERE device=?').get(id)?.unlocked;
+  const { key } = await buy(env);
+  await call(env, '/api/trial', { device });
+  await call(env, '/api/activate', { device, key: 'oops' });
+  assert.equal(flag(device), 0);
+  await call(env, '/api/activate', { device, key });
+  await call(env, '/api/trial', { device });
+  assert.equal(flag(device), 1);
+  await call(env, '/api/activate', { device: other, key });
+  assert.equal(flag(other), undefined);
+  env.DB.raw.prepare('INSERT INTO trials (device,started) VALUES (?,?)').run(other, now());
+  const { code, secret } = await call(env, '/api/pair', { device: other });
+  await call(env, '/api/approve', { code, key });
+  assert.equal(flag(other), null);
+  const poll = await call(env, '/api/pair/poll', { device: other, secret });
+  assert.equal(poll.status, 200);
+  assert.equal(flag(other), 1);
+});
+
+test('gift revocation survives the hourly check without a store request', async () => {
+  const env = environment();
+  const key = await licenseKey(env.LICENSE_SECRET, 'gift', 'friend-01');
+  env.DB.raw.prepare("INSERT INTO licenses (digest,provider,reference,created) VALUES (?,'gift','friend-01',?)")
+    .run(await sha256(key), now());
+  const { token } = await call(env, '/api/activate', { device, key });
+  assert.equal((await read(env, token)).kind, 'owned');
+  env.DB.raw.exec('UPDATE licenses SET revoked=1, checked=0');
+  assert.equal((await call(env, '/api/activate', { device, key })).status, 403);
+  assert.equal((await call(env, '/api/refresh', { device, token })).status, 403);
+});
+
+test('a transient trial write failure is retried without blocking the license', async () => {
+  const env = environment();
+  const { key } = await buy(env);
+  await call(env, '/api/trial', { device });
+  const prepare = env.DB.prepare;
+  let attempts = 0;
+  env.DB.prepare = sql => {
+    if (sql.startsWith('UPDATE trials SET unlocked') && ++attempts === 1) throw Error('Temporary outage');
+    return prepare(sql);
+  };
+  const { token } = await call(env, '/api/activate', { device, key });
+  assert.equal((await read(env, token)).kind, 'owned');
+  assert.equal(attempts, 2);
+  assert.equal(env.DB.raw.prepare('SELECT unlocked FROM trials').get().unlocked, 1);
 });
