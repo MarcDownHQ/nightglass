@@ -10,7 +10,7 @@
   const version = getVersion().catch(() => '');
   const tv = $derived(device.form === 'tv');
   const qr = $derived(tv ? invoke<string | null>('support_qr').catch(() => null) : null);
-  let status = $state<'copied' | 'copyFailed' | 'mailFailed'>();
+  let status = $state<'copied' | 'copyFailed' | 'mailFailed' | 'handoff'>();
   let busy = $state(false);
 
   async function contact(copy: boolean) {
@@ -23,6 +23,7 @@
         status = 'copied';
       } else {
         await invoke('support_email');
+        if (device.form === 'desktop') status = 'handoff';
       }
     } catch {
       status = copy ? 'copyFailed' : 'mailFailed';
@@ -59,6 +60,7 @@
       <div role="status">
         {#if status === 'copied'}{t('Address copied')}
         {:else if status === 'copyFailed'}{t('Select the address above to copy it manually.')}
+        {:else if status === 'handoff'}{t('If no email app opened, copy the address and use your usual email service.')}
         {:else if status === 'mailFailed'}{t('Couldn’t open an email app. Copy the address and use your usual email service.')}{/if}
       </div>
     {/if}

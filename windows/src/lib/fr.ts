@@ -10,6 +10,8 @@ export const FR: Record<string, string> = {
   'Copy address': 'Copier l’adresse',
   'Address copied': 'Adresse copiée',
   'Select the address above to copy it manually.': 'Sélectionnez l’adresse ci-dessus pour la copier manuellement.',
+  'If no email app opened, copy the address and use your usual email service.':
+    'Si la messagerie ne s’est pas ouverte, copiez l’adresse et utilisez votre service de messagerie habituel.',
   'Couldn’t open an email app. Copy the address and use your usual email service.':
     'Impossible d’ouvrir la messagerie. Copiez l’adresse et utilisez votre service de messagerie habituel.',
   'About Nightglass': 'À propos de Nightglass',

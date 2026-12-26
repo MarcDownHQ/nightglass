@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { device } from './device.svelte';
   import { t } from './i18n.svelte';
   import type { Snippet } from 'svelte';
   import { dialogFocus } from './dialogs.svelte';
@@ -27,10 +28,11 @@
         body.scrollBy({ top: (e.key === 'ArrowDown' ? 1 : -1) * body.clientHeight * 0.75, behavior: 'instant' });
       }
     }
-    if (e.key === 'Escape' && !e.defaultPrevented && dialog === [...document.querySelectorAll('[role=dialog]')].at(-1) && !document.querySelector('[data-tv-keyboard]')) {
+    const back = device.form === 'tv' && (e.key === 'GoBack' || e.key === 'BrowserBack');
+    if ((back || e.key === 'Escape') && !e.defaultPrevented && dialog === [...document.querySelectorAll('[role=dialog]')].at(-1) && !document.querySelector('[data-tv-keyboard]')) {
       e.preventDefault();
       e.stopPropagation();
-      close();
+      if (!back || !e.repeat) close();
     }
   }
 </script>
