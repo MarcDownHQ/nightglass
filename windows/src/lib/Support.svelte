@@ -100,6 +100,14 @@
   .tv .privacy { font-size: 16px; }
   figure { margin: 0; width: 180px; text-align: center; font-size: 15px; }
   img { display: block; border-radius: 8px; margin-bottom: 6px; }
+  @media (max-height: 420px) {
+    figure { align-self: start; }
+    img {
+      width: clamp(100px, 100vh - 220px, 180px);
+      height: auto;
+      margin-inline: auto;
+    }
+  }
   @media (max-width: 520px) {
     .tv { grid-template-columns: 1fr; }
     figure { justify-self: center; }

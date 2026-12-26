@@ -5,7 +5,7 @@ export const FR: Record<string, string> = {
     'Partagez une idée ou signalez un problème. Précisez votre appareil, ce que vous avez essayé et ce qui s’est passé.',
   'Leave out passwords, playlist links and license keys.': 'N’envoyez ni mot de passe, ni lien de playlist, ni clé de licence.',
   'Email Nightglass support': 'Écrire à l’assistance Nightglass',
-  'Scan to write an email': 'Scannez pour écrire un e-mail',
+  'Scan to write an email': 'Scannez pour nous écrire',
   'Open email app': 'Ouvrir la messagerie',
   'Copy address': 'Copier l’adresse',
   'Address copied': 'Adresse copiée',
