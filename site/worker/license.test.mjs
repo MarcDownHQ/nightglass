@@ -9,7 +9,8 @@ import { DatabaseSync } from 'node:sqlite';
 import worker, { handle } from './license.mjs';
 import { encode, licenseKey, readCode, readKey, readToken, sha256 } from './signing.mjs';
 
-const schema = readFileSync(new URL('./migrations/0001_licenses.sql', import.meta.url), 'utf8');
+const schema = ['0001_licenses.sql', '0002_trial_unlock.sql']
+  .map(file => readFileSync(new URL('./migrations/' + file, import.meta.url), 'utf8')).join('\n');
 function database() {
   const db = new DatabaseSync(':memory:');
   db.exec(schema);

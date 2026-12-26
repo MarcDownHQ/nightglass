@@ -58,7 +58,7 @@ async function settle(env, digest, state) {
 async function valid(env, send, license) {
   if (!license) return false;
   if (clock() - license.checked < HOUR) return !license.revoked;
-  if (license.provider === 'apple') return !license.revoked;
+  if (license.provider === 'apple' || license.provider === 'gift') return !license.revoked;
   try {
     const state = await status(env, send, license.provider, license.reference);
     await settle(env, license.digest, state);
@@ -76,17 +76,24 @@ async function trial({ env, input, later = () => {} }) {
   const now = clock();
   later(env.DB.prepare('DELETE FROM recoveries WHERE at < ?').bind(now - HOUR).run());
   const claimed = Number.isInteger(input.started) && input.started > 0 && input.started < now ? input.started : now;
-  await env.DB.prepare('INSERT INTO trials (device, started) VALUES (?, ?) ON CONFLICT (device) DO UPDATE SET started = MIN(started, excluded.started)')
+  await env.DB.prepare('INSERT INTO trials (device, started, unlocked) VALUES (?, ?, 0) ON CONFLICT (device) DO UPDATE SET started = MIN(started, excluded.started)')
     .bind(input.device, claimed).run();
   const { started } = await env.DB.prepare('SELECT started FROM trials WHERE device = ?').bind(input.device).first();
   return reply(200, { token: await trialToken(env, input.device, started) });
 }
 
-async function activate({ env, send, input }) {
+async function unlock(env, device, digest, later) {
+  const token = await ownedToken(env, device, digest);
+  later(env.DB.prepare('UPDATE trials SET unlocked = 1 WHERE device = ? AND unlocked IS NOT 1')
+    .bind(device).run().catch(() => console.error('Trial update failed')));
+  return reply(200, { token });
+}
+
+async function activate({ env, send, input, later }) {
   const key = readKey(input.key);
   const digest = key && await sha256(key);
   if (!digest || !await valid(env, send, await find(env, digest))) return refuse(403, 'invalid');
-  return reply(200, { token: await ownedToken(env, input.device, digest) });
+  return unlock(env, input.device, digest, later);
 }
 
 async function refresh({ env, send, input }) {
@@ -131,7 +138,7 @@ async function pair({ env, input }) {
   return reply(200, { code, secret, expires: now + PAIRING });
 }
 
-async function poll({ env, input }) {
+async function poll({ env, input, later }) {
   if (typeof input.secret !== 'string' || !DEVICE.test(input.secret)) return refuse(400, 'secret');
   const secret = await sha256(input.secret);
   const row = await env.DB.prepare('SELECT * FROM pairings WHERE secret = ? AND device = ? AND expires >= ?')
@@ -139,7 +146,7 @@ async function poll({ env, input }) {
   if (!row) return refuse(410, 'expired');
   if (!row.license) return reply(202);
   await env.DB.prepare('DELETE FROM pairings WHERE secret = ?').bind(secret).run();
-  return reply(200, { token: await ownedToken(env, input.device, row.license) });
+  return unlock(env, input.device, row.license, later);
 }
 
 async function approve({ env, send, input }) {
