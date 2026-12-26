@@ -188,39 +188,39 @@ impl Api {
     }
 }
 
-/// Stable on this machine across reinstalls. Only its hash leaves the device.
-pub fn device_hash(id: &str) -> String {
+pub fn installation_hash(dir: &std::path::Path) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(format!("nightglass-device:{id}")).iter().map(|byte| format!("{byte:02x}")).collect()
-}
+    use std::io::Write;
+    use uuid::{Uuid, Variant, Version};
 
-#[cfg(target_os = "linux")]
-pub fn machine_id() -> Option<String> {
-    ["/etc/machine-id", "/var/lib/dbus/machine-id"].iter().filter_map(|path| std::fs::read_to_string(path).ok()).map(|id| id.trim().to_owned()).find(|id| id.len() >= 32)
-}
-
-#[cfg(target_os = "macos")]
-pub fn machine_id() -> Option<String> {
-    unsafe extern "C" {
-        fn gethostuuid(id: *mut u8, wait: *const [i64; 2]) -> std::ffi::c_int;
-    }
-    let mut id = [0u8; 16];
-    let wait = [5i64, 0];
-    (unsafe { gethostuuid(id.as_mut_ptr(), &raw const wait) } == 0 && id != [0; 16]).then(|| uuid::Uuid::from_bytes(id).to_string())
-}
-
-#[cfg(windows)]
-pub fn machine_id() -> Option<String> {
-    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY, RegGetValueW};
-    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (key, name) = (wide("SOFTWARE\\Microsoft\\Cryptography"), wide("MachineGuid"));
-    let mut text = [0u16; 128];
-    let mut size = std::mem::size_of_val(&text) as u32;
-    let result = unsafe {
-        RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, std::ptr::null_mut(), text.as_mut_ptr().cast(), &raw mut size)
+    let path = dir.join("device-id");
+    let stored = || {
+        let id = Uuid::try_parse(&std::fs::read_to_string(&path).ok()?).ok()?;
+        (id.get_variant() == Variant::RFC4122 && id.get_version() == Some(Version::Random)).then_some(id)
     };
-    let id = String::from_utf16_lossy(&text).trim_end_matches('\0').to_owned();
-    (result == 0 && id.len() >= 32).then_some(id)
+    let id = stored().unwrap_or_else(|| {
+        let id = Uuid::new_v4();
+        let save = || -> std::io::Result<Uuid> {
+            std::fs::create_dir_all(dir)?;
+            let mut file = tempfile::NamedTempFile::new_in(dir)?;
+            write!(file, "{id}")?;
+            if let Err(error) = file.persist_noclobber(&path) {
+                if error.error.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(error.error);
+                }
+                if let Some(other) = stored() {
+                    return Ok(other);
+                }
+                error.file.persist(&path)?;
+            }
+            Ok(id)
+        };
+        save().unwrap_or_else(|e| {
+            log::warn!("installation id: {e}");
+            id
+        })
+    });
+    Sha256::digest(format!("nightglass-device:{id}")).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]
@@ -353,10 +353,12 @@ mod tests {
     }
 
     #[test]
-    fn the_device_is_known_and_never_sent_as_is() {
-        let id = machine_id().expect("this machine has an id");
-        assert_eq!(Some(&id), machine_id().as_ref());
-        let hash = device_hash(&id);
+    fn only_a_hash_of_the_installation_id_leaves_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let hash = installation_hash(dir.path());
+        let id = std::fs::read_to_string(dir.path().join("device-id")).unwrap();
+        assert_eq!(uuid::Uuid::parse_str(&id).unwrap().get_version(), Some(uuid::Version::Random));
+        assert_eq!(hash, installation_hash(dir.path()));
         assert_eq!(hash.len(), 64);
         assert!(!hash.contains(&id));
     }

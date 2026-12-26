@@ -1,6 +1,5 @@
 package dev.marcdown.nightglass
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.UiModeManager
 import android.content.Context
@@ -12,7 +11,6 @@ import android.media.MediaDrm
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -186,14 +184,12 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
-    @SuppressLint("HardwareIds")
     @Command
     fun playbackAccess(invoke: Invoke) {
         val operation = invoke.parseArgs(AccessArgs::class.java).operation
         if (operation == "identity") {
             invoke.resolve(JSObject().apply {
                 put("play", BuildConfig.PLAY_STORE)
-                put("device", Settings.Secure.getString(activity.contentResolver, Settings.Secure.ANDROID_ID))
                 put("started", store?.started ?: 0)
             })
             return
