@@ -141,6 +141,17 @@ The M3U reader parses the playlist as it downloads. XMLTV downloads to disk and 
 incrementally. A debug build processed 50,000 channels in 1.2 seconds and a 67 MB guide with 291,000
 programs in 6.6 seconds.
 
+## Contact support
+
+Open **Settings → Contact support** or email [support@marcdown.dev](mailto:support@marcdown.dev).
+You can report a problem or suggest an improvement even if playback is locked. On a TV,
+scan the QR code with a phone. Your email app opens a draft with the Nightglass version in
+the subject. If you use webmail, copy the address and include the version shown in Settings.
+
+Tell us which device you use, what you tried, what you expected and what happened.
+Leave out playlist links, passwords and license keys. Nightglass attaches no logs.
+You choose what to send. We can’t promise a fix date.
+
 ## Trial and purchase
 
 Select **Start 7-day trial** for seven consecutive days of playback. Playback then stops until you
