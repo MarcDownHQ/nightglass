@@ -4,7 +4,7 @@
   import { dialogFocus } from './dialogs.svelte';
 
   /** A window over the app: Esc or a click outside closes it. */
-  let { title, close, width = 640, feature = false, actions, children }: { title: string; close: () => void; width?: number; feature?: boolean; actions?: Snippet; children: Snippet } = $props();
+  let { title, close, width = 640, feature = false, scrollWithArrows = false, actions, children }: { title: string; close: () => void; width?: number; feature?: boolean; scrollWithArrows?: boolean; actions?: Snippet; children: Snippet } = $props();
 
   let dialog: HTMLElement;
 
@@ -20,6 +20,13 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
+    if (scrollWithArrows && !e.defaultPrevented && dialog.contains(document.activeElement) && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      const body = dialog.querySelector<HTMLElement>('.body');
+      if (body && body.scrollHeight > body.clientHeight) {
+        e.preventDefault();
+        body.scrollBy({ top: (e.key === 'ArrowDown' ? 1 : -1) * body.clientHeight * 0.75, behavior: 'instant' });
+      }
+    }
     if (e.key === 'Escape' && !e.defaultPrevented && dialog === [...document.querySelectorAll('[role=dialog]')].at(-1) && !document.querySelector('[data-tv-keyboard]')) {
       e.preventDefault();
       e.stopPropagation();

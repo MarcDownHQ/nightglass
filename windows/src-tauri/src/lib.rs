@@ -682,6 +682,10 @@ fn link_qr(url: &str) -> Option<String> {
     if !matches!(parsed.scheme(), "http" | "https") || !parsed.has_host() {
         return None;
     }
+    qr_svg(url)
+}
+
+fn qr_svg(url: &str) -> Option<String> {
     Some(QrCode::new(url).ok()?.render::<svg::Color>().min_dimensions(320, 320).build())
 }
 
@@ -702,13 +706,18 @@ fn open_link(url: Url) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(format!("not a web address: {url}"));
     }
+    launch_url(url.as_str())
+}
+
+#[cfg(desktop)]
+fn launch_url(url: &str) -> Result<(), String> {
     #[cfg(windows)]
     let (program, before) = ("rundll32", Some("url.dll,FileProtocolHandler"));
     #[cfg(target_os = "macos")]
     let (program, before) = ("open", None::<&str>);
     #[cfg(target_os = "linux")]
     let (program, before) = ("xdg-open", None::<&str>);
-    let mut child = std::process::Command::new(program).args(before).arg(url.as_str()).spawn().map_err(|e| e.to_string())?;
+    let mut child = std::process::Command::new(program).args(before).arg(url).spawn().map_err(|e| e.to_string())?;
     std::thread::spawn(move || child.wait());
     Ok(())
 }
