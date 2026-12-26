@@ -4,4 +4,5 @@ cd windows
 npm test
 cargo test --locked --workspace
 cd ../site
+node --test worker/license.test.mjs admin/admin.test.mjs
 npm run build
