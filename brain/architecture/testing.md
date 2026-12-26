@@ -90,7 +90,7 @@ for features in "" filter license sharing progressive filter,license,sharing,pro
 done
 ```
 
-From `site/`, run `npm ci && npm run build`. Astro checks the types and builds both languages.
+From `site/`, run `npm ci`, then `node --test worker/license.test.mjs admin/admin.test.mjs` and `npm run build`. The tests use in-memory SQLite, test keys and simulated orders. The gate and Site workflow run both suites. Astro checks the types and builds both languages.
 
 ## CI builds and caches
 
