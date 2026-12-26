@@ -396,3 +396,19 @@ test('gift revocation survives the hourly check without a store request', async 
   assert.equal((await call(env, '/api/activate', { device, key })).status, 403);
   assert.equal((await call(env, '/api/refresh', { device, token })).status, 403);
 });
+
+test('a transient trial write failure is retried without blocking the license', async () => {
+  const env = environment();
+  const { key } = await buy(env);
+  await call(env, '/api/trial', { device });
+  const prepare = env.DB.prepare;
+  let attempts = 0;
+  env.DB.prepare = sql => {
+    if (sql.startsWith('UPDATE trials SET unlocked') && ++attempts === 1) throw Error('Temporary outage');
+    return prepare(sql);
+  };
+  const { token } = await call(env, '/api/activate', { device, key });
+  assert.equal((await read(env, token)).kind, 'owned');
+  assert.equal(attempts, 2);
+  assert.equal(env.DB.raw.prepare('SELECT unlocked FROM trials').get().unlocked, 1);
+});
