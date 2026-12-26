@@ -188,37 +188,39 @@ impl Api {
     }
 }
 
-pub fn installation_hash(dir: &std::path::Path) -> String {
-    use sha2::{Digest, Sha256};
-    use std::io::Write;
+fn installation_id(dir: &std::path::Path) -> std::io::Result<uuid::Uuid> {
+    use std::io::{ErrorKind, Write};
     use uuid::{Uuid, Variant, Version};
 
     let path = dir.join("device-id");
-    let stored = || {
-        let id = Uuid::try_parse(&std::fs::read_to_string(&path).ok()?).ok()?;
-        (id.get_variant() == Variant::RFC4122 && id.get_version() == Some(Version::Random)).then_some(id)
+    let stored = || match std::fs::read(&path) {
+        Ok(bytes) => Ok(std::str::from_utf8(&bytes).ok().and_then(|text| Uuid::try_parse(text).ok())
+            .filter(|id| id.get_variant() == Variant::RFC4122 && id.get_version() == Some(Version::Random))),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
     };
-    let id = stored().unwrap_or_else(|| {
-        let id = Uuid::new_v4();
-        let save = || -> std::io::Result<Uuid> {
-            std::fs::create_dir_all(dir)?;
-            let mut file = tempfile::NamedTempFile::new_in(dir)?;
-            write!(file, "{id}")?;
-            if let Err(error) = file.persist_noclobber(&path) {
-                if error.error.kind() != std::io::ErrorKind::AlreadyExists {
-                    return Err(error.error);
-                }
-                if let Some(other) = stored() {
-                    return Ok(other);
-                }
-                error.file.persist(&path)?;
-            }
-            Ok(id)
-        };
-        save().unwrap_or_else(|e| {
-            log::warn!("installation id: {e}");
-            id
-        })
+    if let Some(id) = stored()? {
+        return Ok(id);
+    }
+    std::fs::create_dir_all(dir)?;
+    let lock = std::fs::File::options().write(true).create(true).truncate(false).open(dir.join("device-id.lock"))?;
+    lock.lock()?;
+    if let Some(id) = stored()? {
+        return Ok(id);
+    }
+    let id = Uuid::new_v4();
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    write!(file, "{id}")?;
+    file.persist(&path)?;
+    Ok(id)
+}
+
+pub fn installation_hash(dir: &std::path::Path) -> String {
+    use sha2::{Digest, Sha256};
+
+    let id = installation_id(dir).unwrap_or_else(|e| {
+        log::warn!("installation id: {e}");
+        uuid::Uuid::new_v4()
     });
     Sha256::digest(format!("nightglass-device:{id}")).iter().map(|byte| format!("{byte:02x}")).collect()
 }
