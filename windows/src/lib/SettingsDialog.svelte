@@ -201,6 +201,7 @@
         {/if}
       </div>
       {#if updater.canCheck}<small class="hint" role="status">{updater.error ?? updater.status}</small>{/if}
+      <button class="link" onclick={() => (panels.about = true)}>{t('About Nightglass')}</button>
     </section>
   </div>
 </Modal>

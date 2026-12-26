@@ -1,5 +1,19 @@
 /** French for every English string of the interface; `{name}` placeholders are kept as they are. */
 export const FR: Record<string, string> = {
+  'About Nightglass': 'À propos de Nightglass',
+  'How we recognize this installation': 'Comment nous reconnaissons cette installation',
+  'Nightglass gives each installation a random ID. Our license service gets a hash of that ID. We don’t use a hardware ID or tell the service what you watch.':
+    'Nightglass attribue un identifiant aléatoire à chaque installation. Notre service de licences reçoit une empreinte de cet identifiant. Nous n’utilisons aucun identifiant matériel et ne transmettons pas à ce service ce que vous regardez.',
+  'Seven days with every feature': 'Sept jours pour tout essayer',
+  'The App Store manages your trial. Reinstalling Nightglass won’t restart it.':
+    'L’App Store gère votre essai. Réinstaller Nightglass ne le relance pas.',
+  'If uninstalling Nightglass erases its data, you can reinstall and start another free trial as often as you like. You may lose your sources and settings.':
+    'Si la désinstallation efface les données de Nightglass, vous pouvez réinstaller l’application et démarrer un nouvel essai gratuit autant de fois que vous le souhaitez. Vous risquez de perdre vos sources et vos réglages.',
+  'Playback is unlocked. Thank you for supporting Nightglass!': 'La lecture est débloquée. Merci de soutenir Nightglass !',
+  'Enjoying Nightglass? A one-time purchase in Playback access unlocks all your devices and helps us keep building the app. Thank you!':
+    'Nightglass vous plaît ? Un achat unique dans « Accès à la lecture » débloque tous vos appareils et nous aide à développer l’application. Merci !',
+  'This build of Nightglass works without a trial or license check.':
+    'Cette version de Nightglass fonctionne sans essai ni vérification de licence.',
   'Choose just one plugin for each filename.': 'Choisissez un seul plugin par nom de fichier.',
   'Plugin filenames cannot contain line breaks.': 'Les noms de fichiers des plugins ne peuvent pas contenir de sauts de ligne.',
   'Check for updates for {name}': 'Rechercher des mises à jour pour {name}',

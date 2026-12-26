@@ -1,5 +1,6 @@
 <script lang="ts">
   import { playback } from '../lib/access.svelte';
+  import { panels } from '../lib/dialogs.svelte';
   import PrivacyLink from '../lib/PrivacyLink.svelte';
   import { onlineSubs } from '../lib/onlineSubtitles.svelte';
   import { player } from '../lib/player.svelte';
@@ -180,6 +181,12 @@
     <section><PrivacyLink /></section>
   {/if}
 
+  <section>
+    <button class="ph-setting ph-row" onclick={() => (panels.about = true)}>
+      <b>{t('About Nightglass')}</b>
+      <span class="icon" aria-hidden="true">&#xE76C;</span>
+    </button>
+  </section>
   <p class="about mono">Nightglass {version}</p>
 </PhonePage>
 
