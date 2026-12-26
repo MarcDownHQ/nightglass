@@ -280,6 +280,16 @@ final class PlayerPlugin: Plugin {
     @objc func openUrl(_ invoke: Invoke) throws {
         let url = try invoke.parseArgs(Link.self).url
         guard ["http", "https"].contains(url.scheme) else { return invoke.reject("Invalid link") }
+        open(url, invoke)
+    }
+
+    @objc func openSupport(_ invoke: Invoke) throws {
+        let url = try invoke.parseArgs(Link.self).url
+        guard url.absoluteString.hasPrefix("mailto:support@marcdown.dev?subject=Nightglass%20") else { return invoke.reject("Invalid support address") }
+        open(url, invoke)
+    }
+
+    private func open(_ url: URL, _ invoke: Invoke) {
         DispatchQueue.main.async {
             UIApplication.shared.open(url) { opened in
                 if opened { invoke.resolve() } else { invoke.reject("Unable to open link") }

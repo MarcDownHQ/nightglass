@@ -689,6 +689,21 @@ fn qr_svg(url: &str) -> Option<String> {
     Some(QrCode::new(url).ok()?.render::<svg::Color>().min_dimensions(320, 320).build())
 }
 
+const SUPPORT_DRAFT: &str = concat!("mailto:support@marcdown.dev?subject=Nightglass%20", env!("CARGO_PKG_VERSION"));
+
+#[tauri::command]
+fn support_qr() -> Option<String> {
+    qr_svg(SUPPORT_DRAFT)
+}
+
+#[tauri::command(async)]
+fn support_email(_app: AppHandle) -> Result<(), String> {
+    #[cfg(mobile)]
+    return _app.state::<mobile::Player>().support_email();
+    #[cfg(desktop)]
+    launch_url(SUPPORT_DRAFT)
+}
+
 /// A link a plugin gave, in the system browser: http(s) only.
 #[cfg(mobile)]
 #[tauri::command(async)]
@@ -1006,6 +1021,8 @@ pub fn run() {
             parse_location,
             open_link,
             link_qr,
+            support_qr,
+            support_email,
             automation,
             #[cfg(desktop)]
             app_updates_enabled,
