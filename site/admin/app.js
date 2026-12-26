@@ -90,7 +90,7 @@ function drawMoney() {
   for (const [currency, rows] of Object.entries(Object.groupBy(data.orders, o => o.currency))) {
     const net = rows.some(o => o.earned === null) ? null : sum(rows, 'earned');
     const amount = field => money(currency, sum(rows, field));
-    const total = element('div', money(currency, net));
+    const total = element('div', currency + ' · ' + money(currency, net));
     total.className = 'total';
     const list = element('dl');
     stats(list, { Orders: rows.length, Gross: amount('gross'), Refunds: amount('refunded'), Credits: amount('credits'), Chargebacks: amount('chargebacks') });
@@ -170,12 +170,16 @@ function selectView(name) {
   renderRows();
 }
 
+let generation = 0;
 async function refresh() {
+  const current = ++generation;
   $('#refresh').disabled = true;
   $('#sync').textContent = 'Loading live data…';
   $('#error').hidden = true;
   try {
-    data = await request('/snapshot');
+    const report = await request('/snapshot');
+    if (current !== generation) return;
+    data = report;
     const active = data.licenses.filter(l => !l.revoked);
     const gifts = active.filter(l => l.provider === 'gift').length;
     const revoked = data.licenses.length - active.length;
@@ -186,13 +190,16 @@ async function refresh() {
     $('#report').hidden = false;
     $('#sync').textContent = 'Live · ' + time(data.at);
   } catch (error) {
+    if (current !== generation) return;
     $('#sync').textContent = data ? 'Last loaded · ' + time(data.at) : 'Offline';
     $('#error').textContent = error.message === '403' ? 'Open the private link printed by mise run admin.' :
       'Could not load live data. Check Wrangler sign-in and D1 migrations, then refresh.';
     $('#error').hidden = false;
   } finally {
-    $('#refresh').disabled = false;
-    $('#new').disabled = !data;
+    if (current === generation) {
+      $('#refresh').disabled = false;
+      $('#new').disabled = !data;
+    }
   }
 }
 

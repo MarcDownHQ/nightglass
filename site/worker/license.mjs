@@ -84,8 +84,9 @@ async function trial({ env, input, later = () => {} }) {
 
 async function unlock(env, device, digest, later) {
   const token = await ownedToken(env, device, digest);
-  later(env.DB.prepare('UPDATE trials SET unlocked = 1 WHERE device = ? AND unlocked IS NOT 1')
-    .bind(device).run().catch(() => console.error('Trial update failed')));
+  const mark = async () => env.DB.prepare('UPDATE trials SET unlocked = 1 WHERE device = ? AND unlocked IS NOT 1')
+    .bind(device).run();
+  later(mark().catch(mark).catch(() => console.error('Trial update failed')));
   return reply(200, { token });
 }
 
