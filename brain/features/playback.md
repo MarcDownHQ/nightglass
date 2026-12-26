@@ -14,7 +14,9 @@ See [how the date is kept](../architecture/storage.md#trials-and-licences) and t
 
 The [native player](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt)
 checks access before opening or resuming media and pauses active playback at expiry. The app hands the
-player the end time it got from the signed trial. Removing the app data does not reset it.
+player the end time it got from the signed trial. Clearing app data removes the installation UUID
+and allows another full trial. The native player supplies the store channel and any earlier local
+trial date without reading the Android ID.
 [Gate tests](../../windows/src-tauri/gen/android/app/src/test/java/dev/marcdown/nightglass/PlaybackGateTest.kt) cover expiry and the public sample.
 [Receipt tests](../../windows/src-tauri/gen/android/app/src/playTest/java/dev/marcdown/nightglass/PlayReceiptTest.kt) cover signed Play purchases. The exact Lune clip in the
 [review playlist](../../site/public/review.m3u) plays without a trial or purchase. Requests with headers,

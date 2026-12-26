@@ -36,27 +36,27 @@ changing source removal, reconnects or manual guide matching.
 
 ## Trials and licences
 
-The [licence service](../../site/worker/license.mjs) keeps the first trial start of each device in D1,
-under a SHA-256 of the machine identifier. A second request returns the first date. The reply is
-signed with Ed25519 and bound to the device. The [app](../../windows/src-tauri/src/license.rs) keeps that
-signed copy as `access.json` in its data folder. An edited, copied or deleted file gives no more time:
-the signature fails, or the service returns the same date again.
+The [app](../../windows/src-tauri/src/license.rs) stores a random UUID v4 in `device-id` in its
+data directory. The [licence service](../../site/worker/license.mjs) receives its domain-prefixed
+SHA-256 hash in the existing device field. D1 keeps the first trial date under that hash. Deleting
+only the signed copy in `access.json` leaves the date unchanged. Each Ed25519 signature binds the
+reply to that installation. The app rejects tokens for an old system ID. Enter the same key or
+pair again after upgrading. Existing random UUIDs in that directory still work.
 
-| System | Identifier, hashed before it is sent |
-| --- | --- |
-| Linux | `/etc/machine-id` |
-| Windows | `MachineGuid` in the registry |
-| macOS direct | the hardware UUID |
-| Android | `ANDROID_ID`, distinct per signing key and reset by a factory reset |
+Erasing the ID allows a fresh seven days every time. Restoring the directory can restore the ID.
+On Android, the [access setup](../../windows/src-tauri/src/access.rs) puts both files under
+`playback-access`, excluded from [legacy backup](../../windows/src-tauri/gen/android/app/src/main/res/xml/backup_rules.xml)
+and [cloud backup and transfer](../../windows/src-tauri/gen/android/app/src/main/res/xml/data_extraction_rules.xml).
+A previous local Play trial keeps its original date on upgrade. See the [installation decision](../decisions/DEC-20261226-2f4e83-installation-trials.md)
+and [installation tests](../../windows/src-tauri/src/license.rs).
 
-Without an identifier the app writes a random one to its data folder. App Store builds use Apple's
+App Store builds use Apple's
 dated zero-price trial purchase instead, measured against the service's time rather than the device clock
 alone. The app also keeps the latest time it has seen and counts from it, so setting the clock back does not
 extend a trial. The service's time settles a clock that is wrong either way. The app contacts the service at
 launch and hourly. An outage leaves the signed copy in force. Only a confirmed full refund or a chargeback
 removes access. D1 stores a SHA-256 of each licence
-key, never the key. Backups do not export the licence. An administrator who changes the machine
-identifier still gets a new trial.
+key, never the key. Nightglass settings exports omit the licence and the installation ID.
 
 ## Settings backups
 

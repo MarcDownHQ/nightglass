@@ -12,6 +12,9 @@
     "windows/core/src/provider.rs"
   ],
   "brain/architecture/storage.md": [
+    "windows/src-tauri/src/license.rs",
+    "windows/src-tauri/gen/android/app/src/main/res/xml/backup_rules.xml",
+    "windows/src-tauri/gen/android/app/src/main/res/xml/data_extraction_rules.xml",
     "windows/src-tauri/src/sources.rs",
     "windows/src-tauri/src/cache.rs",
     "windows/src-tauri/src/migration.rs",
@@ -96,6 +99,8 @@
     "windows/src/tv/wrapKeys.ts",
     "windows/src/tv/TvSearch.svelte",
     "windows/src/lib/PosterBrowser.svelte",
+    "windows/src/lib/About.svelte",
+    "windows/scripts/check-offer.py",
     "windows/src/lib/Unlock.svelte",
     "windows/src/lib/LicenseLink.svelte",
     "windows/src/lib/access.svelte.ts"

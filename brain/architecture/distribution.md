@@ -94,9 +94,10 @@ a gift. The [report](../../site/admin/data.mjs) pages through D1 and Paddle, omi
 groups earnings by transaction currency. Refunds can precede the next license check. Revoked share
 is the fraction of all issued keys currently revoked. Lifetime keys have no subscription churn.
 
-[Trial unlocks](../../site/worker/migrations/0002_trial_unlock.sql) count devices. The
+[Trial unlocks](../../site/worker/migrations/0002_trial_unlock.sql) count installations. A clean reinstall can count again.
+Version 0.26.0 counted devices when a system identifier was available. The
 [Worker](../../site/worker/license.mjs) marks a trial when it returns a key activation or redeemed
-pairing, including gifts. The flag survives later revocation. A late unlock moves the device from
+pairing, including gifts. The flag survives later revocation. A late unlock moves the trial from
 expired to unlocked. The dashboard divides expired trials without a recorded unlock by all expired
 without unlock plus unlocked trials. Running trials and unknown outcomes from before the migration
 are excluded. Missing activation reports and store purchases made without a key limit this measure.
@@ -133,7 +134,7 @@ Before sending a release for review:
 2. Disclose the seven-day playback limit and one-time unlock in both listings and reviewer instructions.
    Close the offer without starting a trial. Import the [review playlist](../../site/public/review.m3u)
    and play Lune. Verify a different stream still requires access.
-   Review the privacy policy. Declare the hashed device identifier and purchase token in Data safety. Only the trial starts when the viewer selects it.
+   Review the privacy policy. Declare the hashed installation identifier and purchase token in Data safety. Only the trial starts when the viewer selects it.
 3. Run `./gradlew -PnightglassPlay=true :app:testUniversalDebugUnitTest` in
    `windows/src-tauri/gen/android` after Tauri generates the Android files. On a TV with a
    [license tester](https://developer.android.com/google/play/billing/test), verify purchase, decline,

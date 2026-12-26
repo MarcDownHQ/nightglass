@@ -12,6 +12,11 @@ the selected shell. The store, player, language and common dialogs survive a she
 | Android phone | Phone, TV | Touch, long press, rotation, system Back |
 | Android TV | TV | Direction pad, OK, held OK, Back and number keys |
 
+**Settings → [About Nightglass](../../windows/src/lib/About.svelte)** explains installation IDs,
+full repeat trials after clean installs, possible data loss and the App Store exception. Owners
+see a thank-you. The [interface checks](../../windows/scripts/check-offer.py) open it in English
+and French on desktop, phone and TV and verify focus returns after closing.
+
 Android Settings opens the [privacy policy](../../windows/src/lib/PrivacyLink.svelte) in the selected
 language. TV also shows a QR code and the address so viewers can use a phone without a TV browser.
 
