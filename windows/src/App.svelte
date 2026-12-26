@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Support from './lib/Support.svelte';
   import About from './lib/About.svelte';
   import { panels } from './lib/dialogs.svelte';
   import Unlock from './lib/Unlock.svelte';
@@ -94,6 +95,7 @@
   </section>
 {/await}
 
+{#if panels.support}<Support />{/if}
 {#if panels.about}<About />{/if}
 <ChannelNumberDialog />
 <ReminderBanner />

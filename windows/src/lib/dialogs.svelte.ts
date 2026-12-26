@@ -42,6 +42,7 @@ export const epgMatch = new EpgMatch();
 
 class Panels {
   about = $state(false);
+  support = $state(false);
   settings = $state(false);
   help = $state(false);
 }
