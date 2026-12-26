@@ -363,6 +363,57 @@ mod tests {
         assert!(!hash.contains(&id));
     }
 
+    #[test]
+    fn erasing_installation_data_allows_another_trial_but_cannot_reuse_an_old_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("playback-access");
+        let load = || License::load(data.join("access.json"), installation_hash(&data), keys().public_key().as_ref().to_vec(), NOW);
+        let mut first = load();
+        let raw = sign(json!({ "v": 1, "kind": "owned", "device": first.device(), "at": NOW }));
+        assert!(first.accept(&raw, NOW));
+        assert_eq!(load().access(NOW), Access::Owned);
+        std::fs::remove_dir_all(&data).unwrap();
+        let mut next = load();
+        assert_ne!(first.device(), next.device());
+        assert!(!next.accept(&raw, NOW));
+        assert_eq!(next.access(NOW), Access::Available);
+        let trial = sign(json!({ "v": 1, "kind": "trial", "device": next.device(), "started": NOW, "at": NOW }));
+        assert!(next.accept(&trial, NOW));
+        assert_eq!(load().access(NOW), Access::Trial);
+    }
+
+    #[test]
+    fn existing_random_ids_survive_an_upgrade_and_damaged_ids_are_replaced() {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("device-id");
+        let id = uuid::Uuid::new_v4();
+        std::fs::write(&path, id.to_string()).unwrap();
+        let expected = format!("{:x}", Sha256::digest(format!("nightglass-device:{id}")));
+        assert_eq!(installation_hash(dir.path()), expected);
+        for bad in ["", "broken", "00000000-0000-0000-0000-000000000000"] {
+            std::fs::write(&path, bad).unwrap();
+            let hash = installation_hash(dir.path());
+            assert_ne!(hash, expected);
+            assert_ne!(std::fs::read_to_string(&path).unwrap(), bad);
+            assert_eq!(hash, installation_hash(dir.path()));
+        }
+        let blocked = dir.path().join("device-id");
+        assert_ne!(installation_hash(&blocked), installation_hash(&blocked));
+    }
+
+    #[test]
+    fn simultaneous_starts_use_one_installation_id() {
+        let dir = tempfile::tempdir().unwrap();
+        std::thread::scope(|scope| {
+            let starts: Vec<_> = (0..8).map(|_| scope.spawn(|| installation_hash(dir.path()))).collect();
+            let expected = installation_hash(dir.path());
+            for start in starts {
+                assert_eq!(start.join().unwrap(), expected);
+            }
+        });
+    }
+
     async fn answering(status: u16, body: String) -> Api {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let api = Api::new(&format!("http://{}", listener.local_addr().unwrap()));

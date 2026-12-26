@@ -20,7 +20,7 @@ bridge.invoke = async (command, args) => {
   if (command === 'access') {
     if (args.operation === 'pair') window.pairing = {code:'ABCD-EFGH', url:'https://nightglass.marcdown.dev/activate/', expires:0};
     if (args.operation === 'cancel') window.pairing = null;
-    return {channel, access:window.owned ? 'owned' : window.expired ? 'expired' : 'available', ends:0, price:'€4.99', busy:false,
+    return {channel, access:window.owned ? 'owned' : window.trial ? 'trial' : window.expired ? 'expired' : 'available', ends:0, price:'€4.99', busy:false,
             status:args.operation === 'share' ? 'invalid' : 'ready',
             canTrial:!window.expired, pairing:window.pairing, site:'nightglass.marcdown.dev'};
   }
@@ -114,12 +114,71 @@ def check_phone_buyer(browser, locale):
     page.close()
 
 
+def check_about(browser, locale, form, channel, owned=False):
+    width, height, ua = {
+        "desktop": (760, 500, "Linux"),
+        "phone": (360, 640, "iPhone"),
+        "tv": (960, 540, "Android"),
+    }[form]
+    page = browser.new_page(viewport=dict(width=width, height=height), locale=locale, user_agent=ua, reduced_motion="reduce")
+    page.set_default_timeout(4000)
+    page.route("**/*", serve)
+    flag = "owned" if owned else "trial"
+    page.add_init_script(f"""const channel = '{channel}'; window.{flag} = true;
+        localStorage.interface = '"{form}"';""" + SETUP + """
+        replies.device.tv = JSON.parse(localStorage.interface) === 'tv';
+        replies.device.play = channel === 'play';""")
+    page.goto("https://app.invalid/")
+    french = locale.startswith("fr")
+    if form == "phone":
+        page.get_by_role("button", name="Plus" if french else "More", exact=True).click()
+    page.get_by_role("button", name="Réglages" if french else "Settings").first.click()
+    label = "À propos de Nightglass" if french else "About Nightglass"
+    about = page.get_by_role("button", name=label)
+    if form == "tv":
+        expect(page.locator(".settings button:focus")).to_be_visible()
+        for _ in range(page.locator(".settings button").count()):
+            if about.evaluate("button => document.activeElement === button"):
+                break
+            page.keyboard.press("ArrowDown")
+        expect(about).to_be_focused()
+        page.keyboard.press("Enter")
+    else:
+        about.click()
+    dialog = page.get_by_role("dialog", name=label)
+    expect(dialog.locator(".close")).to_be_focused()
+    expect(dialog).to_contain_text("identifiant aléatoire" if french else "random ID")
+    repeat = "autant de fois" if french else "as often as you like"
+    if channel == "apple":
+        expect(dialog).to_contain_text("App Store")
+        expect(dialog).not_to_contain_text(repeat)
+    else:
+        expect(dialog).to_contain_text(repeat)
+        expect(dialog).to_contain_text("sources")
+    support = "achat unique" if french else "one-time purchase"
+    if owned:
+        expect(dialog).not_to_contain_text(support)
+    else:
+        expect(dialog).to_contain_text(support)
+    body = dialog.locator(".body")
+    assert body.evaluate("node => node.scrollWidth === node.clientWidth")
+    if form == "tv":
+        assert body.evaluate("node => node.scrollHeight === node.clientHeight")
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    expect(about).to_be_focused()
+    page.close()
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(headless=True)
     for lang in ("en-GB", "fr-FR"):
         for distribution in ("direct", "apple"):
             check(browser, distribution, lang)
         check(browser, "direct", lang, tv=True)
+        check_about(browser, lang, "desktop", "direct")
+        check_about(browser, lang, "tv", "play")
+        check_about(browser, lang, "phone", "apple", owned=True)
         check_phone_buyer(browser, lang)
         check_remote_after_trial(browser, lang)
     browser.close()
