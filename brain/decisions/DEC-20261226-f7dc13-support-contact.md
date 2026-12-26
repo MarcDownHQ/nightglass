@@ -8,7 +8,7 @@
 
 **When** 2026-12-26
 
-**What** Put Contact support next to About in every Settings screen. Offer a draft and address copying on computers and phones. Show a locally generated QR code on TV. Keep the address visible and selectable even when those actions fail. Prefill only the recipient and Nightglass version in the subject. Ask for the device and steps and warn against sharing credentials. Keep plugin links restricted to the existing web schemes.
+**What** Put Contact support next to About in every Settings screen. Offer a draft and address copying on computers and phones. Show a locally generated QR code on TV. Keep the address visible even when those actions fail. Desktop launchers cannot confirm a draft opened, so show the copy fallback on handoff. Handle GoBack and BrowserBack like Escape for the top shared dialog on TV. Prefill only the recipient and Nightglass version in the subject. Ask for the device and steps and warn against sharing credentials. Keep plugin links restricted to the existing web schemes.
 
 **Why** A viewer with a failed activation must still be able to ask for help. Private drafts let people review their message before sending, keep credentials out of public issues and work without a GitHub account. A phone can compose the message for a TV.
 
