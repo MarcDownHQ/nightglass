@@ -148,6 +148,13 @@ def check_support(page, french, form):
         expect(dialog.locator(".privacy")).to_be_in_viewport(ratio=1)
         page.set_viewport_size(dict(width=960, height=540))
         expect(dialog.locator("img")).to_have_css("width", "180px")
+        for key in ("GoBack", "BrowserBack"):
+            assert dialog.evaluate("""(node, key) => !node.dispatchEvent(
+                new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))""", key)
+            expect(dialog).to_have_count(0)
+            expect(contact).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(dialog.locator("img")).to_be_visible()
         page.keyboard.press("Escape")
         expect(contact).to_be_focused()
         page.evaluate("window.noQR = true")
@@ -171,7 +178,10 @@ def check_support(page, french, form):
         copy.click()
         expect(status).to_contain_text("manuellement" if french else "manually")
         email.click()
-        expect(status).to_be_hidden()
+        if form == "desktop":
+            expect(status).to_contain_text("Si la messagerie" if french else "If no email app")
+        else:
+            expect(status).to_be_hidden()
         assert page.evaluate("window.mailCalls") == [{}, {}]
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
