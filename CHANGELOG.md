@@ -4,6 +4,12 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams. Open the privacy policy in its Settings.
+
+## [0.27.0] - 2026-12-26
+
 ### Changed
 
 - **If you unlocked playback with a key or code in 0.26.0, you may need to enter the same key or pair again once.** Nightglass now uses a random ID for each installation instead of a system device ID. Your license still works across your devices.
