@@ -1071,6 +1071,14 @@ mod tests {
     }
 
     #[test]
+    fn support_draft_contains_only_the_inbox_and_app_version() {
+        let expected = format!("mailto:support@marcdown.dev?subject=Nightglass%20{}", env!("CARGO_PKG_VERSION"));
+        assert_eq!(SUPPORT_DRAFT, expected);
+        assert!(support_qr().unwrap().contains("<svg"));
+        assert!(link_qr(SUPPORT_DRAFT).is_none());
+    }
+
+    #[test]
     fn qr_codes_only_for_web_links_that_fit() {
         assert!(link_qr("https://example.org/tv?user_code=1234-5678&lang=fr").unwrap().contains("<svg"));
         assert!(link_qr("javascript:alert(1)").is_none());

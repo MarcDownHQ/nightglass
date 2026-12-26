@@ -115,10 +115,73 @@ def check_phone_buyer(browser, locale):
     page.close()
 
 
-def check_about(browser, locale, form, channel, owned=False):
+def check_support(page, french, form):
+    label = "Contacter l’assistance" if french else "Contact support"
+    contact = page.get_by_role("button", name=label)
+    dialog = page.get_by_role("dialog", name=label)
+    if form == "tv":
+        expect(page.locator(".settings button:focus")).to_be_visible()
+        for _ in range(page.locator(".settings button").count()):
+            if contact.evaluate("button => document.activeElement === button"):
+                break
+            page.keyboard.press("ArrowDown")
+        expect(contact).to_be_focused()
+        page.keyboard.press("Enter")
+    else:
+        contact.click()
+    expect(dialog).to_contain_text("support@marcdown.dev")
+    expect(dialog).to_contain_text("Nightglass 1.2.3")
+    expect(dialog).to_contain_text("mot de passe" if french else "passwords")
+    assert page.evaluate("window.mailCalls") == []
+    body = dialog.locator(".body")
+    assert body.evaluate("node => node.scrollWidth === node.clientWidth")
+    if form == "tv":
+        expect(dialog.locator(".close")).to_be_focused()
+        expect(dialog.locator("img")).to_be_in_viewport(ratio=1)
+        assert page.evaluate("window.qrCalls") == [{}]
+        assert body.evaluate("node => node.scrollHeight === node.clientHeight")
+        page.set_viewport_size(dict(width=760, height=360))
+        expect(dialog.locator("img")).to_have_css("width", "140px")
+        expect(dialog.locator("img")).to_be_in_viewport(ratio=1)
+        for _ in range(3):
+            page.keyboard.press("ArrowDown")
+        expect(dialog.locator(".privacy")).to_be_in_viewport(ratio=1)
+        page.set_viewport_size(dict(width=960, height=540))
+        expect(dialog.locator("img")).to_have_css("width", "180px")
+        page.keyboard.press("Escape")
+        expect(contact).to_be_focused()
+        page.evaluate("window.noQR = true")
+        page.keyboard.press("Enter")
+        expect(dialog).to_contain_text("support@marcdown.dev")
+        expect(dialog.locator("img")).to_have_count(0)
+        assert page.evaluate("window.mailCalls") == []
+    else:
+        email = dialog.get_by_role("button", name="Ouvrir la messagerie" if french else "Open email app")
+        copy = dialog.get_by_role("button", name="Copier l’adresse" if french else "Copy address")
+        expect(email).to_be_focused()
+        assert page.evaluate("window.qrCalls") == []
+        status = dialog.get_by_role("status")
+        email.click()
+        expect(status).to_contain_text("Impossible" if french else "Couldn’t open")
+        assert page.evaluate("window.mailCalls") == [{}]
+        copy.click()
+        expect(status).to_contain_text("Adresse copiée" if french else "Address copied")
+        assert page.evaluate("window.copied") == "support@marcdown.dev"
+        page.evaluate("window.blockCopy = true")
+        copy.click()
+        expect(status).to_contain_text("manuellement" if french else "manually")
+        email.click()
+        expect(status).to_be_hidden()
+        assert page.evaluate("window.mailCalls") == [{}, {}]
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    expect(contact).to_be_focused()
+
+
+def check_settings(browser, locale, form, channel, owned=False):
     width, height, ua = {
         "desktop": (760, 500, "Linux"),
-        "phone": (360, 640, "iPhone"),
+        "phone": (360, 640, "iPhone" if channel == "apple" else "Android"),
         "tv": (960, 540, "Android"),
     }[form]
     page = browser.new_page(viewport=dict(width=width, height=height), locale=locale, user_agent=ua, reduced_motion="reduce")
@@ -128,12 +191,35 @@ def check_about(browser, locale, form, channel, owned=False):
     page.add_init_script(f"""const channel = '{channel}'; window.{flag} = true;
         localStorage.interface = '"{form}"';""" + SETUP + """
         replies.device.tv = JSON.parse(localStorage.interface) === 'tv';
-        replies.device.play = channel === 'play';""")
+        replies.device.play = channel === 'play';
+        replies['plugin:app|version'] = '1.2.3';
+        window.qrCalls = [];
+        window.mailCalls = [];
+        const original = bridge.invoke;
+        bridge.invoke = async (command, args) => {
+          if (command === 'support_qr') {
+            qrCalls.push(args);
+            if (window.noQR) throw new Error('QR unavailable');
+            return '<svg xmlns="http://www.w3.org/2000/svg"/>';
+          }
+          if (command === 'support_email') {
+            mailCalls.push(args);
+            if (mailCalls.length === 1) throw new Error('No email app');
+            return null;
+          }
+          return original(command, args);
+        };
+        Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => {
+          if (window.blockCopy) throw new Error('Copy unavailable');
+          window.copied = text;
+        }}});
+    """)
     page.goto("https://app.invalid/")
     french = locale.startswith("fr")
     if form == "phone":
         page.get_by_role("button", name="Plus" if french else "More", exact=True).click()
     page.get_by_role("button", name="Réglages" if french else "Settings").first.click()
+    check_support(page, french, form)
     label = "À propos de Nightglass" if french else "About Nightglass"
     about = page.get_by_role("button", name=label)
     if form == "tv":
@@ -191,10 +277,11 @@ with sync_playwright() as pw:
         for distribution in ("direct", "apple"):
             check(browser, distribution, lang)
         check(browser, "direct", lang, tv=True)
-        check_about(browser, lang, "desktop", "direct")
-        check_about(browser, lang, "desktop", "off")
-        check_about(browser, lang, "tv", "play")
-        check_about(browser, lang, "phone", "apple", owned=True)
+        check_settings(browser, lang, "desktop", "direct")
+        check_settings(browser, lang, "desktop", "off")
+        check_settings(browser, lang, "tv", "play")
+        check_settings(browser, lang, "phone", "apple", owned=True)
+        check_settings(browser, lang, "phone", "direct")
         check_phone_buyer(browser, lang)
         check_remote_after_trial(browser, lang)
     browser.close()
