@@ -1,0 +1,78 @@
+@font-face { font-family: NG; src: url(/sans.woff2); font-weight: 100 900; font-stretch: 75% 125%; }
+:root { color-scheme: dark; --accent: #8fa8ff; --muted: #a4aec1; --line: #ffffff20; --panel: #10131b; }
+* { box-sizing: border-box }
+body { margin: auto; max-width: 1340px; padding: 0 clamp(16px,5vw,68px) 36px; background: #090b10; color: #eef1f7; font: 15px/1.45 NG, system-ui; font-variant-numeric: tabular-nums }
+header,.heading,.brand,.actions,#filters,nav,.range,.money dl div { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+header,.heading,.range,.money dl div { justify-content:space-between }
+header { padding:24px 0; border-bottom:1px solid var(--line); margin-bottom:30px }
+.brand,h1,h2,.total { font-stretch:112%; font-weight:650; letter-spacing:-.03em; margin:0 }
+.brand { font-size:21px; gap:9px }
+.brand span { font-size:16px; font-weight:480 }
+h1 { font-size:clamp(23px,3vw,32px) }
+h2 { font-size:18px }
+span,p,dt,th { color:var(--muted); font-size:14px; font-weight:450 }
+button,input,select { color:inherit; font:inherit; font-weight:540; border:1px solid var(--line); border-radius:8px; padding:9px 14px; background:#171b26; min-height:42px }
+button,select { cursor:pointer }
+button:disabled { opacity:.5; cursor:default }
+button:enabled:hover, select:hover { background:#252c3e }
+:focus-visible { outline:2px solid #eef1f7; outline-offset:3px }
+.primary { background:var(--accent); color:#090b10; font-weight:670 }
+.primary:enabled:hover { background:#b9c9ff }
+.overview { display:grid; grid-template-columns: minmax(0,1.8fr) minmax(315px,1fr); gap:5%; align-items:start }
+dl { display:flex; gap:8px; margin:16px 0 }
+dl div { flex:1 }
+dd { margin:0; font-size:26px; font-weight:620; font-stretch:92% }
+#access { padding-bottom:18px; border-bottom:1px solid var(--line); margin-bottom:22px }
+#access dd { font-size:32px }
+#access div:first-child dd,.total,.link { color:var(--accent) }
+#chart { height:106px; display:flex; gap:clamp(2px,.4vw,6px); margin-top:12px; background:repeating-linear-gradient(to top,var(--line) 0 1px,transparent 1px 33.333%); align-items:end }
+#chart button { background:transparent; min-width:0; padding:0; border:none; height:100%; flex:1; display:flex; align-items:end }
+#chart button:hover { background:#8fa8ff18 }
+#chart svg { width:100%; height:100%; fill:var(--accent) }
+#chart button:hover svg,#chart button:focus svg { fill:#eef1f7 }
+.range { margin:7px 0 18px }
+.range span { font-size:13px }
+#hover { color:#eef1f7 }
+.money,dialog { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:24px }
+.money dl { display:block }
+.money dl div { padding:10px 0; border-bottom:1px solid var(--line) }
+.money dd { font-size:16px }
+.total { font-size:32px; margin:16px 0 10px; overflow-wrap:anywhere }
+.money p,#note { margin-bottom:0 }
+.ledger { margin-top:32px }
+nav { border-bottom:1px solid var(--line); gap:24px }
+nav button,.link { background:transparent; border:0; border-radius:0; padding:12px 0; font-weight:600 }
+nav button { color:var(--muted); border-bottom:2px solid transparent }
+nav button[aria-pressed=true] { border-color:var(--accent); color:#eef1f7 }
+nav button:enabled:hover,.link:enabled:hover { color:var(--accent); background:none }
+#filters { padding:18px 0 6px }
+input { background:var(--panel); min-width:0; max-width:100% }
+::placeholder { color:var(--muted) }
+.scroll { overflow:auto }
+table { width:100%; border-collapse:collapse; text-align:left; white-space:nowrap; margin-top:10px }
+th,td { padding:13px 15px 13px 0; border-bottom:1px solid var(--line) }
+th { font-size:13px }
+td .link { padding:0; min-height:24px }
+tbody tr:hover { background:var(--panel) }
+td:last-child,th:last-child { padding-right:0; text-align:right }
+#pages { justify-content:flex-end; margin-top:14px }
+#empty { text-align:center; padding:26px 0 }
+dialog { width:min(440px,94%); color:inherit }
+dialog::backdrop { background:#02050bcc }
+dialog input { width:100%; margin-top:6px; background:#090b10 }
+output { display:block; font-size:21px; margin:12px 0; user-select:all; overflow-wrap:anywhere }
+[role=alert] { color:#ffaca6 }
+[hidden],p:empty { display:none !important }
+@media(max-width:900px) {
+  .overview { grid-template-columns:1fr; gap:24px }
+  header { gap:16px }
+}
+@media(max-width:540px) {
+  dl { display:grid; grid-template-columns:1fr 1fr }
+  #sync { width:100% }
+  #filters input { width:100% }
+  nav { gap:12px }
+  nav button,select { font-size:13px; padding-inline:2px }
+  #chart { height:86px }
+  .range span { font-size:12px }
+}

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Open the private Nightglass license dashboard"
+set -euo pipefail
+cd "$(dirname "$0")/../site"
+exec node admin/server.mjs "$@"
