@@ -18,6 +18,7 @@ bridge.invoke = async (command, args) => {
     return 1;
   }
   if (command === 'access') {
+    if (channel === 'off') return null;
     if (args.operation === 'pair') window.pairing = {code:'ABCD-EFGH', url:'https://nightglass.marcdown.dev/activate/', expires:0};
     if (args.operation === 'cancel') window.pairing = null;
     return {channel, access:window.owned ? 'owned' : window.trial ? 'trial' : window.expired ? 'expired' : 'available', ends:0, price:'€4.99', busy:false,
@@ -147,6 +148,11 @@ def check_about(browser, locale, form, channel, owned=False):
         about.click()
     dialog = page.get_by_role("dialog", name=label)
     expect(dialog.locator(".close")).to_be_focused()
+    if channel == "off":
+        expect(dialog).to_contain_text("vos propres sources TV" if french else "your own TV sources")
+        expect(dialog).not_to_contain_text("identifiant" if french else "random ID")
+        page.close()
+        return
     expect(dialog).to_contain_text("identifiant aléatoire" if french else "random ID")
     repeat = "autant de fois" if french else "as often as you like"
     if channel == "apple":
@@ -164,6 +170,15 @@ def check_about(browser, locale, form, channel, owned=False):
     assert body.evaluate("node => node.scrollWidth === node.clientWidth")
     if form == "tv":
         assert body.evaluate("node => node.scrollHeight === node.clientHeight")
+        page.set_viewport_size(dict(width=760, height=360))
+        page.wait_for_function("node => node.scrollHeight > node.clientHeight", arg=body.element_handle(), timeout=4000)
+        for _ in range(4):
+            page.keyboard.press("ArrowDown")
+        expect(dialog.locator(".thanks")).to_be_in_viewport(ratio=1)
+        assert body.evaluate("node => node.scrollTop > 0")
+        for _ in range(4):
+            page.keyboard.press("ArrowUp")
+        assert body.evaluate("node => node.scrollTop === 0")
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
     expect(about).to_be_focused()
@@ -177,6 +192,7 @@ with sync_playwright() as pw:
             check(browser, distribution, lang)
         check(browser, "direct", lang, tv=True)
         check_about(browser, lang, "desktop", "direct")
+        check_about(browser, lang, "desktop", "off")
         check_about(browser, lang, "tv", "play")
         check_about(browser, lang, "phone", "apple", owned=True)
         check_phone_buyer(browser, lang)

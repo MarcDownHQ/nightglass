@@ -405,15 +405,33 @@ mod tests {
     }
 
     #[test]
-    fn simultaneous_starts_use_one_installation_id() {
+    fn read_errors_leave_the_existing_id_alone() {
         let dir = tempfile::tempdir().unwrap();
-        std::thread::scope(|scope| {
-            let starts: Vec<_> = (0..8).map(|_| scope.spawn(|| installation_hash(dir.path()))).collect();
-            let expected = installation_hash(dir.path());
-            for start in starts {
-                assert_eq!(start.join().unwrap(), expected);
+        let path = dir.path().join("device-id");
+        std::fs::create_dir(&path).unwrap();
+        assert!(installation_id(dir.path()).is_err());
+        assert!(path.is_dir());
+        assert!(!dir.path().join("device-id.lock").exists());
+    }
+
+    #[test]
+    fn simultaneous_starts_use_one_installation_id_even_after_corruption() {
+        for damaged in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            if damaged {
+                std::fs::write(dir.path().join("device-id"), "damaged").unwrap();
             }
-        });
+            let ready = std::sync::Barrier::new(8);
+            std::thread::scope(|scope| {
+                let starts: Vec<_> = (0..8).map(|_| scope.spawn(|| {
+                    ready.wait();
+                    installation_hash(dir.path())
+                })).collect();
+                for start in starts {
+                    assert_eq!(start.join().unwrap(), installation_hash(dir.path()));
+                }
+            });
+        }
     }
 
     async fn answering(status: u16, body: String) -> Api {
