@@ -9,6 +9,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - Open **Settings → Contact support** to report a problem or suggest an improvement. Open an email draft or copy the address on a computer or phone. On TV, scan the QR code with your phone.
 - An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams. Open the privacy policy in its Settings.
 
+### Fixed
+
+- On Android, the seven-day trial keeps its start date when you reopen the app. Version 0.27.0 could start a new trial each time.
+
 ## [0.27.0] - 2026-12-26
 
 ### Changed

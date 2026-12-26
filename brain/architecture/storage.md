@@ -42,6 +42,8 @@ SHA-256 hash in the existing device field. D1 keeps the first trial date under t
 only the signed copy in `access.json` leaves the date unchanged. Each Ed25519 signature binds the
 reply to that installation. The app rejects tokens for an old system ID. Enter the same key or
 pair again after upgrading. Existing random UUIDs in that directory still work.
+Rust has no file locks on Android, so an in-process lock guards the first start there. If the lock
+were an error, each launch would use a temporary ID and start a new trial.
 
 Erasing the ID allows a fresh seven days every time. Restoring the directory can restore the ID.
 On Android, the [access setup](../../windows/src-tauri/src/access.rs) puts both files under
