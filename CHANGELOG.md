@@ -4,15 +4,15 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
-### Added
-
-- An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams. Open the privacy policy in its Settings.
-
 ### Changed
 
-- Nightglass now uses a random installation ID for playback access on every platform. **If you unlocked with a key or a code in 0.26.0, you may need to enter the same key or pair again once.**
-- Open **Settings → About Nightglass** to see how to start another full seven-day trial after a clean reinstall. You may lose your sources and settings. App Store trials follow Apple’s rules.
+- **If you unlocked playback with a key or code in 0.26.0, you may need to enter the same key or pair again once.** Nightglass now uses a random ID for each installation instead of a system device ID. Your license still works across your devices.
+- **Upgrading from before 0.26.0? Start the free seven-day trial or enter your license key to play video.** The trial includes every feature and never charges you automatically.
 - The privacy policy explains how Nightglass counts trials that unlock playback, including with a gift key.
+
+### Added
+
+- Open **Settings → About Nightglass** to see how we check your trial and license. If uninstalling erases the app’s data, you can reinstall and start another full trial as often as you like. You may lose your sources and settings. App Store trials follow Apple’s rules.
 
 ## [0.26.0] - 2026-12-25
 
