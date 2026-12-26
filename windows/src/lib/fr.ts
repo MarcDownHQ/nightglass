@@ -10,10 +10,10 @@ export const FR: Record<string, string> = {
   'If uninstalling Nightglass erases its data, you can reinstall and start another free trial as often as you like. You may lose your sources and settings.':
     'Si la désinstallation efface les données de Nightglass, vous pouvez réinstaller l’application et démarrer un nouvel essai gratuit autant de fois que vous le souhaitez. Vous risquez de perdre vos sources et vos réglages.',
   'Playback is unlocked. Thank you for supporting Nightglass!': 'La lecture est débloquée. Merci de soutenir Nightglass !',
-  'Enjoying Nightglass? A one-time purchase in Playback access unlocks all your devices and helps us keep building the app. Thank you!':
-    'Nightglass vous plaît ? Un achat unique dans « Accès à la lecture » débloque tous vos appareils et nous aide à développer l’application. Merci !',
-  'This build of Nightglass works without a trial or license check.':
-    'Cette version de Nightglass fonctionne sans essai ni vérification de licence.',
+  'Enjoying Nightglass? A one-time purchase unlocks all your devices and helps us keep building the app. Thank you!':
+    'Nightglass vous plaît ? Un achat unique débloque tous vos appareils et nous aide à développer l’application. Merci !',
+  'Nightglass plays your own TV sources. Thank you for using it!':
+    'Nightglass lit vos propres sources TV. Merci de l’utiliser !',
   'Choose just one plugin for each filename.': 'Choisissez un seul plugin par nom de fichier.',
   'Plugin filenames cannot contain line breaks.': 'Les noms de fichiers des plugins ne peuvent pas contenir de sauts de ligne.',
   'Check for updates for {name}': 'Rechercher des mises à jour pour {name}',

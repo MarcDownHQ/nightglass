@@ -3,10 +3,23 @@
   import { panels } from './dialogs.svelte';
   import { t } from './i18n.svelte';
   import Modal from './Modal.svelte';
+
+  let article: HTMLElement;
+
+  function scroll(event: KeyboardEvent) {
+    if (event.defaultPrevented || !article.closest('[role=dialog]')?.contains(document.activeElement)) return;
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const body = article.parentElement;
+    if (!body || body.scrollHeight <= body.clientHeight) return;
+    event.preventDefault();
+    body.scrollBy({ top: (event.key === 'ArrowDown' ? 1 : -1) * body.clientHeight * 0.75, behavior: 'instant' });
+  }
 </script>
 
+<svelte:window onkeydowncapture={scroll} />
+
 <Modal title={t('About Nightglass')} close={() => (panels.about = false)} width={680}>
-  <article>
+  <article bind:this={article}>
     {#if playback.state}
       <section>
         <h3>{t('How we recognize this installation')}</h3>
@@ -23,10 +36,10 @@
       {#if playback.state.access === 'owned'}
         <p class="thanks">{t('Playback is unlocked. Thank you for supporting Nightglass!')}</p>
       {:else}
-        <p class="thanks">{t('Enjoying Nightglass? A one-time purchase in Playback access unlocks all your devices and helps us keep building the app. Thank you!')}</p>
+        <p class="thanks">{t('Enjoying Nightglass? A one-time purchase unlocks all your devices and helps us keep building the app. Thank you!')}</p>
       {/if}
     {:else}
-      <p>{t('This build of Nightglass works without a trial or license check.')}</p>
+      <p>{t('Nightglass plays your own TV sources. Thank you for using it!')}</p>
     {/if}
   </article>
 </Modal>
