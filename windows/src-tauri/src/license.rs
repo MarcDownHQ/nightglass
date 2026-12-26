@@ -188,39 +188,41 @@ impl Api {
     }
 }
 
-/// Stable on this machine across reinstalls. Only its hash leaves the device.
-pub fn device_hash(id: &str) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(format!("nightglass-device:{id}")).iter().map(|byte| format!("{byte:02x}")).collect()
-}
+fn installation_id(dir: &std::path::Path) -> std::io::Result<uuid::Uuid> {
+    use std::io::{ErrorKind, Write};
+    use uuid::{Uuid, Variant, Version};
 
-#[cfg(target_os = "linux")]
-pub fn machine_id() -> Option<String> {
-    ["/etc/machine-id", "/var/lib/dbus/machine-id"].iter().filter_map(|path| std::fs::read_to_string(path).ok()).map(|id| id.trim().to_owned()).find(|id| id.len() >= 32)
-}
-
-#[cfg(target_os = "macos")]
-pub fn machine_id() -> Option<String> {
-    unsafe extern "C" {
-        fn gethostuuid(id: *mut u8, wait: *const [i64; 2]) -> std::ffi::c_int;
-    }
-    let mut id = [0u8; 16];
-    let wait = [5i64, 0];
-    (unsafe { gethostuuid(id.as_mut_ptr(), &raw const wait) } == 0 && id != [0; 16]).then(|| uuid::Uuid::from_bytes(id).to_string())
-}
-
-#[cfg(windows)]
-pub fn machine_id() -> Option<String> {
-    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY, RegGetValueW};
-    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (key, name) = (wide("SOFTWARE\\Microsoft\\Cryptography"), wide("MachineGuid"));
-    let mut text = [0u16; 128];
-    let mut size = std::mem::size_of_val(&text) as u32;
-    let result = unsafe {
-        RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, std::ptr::null_mut(), text.as_mut_ptr().cast(), &raw mut size)
+    let path = dir.join("device-id");
+    let stored = || match std::fs::read(&path) {
+        Ok(bytes) => Ok(std::str::from_utf8(&bytes).ok().and_then(|text| Uuid::try_parse(text).ok())
+            .filter(|id| id.get_variant() == Variant::RFC4122 && id.get_version() == Some(Version::Random))),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
     };
-    let id = String::from_utf16_lossy(&text).trim_end_matches('\0').to_owned();
-    (result == 0 && id.len() >= 32).then_some(id)
+    if let Some(id) = stored()? {
+        return Ok(id);
+    }
+    std::fs::create_dir_all(dir)?;
+    let lock = std::fs::File::options().write(true).create(true).truncate(false).open(dir.join("device-id.lock"))?;
+    lock.lock()?;
+    if let Some(id) = stored()? {
+        return Ok(id);
+    }
+    let id = Uuid::new_v4();
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    write!(file, "{id}")?;
+    file.persist(&path)?;
+    Ok(id)
+}
+
+pub fn installation_hash(dir: &std::path::Path) -> String {
+    use sha2::{Digest, Sha256};
+
+    let id = installation_id(dir).unwrap_or_else(|e| {
+        log::warn!("installation id: {e}");
+        uuid::Uuid::new_v4()
+    });
+    Sha256::digest(format!("nightglass-device:{id}")).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]
@@ -353,12 +355,83 @@ mod tests {
     }
 
     #[test]
-    fn the_device_is_known_and_never_sent_as_is() {
-        let id = machine_id().expect("this machine has an id");
-        assert_eq!(Some(&id), machine_id().as_ref());
-        let hash = device_hash(&id);
+    fn only_a_hash_of_the_installation_id_leaves_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let hash = installation_hash(dir.path());
+        let id = std::fs::read_to_string(dir.path().join("device-id")).unwrap();
+        assert_eq!(uuid::Uuid::parse_str(&id).unwrap().get_version(), Some(uuid::Version::Random));
+        assert_eq!(hash, installation_hash(dir.path()));
         assert_eq!(hash.len(), 64);
         assert!(!hash.contains(&id));
+    }
+
+    #[test]
+    fn erasing_installation_data_allows_another_trial_but_cannot_reuse_an_old_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("playback-access");
+        let load = || License::load(data.join("access.json"), installation_hash(&data), keys().public_key().as_ref().to_vec(), NOW);
+        let mut first = load();
+        let raw = sign(json!({ "v": 1, "kind": "owned", "device": first.device(), "at": NOW }));
+        assert!(first.accept(&raw, NOW));
+        assert_eq!(load().access(NOW), Access::Owned);
+        std::fs::remove_dir_all(&data).unwrap();
+        let mut next = load();
+        assert_ne!(first.device(), next.device());
+        assert!(!next.accept(&raw, NOW));
+        assert_eq!(next.access(NOW), Access::Available);
+        let trial = sign(json!({ "v": 1, "kind": "trial", "device": next.device(), "started": NOW, "at": NOW }));
+        assert!(next.accept(&trial, NOW));
+        assert_eq!(load().access(NOW), Access::Trial);
+    }
+
+    #[test]
+    fn existing_random_ids_survive_an_upgrade_and_damaged_ids_are_replaced() {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("device-id");
+        let id = uuid::Uuid::new_v4();
+        std::fs::write(&path, id.to_string()).unwrap();
+        let expected = format!("{:x}", Sha256::digest(format!("nightglass-device:{id}")));
+        assert_eq!(installation_hash(dir.path()), expected);
+        for bad in ["", "broken", "00000000-0000-0000-0000-000000000000"] {
+            std::fs::write(&path, bad).unwrap();
+            let hash = installation_hash(dir.path());
+            assert_ne!(hash, expected);
+            assert_ne!(std::fs::read_to_string(&path).unwrap(), bad);
+            assert_eq!(hash, installation_hash(dir.path()));
+        }
+        let blocked = dir.path().join("device-id");
+        assert_ne!(installation_hash(&blocked), installation_hash(&blocked));
+    }
+
+    #[test]
+    fn read_errors_leave_the_existing_id_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("device-id");
+        std::fs::create_dir(&path).unwrap();
+        assert!(installation_id(dir.path()).is_err());
+        assert!(path.is_dir());
+        assert!(!dir.path().join("device-id.lock").exists());
+    }
+
+    #[test]
+    fn simultaneous_starts_use_one_installation_id_even_after_corruption() {
+        for damaged in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            if damaged {
+                std::fs::write(dir.path().join("device-id"), "damaged").unwrap();
+            }
+            let ready = std::sync::Barrier::new(8);
+            std::thread::scope(|scope| {
+                let starts: Vec<_> = (0..8).map(|_| scope.spawn(|| {
+                    ready.wait();
+                    installation_hash(dir.path())
+                })).collect();
+                for start in starts {
+                    assert_eq!(start.join().unwrap(), installation_hash(dir.path()));
+                }
+            });
+        }
     }
 
     async fn answering(status: u16, body: String) -> Api {

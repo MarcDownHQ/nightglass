@@ -1,4 +1,6 @@
 <script lang="ts">
+  import About from './lib/About.svelte';
+  import { panels } from './lib/dialogs.svelte';
   import Unlock from './lib/Unlock.svelte';
   import { playback } from './lib/access.svelte';
   import NearbyDialog from './lib/NearbyDialog.svelte';
@@ -92,6 +94,7 @@
   </section>
 {/await}
 
+{#if panels.about}<About />{/if}
 <ChannelNumberDialog />
 <ReminderBanner />
 <SyncCard />

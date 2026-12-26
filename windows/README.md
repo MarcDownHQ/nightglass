@@ -147,6 +147,12 @@ Select **Start 7-day trial** for seven consecutive days of playback. Playback th
 unlock it once for €4.99. You can still browse and manage sources. No automatic charge.
 **Settings → Playback access** shows the deadline. Starting the trial needs a connection.
 
+**Settings → About Nightglass** explains how the trial works. Each installation gets a random ID.
+If uninstalling removes app data, you can reinstall and start another full trial as often as you like.
+You may lose your sources and settings. Some uninstallers leave the data in place.
+The App Store manages its own trials, which do not restart on reinstall.
+
+If you used a key or paired a device in 0.26.0, you may need to enter that key or pair again once.
 One purchase works on all your devices, wherever you bought it:
 
 - Direct downloads open Paddle checkout. Enter the emailed license key under **Playback access**.

@@ -10,7 +10,9 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Changed
 
-- The privacy policy explains how Nightglass counts trial devices that unlock playback, including with a gift key.
+- Nightglass now uses a random installation ID for playback access on every platform. **If you unlocked with a key or a code in 0.26.0, you may need to enter the same key or pair again once.**
+- Open **Settings → About Nightglass** to see how to start another full seven-day trial after a clean reinstall. You may lose your sources and settings. App Store trials follow Apple’s rules.
+- The privacy policy explains how Nightglass counts trials that unlock playback, including with a gift key.
 
 ## [0.26.0] - 2026-12-25
 

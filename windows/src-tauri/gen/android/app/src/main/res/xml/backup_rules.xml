@@ -1,5 +1,6 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="play_access.xml" />
+    <exclude domain="root" path="playback-access" />
     <exclude domain="root" path="sources.nearby" />
     <exclude domain="root" path="sources.nearby.tmp" />
 </full-backup-content>

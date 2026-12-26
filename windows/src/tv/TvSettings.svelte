@@ -1,6 +1,7 @@
 <script lang="ts">
   import { playback } from '../lib/access.svelte';
   import type { Access } from './access';
+  import { panels } from '../lib/dialogs.svelte';
   import PrivacyLink from '../lib/PrivacyLink.svelte';
   import { onlineSubs } from '../lib/onlineSubtitles.svelte';
   import { player } from '../lib/player.svelte';
@@ -118,6 +119,7 @@
         updater.busy,
       )}
     {/if}
+    <button class="tv-row line" onclick={() => (panels.about = true)}>{t('About Nightglass')}</button>
   </div>
   <p class="tv-hint">Nightglass {version}</p>
 </section>

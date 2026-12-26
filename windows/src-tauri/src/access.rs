@@ -50,7 +50,7 @@ mod paywall {
     use tauri::{Emitter, Manager};
 
     use super::*;
-    use crate::license::{Access, Api, Failure, License, device_hash};
+    use crate::license::{Access, Api, Failure, License, installation_hash};
     use crate::unix_now;
 
     static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -183,39 +183,25 @@ mod paywall {
         publish(app);
     }
 
-    /// The device's own id where the system has one, else one kept with the licence.
-    fn device(dir: &std::path::Path, known: Option<String>) -> String {
-        if let Some(id) = known {
-            return device_hash(&id);
-        }
-        let path = dir.join("device-id");
-        let id = std::fs::read_to_string(&path).unwrap_or_else(|_| {
-            let id = uuid::Uuid::new_v4().to_string();
-            let _ = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, &id));
-            id
-        });
-        device_hash(&id)
-    }
-
     pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         use base64::Engine;
         let dir = app.path().app_data_dir()?;
         let public = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(SERVER.1)?;
         #[cfg(target_os = "android")]
-        let (channel, known, store) = {
+        let (channel, store) = {
             let info = app.state::<crate::mobile::Player>().access("identity")?;
             let channel = if info["play"] == true { Channel::Play } else { Channel::Direct };
-            (channel, info["device"].as_str().map(str::to_owned), info)
+            (channel, info)
         };
-        #[cfg(desktop)]
-        let (known, store) = (crate::license::machine_id(), Value::Null);
-        #[cfg(target_os = "ios")]
-        let (known, store) = (None, Value::Null);
+        #[cfg(target_os = "android")]
+        let dir = dir.join("playback-access");
+        #[cfg(not(target_os = "android"))]
+        let store = Value::Null;
         #[cfg(apple_store)]
         let channel = Channel::Apple;
         #[cfg(all(not(apple_store), not(target_os = "android")))]
         let channel = Channel::Direct;
-        let license = License::load(dir.join(SERVER.2), device(&dir, known), public, unix_now());
+        let license = License::load(dir.join(SERVER.2), installation_hash(&dir), public, unix_now());
         let state = State { license, channel, store, status: "ready", busy: false, pairing: None, key: None, checked: 0, failures: 0 };
         app.manage(Paywall { api: Api::new(SERVER.0), state: Mutex::new(state), wake: tokio::sync::Notify::new() });
         let _ = APP.set(app.clone());
@@ -376,7 +362,7 @@ mod paywall {
                 if receipt.is_null() {
                     return Err(Failure::Refused(404, "receipt".into()));
                 }
-                let reply = call(app, "claim", json!({ "provider": provider, "receipt": receipt })).await?;
+                let reply = paywall(app).api.post("claim", json!({ "provider": provider, "receipt": receipt })).await?;
                 update(app, |state| state.key = reply["key"].as_str().map(str::to_owned));
             }
         }
