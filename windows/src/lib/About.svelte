@@ -3,23 +3,10 @@
   import { panels } from './dialogs.svelte';
   import { t } from './i18n.svelte';
   import Modal from './Modal.svelte';
-
-  let article: HTMLElement;
-
-  function scroll(event: KeyboardEvent) {
-    if (event.defaultPrevented || !article.closest('[role=dialog]')?.contains(document.activeElement)) return;
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const body = article.parentElement;
-    if (!body || body.scrollHeight <= body.clientHeight) return;
-    event.preventDefault();
-    body.scrollBy({ top: (event.key === 'ArrowDown' ? 1 : -1) * body.clientHeight * 0.75, behavior: 'instant' });
-  }
 </script>
 
-<svelte:window onkeydowncapture={scroll} />
-
-<Modal title={t('About Nightglass')} close={() => (panels.about = false)} width={680}>
-  <article bind:this={article}>
+<Modal title={t('About Nightglass')} close={() => (panels.about = false)} width={680} scrollWithArrows>
+  <article>
     {#if playback.state}
       <section>
         <h3>{t('How we recognize this installation')}</h3>

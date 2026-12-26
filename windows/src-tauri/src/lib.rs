@@ -682,7 +682,26 @@ fn link_qr(url: &str) -> Option<String> {
     if !matches!(parsed.scheme(), "http" | "https") || !parsed.has_host() {
         return None;
     }
+    qr_svg(url)
+}
+
+fn qr_svg(url: &str) -> Option<String> {
     Some(QrCode::new(url).ok()?.render::<svg::Color>().min_dimensions(320, 320).build())
+}
+
+const SUPPORT_DRAFT: &str = concat!("mailto:support@marcdown.dev?subject=Nightglass%20", env!("CARGO_PKG_VERSION"));
+
+#[tauri::command]
+fn support_qr() -> Option<String> {
+    qr_svg(SUPPORT_DRAFT)
+}
+
+#[tauri::command(async)]
+fn support_email(_app: AppHandle) -> Result<(), String> {
+    #[cfg(mobile)]
+    return _app.state::<mobile::Player>().support_email();
+    #[cfg(desktop)]
+    launch_url(SUPPORT_DRAFT)
 }
 
 /// A link a plugin gave, in the system browser: http(s) only.
@@ -702,13 +721,18 @@ fn open_link(url: Url) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(format!("not a web address: {url}"));
     }
+    launch_url(url.as_str())
+}
+
+#[cfg(desktop)]
+fn launch_url(url: &str) -> Result<(), String> {
     #[cfg(windows)]
     let (program, before) = ("rundll32", Some("url.dll,FileProtocolHandler"));
     #[cfg(target_os = "macos")]
     let (program, before) = ("open", None::<&str>);
     #[cfg(target_os = "linux")]
     let (program, before) = ("xdg-open", None::<&str>);
-    let mut child = std::process::Command::new(program).args(before).arg(url.as_str()).spawn().map_err(|e| e.to_string())?;
+    let mut child = std::process::Command::new(program).args(before).arg(url).spawn().map_err(|e| e.to_string())?;
     std::thread::spawn(move || child.wait());
     Ok(())
 }
@@ -997,6 +1021,8 @@ pub fn run() {
             parse_location,
             open_link,
             link_qr,
+            support_qr,
+            support_email,
             automation,
             #[cfg(desktop)]
             app_updates_enabled,
@@ -1042,6 +1068,14 @@ mod tests {
     fn picked_files_are_paths_or_file_addresses() {
         assert_eq!(picked_file("file:///tmp/my%20plugin.wasm"), std::path::Path::new("/tmp/my plugin.wasm"));
         assert_eq!(picked_file("/tmp/my plugin.wasm"), std::path::Path::new("/tmp/my plugin.wasm"));
+    }
+
+    #[test]
+    fn support_draft_contains_only_the_inbox_and_app_version() {
+        let expected = format!("mailto:support@marcdown.dev?subject=Nightglass%20{}", env!("CARGO_PKG_VERSION"));
+        assert_eq!(SUPPORT_DRAFT, expected);
+        assert!(support_qr().unwrap().contains("<svg"));
+        assert!(link_qr(SUPPORT_DRAFT).is_none());
     }
 
     #[test]

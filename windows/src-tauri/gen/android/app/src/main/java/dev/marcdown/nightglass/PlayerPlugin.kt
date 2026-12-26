@@ -825,6 +825,15 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    @Command
+    fun openSupport(invoke: Invoke) {
+        val args = invoke.parseArgs(UrlArgs::class.java)
+        onMain(invoke) {
+            require(args.url.startsWith("mailto:support@marcdown.dev?subject=Nightglass%20"))
+            activity.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse(args.url)))
+        }
+    }
+
     /** A web address in the system's own app: a YouTube trailer opens the YouTube app on a TV. */
     @Command
     fun openUrl(invoke: Invoke) {

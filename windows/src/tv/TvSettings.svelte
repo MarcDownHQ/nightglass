@@ -119,6 +119,7 @@
         updater.busy,
       )}
     {/if}
+    <button class="tv-row line" onclick={() => (panels.support = true)}>{t('Contact support')}</button>
     <button class="tv-row line" onclick={() => (panels.about = true)}>{t('About Nightglass')}</button>
   </div>
   <p class="tv-hint">Nightglass {version}</p>

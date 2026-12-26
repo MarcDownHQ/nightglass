@@ -1,5 +1,19 @@
 /** French for every English string of the interface; `{name}` placeholders are kept as they are. */
 export const FR: Record<string, string> = {
+  'Contact support': 'Contacter l’assistance',
+  'Send us an idea or report a problem. Tell us which device you use, what you tried and what happened.':
+    'Partagez une idée ou signalez un problème. Précisez votre appareil, ce que vous avez essayé et ce qui s’est passé.',
+  'Leave out passwords, playlist links and license keys.': 'N’envoyez ni mot de passe, ni lien de playlist, ni clé de licence.',
+  'Email Nightglass support': 'Écrire à l’assistance Nightglass',
+  'Scan to write an email': 'Scannez pour nous écrire',
+  'Open email app': 'Ouvrir la messagerie',
+  'Copy address': 'Copier l’adresse',
+  'Address copied': 'Adresse copiée',
+  'Select the address above to copy it manually.': 'Sélectionnez l’adresse ci-dessus pour la copier manuellement.',
+  'If no email app opened, copy the address and use your usual email service.':
+    'Si la messagerie ne s’est pas ouverte, copiez l’adresse et utilisez votre service de messagerie habituel.',
+  'Couldn’t open an email app. Copy the address and use your usual email service.':
+    'Impossible d’ouvrir la messagerie. Copiez l’adresse et utilisez votre service de messagerie habituel.',
   'About Nightglass': 'À propos de Nightglass',
   'How we recognize this installation': 'Comment nous reconnaissons cette installation',
   'Nightglass gives each installation a random ID. Our license service gets a hash of that ID. We don’t use a hardware ID or tell the service what you watch.':

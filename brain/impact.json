@@ -99,6 +99,8 @@
     "windows/src/tv/wrapKeys.ts",
     "windows/src/tv/TvSearch.svelte",
     "windows/src/lib/PosterBrowser.svelte",
+    "windows/src/lib/Support.svelte",
+    "windows/src/lib/Modal.svelte",
     "windows/src/lib/About.svelte",
     "windows/scripts/check-offer.py",
     "windows/src/lib/Unlock.svelte",

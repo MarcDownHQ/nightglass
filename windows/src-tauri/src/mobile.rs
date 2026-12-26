@@ -57,6 +57,10 @@ pub fn android_migration(player: State<'_, Player>, operation: String, prefs: Op
 }
 
 impl Player {
+    pub fn support_email(&self) -> Result<(), String> {
+        self.call("openSupport", json!({ "url": crate::SUPPORT_DRAFT }))
+    }
+
     pub async fn stop_for_move(&self, relay: &RelayServer) -> Result<(), String> {
         let tracks = nightglass_core::lock(&self.1).clone();
         self.call("command", json!({"args":["release"]}))?;

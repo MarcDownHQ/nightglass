@@ -12,6 +12,16 @@ the selected shell. The store, player, language and common dialogs survive a she
 | Android phone | Phone, TV | Touch, long press, rotation, system Back |
 | Android TV | TV | Direction pad, OK, held OK, Back and number keys |
 
+**Settings → [Contact support](../../windows/src/lib/Support.svelte)** works regardless of playback
+access. The [native commands](../../windows/src-tauri/src/lib.rs) open an email draft or render
+the same link as a QR code locally. The recipient and versioned subject are fixed. The app supplies
+no message body, attachments or identifiers. Desktop and phone users can also copy the address.
+Desktop launchers can exit without opening a draft, so the dialog points to the copy button
+after handing off to the system.
+On TV, the address stays visible if QR generation fails. [Interface tests](../../windows/scripts/check-offer.py)
+cover focus, scrolling, copying and missing mail apps. The [native tests](../../windows/src-tauri/src/lib.rs)
+check the draft and keep plugin QR links restricted to web addresses.
+
 **Settings → [About Nightglass](../../windows/src/lib/About.svelte)** explains installation IDs,
 full repeat trials after clean installs, possible data loss and the App Store exception. Owners
 see a thank-you. The [interface checks](../../windows/scripts/check-offer.py) open it in English
@@ -46,7 +56,8 @@ The phone shell keeps tabs underneath detail pages. Check returning from a movie
 the mini player and landscape full screen. On TV, use focusable controls. The top visible layer owns
 focus, and `data-focus-group` remembers the last control inside a row or column. Set a sensible
 `data-focus-default` for a new panel. Check that arrows can also leave it. Held OK opens a menu.
-The TV Back stack tries the last registered closer first. Shared dialogs handle Escape, and the on-screen
+The TV Back stack tries the last registered closer first. [Shared dialogs](../../windows/src/lib/Modal.svelte)
+handle Escape and the TV keys GoBack and BrowserBack. The on-screen
 [keyboard](../../windows/src/tv/TvKeyboard.svelte) takes precedence over the underlying dialog.
 The [keyboard navigation action](../../windows/src/tv/wrapKeys.ts) wraps within each row and
 between top and bottom, retaining the column through wide keys. The [entry](../../windows/src/tv/TvEntry.svelte)

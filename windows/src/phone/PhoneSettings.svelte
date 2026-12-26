@@ -182,6 +182,10 @@
   {/if}
 
   <section>
+    <button class="ph-setting ph-row" onclick={() => (panels.support = true)}>
+      <b>{t('Contact support')}</b>
+      <span class="icon" aria-hidden="true">&#xE76C;</span>
+    </button>
     <button class="ph-setting ph-row" onclick={() => (panels.about = true)}>
       <b>{t('About Nightglass')}</b>
       <span class="icon" aria-hidden="true">&#xE76C;</span>
