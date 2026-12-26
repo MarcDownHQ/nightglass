@@ -188,6 +188,13 @@ impl Api {
     }
 }
 
+static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Android has no file locks in std, nor a second process of the app to keep out.
+fn held(lock: std::io::Result<()>) -> std::io::Result<()> {
+    lock.or_else(|e| if e.kind() == std::io::ErrorKind::Unsupported { Ok(()) } else { Err(e) })
+}
+
 fn installation_id(dir: &std::path::Path) -> std::io::Result<uuid::Uuid> {
     use std::io::{ErrorKind, Write};
     use uuid::{Uuid, Variant, Version};
@@ -204,7 +211,8 @@ fn installation_id(dir: &std::path::Path) -> std::io::Result<uuid::Uuid> {
     }
     std::fs::create_dir_all(dir)?;
     let lock = std::fs::File::options().write(true).create(true).truncate(false).open(dir.join("device-id.lock"))?;
-    lock.lock()?;
+    let _start = STARTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    held(lock.lock())?;
     if let Some(id) = stored()? {
         return Ok(id);
     }
@@ -412,6 +420,14 @@ mod tests {
         assert!(installation_id(dir.path()).is_err());
         assert!(path.is_dir());
         assert!(!dir.path().join("device-id.lock").exists());
+    }
+
+    #[test]
+    fn a_system_without_file_locks_still_keeps_its_id() {
+        use std::io::{Error, ErrorKind};
+        assert!(held(Err(Error::from(ErrorKind::Unsupported))).is_ok());
+        assert!(held(Err(Error::from(ErrorKind::PermissionDenied))).is_err());
+        assert!(held(Ok(())).is_ok());
     }
 
     #[test]
