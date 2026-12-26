@@ -75,8 +75,8 @@ function drawTrials() {
   const resolved = total('expired') + total('unlocked');
   const rates = resolved ? percent(total('expired'), resolved) + ' trial drop-off · ' +
     percent(total('unlocked'), resolved) + ' unlocked among resolved trials. ' : '';
-  $('#note').textContent = rates + 'All-time device counts include gifts.' +
-    (total('unknown') ? ' Earlier outcomes unknown for ' + total('unknown') + ' devices.' : '');
+  $('#note').textContent = rates + 'Counts include gifts. A fresh installation can count again.' +
+    (total('unknown') ? ' Earlier outcomes unknown for ' + total('unknown') + ' trials.' : '');
 }
 
 function drawMoney() {
@@ -110,8 +110,8 @@ function records() {
   if (view === 'trials') return {
     headings: ['Start date (UTC)', 'Started', 'Running', 'Unlocked', 'Expired without key', 'Unknown'],
     rows: data.trials, cells: t => [t.day, t.started, t.running, t.unlocked, t.expired, t.unknown],
-    scope: 'Seven days per device. Unlocked means a key was activated on that device after a trial started, even if later revoked. Store-only purchases are invisible here.',
-    empty: 'No device has started a trial yet.',
+    scope: 'Seven days per installation. Older versions counted devices. Unlocked means a key was activated for that trial, even if later revoked. Store-only purchases are invisible here.',
+    empty: 'No trials have started yet.',
   };
   if (view === 'orders') return {
     headings: ['Transaction', 'Currency', 'Gross', 'Refunds', 'Credits', 'Chargebacks', 'Earnings'],
