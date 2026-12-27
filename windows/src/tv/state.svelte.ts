@@ -7,6 +7,7 @@ import { nav } from '../lib/nav.svelte';
 import { player } from '../lib/player.svelte';
 import type { SearchScope } from '../lib/searcher.svelte';
 import { store } from '../lib/store.svelte';
+import { sync } from '../lib/sync.svelte';
 
 /** A film's or a series' own page, over the screen it was picked on. */
 export type TvPage = { kind: 'movie'; item: MovieItem } | { kind: 'series'; item: SeriesItem };
@@ -37,6 +38,23 @@ class Tv {
     ]);
   }
 
+  /** Outside the player: a code to join, or what the session offers. The remote does not reach the floating card. */
+  syncMenu(e: MouseEvent) {
+    if (sync.status) contextMenu.open(e, () => this.sessionEntries());
+    else sync.joinOpen = true;
+  }
+
+  private sessionEntries(): MenuEntry[] {
+    const s = sync.status;
+    if (!s) return [];
+    const entries: MenuEntry[] = [{ heading: s.role === 'host' ? (s.code ?? t('Watch together')) : sync.standing }];
+    if (s.role === 'host' && !s.code && s.reason === 'codeGuessed') entries.push({ label: t('New code'), icon: '\uE72C', action: () => sync.renew() });
+    if (s.role === 'follower' && s.state === 'desynced') entries.push({ label: t('Resync'), icon: '\uE72C', action: () => sync.resync() });
+    else if (sync.failing) entries.push({ label: t('Retry'), icon: '\uE72C', action: () => sync.retry() });
+    entries.push({ label: s.role === 'host' ? t('Stop watching together') : s.state === 'ended' ? t('Close') : t('Leave'), icon: '\uE711', action: () => sync.stop() });
+    return entries;
+  }
+
   /** OK held on a channel. */
   channelMenu(e: MouseEvent, item: LiveItem, from?: {title:string; list:LiveItem[]}) {
     const variants = item.variants ?? [];
@@ -57,11 +75,11 @@ class Tv {
       },
     ];
     for (const list of library.favoriteLists) {
-      const inside = list.items.includes(item.id);
+      const inside = library.savedFeeds(list.id, item).length > 0;
       entries.push({
         label: t(inside ? 'Remove from {list}' : 'Add to {list}', { list: listLabel(list) }),
         icon: inside ? '' : '',
-        action: () => library.toggleFavorite(list.id, item.id),
+        action: () => library.toggleRow(list.id, item),
       });
     }
     if (variants.length > 1) {

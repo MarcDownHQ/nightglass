@@ -88,7 +88,7 @@
       <button class="tv-key wide" aria-pressed={caps} onclick={() => (caps = !caps)}>{caps ? 'ABC' : 'abc'}</button>
       <button class="tv-key wide" aria-pressed={symbols} onclick={() => (symbols = !symbols)}>#+=</button>
       <button class="tv-key wide" onclick={() => entry?.insert(' ')}>{t('Space')}</button>
-      <button class="tv-key wide" aria-label={t('Erase')} onclick={() => entry?.erase()}><span class="icon">&#xE72B;</span></button>
+      <button class="tv-key wide" aria-label={t('Erase')} onclick={() => entry?.erase()}><span aria-hidden="true" class="icon">&#xE72B;</span></button>
       <button class="tv-key wide done" onclick={close}>{t('Done')}</button>
     </div>
   </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distance } from './focus';
+import { beside, distance } from './focus';
 
 const box = (left: number, top: number, width = 60, height = 40) => ({ left, top, right: left + width, bottom: top + height });
 const here = box(100, 100);
@@ -21,5 +21,11 @@ describe('D-pad focus', () => {
 
   it('does not navigate to a nested control just because its centre is offset', () => {
     expect(distance(here, box(140, 110, 15, 15), 'right')).toBeNull();
+  });
+
+  it('knows a column beside the focus from one it continues into', () => {
+    expect(beside(here, box(0, 0, 100, 540))).toBe(true);
+    expect(beside(here, box(160, 0, 100, 540))).toBe(true);
+    expect(beside(here, box(80, 150, 300, 40))).toBe(false);
   });
 });

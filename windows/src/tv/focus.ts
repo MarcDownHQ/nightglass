@@ -4,8 +4,10 @@
  * - `data-layer`: something over the screen (the player, a page, a panel). The topmost one holds the focus;
  *   dialogs and menus (`role=dialog`, `role=menu`) are layers too.
  * - `data-focus-group`: a row or a column. Coming back into it lands where the focus left it.
- * - `data-focus-wall="up down"`: sides of a group the focus does not leave through.
+ * - `data-focus-wall="up down"`: sides of a group the focus does not leave through. A column beside the focus is not
+ *   entered through its up and down walls either: the end of a list does not lead to the menu next to it.
  * - `data-focus-default`: where the focus starts in a layer.
+ * - `data-focus-above`: what Up reaches when nothing else lies that way, walls or not (a reminder over the screen).
  * - `data-focus-keys`: the control handles the arrows itself while they have somewhere to go (a slider, a grid).
  */
 import { flushSync } from 'svelte';
@@ -120,6 +122,10 @@ export function distance(a: Box, b: Box, dir: Direction): number | null {
   return along + across * 3 + (overlap > 0 ? offCentre * 0.05 : offCentre * 0.3);
 }
 
+export function beside(a: Box, b: Box): boolean {
+  return b.right <= a.left || b.left >= a.right;
+}
+
 /** Moves the focus one step; false when nothing lies that way. */
 export function move(dir: Direction, smooth = false): boolean {
   const root = layer();
@@ -127,8 +133,12 @@ export function move(dir: Direction, smooth = false): boolean {
   if (!from || from === document.body) return focusStart(root);
   const groups = groupsOf(from);
   const wall = groups.find((g) => root.contains(g) && (g.getAttribute('data-focus-wall') ?? '').split(' ').includes(dir));
-  const pool = candidates(wall instanceof HTMLElement ? wall : root);
   const a = from.getBoundingClientRect();
+  const closed =
+    dir === 'up' || dir === 'down'
+      ? [...root.querySelectorAll(`[data-focus-wall~=${dir}]`)].filter((g) => !g.contains(from) && beside(a, g.getBoundingClientRect()))
+      : [];
+  const pool = candidates(wall instanceof HTMLElement ? wall : root).filter((el) => !closed.some((g) => g.contains(el)));
   let best: HTMLElement | null = null;
   let bestScore = Infinity;
   for (const el of pool) {
@@ -142,7 +152,10 @@ export function move(dir: Direction, smooth = false): boolean {
       best = el;
     }
   }
-  if (!best) return false;
+  if (!best) {
+    const above = dir === 'up' ? root.querySelector<HTMLElement>('[data-focus-above]') : null;
+    return !!above && !above.contains(from) && focusOn(candidates(above)[0]);
+  }
   // Into another group: back where the focus left it.
   const entered = groupsOf(best).filter((g) => !g.contains(from));
   const outer = entered.at(-1);

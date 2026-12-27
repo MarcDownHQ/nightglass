@@ -69,7 +69,7 @@
     {/if}
   </div>
   <div class="copy">
-    <div class="source"><span class="icon">&#xE7F4;</span>{t('Continue from {name}', { name: deviceName(suggestion.peer) })}</div>
+    <div class="source"><span aria-hidden="true" class="icon">&#xE7F4;</span>{t('Continue from {name}', { name: deviceName(suggestion.peer) })}</div>
     <h1 class="display">{programme?.title || offer.name}</h1>
     <p>{line}</p>
     <div class="elapsed mono">
@@ -87,7 +87,7 @@
     </div>
     <div class="actions">
       <button class="tv-pill" data-focus-default disabled={nearby.busy || !nearby.idle} onclick={accept}>
-        <span class="icon">&#xE768;</span>{nearby.busy ? t('Moving playback…') : t('Continue on TV')}
+        <span aria-hidden="true" class="icon">&#xE768;</span>{nearby.busy ? t('Moving playback…') : t('Continue on TV')}
       </button>
       <button class="tv-pill" disabled={nearby.busy} onclick={dismiss}>{t('Not now')}</button>
     </div>

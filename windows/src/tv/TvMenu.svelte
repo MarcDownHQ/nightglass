@@ -1,24 +1,41 @@
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
   import { contextMenu } from '../lib/menuState.svelte';
   import { closes } from './back';
-  import { takesFocus } from './focus';
+  import { focusOn, takesFocus } from './focus';
 
   /** What OK held on something offers: a list in the middle of the screen. */
   function pick(action: () => void) {
     contextMenu.close();
     action();
   }
+
+  let menu = $state<HTMLElement>();
+  let opened = 0;
+  // Entries that change while the menu is open: the focus stays on its own, and the menu closes when that one goes.
+  $effect.pre(() => {
+    void contextMenu.entries;
+    const same = opened === contextMenu.opened;
+    opened = contextMenu.opened;
+    const focused = document.activeElement;
+    if (!same || !focused || !untrack(() => menu)?.contains(focused)) return;
+    const label = focused.textContent;
+    void tick().then(() => {
+      if (!menu || !contextMenu.entries.length || opened !== contextMenu.opened) return;
+      if (!focusOn([...menu.querySelectorAll('button')].find((row) => row.textContent === label))) contextMenu.close();
+    });
+  });
 </script>
 
 {#if contextMenu.entries.length}
   <div class="scrim">
-    <div class="menu" role="menu" data-focus-wall="up down left right" data-focus-group use:takesFocus use:closes={() => contextMenu.close()}>
+    <div class="menu" bind:this={menu} role="menu" data-focus-wall="up down left right" data-focus-group use:takesFocus use:closes={() => contextMenu.close()}>
       {#each contextMenu.entries as entry, i (i)}
         {#if 'heading' in entry}
           <p class="heading">{entry.heading}</p>
         {:else}
           <button class="tv-row" role="menuitem" data-focus-default={entry.checked ? '' : undefined} onclick={() => pick(entry.action)}>
-            <span class="icon">{entry.checked ? '' : (entry.icon ?? '')}</span>
+            <span aria-hidden="true" class="icon">{entry.checked ? '' : (entry.icon ?? '')}</span>
             <span class="text">{entry.label}</span>
           </button>
         {/if}
