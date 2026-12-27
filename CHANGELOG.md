@@ -152,6 +152,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - On a phone, the end of a filtered channel list no longer stays behind the keyboard.
 - On a phone, the picture no longer lands too low when full screen turns it sideways.
 - "Back to live" shows on small phones and in landscape too, and no longer comes and goes after a short pause. On an iPhone it also shows during the pause.
+- "Back to live" returns to where live was before the pause. It used to land a few seconds short, and further behind each time.
+- The time behind live no longer counts down and jumps back in full screen on a phone.
 - The mini player no longer turns black after an iPhone is turned sideways and back.
 - Posters and logos that failed to load come back once the provider answers again, without restarting the app.
 

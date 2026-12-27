@@ -51,8 +51,8 @@ removes cached access. A failed query preserves it. See [distribution](../archit
    with provider headers. The player rejects Widevine streams. AVPlayer says little about a failure, so
    [`Player.swift`](../../windows/src-tauri/ios/Sources/Player.swift) looks for the cause under its error and names it in words
    [`errors.ts`](../../windows/src/lib/errors.ts) translates.
-   Being behind live is the largest gap between cache and picture since live was left, beyond the normal one:
-   the cache grows a segment at a time, so the gap of the moment goes back and forth.
+   Being behind live is measured on the clock, from the closest to live the stream was followed. The cache
+   grows a segment at a time, so it cannot tell. It only bounds how far "Back to live" can go.
    Protected content uses the desktop helper or Android MediaDrm. It never enters a shared
    [segment pool](sync.md).
 
