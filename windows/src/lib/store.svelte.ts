@@ -675,6 +675,12 @@ class Store {
     return this.address(item.source, 'channels', item.channel, (source, channel) => this.playback(source, channel, shown));
   }
 
+  prepareCast(item: LiveItem, id: string, wanted: () => boolean) {
+    return this.address(item.source, 'channels', item.channel, async (source, channel) => {
+      if (wanted()) await invoke('cast_prepare', { source, channel, id });
+    });
+  }
+
   async playable(item: LiveItem, shown?: number): Promise<Playable> {
     const { channel } = item;
     const { url, headers, drm, tracks, shared } = await this.itemPlayback(item, shown);
