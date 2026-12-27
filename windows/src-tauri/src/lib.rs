@@ -536,15 +536,19 @@ struct PlayerInput {
     tracks: Vec<nightglass_core::Track>,
 }
 
-/// Provider headers take precedence. Android plays encrypted media directly and sends
-/// license requests through the provider. Desktop decrypts protected streams in its relay.
-#[expect(clippy::too_many_arguments, reason = "each command passes its own few")]
-async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Provider>, source: Source, headers: &HashMap<String, String>, mut playback: Playback, shown: Option<u32>, sharing: Sharing) -> Result<PlayerInput, Failure> {
+fn merge_headers(playback: &mut Playback, headers: &HashMap<String, String>) {
     for (name, value) in headers {
         if !playback.headers.keys().any(|k| k.eq_ignore_ascii_case(name)) {
             playback.headers.insert(name.clone(), value.clone());
         }
     }
+}
+
+/// Provider headers take precedence. Android plays encrypted media directly and sends
+/// license requests through the provider. Desktop decrypts protected streams in its relay.
+#[expect(clippy::too_many_arguments, reason = "each command passes its own few")]
+async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Provider>, source: Source, headers: &HashMap<String, String>, mut playback: Playback, shown: Option<u32>, sharing: Sharing) -> Result<PlayerInput, Failure> {
+    merge_headers(&mut playback, headers);
     let link = playback.url.to_string();
     let chapters = chapters_in_order(std::mem::take(&mut playback.chapters));
     #[cfg(target_os = "ios")]
