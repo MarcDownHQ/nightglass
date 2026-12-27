@@ -9,6 +9,8 @@ const now = Math.floor(Date.now() / 1000);
 localStorage.reminders = JSON.stringify(['News', 'Weather'].map((title, i) => (
   { channel: `gone${i}`, channelName: 'North', title, start: now - 60, end: now + 3600 })));
 """
+PICTURE = "https://images.invalid/coast.svg"
+LOGO = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>'
 COVERED = """() => {
     const box = document.querySelector('.banner').getBoundingClientRect();
     return [...document.querySelectorAll('button, input')]
@@ -18,6 +20,23 @@ COVERED = """() => {
             return height && right > box.left && left < box.right && bottom > box.top && top < box.bottom - 0.5;
         }).map(node => node.ariaLabel || node.innerText);
 }"""
+
+
+def pictures(browser):
+    page = browser.new_page(viewport=dict(width=411, height=914), user_agent="Android", has_touch=True)
+    page.set_default_timeout(4000)
+    down = [True]
+    page.route("**/*", lambda route: route.fulfill(content_type="image/svg+xml", body=LOGO)
+               if route.request.url == PICTURE and not down[0] else serve(route))
+    page.add_init_script("localStorage.interface = '\"phone\"';" + SCENE + "replies.device_form = 'phone';")
+    page.goto("https://app.invalid/")
+    page.locator("nav button").nth(1).tap()
+    row = page.locator(".screen:not(.off) .main.ph-row", has_text="North Coast")
+    expect(row.locator(".logo span")).to_be_visible()
+    down[0] = False
+    page.evaluate("dispatchEvent(new Event('online'))")
+    expect(row.locator(".logo img")).to_be_visible()
+    page.close()
 
 
 def check(browser, width, height):
@@ -91,6 +110,12 @@ def mini_player(browser, motion):
             end = f"=== {height - keyboard}" if keyboard else f"< {height - 24}"
             page.wait_for_function(f"document.querySelector('.screens').getBoundingClientRect().bottom {end}")
 
+    # iOS can tell the page its old height as the phone turns, and nothing after.
+    page.evaluate("Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => 411 })")
+    page.set_viewport_size(dict(width=411, height=914))
+    page.wait_for_function("document.querySelector('.backdrop').style.clipPath.includes('M 0 0 H 411 V 914 H 0 Z')")
+    page.evaluate("delete window.innerHeight")
+
     page.get_by_role("button", name="Open the player").locator("visible=true").tap()
     page.get_by_role("button", name="Full screen").tap()
     # A turning phone can get its new height last: the picture then moves and keeps its size.
@@ -107,6 +132,7 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch(headless=True)
     for size in [(411, 914), (320, 568)]:
         check(browser, *size)
+    pictures(browser)
     for motion in ["reduce", "no-preference"]:
         mini_player(browser, motion)
     browser.close()

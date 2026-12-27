@@ -51,6 +51,8 @@ removes cached access. A failed query preserves it. See [distribution](../archit
    with provider headers. The player rejects Widevine streams. AVPlayer says little about a failure, so
    [`Player.swift`](../../windows/src-tauri/ios/Sources/Player.swift) looks for the cause under its error and names it in words
    [`errors.ts`](../../windows/src/lib/errors.ts) translates.
+   Being behind live is the largest gap between cache and picture since live was left, beyond the normal one:
+   the cache grows a segment at a time, so the gap of the moment goes back and forth.
    Protected content uses the desktop helper or Android MediaDrm. It never enters a shared
    [segment pool](sync.md).
 
@@ -107,6 +109,7 @@ Native video sits behind the WebView. The `videoHole` action measures an element
 rectangle in device pixels to `video_place` and exposes just the visible part through the backdrop.
 If video bleeds under a header, check clipping. If it is displaced on a scaled display, compare the
 native placement and pixel ratio. After moving between windows, placement must be sent again.
+The backdrop measures itself, because iOS can report the old window height after a turn.
 
 Desktop PiP has a separate WebView. Its entry point loads `PipView` alone because starting another
 copy of the main player would stop playback. Desktop multi-view stops the main player and uses one
