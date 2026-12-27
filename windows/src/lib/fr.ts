@@ -248,6 +248,7 @@ export const FR: Record<string, string> = {
   'Remind me': 'Me le rappeler',
   'Cancel the reminder': 'Annuler le rappel',
   'Reminder set for {time}': 'Rappel programmé à {time}',
+  'Reminder set. Allow notifications to be told outside Nightglass too.': 'Rappel programmé. Autorisez les notifications pour être prévenu aussi hors de Nightglass.',
   'Reminder cancelled': 'Rappel annulé',
   'No program guide for this channel': 'Pas de guide pour cette chaîne',
   'Click to replay': 'Cliquer pour revoir',

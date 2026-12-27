@@ -54,6 +54,9 @@ export interface FavoriteList {
 }
 
 /** A programme to be told about when it starts. */
+/** How long before a program its reminder comes, in seconds. */
+export const REMIND_BEFORE = 60;
+
 export interface Reminder {
   /** The channel's item id. */
   channel: string;
@@ -201,8 +204,8 @@ class Library {
 
   /** Moves the reminders that start now to `due`, and returns them. Old ones are dropped. */
   takeDue(now: number): Reminder[] {
-    const due = this.reminders.filter((r) => r.start - 60 <= now && r.end > now);
-    const keep = this.reminders.filter((r) => r.start - 60 > now);
+    const due = this.reminders.filter((r) => r.start - REMIND_BEFORE <= now && r.end > now);
+    const keep = this.reminders.filter((r) => r.start - REMIND_BEFORE > now);
     if (keep.length !== this.reminders.length) {
       this.reminders = keep;
       this.persist('reminders');

@@ -1,31 +1,32 @@
 <script lang="ts">
   import { t } from './i18n.svelte';
-  import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
   import { onMount, tick } from 'svelte';
   import { fly } from 'svelte/transition';
   import { device } from './device.svelte';
-  import type { Reminder } from './library.svelte';
+  import { library, type Reminder } from './library.svelte';
   import { player } from './player.svelte';
+  import { alertNow, heldBySystem, holdReminders } from './reminderAlerts';
   import { reminders } from './reminders.svelte';
   import { hm } from './theme';
   import { followVideo } from './video.svelte';
 
-  /** Programmes the user asked about, starting now: a Windows notification and a banner with Watch. */
-  const shown = $derived(player.reserved || (device.form === 'tv' && player.expanded) ? [] : reminders.offered);
-
-  async function notify(r: Reminder) {
-    try {
-      let granted = await isPermissionGranted();
-      if (!granted) granted = (await requestPermission()) === 'granted';
-      if (granted) sendNotification({ title: t('{title} starts', { title: r.title }), body: t('{time} on {channel}', { time: hm(r.start), channel: r.channelName }) });
-    } catch (e) {
-      console.warn(`notification: ${e}`);
-    }
-  }
+  /** Programmes the user asked about, starting now: a system notification and a banner with Watch. */
+  const unseen = $derived(device.form === 'tv' && player.expanded);
+  const shown = $derived(player.reserved || unseen ? [] : reminders.offered);
 
   function check() {
-    for (const r of reminders.check()) void notify(r);
+    // Taken in behind another app, a reminder would withdraw its own notification.
+    if (heldBySystem() && document.visibilityState === 'hidden') return;
+    for (const r of reminders.check()) if (!heldBySystem() || unseen) void alertNow(r);
   }
+
+  /** The permission may have come from Settings meanwhile. */
+  function returned() {
+    check();
+    if (document.visibilityState === 'visible') void holdReminders(library.reminders);
+  }
+
+  $effect(() => void holdReminders(library.reminders));
 
   let box = $state<HTMLElement>();
   let height = $state(0);
@@ -66,6 +67,8 @@
     return () => clearInterval(timer);
   });
 </script>
+
+<svelte:document onvisibilitychange={returned} />
 
 {#if shown.length}
   <div class="banners" class:over={player.expanded} data-focus-above bind:this={box} bind:offsetHeight={height} {onfocusin}>

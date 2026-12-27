@@ -269,6 +269,12 @@ pub fn immersive(player: State<'_, Player>, on: bool, landscape: bool) -> Result
     player.call("immersive", json!({ "on": on, "landscape": landscape }))
 }
 
+/// The reminders the phone shows by itself, in place of the ones it had: it suspends the page behind other apps.
+#[tauri::command(async)]
+pub fn hold_reminders(player: State<'_, Player>, reminders: Value) -> Result<(), String> {
+    player.call("holdReminders", json!({ "reminders": reminders }))
+}
+
 /// The system's keyboard, for the text field holding the focus.
 #[tauri::command(async)]
 pub fn show_keyboard(player: State<'_, Player>) -> Result<(), String> {

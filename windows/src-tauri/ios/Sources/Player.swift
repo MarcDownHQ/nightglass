@@ -19,6 +19,7 @@ private struct Seek: Decodable { let ms: Double }
 private struct Rate: Decodable { let speed: Float }
 private struct Link: Decodable { let url: URL }
 private struct Orientation: Decodable { let on, landscape: Bool }
+private struct Schedule: Decodable { let reminders: [Upcoming] }
 
 final class PlayerPlugin: Plugin {
     private weak var webview: WKWebView?
@@ -31,6 +32,7 @@ final class PlayerPlugin: Plugin {
     private var speed: Float = 1
     private var finished = false
     private var surroundings: Surroundings?
+    private let reminders = Reminders()
 
     override func load(webview: WKWebView) {
         self.webview = webview
@@ -42,6 +44,7 @@ final class PlayerPlugin: Plugin {
         webview.scrollView.contentInsetAdjustmentBehavior = .never
         webview.layer.insertSublayer(video, at: 0)
         surroundings = Surroundings(webview)
+        reminders.attach()
     }
 
     @objc func setEvents(_ invoke: Invoke) throws {
@@ -64,6 +67,10 @@ final class PlayerPlugin: Plugin {
             CATransaction.commit()
             invoke.resolve()
         }
+    }
+
+    @objc func holdReminders(_ invoke: Invoke) throws {
+        reminders.hold(try invoke.parseArgs(Schedule.self).reminders) { invoke.resolve() }
     }
 
     private func property(_ name: String, _ value: Any) {
