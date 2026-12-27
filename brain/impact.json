@@ -71,6 +71,8 @@
     ".github/workflows/coverage.yml"
   ],
   "brain/features/playback.md": [
+    "windows/src-tauri/src/cast.rs",
+    "windows/src/lib/cast.svelte.ts",
     "windows/src-tauri/src/mpv.rs",
     "windows/src-tauri/src/tiles.rs",
     "windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt",
@@ -99,6 +101,7 @@
     "windows/src/tv/wrapKeys.ts",
     "windows/src/tv/TvSearch.svelte",
     "windows/src/lib/PosterBrowser.svelte",
+    "windows/src/lib/CastDialog.svelte",
     "windows/src/lib/Support.svelte",
     "windows/src/lib/Modal.svelte",
     "windows/src/lib/About.svelte",

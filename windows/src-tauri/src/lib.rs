@@ -4,6 +4,8 @@ mod mobile;
 mod apk_update;
 mod cache;
 #[cfg(target_os = "linux")]
+mod cast;
+#[cfg(target_os = "linux")]
 mod host_linux;
 #[cfg(target_os = "macos")]
 mod host_macos;
@@ -112,6 +114,10 @@ async fn stop_for_move(
     if !matches() { return Err("Playback changed".into()); }
     #[cfg(desktop)]
     {
+        #[cfg(target_os = "linux")]
+        if !app.state::<cast::Cast>().shutdown().await {
+            return Err("Cast stream still active".into());
+        }
         // Closing mpv's decoded pipe does not confirm that its provider worker has exited.
         if url.contains("nightglass-cdm://") { return Err("Cannot verify decoded stream shutdown".into()); }
         tauri::async_runtime::spawn_blocking(move || app.state::<Mpv>().stop_for_move()).await.map_err(|e| e.to_string())??;
@@ -140,7 +146,9 @@ impl Opened {
 #[cfg(desktop)]
 #[tauri::command(async)]
 /// `options` are per-file mpv options, such as `start=93,sid=no`: they don't stick to the next file.
-fn mpv_play(mpv: State<'_, Mpv>, relay: State<'_, RelayServer>, opened: State<'_, Opened>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
+fn mpv_play(_app: AppHandle, mpv: State<'_, Mpv>, relay: State<'_, RelayServer>, opened: State<'_, Opened>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    _app.state::<cast::Cast>().stop(None);
     opened.set(nightglass_sync::MAIN, &url);
     mpv.headers(&headers)?;
     mpv.set_clock(relay.new_load(&url));
@@ -152,7 +160,11 @@ fn mpv_play(mpv: State<'_, Mpv>, relay: State<'_, RelayServer>, opened: State<'_
 
 #[cfg(desktop)]
 #[tauri::command(async)]
-fn mpv_command(mpv: State<'_, Mpv>, args: Vec<String>) -> Result<(), String> {
+fn mpv_command(_app: AppHandle, mpv: State<'_, Mpv>, args: Vec<String>) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if args.first().is_some_and(|arg| arg == "stop") {
+        _app.state::<cast::Cast>().stop(None);
+    }
     mpv.command(&args.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
@@ -536,15 +548,19 @@ struct PlayerInput {
     tracks: Vec<nightglass_core::Track>,
 }
 
-/// Provider headers take precedence. Android plays encrypted media directly and sends
-/// license requests through the provider. Desktop decrypts protected streams in its relay.
-#[expect(clippy::too_many_arguments, reason = "each command passes its own few")]
-async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Provider>, source: Source, headers: &HashMap<String, String>, mut playback: Playback, shown: Option<u32>, sharing: Sharing) -> Result<PlayerInput, Failure> {
+fn merge_headers(playback: &mut Playback, headers: &HashMap<String, String>) {
     for (name, value) in headers {
         if !playback.headers.keys().any(|k| k.eq_ignore_ascii_case(name)) {
             playback.headers.insert(name.clone(), value.clone());
         }
     }
+}
+
+/// Provider headers take precedence. Android plays encrypted media directly and sends
+/// license requests through the provider. Desktop decrypts protected streams in its relay.
+#[expect(clippy::too_many_arguments, reason = "each command passes its own few")]
+async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Provider>, source: Source, headers: &HashMap<String, String>, mut playback: Playback, shown: Option<u32>, sharing: Sharing) -> Result<PlayerInput, Failure> {
+    merge_headers(&mut playback, headers);
     let link = playback.url.to_string();
     let chapters = chapters_in_order(std::mem::take(&mut playback.chapters));
     #[cfg(target_os = "ios")]
@@ -876,6 +892,8 @@ fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
 /// Ends every playback when access to it ends.
 #[cfg(all(paywall, desktop))]
 fn stop_all(app: &AppHandle) {
+    #[cfg(target_os = "linux")]
+    app.state::<cast::Cast>().stop(None);
     let _ = app.state::<Mpv>().command(&["stop"]);
     for index in 0..tiles::MAX {
         if let Some(mpv) = app.state::<tiles::Tiles>().mpv(index) {
@@ -927,6 +945,8 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_fs::init());
     #[cfg(mobile)]
     let builder = builder.plugin(mobile::plugin());
+    #[cfg(target_os = "linux")]
+    let builder = builder.manage(cast::Cast::default());
     builder
         .manage(nearby::Nearby::default())
         .manage(settings::Pending::default())
@@ -1000,6 +1020,14 @@ pub fn run() {
             guide_cached,
             cache_drop,
             stream_url,
+            #[cfg(target_os = "linux")]
+            cast::cast_list,
+            #[cfg(target_os = "linux")]
+            cast::cast_prepare,
+            #[cfg(target_os = "linux")]
+            cast::cast_run,
+            #[cfg(target_os = "linux")]
+            cast::cast_stop,
             movie_url,
             episode_url,
             episodes,
@@ -1051,8 +1079,14 @@ pub fn run() {
             sync::sync_share,
             sync::sync_restream_url
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Nightglass");
+        .build(tauri::generate_context!())
+        .expect("error while building Nightglass")
+        .run(|_app, _event| {
+            #[cfg(target_os = "linux")]
+            if matches!(_event, tauri::RunEvent::Exit) {
+                let _ = tauri::async_runtime::block_on(_app.state::<cast::Cast>().shutdown());
+            }
+        });
 }
 
 #[cfg(test)]

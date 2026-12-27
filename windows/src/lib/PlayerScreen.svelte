@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cast } from './cast.svelte';
   import { nearby } from './nearby.svelte';
   import { onDestroy } from 'svelte';
   import { MAC, t } from './i18n.svelte';
@@ -222,6 +223,11 @@
         {/if}
       </div>
       <div class="tools" bind:this={tools}>
+        {#if cast.item}
+          <button class="pill" class:on={!!cast.active} title={cast.active ? t('Casting to {name}', { name: cast.active }) : t('Cast to a TV')} onclick={() => cast.active ? cast.close() : cast.open()}>
+            {cast.active ? t('Stop casting') : t('Cast…')}
+          </button>
+        {/if}
     {#if nearby.movable && !player.stopped}<button class="pill" aria-label={t('Move playback')} onclick={() => nearby.open('move')}>{t('Move to…')}</button>{/if}
       {#if feeds.length > 1}
         <Menu

@@ -3,6 +3,7 @@
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { onMount, tick } from 'svelte';
   import { confirmDrop } from './pluginFiles';
+  import CastDialog from './CastDialog.svelte';
   import ContextMenu from './ContextMenu.svelte';
   import EpgMatchDialog from './EpgMatchDialog.svelte';
   import GuideView from './GuideView.svelte';
@@ -110,6 +111,7 @@
 </script>
 
 <svelte:window {onkeydown} />
+<CastDialog />
 
 <!-- Stays mounted under the fullscreen player, so the screens keep their category and scroll. -->
 <div class="app" class:hidden={player.expanded}>
