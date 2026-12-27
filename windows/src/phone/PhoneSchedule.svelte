@@ -1,11 +1,11 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { actOnProgramme, programmeLength, programmeState } from '../lib/guideActions';
-  import { dateLocale, t } from '../lib/i18n.svelte';
+  import { t } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import type { LiveItem, Programme } from '../lib/models';
   import { store } from '../lib/store.svelte';
-  import { displayName, hm, progress } from '../lib/theme';
+  import { dateLabel, displayName, hm, progress, timeColumn } from '../lib/theme';
   import PhoneChips from './PhoneChips.svelte';
   import PhonePage from './PhonePage.svelte';
   import { phone } from './state.svelte';
@@ -33,7 +33,7 @@
             ? t('Tomorrow')
             : id === yesterday
               ? t('Yesterday')
-              : new Date(start * 1000).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric' }),
+              : `${dateLabel(start, { weekday: 'short' })} ${new Date(start * 1000).getDate()}`,
     }));
   });
   let picked = $state<string | null>(null);
@@ -63,10 +63,10 @@
 
 <PhonePage title={displayName(item.channel.name)}>
   {#snippet actions()}
-    <button class="ph-btn watch" onclick={() => phone.watch(item, from)}><span class="icon">&#xE768;</span>{t('Watch')}</button>
+    <button class="ph-btn watch" onclick={() => phone.watch(item, from)}><span aria-hidden="true" class="icon">&#xE768;</span>{t('Watch')}</button>
   {/snippet}
   {#if !programmes.length}
-    <p class="ph-note">{t('No programme information for this channel.')}</p>
+    <p class="ph-note">{t('No program information for this channel.')}</p>
   {:else}
     <div class="days"><PhoneChips label={t('Days')} entries={days} selected={day} onpick={(id) => (picked = id)} /></div>
     <div class="list" bind:this={body}>
@@ -75,7 +75,7 @@
         {@const replay = s === 'past' && store.canReplay(item, p)}
         {@const reminded = s === 'coming' && library.hasReminder(item.id, p.start)}
         <button class="programme ph-row {s}" disabled={s === 'past' && !replay} onclick={() => actOnProgramme(item, p, (i) => phone.watch(i, from))}>
-          <span class="time mono">{hm(p.start)}</span>
+          <span class="time mono" style:min-width={timeColumn()}>{hm(p.start)}</span>
           <span class="text">
             <b>{p.title}</b>
             <small>{s === 'now' ? programmeState(item, p) : programmeLength(p)}</small>
@@ -83,11 +83,11 @@
             {#if p.desc}<span class="desc">{p.desc}</span>{/if}
           </span>
           {#if s === 'now'}
-            <span class="act icon" title={t('Watch')}>&#xE768;</span>
+            <span aria-hidden="true" class="act icon" title={t('Watch')}>&#xE768;</span>
           {:else if replay}
-            <span class="act icon" title={t('Replay')}>&#xE81C;</span>
+            <span aria-hidden="true" class="act icon" title={t('Replay')}>&#xE81C;</span>
           {:else if s === 'coming'}
-            <span class="act icon" class:set={reminded} title={reminded ? t('Reminder set') : t('Remind me')}>&#xEA8F;</span>
+            <span aria-hidden="true" class="act icon" class:set={reminded} title={reminded ? t('Reminder set') : t('Remind me')}>&#xEA8F;</span>
           {/if}
         </button>
       {/each}
@@ -97,7 +97,7 @@
 
 <style>
   .watch {
-    min-height: 40px;
+    min-height: 44px;
     margin-right: 10px;
     padding: 0 16px;
     font-size: 15px;
@@ -121,7 +121,6 @@
   }
   .time {
     flex: none;
-    min-width: 44px;
     padding-top: 1px;
     white-space: nowrap;
     font-size: 15px;
