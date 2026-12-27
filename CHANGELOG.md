@@ -150,6 +150,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - On a phone, pressing Play before the trial or a purchase no longer turns the screen sideways behind the offer.
 - Adding a source with only movies or series no longer says that no channel is ready.
 - On a phone, the end of a filtered channel list no longer stays behind the keyboard.
+- On a phone, the picture no longer lands too low when full screen turns it sideways.
+- "Back to live" shows on small phones and in landscape too.
 
 ## [0.27.0] - 2026-12-26
 

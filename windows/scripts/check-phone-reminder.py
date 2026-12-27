@@ -55,12 +55,12 @@ MINI = """
 replies.device_form = 'phone';
 window.asked = [];
 const { invoke } = window.__TAURI_INTERNALS__;
-window.__TAURI_INTERNALS__.invoke = (command, args) => { window.asked.push(command); return invoke(command, args); };
+window.__TAURI_INTERNALS__.invoke = (command, args) => { window.asked.push(command); if (command === 'video_place') window.placed = args.rect; return invoke(command, args); };
 """
 
 
-def mini_player(browser):
-    page = browser.new_page(viewport=dict(width=411, height=914), user_agent="Android", has_touch=True, reduced_motion="reduce")
+def mini_player(browser, motion):
+    page = browser.new_page(viewport=dict(width=411, height=914), user_agent="Android", has_touch=True, reduced_motion=motion)
     page.set_default_timeout(4000)
     page.route("**/*", serve)
     page.add_init_script("localStorage.interface = '\"phone\"';" + SCENE + MINI)
@@ -90,6 +90,16 @@ def mini_player(browser):
             page.evaluate("keyboard => window.__ngInsets({ top: 24, right: 0, bottom: 24, left: 0, keyboard })", keyboard)
             end = f"=== {height - keyboard}" if keyboard else f"< {height - 24}"
             page.wait_for_function(f"document.querySelector('.screens').getBoundingClientRect().bottom {end}")
+
+    page.get_by_role("button", name="Open the player").locator("visible=true").tap()
+    page.get_by_role("button", name="Full screen").tap()
+    # A turning phone can get its new height last: the picture then moves and keeps its size.
+    page.set_viewport_size(dict(width=800, height=900))
+    for height in [900, 500]:
+        page.evaluate("height => { document.querySelector('div.full').style.cssText = `bottom: auto; height: ${height}px`; }", height)
+        page.wait_for_timeout(300)
+        place = page.evaluate("(() => { const r = document.querySelector('div.full .video').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(v => Math.round(v * devicePixelRatio)); })()")
+        assert page.evaluate("window.placed") == place, (height, page.evaluate("window.placed"), place)
     page.close()
 
 
@@ -97,7 +107,8 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch(headless=True)
     for size in [(411, 914), (320, 568)]:
         check(browser, *size)
-    mini_player(browser)
+    for motion in ["reduce", "no-preference"]:
+        mini_player(browser, motion)
     browser.close()
 
 print("Phone reminder, mini player and keyboard passed")

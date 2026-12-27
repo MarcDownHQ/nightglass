@@ -528,8 +528,17 @@
       grid-area: 1 / 2 / -1 / 3;
     }
   }
-  @media (max-height: 700px) {
-    .after {
+  @media (max-width: 480px) {
+    .behind ~ .next {
+      visibility: hidden;
+    }
+    .behind ~ .when {
+      display: none;
+    }
+  }
+  @media (max-height: 640px) {
+    .after:not(:has(.behind)),
+    .after > :not(.behind) {
       display: none;
     }
     .airing {

@@ -214,7 +214,8 @@ input[type='range']::-webkit-slider-thumb {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* The slightest duration delays every change of style by a frame, which the native video would miss. */
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 }
