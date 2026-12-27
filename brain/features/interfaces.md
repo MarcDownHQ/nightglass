@@ -97,6 +97,9 @@ Desktop adapts to the available space in CSS pixels after zoom. At 900 px wide o
 a movie opens a full detail page. At 640 px or less the category button opens a searchable
 list. In narrow windows Multi-view puts the channel picker in a drawer.
 Less than 680 px wide or 420 px high, one reminder at a time takes a row of its own above the page.
+On a phone it always does: `ReminderBanner` sets `--reminder-room` and `PhoneShell` moves down by it. The
+[phone reminder check](../../windows/scripts/check-phone-reminder.py) taps the buttons under it.
+It also opens the player from the mini player over another page.
 Check a tall narrow window (380 by 450) as well as the smallest one.
 The next channel goes to the tile clicked, else to the first empty one, else to the one heard. The picker names that
 tile, and the [tile tests](../../windows/src/lib/tilesState.test.ts) cover the order. For playback, check

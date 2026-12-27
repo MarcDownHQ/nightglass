@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Crossfade from '../lib/Crossfade.svelte';
+  import { decimal } from '../lib/theme';
   import type { Snippet } from 'svelte';
   import { t } from '../lib/i18n.svelte';
   import PhonePage from './PhonePage.svelte';
@@ -28,12 +30,9 @@
 </script>
 
 <PhonePage {title} floating>
-  <div class="banner" class:blurred={!wide}>
-    {#if wide}
-      <img src={wide} alt="" referrerpolicy="no-referrer" onerror={() => (noBackdrop = true)} />
-    {:else if poster && !noPoster}
-      <img src={poster} alt="" referrerpolicy="no-referrer" onerror={() => (noPoster = true)} />
-    {/if}
+  <div class="banner">
+    {#if poster && !noPoster}<img class="blurred" src={poster} alt="" referrerpolicy="no-referrer" onerror={() => (noPoster = true)} />{/if}
+    <Crossfade src={wide} onfail={() => (noBackdrop = true)} />
   </div>
   <div class="head">
     {#if poster && !noPoster}
@@ -42,9 +41,9 @@
     <div class="names">
       <h1 class="display">{title}</h1>
       <p class="meta">
-        {#if rating && rating > 0}<span class="mono rating"><span class="icon">&#xE735;</span>{rating.toFixed(1)}</span>{/if}
+        {#if rating && rating > 0}<span class="mono score"><span aria-hidden="true" class="icon">&#xE735;</span>{decimal(rating)}</span>{/if}
         {#each meta as part (part)}<span>{part}</span>{/each}
-        {#if watched}<span class="seen"><span class="icon">&#xE73E;</span>{t('Watched')}</span>{/if}
+        {#if watched}<span class="seen"><span aria-hidden="true" class="icon">&#xE73E;</span>{t('Watched')}</span>{/if}
       </p>
     </div>
   </div>
@@ -58,13 +57,13 @@
     overflow: hidden;
     background: var(--surface);
   }
-  .banner img {
+  .banner :global(img) {
     width: 100%;
     height: 100%;
     object-fit: cover;
     object-position: center 25%;
   }
-  .banner.blurred img {
+  .banner .blurred {
     filter: blur(28px) saturate(1.2);
     transform: scale(1.3);
     opacity: 0.7;
@@ -120,15 +119,25 @@
     margin-right: 5px;
     font-size: 11px;
   }
-  .rating {
-    color: var(--soft);
-    font-weight: 600;
-  }
   .seen {
     color: var(--soft);
   }
   .rest {
     position: relative;
     padding: 20px 0 32px;
+  }
+  @media (orientation: landscape) and (max-height: 560px) {
+    .banner {
+      height: calc(var(--inset-top) + 124px);
+    }
+    .head {
+      margin-top: -60px;
+    }
+    .cover {
+      width: 80px;
+    }
+    .rest {
+      padding-top: 16px;
+    }
   }
 </style>

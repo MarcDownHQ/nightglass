@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { device } from '../lib/device.svelte';
-  import { friendly } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
   import { nav } from '../lib/nav.svelte';
   import { player } from '../lib/player.svelte';
+  import { sync } from '../lib/sync.svelte';
   import { store } from '../lib/store.svelte';
   import './phone.css';
   import PhoneAddSource from './PhoneAddSource.svelte';
@@ -22,7 +22,7 @@
   import PhoneSheet from './PhoneSheet.svelte';
   import PhoneSources from './PhoneSources.svelte';
   import PhoneWatch from './PhoneWatch.svelte';
-  import { phone, same, type Tab } from './state.svelte';
+  import { hasTracks, phone, type Tab } from './state.svelte';
 
   /** The interface of a phone: one hand, one thumb. */
   let { ready }: { ready: boolean } = $props();
@@ -83,7 +83,7 @@
   $effect(() => {
     const id = nav.focusChannel;
     if (!id || !ready) return;
-    const item = store.lineup.find((c) => c.id === id || c.variants?.some((v) => v.id === id));
+    const item = store.find(id);
     if (!item && store.loading.size) return;
     nav.focusChannel = null;
     if (item) untrack(() => phone.watch(item));
@@ -103,6 +103,10 @@
     untrack(() => phone.open({ kind: 'series', item }));
   });
   $effect(() => {
+    const kept = phone.pages.filter((page) => !('item' in page) || store.has(page.item));
+    if (kept.length < phone.pages.length) phone.pages = kept;
+  });
+  $effect(() => {
     if (nav.section !== 'sources') return;
     nav.section = 'home';
     untrack(() => phone.open({ kind: 'sources' }));
@@ -110,38 +114,48 @@
 
   $effect(() => {
     const item = player.current?.live ? player.current.item : undefined;
-    if (item && !phone.tuning && !player.error) phone.item = item;
+    if (item && !phone.tuning) phone.item = store.rowOf(item);
   });
   $effect(() => {
     if (phone.watching && !player.current && !phone.tuning && !player.error) phone.watching = false;
   });
   // Nothing on screen says so: a stream that failed while another screen was shown.
+  let failures = player.failures;
   $effect(() => {
-    if (player.error && !player.expanded && !phone.watching) {
-      player.notify(friendly(player.error), 5000);
-      // A failed tune can leave the previous channel playing normally.
-      const current = player.current?.item;
-      if (current && phone.item && !same(phone.item, current)) player.error = null;
-    }
+    if (player.failures === failures) return;
+    failures = player.failures;
+    untrack(() => { if (!player.expanded && !phone.watching) player.announce(); });
+  });
+  // A channel refused or given up over a film: the film goes on, and the page of that channel has nothing to show.
+  $effect(() => {
+    if (phone.watching && player.current && !player.current.live && !phone.tuning) phone.watching = false;
+  });
+  $effect(() => {
+    if (phone.sheet?.tracks && (player.current?.id !== phone.sheet.tracks || !hasTracks())) phone.sheet = null;
+  });
+  $effect(() => {
+    if (phone.sheet) return player.reserve();
   });
 </script>
 
 <div class="phone">
 <div class="app" class:hidden={player.expanded} inert={player.expanded || !!phone.sheet}>
-  <div style="display: contents" inert={!!phone.page}>
+  <div class="under" class:covered={!!phone.page} class:withMini={mini} inert={!!phone.page}>
   {#if !ready}
     <div class="state">
       <span class="ph-spinner"></span>
       <p>{t('Loading…')}</p>
     </div>
-  {:else if empty}
+  {:else if empty && !phone.watching}
     <div class="state">
       <h1 class="display">{t('No source yet')}</h1>
       <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
       <button class="ph-btn primary" onclick={() => phone.open({ kind: 'add-source' })}>{t('Add a source')}</button>
+      {#if !sync.status}<button class="ph-btn quiet" onclick={() => (sync.joinOpen = true)}>{t('Join a sync')}</button>{/if}
       <button class="ph-btn quiet" onclick={() => phone.open({ kind: 'sources' })}>{t('Plugins')}</button>
       <button class="ph-btn quiet" onclick={() => phone.open({ kind: 'settings' })}>{t('Settings')}</button>
     </div>
+    {#if mini && !phone.page}<div class="lastMini"><PhoneMini item={player.current?.item} /></div>{/if}
   {:else}
     <div class="screens">
       {#each visited as id (id)}
@@ -168,7 +182,7 @@
       {#each TABS as s (s.id)}
         {@const on = s.id === tab && !phone.watching}
         <button class:on aria-current={on ? 'page' : undefined} onclick={() => go(s.id)}>
-          <span class="icon">{on ? s.on : s.glyph}</span>
+          <span aria-hidden="true" class="icon">{on ? s.on : s.glyph}</span>
           {t(s.title)}
         </button>
       {/each}
@@ -213,7 +227,7 @@
   }
   .app {
     position: absolute;
-    inset: 0;
+    inset: var(--reminder-room, 0px) 0 0;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -221,28 +235,45 @@
   .app.hidden {
     visibility: hidden;
   }
+  .under {
+    display: contents;
+  }
+  /* Out of the way of the mini player under a page, whose picture shows through everything. */
+  .under.covered {
+    visibility: hidden;
+    animation: ph-cover 0.2s;
+  }
+  .covered.withMini nav {
+    visibility: hidden;
+  }
   .state {
     flex: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
+    overflow-y: auto;
     gap: 14px;
-    padding: var(--inset-top) 32px var(--inset-bottom);
+    padding: var(--inset-top) 32px calc(var(--inset-bottom) + var(--float-room, 0px));
     text-align: center;
     color: var(--muted);
     line-height: 1.45;
+  }
+  .withMini .state {
+    padding-bottom: var(--float-room, 0px);
   }
   .state h1 {
     font-size: 30px;
     color: var(--text);
   }
+  .state :is(.primary, .quiet) {
+    width: 100%;
+    max-width: 480px;
+  }
   .state .primary {
     margin-top: 14px;
-    align-self: stretch;
   }
   .state .quiet {
-    align-self: stretch;
     background: none;
     color: var(--soft);
   }
@@ -281,6 +312,12 @@
     color: var(--muted);
     transition: color 0.15s;
   }
+  @media (max-width: 380px) {
+    nav button { font-size: 11px; }
+  }
+  @media (max-width: 340px) {
+    nav button { font-size: 10px; }
+  }
   nav .icon {
     font-size: 22px;
     line-height: 1;
@@ -300,11 +337,98 @@
     position: absolute;
     inset: 0;
     z-index: 30;
+  }
+  /* Clear while a page comes in, which fades over the screen it covers. */
+  .pages {
     background: var(--bg);
+    animation: ph-ground 0.2s;
   }
   .pages.withMini { bottom: calc(66px + var(--inset-bottom)); }
+  .withMini .layer { --inset-bottom: 0px; }
+  .lastMini { flex: none; padding-bottom: var(--inset-bottom); }
   .pageMini { top: auto; padding-bottom: var(--inset-bottom); }
   .layer {
     display: contents;
+  }
+
+  @media (orientation: landscape) and (max-height: 560px) {
+    .app {
+      top: 0;
+      display: grid;
+      grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr);
+    }
+    .screens,
+    .state {
+      grid-area: 1 / 2;
+      margin-top: var(--reminder-room, 0px);
+      margin-right: var(--inset-right);
+    }
+    .state:has(h1) {
+      flex-flow: row wrap;
+      align-content: safe center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .state :is(h1, p) {
+      flex-basis: 100%;
+      margin: 0;
+    }
+    .state p {
+      margin-bottom: 8px;
+    }
+    .state h1 {
+      font-size: 24px;
+    }
+    .state :is(.primary, .quiet) {
+      width: auto;
+      margin: 0;
+    }
+    .under:not(.withMini) .screens {
+      margin-bottom: var(--inset-bottom);
+    }
+    .under:not(.withMini) .screens::after {
+      content: '';
+      position: absolute;
+      inset: auto 0 0;
+      height: 18px;
+      background: linear-gradient(transparent, var(--bg));
+      pointer-events: none;
+    }
+    .pages {
+      top: var(--reminder-room, 0px);
+    }
+    .lastMini {
+      grid-area: 2 / 2;
+      padding-bottom: 0;
+      padding-left: var(--inset-left);
+    }
+    .under :global(.mini) {
+      margin-bottom: calc(6px + var(--inset-bottom));
+      margin-right: calc(8px + var(--inset-right) + var(--float-aside, 0px));
+    }
+    nav {
+      grid-area: 1 / 1 / -1 / 2;
+      flex-direction: column;
+      justify-content: center;
+      padding: var(--inset-top) 0 var(--inset-bottom) var(--inset-left);
+      border-top: 0;
+      border-right: 1px solid var(--border);
+    }
+    nav button {
+      flex: 0 1 60px;
+      width: 76px;
+      height: auto;
+      min-height: 44px;
+      font-size: 11.5px;
+    }
+    .pages :global(:is(.page:not(.floating), .floating > header)) {
+      padding-inline: var(--inset-left) var(--inset-right);
+    }
+    .pages :global(.floating) {
+      --gutter: calc(16px + max(var(--inset-left), var(--inset-right)));
+    }
+    .pageMini {
+      padding-inline: var(--inset-left) calc(var(--inset-right) + var(--float-aside, 0px));
+    }
   }
 </style>

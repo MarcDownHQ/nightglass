@@ -3,7 +3,7 @@
   import { episodeKey, episodeLabel, library } from '../lib/library.svelte';
   import type { Episode, SeriesItem } from '../lib/models';
   import { player } from '../lib/player.svelte';
-  import { clock } from '../lib/theme';
+  import { duration } from '../lib/theme';
   import { openTrailer } from '../lib/titleInfo';
   import { SeriesPage } from '../lib/titlePage.svelte';
   import { locked } from '../lib/widevine.svelte';
@@ -20,6 +20,7 @@
   const next = $derived(page.next);
   const resuming = $derived(!!next && library.startAt(episodeKey(item.id, next)) > 0);
   const seasons = $derived(page.seasons.map((s) => ({ id: String(s), label: s == null ? t('Other episodes') : t('Season {n}', { n: s }) })));
+  const stills = $derived(page.list.some((e) => e.thumbnail));
   let whole = $state(false);
 
   function trailer() {
@@ -47,13 +48,13 @@
   <div class="actions">
     {#if next}
       <button class="ph-btn primary play" onclick={() => page.play(next)}>
-        <span class="icon">&#xE768;</span>
+        <span aria-hidden="true" class="icon">&#xE768;</span>
         <span class="what">{resuming ? t('Resume {episode}', { episode: episodeLabel(next) || next.title }) : t('Play {episode}', { episode: episodeLabel(next) || next.title })}</span>
       </button>
     {/if}
     <div class="more">
       <button class="ph-btn" class:on={page.saved} aria-pressed={page.saved} onclick={() => page.toggleSaved()}>
-        <span class="icon">{page.saved ? '' : ''}</span>{t('My list')}
+        <span aria-hidden="true" class="icon">{page.saved ? '' : ''}</span>{t('My list')}
       </button>
       {#if page.info?.trailer}<button class="ph-btn" onclick={trailer}>{t('Trailer')}</button>{/if}
     </div>
@@ -78,17 +79,21 @@
   {#each page.list as e (e.id)}
     {@const p = page.progress(e)}
     <button class="episode ph-row" class:watched={p?.watched} class:locked={locked(e)} onclick={() => page.play(e)} use:longpress={() => hold(e)}>
-      <span class="num mono">{e.number ?? ''}</span>
+      {#if stills}
+        <span class="still"><span aria-hidden="true" class="icon">&#xE768;</span>{#if e.thumbnail}<img src={e.thumbnail} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={(ev) => ((ev.currentTarget as HTMLElement).hidden = true)} />{/if}</span>
+      {:else}
+        <span class="num mono">{e.number ?? ''}</span>
+      {/if}
       <span class="text">
-        <b>{e.title}</b>
-        <small class="mono">
+        <b>{#if stills && e.number != null}<span class="num mono">{e.number}</span>{/if}{e.title}</b>
+        <small>
           {#if e.number == null && e.aired}{episodeLabel(e)}{/if}
-          {#if e.duration}{clock(e.duration)}{/if}
+          {#if e.duration}{duration(e.duration)}{/if}
         </small>
         {#if e.plot}<span class="about">{e.plot}</span>{/if}
         {#if p && !p.watched && p.position > 30}<span class="bar"><span style:width="{(p.position / p.duration) * 100}%"></span></span>{/if}
       </span>
-      <span class="icon state">{p?.watched ? '' : ''}</span>
+      <span aria-hidden="true" class="icon state">{p?.watched ? '' : ''}</span>
     </button>
   {/each}
 </PhoneTitle>
@@ -99,6 +104,7 @@
   }
   .play {
     width: 100%;
+    max-width: 480px;
     min-height: 52px;
     font-size: 17px;
   }
@@ -166,10 +172,37 @@
     padding: 13px var(--gutter);
     text-align: left;
   }
-  .num {
+  .still {
+    position: relative;
+    display: grid;
+    place-items: center;
+    font-size: 15px;
+    color: var(--faint);
+    flex: none;
+    width: 124px;
+    aspect-ratio: 16 / 9;
+    margin-top: 2px;
+    border-radius: var(--r-s);
+    background: var(--raised);
+    overflow: hidden;
+  }
+  .still img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  b .num {
+    margin-right: 8px;
+    font-weight: 500;
+  }
+  .episode > .num {
     flex: none;
     min-width: 22px;
     padding-top: 1px;
+  }
+  .num {
     font-size: 15px;
     color: var(--muted);
   }

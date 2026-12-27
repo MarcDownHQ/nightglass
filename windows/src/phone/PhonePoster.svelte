@@ -43,7 +43,7 @@
       <span class="fallback">{title}</span>
     {/if}
     {#if media}<RatingBadge title={media} />{/if}
-    {#if watched}<span class="mark icon">&#xE73E;</span>{:else if saved}<span class="mark saved icon">&#xEB52;</span>{/if}
+    {#if watched}<span aria-hidden="true" class="mark icon">&#xE73E;</span>{:else if saved}<span aria-hidden="true" class="mark saved icon">&#xEB52;</span>{/if}
     {#if progress > 0}<span class="bar"><span style:width="{Math.min(1, progress) * 100}%"></span></span>{/if}
   </span>
   <span class="title">{title}</span>

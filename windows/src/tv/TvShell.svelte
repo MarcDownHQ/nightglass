@@ -4,11 +4,10 @@
   import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { device } from '../lib/device.svelte';
   import { contextMenu } from '../lib/menuState.svelte';
   import { panels } from '../lib/dialogs.svelte';
-  import { friendly } from '../lib/errors';
   import { ANDROID, dateLocale, t } from '../lib/i18n.svelte';
   import { dial, nav, typing } from '../lib/nav.svelte';
   import { options } from '../lib/options.svelte';
@@ -18,7 +17,7 @@
   import { sync } from '../lib/sync.svelte';
   import { store } from '../lib/store.svelte';
   import { closes, foreignOnTop, goBack } from './back';
-  import { focusOn, focusStart, startFocus } from './focus';
+  import { focusOn, focusStart, layer, startFocus } from './focus';
   import { tv } from './state.svelte';
   import './tv.css';
 
@@ -136,15 +135,22 @@
   $effect(() => {
     const id = nav.focusChannel;
     if (!id || !ready) return;
-    const item = store.lineup.find((c) => c.id === id || c.variants?.some((v) => v.id === id));
+    const item = store.find(id);
     if (!item && store.loading.size) return;
     nav.focusChannel = null;
     if (item) tv.watch(item);
   });
 
-  // Nothing came to the screen to say so: a stream that failed before the player opened.
   $effect(() => {
-    if (player.error && !player.expanded) player.notify(friendly(player.error), 5000);
+    if (tv.page && !store.has(tv.page.item)) tv.page = null;
+  });
+
+  // Nothing came to the screen to say so: a stream that failed before the player opened.
+  let failures = player.failures;
+  $effect(() => {
+    if (player.failures === failures) return;
+    failures = player.failures;
+    untrack(() => { if (!player.expanded) player.announce(); });
   });
 
   async function go(section: typeof nav.section) {
@@ -152,6 +158,21 @@
     nav.section = section;
     await enter();
   }
+  // Back from the player: on what it was opened from.
+  let opener: Element | null = null;
+  $effect.pre(() => {
+    if (player.expanded) {
+      opener = document.activeElement;
+      return;
+    }
+    const back = opener;
+    opener = null;
+    if (back instanceof HTMLElement) void tick().then(() => { if (back.isConnected && back !== document.body && layer().contains(back)) focusOn(back); });
+  });
+  // The remote does not leave what is on top: a card or a reminder under it could not be reached.
+  $effect(() => {
+    if (contextMenu.entries.length || editing || unlocking || (!player.expanded && (tv.page || tv.searching))) return player.reserve();
+  });
   $effect(() => {
     void [unlocking, nav.section, tv.page, tv.searching, panels.settings, contextMenu.entries, player.expanded, editing, sync.joinOpen];
     dial.cancel();
@@ -174,7 +195,7 @@
       <div class="shared"><SourcesView /></div>
     {:else if !ready}
       <p class="starting">{t('Loading…')}</p>
-    {:else if !store.sources.length}
+    {:else if !store.sources.length && !(nav.section === 'live' && sync.following)}
       <div class="empty">
         <h1 class="display">{t('No source yet')}</h1>
         <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
@@ -266,12 +287,15 @@
     border-radius: var(--r-m);
   }
   .shared :global(.rows .text) {
-    grid-area: 2 / 1 / 3 / -1;
+    display: contents;
+  }
+  .shared :global(.rows .text > :not(.name)) {
+    grid-column: 1 / -1;
+    order: 1;
     overflow-wrap: anywhere;
   }
   .shared :global(.toggle) {
     width: fit-content;
-    max-width: calc(100% - 88px);
   }
   .shared :global(.row > button) {
     width: 36px;
@@ -283,6 +307,10 @@
   .shared :global(.sources :is(button, input, a):focus) {
     outline: 3px solid var(--lit);
     outline-offset: 2px;
+  }
+  .shared :global(.sources .row .toggle:focus),
+  .shared :global(.sources .reduced input:focus) {
+    outline: none;
   }
   .shared :global(.sources .kinds) {
     flex-wrap: wrap;

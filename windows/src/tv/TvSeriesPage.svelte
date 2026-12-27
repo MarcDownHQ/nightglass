@@ -1,11 +1,13 @@
 <script lang="ts">
+  import Crossfade from '../lib/Crossfade.svelte';
+  import { fades } from '../lib/fades';
   import { tick } from 'svelte';
   import { t } from '../lib/i18n.svelte';
-  import { episodeLabel } from '../lib/library.svelte';
+  import { episodeKey, episodeLabel, library } from '../lib/library.svelte';
   import { contextMenu } from '../lib/menuState.svelte';
   import type { Episode, SeriesItem } from '../lib/models';
   import { player } from '../lib/player.svelte';
-  import { clock } from '../lib/theme';
+  import { decimal, duration } from '../lib/theme';
   import { openTrailer } from '../lib/titleInfo';
   import { SeriesPage } from '../lib/titlePage.svelte';
   import { closes } from './back';
@@ -18,6 +20,11 @@
   // svelte-ignore state_referenced_locally
   const page = new SeriesPage(item);
   const art = $derived(page.backdrop ?? item.series.poster);
+  const play = $derived.by(() => {
+    if (!page.next) return t('Loading…');
+    const episode = episodeLabel(page.next) || page.next.title;
+    return library.startAt(episodeKey(item.id, page.next)) > 0 ? t('Resume {episode}', { episode }) : t('Play {episode}', { episode });
+  });
   let root: HTMLElement;
   let above = $state(false);
   let below = $state(false);
@@ -49,7 +56,7 @@
     if (pace(event)) focusOn(next);
   }
 
-  // The episode to carry on with is only known once the list came: the focus goes to it then.
+  // Without an episode to play, what held the focus while the list loaded is gone.
   $effect(() => {
     if (!page.loading) void tick().then(() => {
       if (root?.isConnected && layer() === root && document.activeElement === document.body) focusStart(root);
@@ -72,24 +79,23 @@
 </script>
 
 <div class="page" bind:this={root} data-layer use:takesFocus use:closes={() => (tv.page = null)}>
-  {#if art}<div class="art"><img src={art} alt="" referrerpolicy="no-referrer" /></div>{/if}
+  {#if art}<div class="art"><Crossfade src={art} /></div>{/if}
   <div class="about">
     <p class="line">
-      {#if page.rating && page.rating > 0}<span class="mono rating">★ {page.rating.toFixed(1)}</span>{/if}
+      {#if page.rating && page.rating > 0}<span class="mono rating"><span aria-hidden="true" class="icon">&#xE735;</span>{decimal(page.rating)}</span>{/if}
       {#each page.meta as part (part)}<span>{part}</span>{/each}
       {#if !page.meta.length && item.series.group}<span>{item.series.group}</span>{/if}
     </p>
     <h1 class="display">{item.series.name}</h1>
     {#if page.plot}<p class="plot">{page.plot}</p>{/if}
     <div class="actions" data-focus-group>
-      {#if page.next}
-        {@const next = page.next}
-        <button class="tv-pill" data-focus-default onclick={() => page.play(next)}>
-          <span class="icon">&#xE768;</span>{episodeLabel(next) || t('Play')}
+      {#if page.next || page.loading}
+        <button class="tv-pill" data-focus-default aria-disabled={!page.next} onclick={() => page.next && page.play(page.next)}>
+          <span aria-hidden="true" class="icon">&#xE768;</span>{play}
         </button>
       {/if}
       <button class="tv-pill" aria-pressed={page.saved} onclick={() => page.toggleSaved()}>
-        <span class="icon">{page.saved ? '' : ''}</span>{page.saved ? t('In my list') : t('Add to my list')}
+        <span aria-hidden="true" class="icon">{page.saved ? '' : ''}</span>{t('My list')}
       </button>
       {#if page.info?.trailer}
         <button class="tv-pill" onclick={trailer}>{t('Trailer')}</button>
@@ -122,7 +128,7 @@
         </span>
       </div>
       {#key page.season}
-      <div class="list" data-focus-group data-focus-scroll="instant" use:watchList>
+      <div class="list" data-focus-group data-focus-scroll="instant" use:watchList use:fades>
         {#each page.list as e (e.id)}
           {@const p = page.progress(e)}
           <button class="tv-row episode" onkeydown={step} aria-current={page.next?.id === e.id ? 'true' : undefined} onclick={() => page.play(e)} oncontextmenu={(ev) => menu(ev, e)}>
@@ -135,7 +141,7 @@
                 <small>{e.plot}</small>
               {/if}
             </span>
-            {#if p?.watched}<span class="icon seen">&#xE73E;</span>{:else if e.duration}<span class="mono length">{clock(e.duration)}</span>{/if}
+            {#if p?.watched}<span aria-hidden="true" class="icon seen">&#xE73E;</span>{:else if e.duration}<span class="length">{duration(e.duration)}</span>{/if}
           </button>
         {/each}
       </div>
@@ -160,7 +166,7 @@
     inset: 0 auto 0 0;
     width: 52%;
   }
-  .art img {
+  .art :global(img) {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -193,7 +199,13 @@
     color: var(--soft);
   }
   .rating {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     color: var(--fav);
+  }
+  .rating .icon {
+    font-size: 13px;
   }
   h1 {
     margin: 0;
@@ -215,6 +227,11 @@
     line-clamp: 6;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+  .actions .tv-pill {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .actions {
     display: flex;

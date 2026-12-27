@@ -77,15 +77,18 @@
 </script>
 
 <PhonePage title={t('Settings')}>
-    <section><button class="ph-setting ph-row" onclick={() => nearby.open('devices')}>{t('Nearby devices')}</button></section>
-  {#if playback.state && !device.playStore}
-    <section>
+  <section>
+    {#if playback.state && !device.playStore}
       <button class="ph-setting ph-row" onclick={() => { playback.open = true; }}>
         <span><b>{t('Playback access')}</b><small>{playback.label}</small></span>
-        <span class="icon">&#xE76C;</span>
+        <span aria-hidden="true" class="icon">&#xE76C;</span>
       </button>
-    </section>
-  {/if}
+    {/if}
+    <button class="ph-setting ph-row" onclick={() => nearby.open('devices')}>
+      <span><b>{t('Nearby devices')}</b><small>{t('Pair on your home network to share what is playing and move it between screens.')}</small></span>
+      <span aria-hidden="true" class="icon">&#xE76C;</span>
+    </button>
+  </section>
   <section>
     <h2>{t('Interface')}</h2>
     <div class="segments" role="radiogroup" aria-label={t('Interface')}>
@@ -108,7 +111,7 @@
     <h2>{t('Channels')}</h2>
     <button class="ph-setting ph-row" onclick={order}>
       <span><b>{t('Order')}</b><small>{t(SORTS.find(([mode]) => mode === library.sort)?.[1] ?? 'Playlist order')}</small></span>
-      <span class="icon">&#xE76C;</span>
+      <span aria-hidden="true" class="icon">&#xE76C;</span>
     </button>
     <label class="ph-setting">
       <span><b>{t('Merge HD, SD and backup feeds')}</b></span>
@@ -128,11 +131,11 @@
     </label>
     <button class="ph-setting ph-row" onclick={refresh}>
       <span><b>{t('Reload catalogs and guides')}</b><small>{t(REFRESH.find(([h]) => h === options.refreshHours)?.[1] ?? 'only at launch')}</small></span>
-      <span class="icon">&#xE76C;</span>
+      <span aria-hidden="true" class="icon">&#xE76C;</span>
     </button>
     <button class="ph-setting ph-row" onclick={() => phone.open({ kind: 'sources' })}>
       <span><b>{t('Manage the sources')}</b></span>
-      <span class="icon">&#xE76C;</span>
+      <span aria-hidden="true" class="icon">&#xE76C;</span>
     </button>
   </section>
 
@@ -142,7 +145,7 @@
     <label class="ph-setting">
       <span>
         <b>{t('Play protected channels, movies and episodes')}</b>
-        <small>{widevine.version ? t('Google’s Widevine module {version} is installed', { version: widevine.version }) : t('Off: they are greyed out. Turning it on downloads a module from Google.')}</small>
+        <small>{widevine.version ? t('Google’s Widevine module {version} is installed', { version: widevine.version }) : t('Off: they are grayed out. Turning it on downloads a module from Google.')}</small>
       </span>
       <input type="checkbox" role="switch" checked={widevine.enabled} onchange={protect} />
     </label>
@@ -153,41 +156,33 @@
     <h2>{t('Language')}</h2>
     <button class="ph-setting ph-row" onclick={language}>
       <span><b>{languageName(i18n.choice)}</b></span>
-      <span class="icon">&#xE76C;</span>
+      <span aria-hidden="true" class="icon">&#xE76C;</span>
     </button>
   </section>
 
-  {#if updater.canCheck}
-    <section>
+  <section>
+    {#if updater.canCheck}
       <button class="ph-setting ph-row" disabled={updater.busy} onclick={() => updater.check()}>
-        <span><b>{t('Check for updates')}</b><small role="status">{updater.status}</small></span>
-        <span class="icon" aria-hidden="true">&#xE72C;</span>
+        <span><b>{t('Check for updates')}</b>{#if updater.status}<small role="status">{updater.status}</small>{/if}</span>
+        <span class="icon refresh" aria-hidden="true">&#xE72C;</span>
       </button>
-    </section>
-  {/if}
-  {#if updater.available}
-    <section>
+    {/if}
+    {#if updater.available}
       <button class="ph-setting ph-row" disabled={updater.busy} onclick={() => updater.install()}>
         <span>
           <b>{updater.progress === null ? t('Install {version}', { version: updater.available.version }) : t('Updating {percent}%', { percent: Math.round(updater.progress * 100) })}</b>
           {#if updater.error}<small>{updater.error}</small>{/if}
         </span>
-        <span class="icon">&#xE76C;</span>
+        <span aria-hidden="true" class="icon">&#xE76C;</span>
       </button>
-    </section>
-  {/if}
-
-  {#if MOBILE}
-    <section><PrivacyLink /></section>
-  {/if}
-
-  <section>
+    {/if}
+    {#if MOBILE}<PrivacyLink />{/if}
     <button class="ph-setting ph-row" onclick={() => (panels.support = true)}>
-      <b>{t('Contact support')}</b>
+      <span><b>{t('Contact support')}</b></span>
       <span class="icon" aria-hidden="true">&#xE76C;</span>
     </button>
     <button class="ph-setting ph-row" onclick={() => (panels.about = true)}>
-      <b>{t('About Nightglass')}</b>
+      <span><b>{t('About Nightglass')}</b></span>
       <span class="icon" aria-hidden="true">&#xE76C;</span>
     </button>
   </section>
@@ -224,6 +219,12 @@
       background-color 0.15s,
       color 0.15s;
   }
+  @media (max-width: 340px) {
+    .segments button {
+      padding: 0 4px;
+      font-size: 14px;
+    }
+  }
   .segments button:active {
     background: var(--hover);
   }
@@ -238,10 +239,8 @@
     line-height: 1.4;
     color: var(--muted);
   }
-  .ph-setting .icon {
-    flex: none;
-    font-size: 12px;
-    color: var(--faint);
+  .ph-setting > .refresh {
+    font-size: 15px;
   }
   .about {
     padding: 20px var(--gutter) 32px;

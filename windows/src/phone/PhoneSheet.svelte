@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fades } from '../lib/fades';
   import { t } from '../lib/i18n.svelte';
   import { phone } from './state.svelte';
 
@@ -53,16 +54,16 @@
         <h2 class="display">{sheet.title}</h2>
         {#if sheet.subtitle}<p>{sheet.subtitle}</p>{/if}
       </header>
-      <div class="entries">
+      <div class="entries" use:fades>
         {#each sheet.entries as entry, i (i)}
           {#if 'heading' in entry}
             <h3>{entry.heading}</h3>
           {:else}
             <button class="ph-row" class:checked={entry.checked} role={entry.checked === undefined ? undefined : 'menuitemradio'} aria-checked={entry.checked} onclick={() => pick(entry.action)}>
               {#if entry.checked !== undefined}
-                <span class="icon tick">{entry.checked ? '' : ''}</span>
+                <span aria-hidden="true" class="icon tick">{entry.checked ? '' : ''}</span>
               {:else if entry.icon}
-                <span class="icon">{entry.icon}</span>
+                <span aria-hidden="true" class="icon">{entry.icon}</span>
               {/if}
               <span class="label">{entry.label}</span>
             </button>
@@ -149,6 +150,9 @@
     border-radius: var(--r-m);
     text-align: left;
     font-size: 16px;
+  }
+  .entries button:focus-visible {
+    outline-offset: -2px;
   }
   .entries .icon {
     flex: none;

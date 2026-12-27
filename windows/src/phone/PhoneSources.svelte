@@ -1,6 +1,6 @@
 <script lang="ts">
   import { friendly } from '../lib/errors';
-  import { dateLocale, plural, t } from '../lib/i18n.svelte';
+  import { dateLocale, t } from '../lib/i18n.svelte';
   import type { Account, Source } from '../lib/models';
   import EditSource from '../lib/EditSource.svelte';
   import CatalogProgress from '../lib/CatalogProgress.svelte';
@@ -29,7 +29,7 @@
     const only = store.activeSource === s.id;
     phone.sheet = {
       title: s.name,
-      subtitle: store.provider(s)?.name ?? s.provider,
+      subtitle: t(store.provider(s)?.name ?? s.provider),
       entries: [
         ...(store.provider(s) && !store.sourcesError
           ? [{ label: t('Edit source'), icon: '', action: () => { editing = s; } }]
@@ -46,7 +46,7 @@
   function confirm(s: Source) {
     phone.sheet = {
       title: t('Remove {name}?', { name: s.name }),
-      subtitle: t('Its channels, films and series leave the app. Favourites are kept.'),
+      subtitle: t('Its channels, movies and series leave the app. Favorites are kept.'),
       entries: [{ label: t('Remove this source'), icon: '', action: () => store.remove(s) }],
     };
   }
@@ -63,7 +63,7 @@
       <div class="text">
         <h2>{s.name}</h2>
         <p class="kind">
-          {store.provider(s)?.name ?? s.provider}{#if store.activeSource === s.id}<span class="shown">{t('Only this one is shown')}</span>{/if}
+          {t(store.provider(s)?.name ?? s.provider)}{#if store.activeSource === s.id}<span class="shown">{t('Only this one is shown')}</span>{/if}
         </p>
         {#if store.prompts[s.id]}
           <SignInPrompt prompt={store.prompts[s.id]} busy={store.loading.has(s.id)} retry={() => void store.refresh(s)} />
@@ -73,11 +73,8 @@
           <p class="error">{friendly(store.errors[s.id])}</p>
           {#if cat}<p>{t('Previously loaded content remains available.')}</p>{/if}
         {:else}
-          <ul class="counts mono">
-            <li>{plural(cat?.channels.length ?? 0, '{n} channel', '{n} channels')}</li>
-            <li>{plural(cat?.movies.length ?? 0, '{n} movie', '{n} movies')}</li>
-            <li>{plural(cat?.series.length ?? 0, '{n} series', '{n} series')}</li>
-          </ul>
+          <p class="counts">{store.contents(s.id)}</p>
+          {#if store.emptied(s.id)}<button class="ph-btn whole" onclick={() => store.setReduced(false)}>{t('Show the whole catalog')}</button>{/if}
         {/if}
         {#if cat?.account}
           {@const a = cat.account}
@@ -95,7 +92,7 @@
   {/each}
 
   <div class="add">
-    <button class="ph-btn primary" onclick={() => phone.open({ kind: 'add-source' })}><span class="icon">&#xE710;</span>{t('Add a source')}</button>
+    <button class="ph-btn primary" onclick={() => phone.open({ kind: 'add-source' })}><span aria-hidden="true" class="icon">&#xE710;</span>{t('Add a source')}</button>
   </div>
 
   <label class="ph-setting">
@@ -158,15 +155,12 @@
     margin-left: 10px;
     color: var(--accent);
   }
-  .counts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 16px;
-    margin: 10px 0 0;
-    padding: 0;
-    list-style: none;
-    font-size: 14px;
+  .source .counts {
+    margin-top: 10px;
     color: var(--soft);
+  }
+  .whole {
+    margin: 10px 0 6px;
   }
   .source .error {
     margin-top: 10px;
@@ -180,6 +174,7 @@
   }
   .add .ph-btn {
     width: 100%;
+    max-width: 480px;
     min-height: 52px;
   }
   .plugins {
@@ -191,9 +186,5 @@
   .plugins :global(button) {
     min-height: 44px;
     min-width: 44px;
-  }
-  .plugins :global(.row b) {
-    max-width: 50%;
-    overflow-wrap: anywhere;
   }
 </style>

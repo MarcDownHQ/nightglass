@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MediaQuery } from 'svelte/reactivity';
   import { plural, t } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import { categoryLabel } from '../lib/lineup';
@@ -13,11 +14,10 @@
   import PhoneTopBar from './PhoneTopBar.svelte';
   import { phone } from './state.svelte';
 
-  /** The films or the series: genres on a line, posters three across. Only the rows in view are built. */
+  /** The films or the series: genres on a line, posters three across, more on a wide screen. Only the rows in view are built. */
   let { kind }: { kind: 'movies' | 'series' } = $props();
 
   type Title = MovieItem | SeriesItem;
-  const COLUMNS = 3;
   const GAP = 10;
   const ALL = 'all';
   const MINE = 'mine';
@@ -38,10 +38,12 @@
   let minimum = $state(0);
   const selected = $derived(category === ALL ? items : category === MINE ? mine : items.filter((i) => `cat:${about(i).group}` === category));
   const shown = $derived(rated(selected, about, order, minimum));
-  const card = $derived(Math.max(60, Math.floor((width - 32 - GAP * (COLUMNS - 1)) / COLUMNS)));
+  const short = new MediaQuery('(orientation: landscape) and (max-height: 560px)');
+  const columns = $derived(short.current ? Math.ceil((width - 32 + GAP) / (100 + GAP)) : Math.max(3, Math.floor((width - 32 + GAP) / (150 + GAP))));
+  const card = $derived(Math.max(60, Math.floor((width - 32 - GAP * (columns - 1)) / columns)));
   /** The poster (2:3), two lines of title, then the gap to the next row. */
   const rowHeight = $derived(Math.round(card * 1.5) + 7 + 34 + 14);
-  const rows = $derived(Array.from({ length: Math.ceil(shown.length / COLUMNS) }, (_, r) => ({ r, cells: shown.slice(r * COLUMNS, (r + 1) * COLUMNS) })));
+  const rows = $derived(Array.from({ length: Math.ceil(shown.length / columns) }, (_, r) => ({ r, cells: shown.slice(r * columns, (r + 1) * columns) })));
 
   $effect(() => {
     if (!chips.some((c) => c.id === category)) category = ALL;
@@ -73,20 +75,22 @@
 
 <PhoneTopBar
   title={kind === 'movies' ? t('Movies') : t('Series')}
-  detail={items.length ? plural(shown.length, '{n} title', '{n} titles') : undefined}
+  detail={items.length ? plural(shown.length, '{n} title', '{n} titles') : store.filling ? t('Loading…') : undefined}
 />
 
 {#if !items.length}
   <p class="ph-note">
-    {store.loading.size
+    {store.filling
       ? t('Loading your sources…')
       : kind === 'movies'
         ? t('No movies. M3U playlists don’t carry any; add an Xtream account.')
         : t('No series. Add an Xtream account that has some.')}
   </p>
 {:else}
+  <div class="narrow">
   <PhoneChips label={t('Categories')} entries={chips} selected={category} onpick={(id) => (category = id)} />
   <RatingControls bind:order bind:minimum items={selected} info={about} />
+  </div>
   <div class="grid" bind:clientWidth={width}>
     {#if !shown.length}
       <p class="ph-note">{t('Nothing matches.')}</p>
@@ -133,5 +137,25 @@
   }
   .cell {
     flex: none;
+  }
+  .narrow {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+  }
+  @media (orientation: landscape) and (max-height: 560px) {
+    .narrow {
+      flex-direction: row;
+      align-items: flex-start;
+    }
+    .narrow :global(.chips) {
+      flex: 1;
+      min-width: 0;
+    }
+    .narrow :global(.filters) {
+      flex-wrap: nowrap;
+      white-space: nowrap;
+      padding-top: 2px;
+    }
   }
 </style>

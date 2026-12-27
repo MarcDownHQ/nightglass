@@ -8,14 +8,14 @@
   import { phone } from './state.svelte';
 
   /** The channel still playing while another screen is shown: a tap goes back to its page. */
-  let { item }: { item?: LiveItem } = $props();
+  let { item: feed }: { item?: LiveItem } = $props();
 
+  const item = $derived(feed && store.rowOf(feed));
   const np = $derived(item ? store.nowNext(item.channel) : {});
 
   function open() {
     if (!item) return void player.expand();
-    phone.item = item;
-    phone.watching = true;
+    phone.reveal(item);
   }
 </script>
 
@@ -24,10 +24,14 @@
     <span class="video"><PhoneVideo /></span>
     <span class="text">
       <b>{displayName(item?.channel.name??player.current?.title??'')}</b>
-      <small>{player.error ? t('The stream stopped') : (np.now?.title ?? player.current?.subtitle ?? t('Live'))}</small>
+      <small>{player.error ? t('The stream stopped') : player.loading ? t('Loading…') : (np.now?.title ?? player.current?.subtitle ?? t('Live'))}</small>
     </span>
   </button>
-  <button class="ph-icon" aria-label={player.paused ? t('Play') : t('Pause')} onclick={() => player.togglePause()}>{player.paused ? '' : ''}</button>
+  {#if player.error}
+    <button class="ph-icon" aria-label={t('Try again')} onclick={() => player.retry()}>&#xE72C;</button>
+  {:else}
+    <button class="ph-icon" aria-label={player.paused ? t('Play') : t('Pause')} onclick={() => player.togglePause()}>{player.paused ? '' : ''}</button>
+  {/if}
   <button class="ph-icon" aria-label={t('Stop')} onclick={() => player.stop()}>&#xE711;</button>
   {#if np.now || player.duration>0}<span class="line"><span style:width="{(np.now?progress(np.now,store.now):player.time/player.duration)*100}%"></span></span>{/if}
 </div>

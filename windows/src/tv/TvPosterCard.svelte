@@ -41,12 +41,13 @@
 <button class="tv-card card" class:wide class:dimmed {onclick} {onfocus} {oncontextmenu}>
   <span class="art" style:background={url && failed !== url ? null : tone}>
     {#if url && failed !== url}
+      {#if wide}<img class="wash" src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />{/if}
       <img src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => (failed = url)} />
     {:else}
       <span class="fallback">{title}</span>
     {/if}
     {#if media}<RatingBadge title={media} />{/if}
-    {#if watched}<span class="mark icon">&#xE73E;</span>{:else if saved}<span class="mark icon">&#xEB52;</span>{/if}
+    {#if watched}<span aria-hidden="true" class="mark icon">&#xE73E;</span>{:else if saved}<span aria-hidden="true" class="mark icon">&#xEB52;</span>{/if}
     {#if progress > 0}<span class="tv-progress"><span style:width="{progress * 100}%"></span></span>{/if}
   </span>
   <b>{title}</b>
@@ -84,6 +85,16 @@
     height: 100%;
     object-fit: cover;
     display: block;
+  }
+  .wide img {
+    position: absolute;
+    inset: 0;
+    object-fit: contain;
+  }
+  .wide .wash {
+    object-fit: cover;
+    filter: blur(12px) brightness(0.55) saturate(1.2);
+    transform: scale(1.2);
   }
   .dimmed img {
     opacity: 0.35;
@@ -127,6 +138,16 @@
   b {
     font-size: 14px;
     font-weight: 600;
+  }
+  /* In the room between two rows. */
+  .card:focus b:last-child {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    margin-bottom: -18px;
+    white-space: normal;
+    line-height: 17px;
   }
   small {
     min-height: 16px;

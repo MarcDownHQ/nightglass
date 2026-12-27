@@ -61,6 +61,10 @@
   justify-content: center;
 }
 
+:root.form-tv .tv-pill[aria-disabled='true'] {
+  opacity: 0.5;
+}
+
 :root.form-tv .tv-pill[aria-pressed='true'],
 :root.form-tv .tv-pill[aria-current='true'] {
   background: var(--accent-wash);
@@ -102,6 +106,11 @@
     0 14px 34px rgb(0 0 0 / 0.6);
 }
 
+:root.form-tv .tv-card > :not(.art) {
+  position: relative;
+  z-index: 1;
+}
+
 :root.form-tv .tv-screen-title {
   margin: 0;
   font-size: 26px;
@@ -126,10 +135,6 @@
   display: block;
   height: 100%;
   background: var(--accent);
-}
-
-:root.form-tv .tv-progress.live > span {
-  background: var(--live);
 }
 
 /* The screens shared with the other interfaces (Sources, Settings, the dialogs): larger from the sofa. */

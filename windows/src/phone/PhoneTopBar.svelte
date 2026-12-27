@@ -13,9 +13,9 @@
       entries: [
         { label: t('Sources'), icon: '', action: () => phone.open({ kind: 'sources' }) },
         { label: t('Add a source'), icon: '', action: () => phone.open({ kind: 'add-source' }) },
-        ...(!sync.status ? [{ label: t('Join a sync'), action: () => (sync.joinOpen = true) }] : []),
-        ...(sync.canHost && !sync.hosting ? [{ label: t('Watch together'), action: () => void sync.host() }] : []),
-        { label:t('Nearby devices'),action:()=>nearby.open('devices') },
+        ...(!sync.status ? [{ label: t('Join a sync'), icon: '\uE71B', action: () => (sync.joinOpen = true) }] : []),
+        ...(sync.canHost && !sync.hosting ? [{ label: t('Watch together'), icon: '\uE716', action: () => void sync.host() }] : []),
+        { label: t('Nearby devices'), icon: '\uE772', action: () => nearby.open('devices') },
         { label: t('Settings'), icon: '', action: () => phone.open({ kind: 'settings' }) },
       ],
     };
@@ -58,5 +58,19 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  @media (orientation: landscape) and (max-height: 560px) {
+    header {
+      min-height: 48px;
+      padding-block: calc(var(--inset-top) + 2px) 2px;
+    }
+    .text {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    h1 {
+      font-size: 22px;
+    }
   }
 </style>

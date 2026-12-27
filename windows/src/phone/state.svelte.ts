@@ -7,6 +7,7 @@ import type { LiveItem, MovieItem, SeriesItem } from '../lib/models';
 import { playPrompt } from '../lib/playPrompt.svelte';
 import { nav } from '../lib/nav.svelte';
 import { player } from '../lib/player.svelte';
+import { isViaHost } from '../lib/sync';
 import { store } from '../lib/store.svelte';
 import { isCaption } from '../lib/subtitles';
 import { displayName } from '../lib/theme';
@@ -29,6 +30,8 @@ export interface Sheet {
   title: string;
   subtitle?: string;
   entries: MenuEntry[];
+  /** The id of what plays, when the sheet is about its tracks: closed when that stops or something else plays. */
+  tracks?: string;
 }
 
 class Phone {
@@ -75,6 +78,13 @@ class Phone {
     void store.tune(item);
   }
 
+  /** The player page for what already plays, over whatever page was open; nothing is tuned again. */
+  reveal(item: LiveItem) {
+    this.pages = [];
+    this.item = item;
+    this.watching = true;
+  }
+
   /** Out of the full screen: live TV goes back to its page, a film goes to the mini player. */
   leaveFullscreen() {
     const item = player.current?.live ? player.current.item : undefined;
@@ -83,8 +93,7 @@ class Phone {
       this.watching = false;
       return;
     }
-    if (!this.tuning && !player.error) this.item = item;
-    this.watching = true;
+    this.reveal(!this.item || (!this.tuning && !player.error) ? store.rowOf(item) : this.item);
   }
 
   /** Android's Back: closes what is on top, and says whether something was. */
@@ -106,7 +115,7 @@ class Phone {
       if (list.some((row) => same(row, item))) return { title: this.origin.title, list };
     }
     // A handoff can be outside the active source or country filter.
-    const lineup = item && !this.tabs.byId.has(item.id) ? store.channelsFrom([item.source]) : store.lineup;
+    const lineup = item && !isViaHost(item) && !this.tabs.byId.has(item.id) ? store.channelsFrom([item.source]) : store.lineup;
     const group = item?.channel.group;
     const key = group ? categoryKey(group) : null;
     const list = key ? lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key) : [];
@@ -120,14 +129,14 @@ class Phone {
     const hidden = library.hiddenChannels.has(item.id);
     const entries: MenuEntry[] = [
       { label: t('Play'), icon: '', action: () => this.watch(item) },
-      { label: t('See its programmes'), icon: '', action: () => this.open({ kind: 'schedule', item }) },
+      { label: t('See its programs'), icon: '', action: () => this.open({ kind: 'schedule', item }) },
     ];
     for (const list of library.favoriteLists) {
-      const inside = list.items.includes(item.id);
+      const inside = library.savedFeeds(list.id, item).length > 0;
       entries.push({
         label: t(inside ? 'Remove from {list}' : 'Add to {list}', { list: listLabel(list) }),
         icon: inside ? '' : '',
-        action: () => library.toggleFavorite(list.id, item.id),
+        action: () => library.toggleRow(list.id, item),
       });
     }
     entries.push({
@@ -153,6 +162,16 @@ class Phone {
 
 /** The tracks of what plays, to choose from: the picture's quality, the sound, the subtitles. */
 export function tracksSheet() {
+  phone.sheet = {
+    title: t('Quality, audio and subtitles'),
+    get entries() {
+      return trackEntries();
+    },
+    tracks: player.current?.id,
+  };
+}
+
+function trackEntries(): MenuEntry[] {
   const entries: MenuEntry[] = [];
   const named = (name: string, id: number) => name || t('Track {n}', { n: id });
   const video = player.qualityOptions;
@@ -175,11 +194,12 @@ export function tracksSheet() {
       })),
     );
   }
-  phone.sheet = { title: t('Quality, audio and subtitles'), entries };
+  return entries;
 }
 
 /** Whether what plays has anything to choose: several qualities or languages, or subtitles. */
 export function hasTracks(): boolean {
+  if (player.stopped) return false;
   return player.qualityOptions.length > 0 || player.audioTracks.length > 1 || player.tracks.some((tr) => tr.type === 'sub');
 }
 

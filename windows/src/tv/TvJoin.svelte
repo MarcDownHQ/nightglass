@@ -99,7 +99,7 @@
             {n}{#if step}<small>{letters[n]}</small>{/if}
           </button>
         {/each}
-        <button class="tv-key" aria-label={t('Erase')} onclick={erase}><span class="icon">&#xE72B;</span></button>
+        <button class="tv-key" aria-label={t('Erase')} onclick={erase}><span aria-hidden="true" class="icon">&#xE72B;</span></button>
       </div>
       <div class="options">
         {#if !step}

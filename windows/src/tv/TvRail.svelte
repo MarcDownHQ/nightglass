@@ -1,7 +1,7 @@
 <script lang="ts">
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { panels } from '../lib/dialogs.svelte';
-  import { t } from '../lib/i18n.svelte';
+  import { plural, t } from '../lib/i18n.svelte';
   import { nav, type Section } from '../lib/nav.svelte';
   import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
@@ -32,40 +32,38 @@
 <nav class="rail" bind:this={element} data-focus-group data-focus-wall="up down left" aria-label={t('Menu')}>
   <div class="panel">
     <button class="item" onclick={() => (tv.searching = 'all')}>
-      <span class="icon">&#xE721;</span><span class="label">{t('Search')}</span>
+      <span aria-hidden="true" class="icon">&#xE721;</span><span class="label">{t('Search')}</span>
     </button>
     {#if playing}
       <button class="item now" onclick={() => void player.expand()}>
         {#if playing.item}
-          <span class="logo"><ChannelLogo channel={playing.item.channel} size={28} /></span>
+          <span class="logo"><ChannelLogo channel={store.rowOf(playing.item).channel} size={28} /></span>
         {:else}
-          <span class="icon">&#xE768;</span>
+          <span aria-hidden="true" class="icon">&#xE768;</span>
         {/if}
-        <span class="label"><small>{t('Playing')}</small>{displayName(playing.title)}</span>
+        <span class="label"><small>{player.stopped ? t('The stream stopped') : t('Playing')}</small>{displayName(playing.title)}</span>
       </button>
     {/if}
     <div class="gap"></div>
     {#each MAIN as s (s.id)}
       {@const current = !panels.settings && nav.section === s.id}
       <button class="item" aria-current={current ? 'page' : undefined} onclick={() => pick(s.id)}>
-        <span class="icon">{s.glyph}</span><span class="label">{t(s.title)}</span>
+        <span aria-hidden="true" class="icon">{s.glyph}</span><span class="label">{t(s.title)}</span>
       </button>
     {/each}
     <div class="spacer"></div>
-    {#if !sync.status}
-      <button class="item" onclick={() => (sync.joinOpen = true)}>
-        <span class="icon">&#xE72C;</span><span class="label">{t('Join a sync')}</span>
-      </button>
-    {/if}
+    <button class="item" class:session={!!sync.status} aria-haspopup={sync.status ? 'menu' : 'dialog'} onclick={(e) => tv.syncMenu(e)}>
+      <span aria-hidden="true" class="icon">&#xE71B;</span><span class="label">{#if sync.status}<small>{t('Watch together')}</small><b>{sync.status.role === 'host' ? plural(sync.status.followers, '{n} viewer', '{n} viewers') : sync.standing}</b>{:else}{t('Join a sync')}{/if}</span>
+    </button>
     {#if store.sources.length}
       <button class="item switch" aria-haspopup="menu" onclick={(e) => tv.sourceMenu(e)}>
         <span class="badge mono" aria-hidden="true">{store.visibleSources.length === 1 ? [...store.sourceLabel].slice(0, 3).join('') : t('All')}</span>
         <span class="label"><small>{t('Switch source')}</small><b>{store.sourceLabel}</b></span>
-        <span class="icon arrow">&#xE70D;</span>
+        <span aria-hidden="true" class="icon arrow">&#xE70D;</span>
       </button>
     {/if}
     <button class="item" aria-current={!panels.settings && nav.section === 'sources' ? 'page' : undefined} onclick={() => pick('sources')}>
-      <span class="icon">&#xE8F1;</span><span class="label">{t('Sources')}</span>
+      <span aria-hidden="true" class="icon">&#xE8F1;</span><span class="label">{t('Sources')}</span>
     </button>
     <button
       class="item"
@@ -75,7 +73,7 @@
         onpick();
       }}
     >
-      <span class="icon">&#xE713;</span><span class="label">{t('Settings')}</span>
+      <span aria-hidden="true" class="icon">&#xE713;</span><span class="label">{t('Settings')}</span>
     </button>
   </div>
 </nav>
@@ -158,7 +156,8 @@
     color: var(--accent);
     background: var(--accent-wash);
   }
-  .item:focus {
+  .rail .item:focus {
+    outline: none;
     background: var(--lit);
     color: var(--lit-ink);
   }
@@ -166,16 +165,16 @@
     color: #c22a20;
   }
   .switch {
-    padding: 0 6px;
+    padding: 0 4px;
     gap: 8px;
   }
   .badge {
     flex: none;
-    width: 32px;
-    padding: 3px 0;
+    width: 36px;
+    padding: 4px 0;
     border-radius: 6px;
     text-align: center;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
     color: var(--accent);
@@ -184,14 +183,17 @@
   }
   .switch:focus .badge { color: #2a45b0; }
   .switch .label { flex: 1; }
-  .switch .label small { color: inherit; }
-  .switch b {
+  .item.session { min-height: 54px; }
+  .item.session b { font-size: 14px; }
+  :is(.switch, .session) .label small { color: inherit; }
+  :is(.switch, .session) b {
+    white-space: nowrap;
     color: var(--text);
     font-size: 15px;
     text-overflow: ellipsis;
     overflow: hidden;
   }
-  .switch:focus b { color: inherit; }
+  :is(.switch, .session):focus b { color: inherit; }
   .switch .arrow {
     display: none;
     font-size: 13px;

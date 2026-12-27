@@ -49,7 +49,8 @@ const name = new Control(right);
 const connect = new Control(right);
 const page = {
   activeElement: source,
-  body: { contains: () => true, querySelectorAll: () => [source, name, connect].filter((c) => !c.disabled) },
+  above: null as object | null,
+  body: { contains: () => true, querySelector: () => page.above, querySelectorAll: (s: string) => (s.startsWith('[data-focus-wall') ? [] : [source, name, connect].filter((c) => !c.disabled)) },
   querySelectorAll: () => [],
 };
 
@@ -89,6 +90,19 @@ describe('Sources remote', () => {
     const field = new Control(right, 520);
     focusOn(field as unknown as HTMLElement);
     expect(field.scrollIntoView).toHaveBeenCalledOnce();
+  });
+
+  it('goes up to a reminder over the screen when nothing else lies that way, and no further', () => {
+    source.focus();
+    expect(move('up')).toBe(false);
+    const watch = new Control(new Column(700));
+    page.above = { contains: (el: Control) => el === watch, querySelectorAll: () => [watch] };
+    expect(move('down')).toBe(false);
+    expect(move('up')).toBe(true);
+    expect(page.activeElement).toBe(watch);
+    expect(move('up')).toBe(false);
+    page.above = null;
+    source.focus();
   });
 
   it('can go right after Connect was focused and the form was cleared', () => {

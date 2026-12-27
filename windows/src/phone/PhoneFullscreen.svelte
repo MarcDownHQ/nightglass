@@ -3,6 +3,8 @@
   import { friendly } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
   import { player } from '../lib/player.svelte';
+  import { sync } from '../lib/sync.svelte';
+  import { playPrompt } from '../lib/playPrompt.svelte';
   import { store } from '../lib/store.svelte';
   import { clock, displayName } from '../lib/theme';
   import PhoneVideo from './PhoneVideo.svelte';
@@ -15,7 +17,8 @@
 
   const current = $derived(player.current);
   const live = $derived(!!current?.live);
-  const item = $derived(live && phone.item ? phone.item : current?.item);
+  /** What plays, by the row it was picked from: the next one is named once it is there. */
+  const item = $derived(phone.item && current?.item && same(phone.item, current.item) ? phone.item : current?.item);
   const np = $derived(item ? store.nowNext(item.channel) : {});
   const title = $derived(live ? displayName(item?.channel.name ?? current?.title ?? '') : (current?.title ?? ''));
   const subtitle = $derived(live ? (np.now?.title ?? '') : (current?.subtitle ?? ''));
@@ -26,6 +29,8 @@
   const seekable = $derived(player.seekable && (live ? span > 15 : span > 0));
   const at = $derived(scrub ?? (live && !player.behind ? max : player.time));
   const share = $derived(span > 0 ? Math.min(1, Math.max(0, (at - min) / span)) : 0);
+
+  const stamp = $derived(live ? `−${clock(Math.max(0, max - at))}` : clock(at));
 
   function poke() {
     clearTimeout(timer);
@@ -38,6 +43,10 @@
   $effect(() => {
     poke();
     return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    if (phone.locked && !player.error) return player.reserve();
   });
 
   let lastTap=0;
@@ -70,11 +79,10 @@
 
   function zap(delta: number) {
     const list = phone.zap.list;
-    const i = item ? list.findIndex((row) => same(row, item)) : -1;
-    if (i >= 0) {
-      const to = list[(i + delta + list.length) % list.length];
-      phone.watch(to);
-    }
+    const i = store.standing(list);
+    // From a channel the list does not have, as one the host passes on, to its first or its last.
+    const to = i < 0 ? list.at(delta > 0 ? 0 : -1) : list[(i + delta + list.length) % list.length];
+    if (to) phone.watch(to);
   }
 
   function valueAt(e: PointerEvent) {
@@ -91,7 +99,7 @@
   }
 
   $effect(() => {
-    void current;
+    void [current, player.error];
     resetScrub();
   });
 
@@ -124,15 +132,15 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="full" inert={!!phone.sheet} class:shown onclick={tap} onpointerdown={startSwipe} onpointerup={endSwipe}>
   <PhoneVideo />
-  {#if player.error}
+  {#if player.error && !playPrompt.key}
     <div class="cover">
       <p>{friendly(player.error)}</p>
-      <button class="ph-btn" onclick={() => live && item && item.id !== current?.item?.id ? phone.watch(item) : player.retry()}>{t('Try again')}</button>
+      <button class="ph-btn" onclick={() => player.retry()}>{t('Try again')}</button>
     </div>
-  {:else if player.loading || player.buffering}
-    <div class="wait" class:cover={player.loading}>
+  {:else if player.error || player.loading || player.buffering}
+    <div class="wait" class:cover={player.error || player.loading}>
       <span class="ph-spinner"></span>
-      {#if player.reconnecting}<p>{t('Reconnecting…')}</p>{/if}
+      {#if player.reconnecting}<p>{t('Reconnecting…')}</p>{:else if player.error}<p>{player.awaited}</p>{/if}
     </div>
   {/if}
 
@@ -141,34 +149,37 @@
   {:else if shown || player.error}
     <div class="hud" class:failed={!!player.error}>
       <header>
-    {#if nearby.enabled}<button class="ph-icon" aria-label={t('Move playback')} onclick={()=>nearby.open('move')}><span class="icon">&#xE8AB;</span></button>{/if}
         <button class="ph-icon" aria-label={t('Back')} onclick={() => phone.leaveFullscreen()}>&#xE72B;</button>
         <div class="names">
           <h1 class="display">{title}</h1>
           {#if subtitle}<p>{subtitle}</p>{/if}
         </div>
+        {#if !player.error}
+        {#if nearby.movable}<button class="ph-icon" aria-label={t('Move playback')} onclick={() => nearby.open('move')}>&#xE8AB;</button>{/if}
         <button class="ph-icon" aria-label={t('Lock controls')} onclick={()=>{phone.locked=true;shown=false}}>&#xE72E;</button>
         {#if hasTracks()}
           <button class="ph-icon" aria-label={t('Quality, audio and subtitles')} onclick={tracksSheet}>&#xE7F0;</button>
+        {/if}
         {/if}
       </header>
 
       {#if !player.error}
         <div class="centre">
-          {#if live}<button class="ph-icon" aria-label={t('Previous channel')} onclick={() => zap(-1)}>&#xE892;</button>{/if}
+          {#if live && phone.zap.list.length}<button class="ph-icon" aria-label={t('Previous channel')} onclick={() => zap(-1)}>&#xE892;</button>{/if}
           <button class="ph-icon skip" aria-label={t('Back 10 seconds')} disabled={!seekable} onclick={() => player.seek(-10)}>&#xED3C;</button>
           <button class="ph-icon play" aria-label={player.paused ? t('Play') : t('Pause')} onclick={() => player.togglePause()}>{player.paused ? '' : ''}</button>
           <button class="ph-icon skip" aria-label={t('Forward 10 seconds')} disabled={!seekable || (live && !player.behind)} onclick={() => player.seek(10)}>&#xED3D;</button>
-          {#if live}<button class="ph-icon" aria-label={t('Next channel')} onclick={() => zap(1)}>&#xE893;</button>{/if}
+          {#if live && phone.zap.list.length}<button class="ph-icon" aria-label={t('Next channel')} onclick={() => zap(1)}>&#xE893;</button>{/if}
         </div>
       {/if}
 
       <footer>
-        {#if seekable}
-          <span class="mono time">{live ? (player.behind || scrub !== null ? `-${clock(Math.max(0, max - at))}` : '') : clock(at)}</span>
+        {#if player.error}
+          <span class="gap"></span>
+        {:else if seekable}
+          {#if !live || player.behind}<span class="mono time">{stamp}</span>{/if}
           <div
             class="bar"
-            class:live
             role="slider"
             tabindex="0"
             aria-label={t('Position')}
@@ -185,19 +196,20 @@
           >
             <span class="track"><span class="fill" style:width="{share * 100}%"></span></span>
             <span class="thumb" class:held={scrub !== null} style:left="{share * 100}%"></span>
+            {#if scrub !== null}<span class="tip mono" style:left="{share * 100}%">{stamp}</span>{/if}
           </div>
         {:else}
           <span class="gap"></span>
         {/if}
-        {#if live}
-          <button class="edge" class:behind={player.behind > 0} disabled={!player.behind} onclick={() => player.goLive()}>
+        {#if live && !player.error}
+          <button class="edge" class:behind={player.behind > 0} class:pending={player.loading} disabled={!player.behind} onclick={() => player.goLive()}>
             <i></i>{player.behind > 0 ? t('Back to live') : t('Live')}
           </button>
-        {:else}
-          <span class="mono time">{clock(player.duration)}</span>
+        {:else if !live}
+          {#if !player.error}<span class="mono time">{clock(player.duration)}</span>{/if}
           {#if current?.next}
             {@const next = current.next}
-            <button class="edge behind" onclick={() => next.play()}><span class="icon">&#xE893;</span>{t('Next episode')}</button>
+            <button class="edge behind" onclick={() => next.play()}><span aria-hidden="true" class="icon">&#xE893;</span>{t('Next episode')}</button>
           {/if}
         {/if}
       </footer>
@@ -225,8 +237,18 @@
     gap: 14px;
     padding: 0 15%;
     text-align: center;
+    text-wrap: balance;
     font-size: 15px;
     line-height: 1.4;
+  }
+  /* Around the play button, and under it. */
+  .wait .ph-spinner {
+    width: 76px;
+    height: 76px;
+  }
+  .wait p {
+    position: absolute;
+    top: calc(50% + 50px);
   }
   .cover {
     background: #000;
@@ -242,7 +264,7 @@
     animation: ph-fade-in 0.15s ease-out;
   }
   .hud.failed { pointer-events: none; background: none; }
-  .hud.failed header { pointer-events: auto; }
+  .hud.failed :is(header, footer button) { pointer-events: auto; }
   .hud .ph-icon {
     color: #fff;
     font-size: 22px;
@@ -332,9 +354,6 @@
     height: 100%;
     background: var(--accent);
   }
-  .bar.live .fill {
-    background: #fff;
-  }
   .thumb {
     position: absolute;
     top: 14px;
@@ -348,14 +367,25 @@
   .thumb.held {
     transform: scale(1.4);
   }
+  .tip {
+    position: absolute;
+    bottom: 40px;
+    padding: 5px 10px;
+    border-radius: 9px;
+    background: rgb(0 0 0 / 0.78);
+    font-size: 15px;
+    font-weight: 600;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
   .edge {
     flex: none;
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 14px;
-    border-radius: 20px;
+    border-radius: 22px;
     font-size: 14px;
     font-weight: 600;
     color: #fff;
@@ -365,6 +395,9 @@
     height: 8px;
     border-radius: 50%;
     background: var(--live);
+  }
+  .edge.pending {
+    visibility: hidden;
   }
   .edge.behind {
     background: rgb(255 255 255 / 0.16);

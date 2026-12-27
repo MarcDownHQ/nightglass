@@ -1,6 +1,8 @@
 <script lang="ts">
   import TvSearchButton from './TvSearchButton.svelte';
   import { t } from '../lib/i18n.svelte';
+  import { fades } from '../lib/fades';
+  import { categoryLabel } from '../lib/lineup';
   import { library } from '../lib/library.svelte';
   import type { MovieItem, SeriesItem } from '../lib/models';
   import { store } from '../lib/store.svelte';
@@ -73,7 +75,7 @@
   <div class="tabs" data-focus-group onfocusin={() => browsing = null}>
     <h1 class="tv-screen-title display">{kind === 'movies' ? t('Movies') : t('Series')}</h1>
     <TvSearchButton scope={kind} />
-    <div class="scroll">
+    <div class="scroll" use:fades>
       <RatingControls bind:order bind:minimum items={selected} info={about} tv />
       {#snippet tab(id: string, label: string, count: number)}
         <button class="tv-row tab" aria-current={category === id ? 'true' : undefined} onfocus={() => { if (!ratings.enabled || (!minimum && order === 'source')) onRest(() => open(id)); }} onclick={() => open(id)}>
@@ -84,13 +86,13 @@
       {@render tab(ALL, t('All'), items.length)}
       {@render tab(MINE, t('My list'), mine.length)}
       {#if groups.length}<p class="heading">{t('Categories')}</p>{/if}
-      {#each groups as [g, n] (g)}{@render tab(`cat:${g}`, g, n)}{/each}
+      {#each groups as [g, n] (g)}{@render tab(`cat:${g}`, categoryLabel(g), n)}{/each}
     </div>
   </div>
 
   <div class="wall" bind:clientWidth={width} data-focus-group data-focus-nearest data-focus-default>
     {#if !shown.length}
-      <p class="none">{minimum ? t('Nothing matches.') : category === MINE ? t('Nothing in your list yet. Hold OK on a poster to add it.') : t('Nothing here yet.')}</p>
+      <p class="none">{minimum ? t('Nothing matches.') : category === MINE ? t('Nothing in your list yet. Hold OK on a poster to add it.') : store.filling ? t('Loading your sources…') : t('Nothing here yet.')}</p>
     {:else if width}
       <VirtualList bind:this={list} items={rows} {rowHeight} key={(row) => String(row.r)} row={posters} />
     {/if}

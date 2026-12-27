@@ -1,17 +1,20 @@
 <script lang="ts">
+  import FilteredOut from '../lib/FilteredOut.svelte';
   import TvSearchButton from './TvSearchButton.svelte';
   import { tick, untrack } from 'svelte';
-  import { focusOn, layer, onRest } from './focus';
+  import { focusOn, focusStart, layer, onRest } from './focus';
   import TvStation from './TvStation.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { programmeLength } from '../lib/guideActions';
+  import { fades } from '../lib/fades';
   import { t } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import { LiveTabs, type SideEntry } from '../lib/liveTabs.svelte';
   import type { LiveItem } from '../lib/models';
+  import { nav } from '../lib/nav.svelte';
   import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
-  import { displayName, hm, progress, qualityTag } from '../lib/theme';
+  import { displayName, hm, progress, qualityTag, timeColumn } from '../lib/theme';
   import { videoHole } from '../lib/video.svelte';
   import VirtualList from '../lib/VirtualList.svelte';
   import { tv } from './state.svelte';
@@ -51,7 +54,10 @@
       focused = live.byId.get(current.id) ?? current;
       await tick();
       const index = live.list.findIndex((r) => live.isPlaying(r));
-      if (index < 0) return;
+      if (index < 0) {
+        if (root?.isConnected && document.activeElement === document.body && layer().contains(root)) focusStart(root);
+        return;
+      }
       list?.reveal(index);
       await tick();
       if (root?.isConnected && layer().contains(root)) focusOn(root.querySelector<HTMLElement>('.channel[aria-current=true]'));
@@ -72,19 +78,28 @@
 </script>
 
 <section class="screen" bind:this={root}>
+  {#if !store.sources.length}
+  <div class="nosource" data-focus-group data-focus-default>
+    <h1 class="tv-screen-title display">{t('Live')}</h1>
+    <h2 class="display">{t('No source yet')}</h2>
+    <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
+    {#if preview}<button class="tv-pill" data-focus-default onclick={() => void player.expand()}>{t('Full screen')}</button>{/if}
+    <button class="tv-pill" data-focus-default={preview ? undefined : ''} onclick={() => (nav.section = 'sources')}>{t('Add a source')}</button>
+  </div>
+  {:else}
   <div class="tabs" data-focus-group>
     <h1 class="tv-screen-title display">{t('Live')}</h1>
     <TvSearchButton scope="live" />
     <button class="tv-row source" aria-haspopup="menu" onclick={(e) => tv.sourceMenu(e)}>
       <span class="name"><small>{t('Switch source')}</small>{store.sourceLabel}</span>
-      <span class="icon">&#xE70D;</span>
+      <span aria-hidden="true" class="icon">&#xE70D;</span>
     </button>
-    <div class="scroll">
+    <div class="scroll" use:fades>
       {#snippet tab(entry: SideEntry)}
         <button class="tv-row tab" aria-current={live.tab === entry.id ? 'true' : undefined} onfocus={() => onRest(() => open(entry))} onclick={() => open(entry)}>
-          {#if entry.glyph}<span class="icon" style:color={entry.tint}>{entry.glyph}</span>{/if}
+          {#if entry.glyph}<span aria-hidden="true" class="icon" style:color={entry.tint}>{entry.glyph}</span>{/if}
           <span class="name">{entry.label}</span>
-          <span class="mono count">{entry.count}</span>
+          <span class="mono count">{store.filling && !entry.count ? '' : entry.count}</span>
         </button>
       {/snippet}
       {#each live.lists as entry (entry.id)}{@render tab(entry)}{/each}
@@ -97,10 +112,14 @@
   <div class="channels" data-focus-group data-focus-nearest data-focus-default>
     {#if live.list.length}
       <VirtualList bind:this={list} items={live.list} rowHeight={72} key={(c) => c.id} row={channelRow} />
+    {:else if store.filteredOut}
+      <FilteredOut note="none" button="tv-pill" />
     {:else}
-      <p class="none">{t('No channel in this list yet.')}</p>
+      <p class="none">{store.filling ? t('Loading your sources…') : t('No channel in this list yet.')}</p>
     {/if}
   </div>
+
+  {/if}
 
   {#snippet channelRow(item: LiveItem)}
     <button
@@ -110,8 +129,8 @@
       onclick={() => tv.watch(item,{title:live.caption,list:live.filtered})}
       oncontextmenu={(e) => tv.channelMenu(e, item, {title:live.caption,list:live.filtered})}
     >
-      <TvStation row={item} playing={live.isPlaying(item)} sources={store.visibleSources.length > 1} />
-      {#if library.isFavorite(item.id)}<span class="icon star">&#xE735;</span>{/if}
+      <TvStation row={item} playing={!player.stopped && live.isPlaying(item)} sources={store.visibleSources.length > 1} />
+      <span aria-hidden="true" class="icon star">{#if library.isFavoriteRow(item)}&#xE735;{/if}</span>
     </button>
   {/snippet}
 
@@ -139,17 +158,17 @@
         <h2 class="display">{np.now.title}</h2>
         <p class="when">
           <span class="mono">{hm(np.now.start)} – {hm(np.now.end)}</span>
-          <span class="tv-progress live"><span style:width="{progress(np.now, store.now) * 100}%"></span></span>
+          <span class="tv-progress"><span style:width="{progress(np.now, store.now) * 100}%"></span></span>
         </p>
         {#if np.now.desc}<p class="plot">{np.now.desc}</p>{/if}
       {:else}
         <h2 class="display">{displayName(shown.channel.name)}</h2>
-        <p class="plot">{t('No programme information')}</p>
+        <p class="plot">{t('No program information')}</p>
       {/if}
       {#if coming.length}
         <ul>
           {#each coming as p (p.start)}
-            <li><span class="mono">{hm(p.start)}</span><span class="title">{p.title}</span><span class="mono length">{programmeLength(p)}</span></li>
+            <li><span class="mono" style:min-width={timeColumn()}>{hm(p.start)}</span><span class="title">{p.title}</span><span class="length">{programmeLength(p)}</span></li>
           {/each}
         </ul>
       {/if}
@@ -168,7 +187,7 @@
   }
   .tabs {
     flex: none;
-    width: 200px;
+    width: 222px;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -176,6 +195,26 @@
   }
   .tabs h1 {
     padding: 2px 14px 0;
+  }
+  .nosource {
+    flex: none;
+    box-sizing: border-box;
+    width: 340px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 2px 14px 0;
+  }
+  .nosource h2 {
+    margin: 40px 0 0;
+    font-size: 26px;
+  }
+  .nosource p {
+    margin: 0 0 8px;
+    font-size: 16px;
+    line-height: 1.4;
+    color: var(--muted);
   }
   .tabs .source {
     flex: none;
@@ -246,6 +285,7 @@
   .channel { height: 66px; padding: 0 12px; }
   .star {
     flex: none;
+    width: 14px;
     font-size: 13px;
     color: var(--fav);
   }

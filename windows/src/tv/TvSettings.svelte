@@ -9,6 +9,7 @@
   import { nearby } from '../lib/nearby.svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from '../lib/device.svelte';
+  import { fades } from '../lib/fades';
   import { ANDROID, i18n, t, type Language } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import type { SortMode } from '../lib/lineup';
@@ -53,20 +54,19 @@
 
 <section class="settings">
   <h1 class="tv-screen-title display">{t('Settings')}</h1>
-  <div class="list" data-focus-group>
-    <button class="tv-row line" onclick={() => nearby.open('devices')}>{t('Nearby devices')}</button>
+  <div class="list" data-focus-group use:fades>
     {#snippet line(label: string, hint: string, value: string, act: () => void, first = false, busy = false)}
       <button class="tv-row line" aria-disabled={busy} data-focus-default={first ? '' : undefined} onclick={act}>
         <span class="text"><b>{label}</b><small>{hint}</small></span>
-        <span class="value">{value}</span>
+        {#if value}<span class="value">{value}</span>{:else}<span aria-hidden="true" class="icon go">&#xE76C;</span>{/if}
       </button>
     {/snippet}
 
     {#if playback.state && !device.playStore}
-      {@render line(t('Playback access'), playback.label, playback.state.channel === 'apple' ? 'App Store' : 'Paddle', () => { playback.open = true; })}
+      {@render line(t('Playback access'), playback.label, '', () => { playback.open = true; })}
     {/if}
     {#if playback.state && device.playStore}
-      {@render line(t('Playback access'), play, 'Google Play', () => window.dispatchEvent(new Event('ng-access-prompt')))}
+      {@render line(t('Playback access'), play, '', () => window.dispatchEvent(new Event('ng-access-prompt')))}
     {/if}
     {#if device.forms.length > 1}
       {@render line(
@@ -85,6 +85,7 @@
     {:else}
       {@render line(t('Watch together'), sync.status.code ?? '', sync.hosting ? t('Stop') : t('Leave'), () => sync.stop())}
     {/if}
+    {@render line(t('Nearby devices'), t('Pair on your home network to share what is playing and move it between screens.'), '', () => nearby.open('devices'))}
     {@render line(t('Language'), '', i18n.choice === 'auto' ? t(LANGUAGES.auto) : LANGUAGES[i18n.choice], () => i18n.set(after<Language>(['auto', 'en', 'fr'], i18n.choice)))}
     {@render line(t('Reload catalogs and guides'), '', t(RELOADS[options.refreshHours] ?? RELOADS[12]), () => options.set('refreshHours', after([6, 12, 24, 0], options.refreshHours)))}
     {@render line(t('IMDb ratings'), t('Send movie and series titles or IMDb IDs to Cinemeta to look up ratings.'), ratings.enabled ? t('Turned on') : t('Turned off'), () => ratings.toggle())}
@@ -96,7 +97,7 @@
     {#if !ANDROID}
     {@render line(
       t('Protected content (Widevine)'),
-      widevine.version ? t('Google’s Widevine module {version} is installed', { version: widevine.version }) : t('Off: they are greyed out. Turning it on downloads a module from Google.'),
+      widevine.version ? t('Google’s Widevine module {version} is installed', { version: widevine.version }) : t('Off: they are grayed out. Turning it on downloads a module from Google.'),
       widevine.enabled ? t('Turned on') : t('Turned off'),
       protect,
     )}
@@ -119,8 +120,8 @@
         updater.busy,
       )}
     {/if}
-    <button class="tv-row line" onclick={() => (panels.support = true)}>{t('Contact support')}</button>
-    <button class="tv-row line" onclick={() => (panels.about = true)}>{t('About Nightglass')}</button>
+    {@render line(t('Contact support'), '', '', () => (panels.support = true))}
+    {@render line(t('About Nightglass'), '', '', () => (panels.about = true))}
   </div>
   <p class="tv-hint">Nightglass {version}</p>
 </section>
@@ -171,6 +172,11 @@
   }
   .text small:empty {
     display: none;
+  }
+  .go {
+    flex: none;
+    font-size: 13px;
+    color: var(--muted);
   }
   .value {
     flex: none;

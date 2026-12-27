@@ -5,7 +5,7 @@
   import type { MovieItem } from '../lib/models';
   import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
-  import { clock } from '../lib/theme';
+  import { duration } from '../lib/theme';
   import { openTrailer } from '../lib/titleInfo';
   import { MoviePage } from '../lib/titlePage.svelte';
   import { locked } from '../lib/widevine.svelte';
@@ -27,18 +27,18 @@
 <PhoneTitle title={item.movie.name} poster={item.movie.poster} backdrop={page.backdrop} rating={page.rating} meta={page.meta} watched={page.watched}>
   <div class="actions">
     <button class="ph-btn primary play" onclick={() => void store.playMovie(item)}>
-      <span class="icon">&#xE768;</span>{page.started ? t('Resume') : t('Play')}
+      <span aria-hidden="true" class="icon">&#xE768;</span>{page.started ? t('Resume') : t('Play')}
     </button>
     {#if page.started && progress}
       <div class="left">
         <span class="bar"><span style:width="{(progress.position / progress.duration) * 100}%"></span></span>
-        <span class="mono">{t('{time} left', { time: clock(progress.duration - progress.position) })}</span>
+        <span>{t('{time} left', { time: duration(progress.duration - progress.position) })}</span>
       </div>
     {/if}
     {#if locked(item.movie)}<p class="hint">{IOS ? t('Widevine is unavailable on iOS.') : t('Protected: turn protected content on in Settings to play it.')}</p>{/if}
     <div class="more">
       <button class="ph-btn" class:on={page.saved} aria-pressed={page.saved} onclick={() => page.toggleSaved()}>
-        <span class="icon">{page.saved ? '' : ''}</span>{t('My list')}
+        <span aria-hidden="true" class="icon">{page.saved ? '' : ''}</span>{t('My list')}
       </button>
       {#if page.started}<button class="ph-btn" onclick={() => void store.playMovie(item, true)}>{t('Play from the start')}</button>{/if}
       {#if page.info?.trailer}<button class="ph-btn" onclick={trailer}>{t('Trailer')}</button>{/if}
@@ -63,6 +63,7 @@
   }
   .play {
     width: 100%;
+    max-width: 480px;
     min-height: 52px;
     font-size: 17px;
   }
@@ -70,6 +71,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
+    max-width: 480px;
     margin-top: 12px;
     font-size: 13px;
     color: var(--muted);
@@ -107,6 +109,7 @@
     color: var(--accent);
   }
   .plot {
+    max-width: 72ch;
     margin-top: 22px;
     padding: 0 var(--gutter);
     font-size: 16px;

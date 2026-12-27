@@ -13,13 +13,9 @@
   const search = new Searcher();
   let input = $state<HTMLInputElement>();
   const hits = $derived(search.hits);
-  const HEADINGS: Record<Kind, string> = { Live: 'Channels', TV: 'Programmes', Movie: 'Movies', Series: 'Series' };
+  const HEADINGS: Record<Kind, string> = { Live: 'Channels', TV: 'Programs', Movie: 'Movies', Series: 'Series' };
 
   $effect(() => search.watch());
-  $effect(() => {
-    void search.query;
-    search.expanded = [];
-  });
   onMount(() => input?.focus());
   onDestroy(() => search.close());
 
@@ -62,13 +58,13 @@
 <PhonePage title={t('Search')}>
   {#snippet heading()}
     <label class="field">
-      <span class="icon">&#xE721;</span>
+      <span aria-hidden="true" class="icon">&#xE721;</span>
       <input
         bind:this={input}
         bind:value={search.query}
         type="search"
         enterkeyhint="search"
-        placeholder={t('Channels, programmes, films, series')}
+        placeholder={t('Channels, programs, movies, series')}
         aria-label={t('Search')}
         autocomplete="off"
         autocapitalize="off"
@@ -82,7 +78,7 @@
   {/snippet}
 
   {#if !search.query.trim()}
-    <p class="ph-note">{t('Find a channel, a programme of the guide, a film or a series by its name.')}</p>
+    <p class="ph-note">{t('Find a channel, a program of the guide, a movie or a series by its name.')}</p>
   {:else if !hits.length}
     <p class="ph-note">{search.busy ? t('Searching…') : t('Nothing found for “{query}”.', { query: search.query.trim() })}</p>
   {:else}
@@ -103,7 +99,7 @@
               <b>{hit.title}</b>
               {#if under(hit)}<small>{under(hit)}</small>{/if}
             </span>
-            {#if hit.detail}<span class="detail mono">{hit.detail}</span>{/if}
+            {#if hit.detail}<span class="detail mono" class:time={hit.kind === 'TV'}>{hit.detail}</span>{/if}
           </button>
         {/if}
       {/each}
@@ -141,6 +137,9 @@
     color: var(--text);
     font-size: 16px;
     user-select: text;
+  }
+  input:placeholder-shown {
+    text-overflow: ellipsis;
   }
   input::placeholder {
     color: var(--faint);
@@ -212,6 +211,9 @@
   .detail {
     flex: none;
     font-size: 13px;
+    color: var(--muted);
+  }
+  .detail.time {
     color: var(--accent);
   }
   .all {

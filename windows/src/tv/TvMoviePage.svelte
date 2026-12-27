@@ -1,10 +1,11 @@
 <script lang="ts">
+  import Crossfade from '../lib/Crossfade.svelte';
   import { t } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import type { MovieItem } from '../lib/models';
   import { store } from '../lib/store.svelte';
   import { player } from '../lib/player.svelte';
-  import { clock } from '../lib/theme';
+  import { decimal, duration } from '../lib/theme';
   import { openTrailer } from '../lib/titleInfo';
   import { MoviePage } from '../lib/titlePage.svelte';
   import { closes } from './back';
@@ -19,7 +20,7 @@
   const art = $derived(page.backdrop ?? item.movie.poster);
   const left = $derived.by(() => {
     const p = library.progress[item.id];
-    return p && page.started ? clock(p.duration - p.position) : null;
+    return p && page.started ? duration(p.duration - p.position) : null;
   });
 
   function trailer() {
@@ -29,13 +30,13 @@
 </script>
 
 <div class="page" data-layer use:takesFocus use:closes={() => (tv.page = null)}>
-  {#if art}<div class="art" class:poster={!page.backdrop}><img src={art} alt="" referrerpolicy="no-referrer" /></div>{/if}
+  {#if art}<div class="art" class:poster={!page.backdrop}><Crossfade src={art} /></div>{/if}
   <div class="about">
     <p class="line">
-      {#if page.rating && page.rating > 0}<span class="mono rating">★ {page.rating.toFixed(1)}</span>{/if}
+      {#if page.rating && page.rating > 0}<span class="mono rating"><span aria-hidden="true" class="icon">&#xE735;</span>{decimal(page.rating)}</span>{/if}
       {#each page.meta as part (part)}<span>{part}</span>{/each}
       {#if !page.meta.length && item.movie.group}<span>{item.movie.group}</span>{/if}
-      {#if page.watched}<span class="seen"><span class="icon">&#xE73E;</span>{t('Watched')}</span>{/if}
+      {#if page.watched}<span class="seen"><span aria-hidden="true" class="icon">&#xE73E;</span>{t('Watched')}</span>{/if}
     </p>
     <h1 class="display">{item.movie.name}</h1>
     {#if page.plot}<p class="plot">{page.plot}</p>{/if}
@@ -43,14 +44,14 @@
     {#if page.info?.director}<p class="credit">{t('Directed by {names}', { names: page.info.director })}</p>{/if}
     <div class="actions" data-focus-group>
       <button class="tv-pill" data-focus-default onclick={() => void store.playMovie(item)}>
-        <span class="icon">&#xE768;</span>{page.started ? t('Resume') : t('Play')}
-        {#if left}<span class="mono left">{t('{time} left', { time: left })}</span>{/if}
+        <span aria-hidden="true" class="icon">&#xE768;</span>{page.started ? t('Resume') : t('Play')}
+        {#if left}<span class="left">{t('{time} left', { time: left })}</span>{/if}
       </button>
       {#if page.started}
         <button class="tv-pill" onclick={() => void store.playMovie(item, true)}>{t('Start over')}</button>
       {/if}
       <button class="tv-pill" aria-pressed={page.saved} onclick={() => page.toggleSaved()}>
-        <span class="icon">{page.saved ? '' : ''}</span>{page.saved ? t('In my list') : t('Add to my list')}
+        <span aria-hidden="true" class="icon">{page.saved ? '' : ''}</span>{t('My list')}
       </button>
       {#if page.info?.trailer}
         <button class="tv-pill" onclick={trailer}>{t('Trailer')}</button>
@@ -77,7 +78,7 @@
   .art.poster {
     width: 46%;
   }
-  .art img {
+  .art :global(img) {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -109,7 +110,13 @@
     color: var(--soft);
   }
   .rating {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     color: var(--fav);
+  }
+  .rating .icon {
+    font-size: 13px;
   }
   .seen {
     display: inline-flex;

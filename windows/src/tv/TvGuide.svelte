@@ -2,14 +2,14 @@
   import { untrack } from 'svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { actOnProgramme, programmeLength, programmeState, toggleReminder } from '../lib/guideActions';
-  import { dateLocale, t } from '../lib/i18n.svelte';
+  import { t } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import { contextMenu, type MenuEntry } from '../lib/menuState.svelte';
   import type { LiveItem, Programme } from '../lib/models';
   import { nav } from '../lib/nav.svelte';
   import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
-  import { displayName, hm } from '../lib/theme';
+  import { dateLabel, displayName, hm } from '../lib/theme';
   import { tv } from './state.svelte';
 
   /**
@@ -39,7 +39,7 @@
   const row = $derived<LiveItem | undefined>(rows[rowIndex]);
   const at = (item: LiveItem, when: number) => store.programmes(item.channel).find((p) => p.start <= when && p.end > when);
   const cursor = $derived(row && at(row, time));
-  const day = $derived(new Date(start * 1000).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' }));
+  const day = $derived(dateLabel(start, { weekday: 'long', day: 'numeric', month: 'long' }));
   const pct = (s: number) => `${(Math.min(Math.max(s, start), start + SPAN) - start) / (SPAN / 100)}%`;
 
   function toRow(index: number) {
@@ -68,8 +68,10 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (!row || e.ctrlKey || e.altKey || e.metaKey) return;
-    if (e.key === 'ArrowUp') toRow(rowIndex - 1);
-    else if (e.key === 'ArrowDown') toRow(rowIndex + 1);
+    if (e.key === 'ArrowUp') {
+      if (rowIndex === 0 && !e.repeat) return;
+      toRow(rowIndex - 1);
+    } else if (e.key === 'ArrowDown') toRow(rowIndex + 1);
     else if (e.key === 'PageUp' || e.key === 'ChannelDown') toRow(rowIndex - count);
     else if (e.key === 'PageDown' || e.key === 'ChannelUp') toRow(rowIndex + count);
     else if (e.key === 'ArrowRight') {
@@ -137,7 +139,7 @@
             <span class="state">{programmeState(row, cursor)}</span>
           {/if}
         </p>
-        <h2 class="display">{cursor?.title ?? t('No programme information')}</h2>
+        <h2 class="display">{cursor?.title ?? t('No program information')}</h2>
         <p class="plot">{cursor?.desc ?? (cursor ? programmeLength(cursor) : '')}</p>
       </div>
     {/if}
@@ -192,7 +194,7 @@
       {/if}
     </div>
   {:else}
-    <p class="none">{t('No programme guide for these channels yet.')}</p>
+    <p class="none">{store.filling ? t('Loading your sources…') : t('No program guide for these channels yet.')}</p>
   {/if}
 </section>
 
@@ -347,7 +349,7 @@
     margin-right: 6px;
     font-size: 14px;
     font-style: normal;
-    color: var(--fav);
+    color: var(--accent);
   }
   .grid:focus .cell.cursor .bell {
     color: inherit;
@@ -366,7 +368,8 @@
     bottom: 0;
     width: 2px;
     margin-left: -1px;
-    background: var(--live);
+    background: var(--accent);
+    opacity: 0.6;
     pointer-events: none;
   }
   .none {

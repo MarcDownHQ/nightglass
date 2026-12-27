@@ -1,12 +1,16 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { friendly } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import { player } from '../lib/player.svelte';
+  import { isViaHost } from '../lib/sync';
   import { store } from '../lib/store.svelte';
-  import { clock, displayName, hm, progress, qualityTag } from '../lib/theme';
+  import { sync } from '../lib/sync.svelte';
+  import SyncCard from '../lib/SyncCard.svelte';
+  import { clock, displayName, duration, hm, progress, qualityTag, timeColumn } from '../lib/theme';
   import VirtualList from '../lib/VirtualList.svelte';
   import PhoneChannelRow from './PhoneChannelRow.svelte';
   import PhoneVideo from './PhoneVideo.svelte';
@@ -38,24 +42,49 @@
   }
   /** The picture on screen is this page's channel: not the one before it, still playing while the next is asked for. */
   const tuned = $derived(!!item && !!player.current?.item && same(item, player.current.item));
+  /** What failed, unless another channel is being opened in its place. */
+  const error = $derived(phone.tuning ? null : player.error);
   const waiting = $derived(phone.tuning || !tuned || player.loading);
-  const firstList = $derived(library.favoriteLists[0]);
-  const favorite = $derived(!!item && !!firstList?.items.includes(item.id));
-  const left = $derived(np.now ? Math.max(0, Math.round((np.now.end - store.now) / 60)) : 0);
+  const firstList = $derived(isViaHost(item) ? undefined : library.favoriteLists[0]);
+  const favorite = $derived(!!item && !!firstList && library.savedFeeds(firstList.id, item).length > 0);
 
   let list = $state<HTMLElement>();
   /** The channel playing comes up in its list, the one before it still in view: zapping either way is one tap. */
   let placed = false;
+  const at = $derived(item ? zap.list.findIndex((row) => same(row, item)) : -1);
+  const inView = (viewport: Element, height: number) => at * 68 >= viewport.scrollTop && at * 68 + 68 <= viewport.scrollTop + height;
+  function place(viewport: Element) {
+    const height = viewport.clientHeight;
+    viewport.scrollTop = Math.max(0, at * 68 - (height < 158 ? Math.max(0, (height - 68) / 2) : 68));
+    placed = true;
+  }
   $effect(() => {
-    const i = item ? zap.list.findIndex((row) => same(row, item)) : -1;
+    void [at, zap.list];
     void tick().then(() => {
       const viewport = list?.firstElementChild;
-      if (!viewport || i < 0) return;
-      const top = i * 68;
-      const inView = top >= viewport.scrollTop && top + 68 <= viewport.scrollTop + viewport.clientHeight;
-      if (!placed || !inView) viewport.scrollTop = Math.max(0, i - 1) * 68;
-      placed = true;
+      if (viewport && at >= 0 && !(placed && inView(viewport, viewport.clientHeight))) place(viewport);
     });
+  });
+  // A session starting under the picture takes height from the list: the channel playing stays in view.
+  $effect(() => {
+    if (!list) return;
+    const box = list;
+    let height = box.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const was = height;
+      height = box.clientHeight;
+      const viewport = box.firstElementChild;
+      if (viewport && height < was && at >= 0 && inView(viewport, was) && !inView(viewport, height - 22)) place(viewport);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  });
+
+  /** A phone on its side: the picture needs the height, and the session goes over the channels. */
+  const low = new MediaQuery('(orientation: landscape) and (max-height: 560px)');
+  $effect(() => {
+    sync.docked = !!item && !phone.page;
+    return () => (sync.docked = false);
   });
 
   function retry() {
@@ -68,9 +97,9 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="stage" onpointerdown={startSwipe} onpointerup={endSwipe} onpointercancel={endSwipe}>
     {#if !player.expanded}<PhoneVideo />{/if}
-    {#if player.error}
+    {#if error}
       <div class="cover">
-        <p>{friendly(player.error)}</p>
+        <p>{friendly(error)}</p>
         <button class="ph-btn" onclick={retry}>{t('Try again')}</button>
       </div>
     {:else if waiting}
@@ -80,13 +109,14 @@
       </div>
     {/if}
     <button class="over down icon" aria-label={t('Minimize the player')} onclick={() => (phone.watching = false)}>&#xE70D;</button>
-    {#if tuned && !player.error}
+    {#if tuned && !error}
       <button class="over full icon" aria-label={t('Full screen')} onclick={() => player.expand()}>&#xE740;</button>
     {/if}
   </div>
 
   {#if item}
     <div class="about">
+      {#if !low.current}<SyncCard docked />{/if}
       <div class="channel">
         <ChannelLogo channel={item.channel} size={44} />
         <div class="names">
@@ -102,37 +132,42 @@
             class:on={favorite}
             aria-pressed={favorite}
             aria-label={favorite ? t('Remove from favorites') : t('Add to favorites')}
-            onclick={() => library.toggleFavorite(firstList.id, item.id)}>{favorite ? '\uE735' : '\uE734'}</button
+            onclick={() => library.toggleRow(firstList.id, item)}>{favorite ? '\uE735' : '\uE734'}</button
           >
         {/if}
-        <button class="ph-icon" aria-label={t('More')} onclick={() => phone.channelSheet(item)}>&#xE712;</button>
+        {#if !isViaHost(item)}<button class="ph-icon" aria-label={t('More')} onclick={() => phone.channelSheet(item)}>&#xE712;</button>{/if}
       </div>
 
-      <div class="on">
-        <button class="play icon" disabled={!tuned} aria-label={player.paused ? t('Play') : t('Pause')} onclick={() => player.togglePause()}>
-          {player.paused ? '\uE768' : '\uE769'}
+      <div class="airing">
+        <button class="play icon" disabled={!tuned && !error} aria-label={error ? t('Try again') : player.paused ? t('Play') : t('Pause')} onclick={() => (error ? retry() : player.togglePause())}>
+          {error ? '\uE72C' : player.paused ? '\uE768' : '\uE769'}
         </button>
-        <button class="programme" onclick={() => phone.open({ kind: 'schedule', item })}>
+        {#snippet airing()}
           {#if np.now}
             <span class="title">{np.now.title}</span>
-            <span class="times mono">{hm(np.now.start)} - {hm(np.now.end)}<span class="left">{t('{n} min left', { n: left })}</span></span>
+            <span class="times mono">{hm(np.now.start)} – {hm(np.now.end)}<span class="left">{t('{time} left', { time: duration(np.now.end - store.now) })}</span></span>
             <span class="line"><span style:width="{progress(np.now, store.now) * 100}%"></span></span>
           {:else}
-            <span class="title dim">{t('No programme information')}</span>
+            <span class="title dim">{t('No program information')}</span>
           {/if}
-        </button>
+        {/snippet}
+        {#if isViaHost(item)}
+          <div class="programme">{@render airing()}</div>
+        {:else}
+          <button class="programme" onclick={() => phone.open({ kind: 'schedule', item })}>{@render airing()}</button>
+        {/if}
       </div>
 
       <div class="after">
         {#if player.behind > 0 && tuned}
-          <button class="edge behind" onclick={() => player.goLive()}><span class="mono">-{clock(player.behind)}</span>{t('Back to live')}</button>
-        {:else}
-          <span class="edge"><i></i>{t('Live')}</span>
+          <button class="edge behind" onclick={() => player.goLive()}><span class="mono">−{clock(player.behind)}</span>{t('Back to live')}</button>
+        {:else if !error}
+          <span class="edge" class:pending={waiting}><i></i>{t('Live')}</span>
         {/if}
         <span class="next">{#if np.next}{t('Next: {title}', { title: np.next.title })}{/if}</span>
-        {#if store.previous}<button class="ph-icon" aria-label={t('Return to {name}', {name:displayName(store.previous.channel.name)})} onclick={() => store.previous && phone.watch(store.previous)}>&#xE81C;</button>{/if}
         {#if np.next}<span class="mono when">{hm(np.next.start)}</span>{/if}
-        {#if nearby.enabled}<button class="ph-icon" aria-label={t('Move playback')} onclick={()=>nearby.open('move')}>&#xE8AB;</button>{/if}
+        {#if store.previous}<button class="ph-icon" aria-label={t('Return to {name}', {name:displayName(store.previous.channel.name)})} onclick={() => store.previous && phone.watch(store.previous)}>&#xE81C;</button>{/if}
+        {#if nearby.movable && !error}<button class="ph-icon" aria-label={t('Move playback')} onclick={() => nearby.open('move')}>&#xE8AB;</button>{/if}
         {#if tuned && hasTracks()}
           <button class="ph-icon" aria-label={t('Quality, audio and subtitles')} onclick={tracksSheet}>&#xE7F0;</button>
         {/if}
@@ -140,6 +175,8 @@
     </div>
   {/if}
 
+  <div class="side">
+    {#if item && low.current}<SyncCard docked />{/if}
   <div class="tabs">
     <button class:on={selected==='origin'} onclick={()=>selected='origin'}>{phone.zap.title}</button>
     {#if feed.favorites.length && (selected==='favorites' || !sameList(feed.favorites))}<button class:on={selected==='favorites'} onclick={()=>selected='favorites'}>{t('Favorites')}</button>{/if}
@@ -149,32 +186,50 @@
   {#if selected==='schedule' && item}
     <div class="schedule">
       {#each store.programmes(item.channel).filter(p=>p.end>store.now).slice(0,24) as p}
-        <button
+        {#snippet times()}<time class="mono" style:min-width={timeColumn()}>{hm(p.start)}</time><span>{p.title}</span>{/snippet}
+        {#if isViaHost(item) && p.start > store.now}<div class="coming">{@render times()}</div>{:else}<button
           disabled={p.start <= store.now && phone.tuning}
           onclick={() => actOnProgramme(item, p, () => {
-            if (tuned && !player.error) void player.expand();
+            if (tuned && !error) void player.expand();
             else if (!phone.tuning) retry();
           })}
         >
-          <time>{hm(p.start)}</time><span>{p.title}</span>
+          {@render times()}
           {#if p.start>store.now}<small>{library.hasReminder(item.id,p.start)?t('Cancel'):t('Remind me')}</small>{/if}
-        </button>
-      {:else}<p class="ph-note">{t('No programme information')}</p>{/each}
+        </button>{/if}
+      {:else}<p class="ph-note">{t('No program information')}</p>{/each}
     </div>
   {:else}
   <div class="list" bind:this={list}>
-    {#key zap.list}
-      <VirtualList items={zap.list} rowHeight={68} key={(c) => c.id}>
+    {#if !store.sources.length}
+      <div class="none">
+        <p class="ph-note">{t('No source yet.')}</p>
+        <button class="ph-btn" onclick={() => phone.open({ kind: 'add-source' })}>{t('Add a source')}</button>
+      </div>
+    {/if}
+    {#if zap.list.length}{#key zap.list}
+      <VirtualList items={zap.list} rowHeight={68} fade={22} key={(c) => c.id}>
         {#snippet row(c)}
-          <PhoneChannelRow item={c} playing={!!item && same(c, item)} onpick={() => {phone.watch(c,zap);selected='origin'}} />
+          <PhoneChannelRow item={c} playing={!!player.current?.item && same(c, player.current.item)} onpick={() => {phone.watch(c,zap);selected='origin'}} />
         {/snippet}
       </VirtualList>
-    {/key}
+    {/key}{/if}
   </div>
   {/if}
+  </div>
 </section>
 
 <style>
+  .watch:has(:global(.docked.folds)) .stage { flex-shrink: 0; }
+  .none {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 0 12px;
+    text-align: center;
+  }
+  .none .ph-note {
+    padding-block: 4px 12px;
+  }
   .watch {
     position: absolute;
     inset: 0;
@@ -182,19 +237,21 @@
     display: flex;
     flex-direction: column;
     padding-top: var(--inset-top);
-    animation: ph-fade-in 0.18s ease-out;
+    overflow: hidden;
   }
   .tabs{display:flex;gap:18px;overflow-x:auto;scrollbar-width:none;flex:none;padding-inline:var(--gutter)}
-  .tabs button{white-space:nowrap;min-height:46px;color:var(--muted);font-weight:600;border-bottom:2px solid transparent}
+  .tabs button{flex:none;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:46px;color:var(--muted);font-weight:600;border-bottom:2px solid transparent}
   .tabs .on{color:var(--text);border-color:var(--accent)}
   .schedule{overflow:auto;min-height:0}
-  .schedule button{width:100%;display:flex;align-items:center;gap:12px;padding:14px var(--gutter);text-align:left;border-bottom:1px solid var(--border)}
-  .schedule span{flex:1}
-  .schedule small{color:var(--accent)}
+  .schedule :is(button,.coming){width:100%;display:flex;align-items:center;gap:12px;padding:14px var(--gutter);text-align:left;border-bottom:1px solid var(--border)}
+  .schedule span{flex:1;min-width:0}
+  .schedule time{flex:none;color:var(--soft)}
+  .schedule small{flex:none;font-size:13px;color:var(--accent)}
   .stage {
     touch-action:none;
     position: relative;
-    flex: none;
+    flex: 0 1000 auto;
+    min-height: 112px;
     width: 100%;
     aspect-ratio: 16 / 9;
     max-height: 46vh;
@@ -210,12 +267,10 @@
     padding: 0 28px;
     background: #000;
     text-align: center;
+    text-wrap: balance;
     font-size: 14px;
     line-height: 1.4;
     color: var(--soft);
-  }
-  .cover .ph-btn {
-    min-height: 40px;
   }
   .over {
     position: absolute;
@@ -234,6 +289,7 @@
     z-index: -1;
     border-radius: 50%;
     background: rgb(0 0 0 / 0.5);
+    border: 1px solid rgb(255 255 255 / 0.14);
   }
   .over:active::before {
     background: rgb(0 0 0 / 0.8);
@@ -249,6 +305,9 @@
 
   .about {
     flex: none;
+  }
+  :is(.about, .side) > :global(.docked) {
+    margin: 8px var(--gutter) 0;
   }
   .channel {
     height: 64px;
@@ -273,6 +332,7 @@
     font-size: 13px;
     color: var(--muted);
     min-height: 17px;
+    white-space: nowrap;
   }
   .quality {
     color: var(--soft);
@@ -286,7 +346,7 @@
     color: var(--fav);
   }
 
-  .on {
+  .airing {
     display: flex;
     align-items: center;
     gap: 14px;
@@ -321,7 +381,7 @@
     text-align: left;
     transition: opacity 0.12s;
   }
-  .programme:active {
+  button.programme:active {
     opacity: 0.6;
   }
   .title {
@@ -377,10 +437,13 @@
     border-radius: 50%;
     background: var(--live);
   }
+  .edge.pending {
+    visibility: hidden;
+  }
   .edge.behind {
-    min-height: 36px;
-    padding: 0 12px;
-    border-radius: 18px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 22px;
     background: var(--raised);
     color: var(--text);
   }
@@ -388,7 +451,7 @@
     background: var(--hover);
   }
   .edge .mono {
-    color: var(--live);
+    color: var(--muted);
   }
   .next {
     flex: 1;
@@ -400,13 +463,20 @@
   }
   .when {
     flex: none;
-    padding-right: 10px;
+    padding-right: 12px;
     color: var(--soft);
   }
   .after .ph-icon {
     margin-left: -8px;
   }
 
+  /* The tabs and a whole channel between two fades, which the picture makes room for. */
+  .side {
+    flex: 1 1 158px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
   .list {
     flex: 1;
     min-height: 0;
@@ -414,26 +484,87 @@
     flex-direction: column;
   }
 
+  @media (orientation: landscape) and (min-width: 900px) {
+    .watch {
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      column-gap: 8px;
+    }
+    .stage {
+      max-height: calc(100vh - 290px);
+    }
+    .side {
+      grid-area: 1 / 2 / -1 / 3;
+    }
+  }
   @media (orientation: landscape) and (max-height: 560px) {
     .watch {
       display: grid;
       grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-      grid-template-rows: auto auto minmax(0, 1fr);
-      padding-inline: var(--inset-left) var(--inset-right);
+      grid-template-rows: minmax(0, 1fr) auto;
+      column-gap: 8px;
     }
     .stage {
-      grid-row: 1 / -1;
+      width: auto;
       height: 100%;
+      min-height: 64px;
+      max-width: 100%;
       max-height: none;
-      aspect-ratio: auto;
+      justify-self: center;
+    }
+    .channel {
+      height: 54px;
+      gap: 8px;
+    }
+    .channel h1 {
+      font-size: 17px;
+    }
+    .tabs {
+      gap: 14px;
+      font-size: 15px;
+    }
+    .side {
+      grid-area: 1 / 2 / -1 / 3;
     }
   }
   @media (max-height: 700px) {
     .after {
       display: none;
     }
-    .on {
+    .airing {
       padding-bottom: 10px;
+    }
+  }
+  /* A reminder leaves the picture less than the error needs: the round button below retries too. */
+  @media (orientation: portrait) and (max-height: 600px) {
+    :global(:root:has(.banners:not(.over))) .stage {
+      min-height: 82px;
+    }
+    :global(:root:has(.banners:not(.over))) .channel {
+      height: 52px;
+    }
+    :global(:root:has(.banners:not(.over))) .airing {
+      padding-bottom: 6px;
+    }
+    :global(:root:has(.banners:not(.over))) .tabs button {
+      min-height: 44px;
+    }
+  }
+  @media (orientation: landscape) and (max-height: 380px), (orientation: portrait) and (max-height: 680px) {
+    :global(:root:has(.banners:not(.over))) .stage:has(.cover .ph-btn) {
+      width: 100%;
+    }
+    :global(:root:has(.banners:not(.over))) .cover p {
+      padding-left: 34px;
+      font-size: 12.5px;
+      line-height: 1.3;
+    }
+    :global(:root:has(.banners:not(.over))) .cover:has(.ph-btn) {
+      padding: 0 12px;
+    }
+    :global(:root:has(.banners:not(.over))) .cover .ph-btn {
+      display: none;
     }
   }
 </style>
