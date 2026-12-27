@@ -82,6 +82,14 @@ def mini_player(browser):
         expect(watch).to_be_visible()
         expect(watch.locator("h1")).to_have_text("City Lights")
         assert page.evaluate("window.asked.filter(command => command === 'mpv_play').length") == tunes == 1
+
+    page.get_by_role("button", name="Minimize the player").tap()
+    for width, height in [(411, 914), (914, 411)]:
+        page.set_viewport_size(dict(width=width, height=height))
+        for keyboard in [220, 0]:
+            page.evaluate("keyboard => window.__ngInsets({ top: 24, right: 0, bottom: 24, left: 0, keyboard })", keyboard)
+            end = f"=== {height - keyboard}" if keyboard else f"< {height - 24}"
+            page.wait_for_function(f"document.querySelector('.screens').getBoundingClientRect().bottom {end}")
     page.close()
 
 
@@ -92,4 +100,4 @@ with sync_playwright() as pw:
     mini_player(browser)
     browser.close()
 
-print("Phone reminder and mini player passed")
+print("Phone reminder, mini player and keyboard passed")

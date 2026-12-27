@@ -149,6 +149,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - A movie or channel that doesn't play says why when the cause is known: a format the device can't play, an address that no longer exists, or a refusal.
 - On a phone, pressing Play before the trial or a purchase no longer turns the screen sideways behind the offer.
 - Adding a source with only movies or series no longer says that no channel is ready.
+- On a phone, the end of a filtered channel list no longer stays behind the keyboard.
 
 ## [0.27.0] - 2026-12-26
 
