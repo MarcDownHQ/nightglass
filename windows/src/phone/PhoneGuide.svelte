@@ -3,6 +3,7 @@
   import { t } from '../lib/i18n.svelte';
   import { LiveTabs } from '../lib/liveTabs.svelte';
   import type { LiveItem } from '../lib/models';
+  import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
   import { displayName, hm, progress } from '../lib/theme';
   import VirtualList from '../lib/VirtualList.svelte';
@@ -20,7 +21,7 @@
 
 {#snippet line(item: LiveItem)}
   {@const np = store.nowNext(item.channel)}
-  <div class="entry" class:playing={tabs.isPlaying(item)}>
+  <div class="entry" class:playing={!player.stopped && tabs.isPlaying(item)}>
     <button class="main ph-row" onclick={() => phone.open({ kind: 'schedule', item, from: { title: tabs.caption, list: tabs.list } })} use:longpress={() => phone.channelSheet(item)}>
       <ChannelLogo channel={item.channel} size={44} />
       <span class="text">
@@ -29,7 +30,7 @@
           <b>{np.now.title}</b>
           <span class="bar"><span style:width="{progress(np.now, store.now) * 100}%"></span></span>
         {:else}
-          <b class="none">{t('No programme information')}</b>
+          <b class="none">{t('No program information')}</b>
         {/if}
         <small class="next">
           {#if np.next}<span class="mono">{hm(np.next.start)}</span> {np.next.title}{/if}
@@ -48,7 +49,7 @@
     <VirtualList items={tabs.list} rowHeight={88} key={(c) => c.id} row={line} />
   {/key}
 {:else}
-  <p class="ph-note">{t('No channel in this list.')}</p>
+  <p class="ph-note">{store.filling ? t('Loading your sources…') : t('No channel in this list.')}</p>
 {/if}
 
 <style>

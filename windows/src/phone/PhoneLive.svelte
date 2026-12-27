@@ -1,5 +1,7 @@
 <script lang="ts">
+  import FilteredOut from '../lib/FilteredOut.svelte';
   import { plural, t } from '../lib/i18n.svelte';
+  import { store } from '../lib/store.svelte';
   import VirtualList from '../lib/VirtualList.svelte';
   import PhoneChannelRow from './PhoneChannelRow.svelte';
   import PhoneChips from './PhoneChips.svelte';
@@ -12,9 +14,11 @@
   $effect(() => tabs.settle());
 </script>
 
-<PhoneTopBar title={t('Live')} detail={plural(tabs.filtered.length, '{n} channel', '{n} channels')} />
+<PhoneTopBar title={t('Live')} detail={store.filling && !tabs.filtered.length ? t('Loading…') : plural(tabs.filtered.length, '{n} channel', '{n} channels')} />
+<div class="narrow">
 <input class="filter" type="search" bind:value={tabs.query} placeholder={t('Filter channels')} aria-label={t('Filter channels')} />
 <PhoneChips label={t('Categories')} entries={tabs.tabs} selected={tabs.tab} onpick={(id) => (tabs.tab = id)} />
+</div>
 
 {#if tabs.filtered.length}
   {#key tabs.scrollKey}
@@ -33,12 +37,24 @@
 {:else if tabs.query}
   <p class="ph-note">{t('Nothing matches.')}</p>
 {:else if tabs.listId}
-  <p class="ph-note">{t('No favourite here yet. Hold a channel to add it to this list.')}</p>
+  <p class="ph-note">{t('No favorite here yet. Hold a channel to add it to this list.')}</p>
+{:else if store.filteredOut}
+  <div class="whole"><FilteredOut note="ph-note" button="ph-btn primary" /></div>
 {:else}
-  <p class="ph-note">{t('No channel in this list.')}</p>
+  <p class="ph-note">{store.filling ? t('Loading your sources…') : t('No channel in this list.')}</p>
 {/if}
 
 <style>
+  .whole {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  @media (max-height: 420px) {
+    .whole :global(> div) {
+      padding-block: 8px 16px;
+    }
+  }
   .filter {
     flex: none;
     margin: 0 var(--gutter) 8px;
@@ -49,5 +65,24 @@
     color: var(--text);
     background: var(--raised);
     border-radius: 12px;
+  }
+  .narrow {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+  }
+  @media (orientation: landscape) and (max-height: 560px) {
+    .narrow {
+      flex-direction: row;
+      align-items: flex-start;
+    }
+    .filter {
+      width: 220px;
+      margin: 2px 0 8px var(--gutter);
+    }
+    .narrow :global(.chips) {
+      flex: 1;
+      min-width: 0;
+    }
   }
 </style>

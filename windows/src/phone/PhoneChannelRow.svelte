@@ -2,6 +2,7 @@
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { t } from '../lib/i18n.svelte';
   import type { LiveItem } from '../lib/models';
+  import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
   import { displayName, progress, startsLabel } from '../lib/theme';
   import { locked } from '../lib/widevine.svelte';
@@ -27,7 +28,7 @@
   const soon = $derived(np.now ? undefined : np.next);
 </script>
 
-<div class="channel" class:playing class:locked={locked(item.channel)} class:upcoming={!!soon}>
+<div class="channel" class:playing={playing && !player.stopped} class:locked={locked(item.channel)} class:upcoming={!!soon}>
   <button class="main ph-row" onclick={onpick} use:longpress={() => phone.channelSheet(item)}>
     <ChannelLogo channel={item.channel} size={44} />
     <span class="text">

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilteredOut from '../lib/FilteredOut.svelte';
   import Highlights from '../lib/Highlights.svelte';
   let {libraryOnly=false}:{libraryOnly?:boolean}=$props();
   import ContinueHere from '../lib/ContinueHere.svelte';
@@ -9,16 +10,18 @@
   import { library, listLabel } from '../lib/library.svelte';
   import type { LiveItem } from '../lib/models';
   import { nav } from '../lib/nav.svelte';
+  import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
-  import { displayName, hm, progress, startsLabel } from '../lib/theme';
+  import { displayName, hm, progress, startsLabel, whenLabel } from '../lib/theme';
   import PhonePoster from './PhonePoster.svelte';
   import PhoneTopBar from './PhoneTopBar.svelte';
   import { longpress } from './press';
-  import { phone } from './state.svelte';
+  import { phone, same } from './state.svelte';
 
   /** Where the app opens: back to the last channel, what was left half-watched, the favourites, what is on. */
   const feed = new HomeFeed();
   const last = $derived(feed.last);
+  const playing = $derived(!!last && !!player.current?.item && same(last, player.current.item));
   const lastNow = $derived(last ? store.nowNext(last.channel).now : undefined);
   const favorites = $derived(feed.favorites.slice(0, 16));
   const recent = $derived(feed.recent.slice(libraryOnly ? 0 : 1, 15));
@@ -37,13 +40,7 @@
   }
 </script>
 
-<PhoneTopBar title={libraryOnly?t('My library'):feed.greeting} detail={feed.today} />
-{#if !libraryOnly && (store.movies.length || store.series.length)}
-  <div class="browse">
-    {#if store.movies.length}<button onclick={()=>nav.section='movies'}>{t('Movies')} ›</button>{/if}
-    {#if store.series.length}<button onclick={()=>nav.section='series'}>{t('Series')} ›</button>{/if}
-  </div>
-{/if}
+<PhoneTopBar title={libraryOnly?t('My library'):feed.greeting} detail={libraryOnly ? undefined : feed.today} />
 
 <div class="home">
   {#if libraryOnly && !saved.length && !feed.upcoming.length && !favorites.length && !continuing.length && !recent.length}
@@ -51,9 +48,15 @@
   {/if}
   {#if !libraryOnly}
     <div class="near"><ContinueHere /></div>
+    {#if store.movies.length || store.series.length}
+      <div class="browse">
+        {#if store.movies.length}<button onclick={() => (nav.section = 'movies')}>{t('Movies')}<span aria-hidden="true" class="icon">&#xE76C;</span></button>{/if}
+        {#if store.series.length}<button onclick={() => (nav.section = 'series')}>{t('Series')}<span aria-hidden="true" class="icon">&#xE76C;</span></button>{/if}
+      </div>
+    {/if}
   {#each failed as s (s.id)}
     <div class="notice">
-      <span class="icon">&#xE7BA;</span>
+      <span aria-hidden="true" class="icon">&#xE7BA;</span>
       <div class="text">
         <b>{t('{name} could not be loaded', { name: s.name })}</b>
         <p>{friendly(store.errors[s.id])}</p>
@@ -63,12 +66,12 @@
   {/each}
   {#each waiting as s (s.id)}
     <button class="notice ph-row" onclick={() => phone.open({ kind: 'sources' })}>
-      <span class="icon">&#xE946;</span>
+      <span aria-hidden="true" class="icon">&#xE946;</span>
       <span class="text"><b>{t('{name} is waiting for you', { name: s.name })}</b></span>
     </button>
   {/each}
 
-  {#if last}
+  {#if last && !playing}
     <button class="resume" onclick={() => phone.watch(last)} use:longpress={() => phone.channelSheet(last)}>
       <ChannelLogo channel={last.channel} size={56} />
       <span class="text">
@@ -76,7 +79,7 @@
         <b class="display">{displayName(last.channel.name)}</b>
         <span class="now">{lastNow?.title ?? last.channel.group ?? ''}</span>
       </span>
-      <span class="go icon">&#xE768;</span>
+      <span aria-hidden="true" class="go icon">&#xE768;</span>
       {#if lastNow}<span class="line"><span style:width="{progress(lastNow, store.now) * 100}%"></span></span>{/if}
     </button>
   {/if}
@@ -98,7 +101,7 @@
   {#if favorites.length && feed.firstList}
     {@const list = feed.firstList}
     <section>
-      <button class="head" onclick={() => toLive(`list:${list.id}`)}><h2>{listLabel(list)}</h2><span class="icon">&#xE76C;</span></button>
+      <button class="head" onclick={() => toLive(`list:${list.id}`)}><h2>{listLabel(list)}</h2><span aria-hidden="true" class="icon">&#xE76C;</span></button>
       <div class="rail">
         {#each favorites as item (item.id)}
           {@const np = store.nowNext(item.channel)}
@@ -106,7 +109,7 @@
             <ChannelLogo channel={item.channel} size={40} />
             <b>{displayName(item.channel.name)}</b>
             <small>{!np.now && np.next ? `${startsLabel(np.next.start, store.now)} · ${np.next.title}` : (np.now?.title ?? item.channel.group ?? '')}</small>
-            <span class="line"><span style:width="{np.now ? progress(np.now, store.now) * 100 : 0}%"></span></span>
+            {#if np.now}<span class="line"><span style:width="{progress(np.now, store.now) * 100}%"></span></span>{/if}
           </button>
         {/each}
       </div>
@@ -115,7 +118,7 @@
 
   {#if recent.length}
     <section>
-      <button class="head" onclick={() => toLive('recent')}><h2>{t('Recent channels')}</h2><span class="icon">&#xE76C;</span></button>
+      <button class="head" onclick={() => toLive('recent')}><h2>{t('Recent channels')}</h2><span aria-hidden="true" class="icon">&#xE76C;</span></button>
       <div class="rail">
         {#each recent as item (item.id)}
           <button class="round" onclick={() => phone.watch(item, { title: t('Recent'), list: feed.recent })} use:longpress={() => phone.channelSheet(item)}>
@@ -130,7 +133,7 @@
   {#if !libraryOnly}<Highlights {feed} />{/if}
   {#if !libraryOnly && onNow.length}
     <section>
-      <button class="head" onclick={() => (nav.section = 'guide')}><h2>{t('On now')}</h2><span class="icon">&#xE76C;</span></button>
+      <button class="head" onclick={() => (nav.section = 'guide')}><h2>{t('On now')}</h2><span aria-hidden="true" class="icon">&#xE76C;</span></button>
       <div class="rail">
         {#each onNow as { item, now } (item.id)}
           <button class="show" onclick={() => phone.watch(item)} use:longpress={() => phone.channelSheet(item)}>
@@ -169,8 +172,7 @@
       <h2>{t('Your reminders')}</h2>
       {#each feed.upcoming as r (r.channel + r.start)}
         <div class="reminder">
-          <span class="mono">{hm(r.start)}</span>
-          <span class="text"><b>{r.title}</b><small>{r.channelName}</small></span>
+          <span class="text"><b>{r.title}</b><small><span class="mono">{whenLabel(r.start, store.now)}</span>{displayName(r.channelName)}</small></span>
           <button class="ph-icon" aria-label={t('Cancel the reminder')} onclick={() => library.toggleReminder(r)}>&#xE711;</button>
         </div>
       {/each}
@@ -195,7 +197,7 @@
   {/if}
   {#if !libraryOnly && films.length}
     <section>
-      <button class="head" onclick={() => (nav.section = 'movies')}><h2>{t('Movies')}</h2><span class="icon">&#xE76C;</span></button>
+      <button class="head" onclick={() => (nav.section = 'movies')}><h2>{t('Movies')}</h2><span aria-hidden="true" class="icon">&#xE76C;</span></button>
       <div class="rail posters">
         {#each films as item (item.id)}
           <div class="cell">
@@ -208,7 +210,7 @@
 
   {#if !libraryOnly && shows.length}
     <section>
-      <button class="head" onclick={() => (nav.section = 'series')}><h2>{t('Series')}</h2><span class="icon">&#xE76C;</span></button>
+      <button class="head" onclick={() => (nav.section = 'series')}><h2>{t('Series')}</h2><span aria-hidden="true" class="icon">&#xE76C;</span></button>
       <div class="rail posters">
         {#each shows as item (item.id)}
           <div class="cell">
@@ -220,22 +222,24 @@
   {/if}
 
   {#if store.lineup.length && !feed.last && !feed.favorites.length && !feed.onNow.length}
-    <button class="head" onclick={() => (nav.section = 'live')}><h2>{t('All channels')}</h2><span class="icon">&#xE76C;</span></button>
+    <button class="head" onclick={() => (nav.section = 'live')}><h2>{t('All channels')}</h2><span aria-hidden="true" class="icon">&#xE76C;</span></button>
   {/if}
   {#if !store.lineup.length && !store.movies.length && !store.series.length && !failed.length}
-    <p class="ph-note">{store.loading.size ? t('Loading your sources…') : t('Nothing to show yet. Your sources have no channel, film or series.')}</p>
+    {#if store.filteredOut}<FilteredOut note="ph-note" button="ph-btn primary" />{:else}<p class="ph-note">{store.filling ? t('Loading your sources…') : t('Nothing to show yet. Your sources have no channel, movie or series.')}</p>{/if}
   {/if}
 </div>
 
 <style>
   .near{margin-inline:var(--gutter)}
-  .browse{display:flex;gap:8px;padding:4px var(--gutter) 8px}
-  .browse button{background:var(--raised);font-size:15px;min-height:44px;font-weight:600;padding:0 16px;border-radius:22px}
+  .browse{display:flex;gap:8px;padding:0 var(--gutter) 14px}
+  .browse button{display:inline-flex;align-items:center;gap:8px;background:var(--raised);font-size:15px;min-height:44px;font-weight:600;padding:0 14px 0 18px;border-radius:22px}
+  .browse button:active{background:var(--hover)}
+  .browse .icon{font-size:11px;color:var(--muted)}
   .home {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 8px 0 24px;
+    padding: 8px 0 max(24px, var(--float-room, 0px));
   }
 
   .notice {
@@ -271,7 +275,7 @@
   }
   .notice .ph-btn {
     flex: none;
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 14px;
     font-size: 14px;
   }
@@ -346,19 +350,25 @@
   section {
     margin-top: 26px;
   }
+  .browse + section {
+    margin-top: 4px;
+  }
+  .home > section:first-child {
+    margin-top: 0;
+  }
   h2 {
     font-size: 17px;
     font-weight: 650;
   }
   section > h2 {
     padding: 0 var(--gutter);
-    min-height: 40px;
+    min-height: 44px;
     display: flex;
     align-items: center;
   }
   .head {
     width: 100%;
-    min-height: 40px;
+    min-height: 44px;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -508,8 +518,7 @@
     padding: 0 6px 0 var(--gutter);
   }
   .reminder .mono {
-    flex: none;
-    font-size: 15px;
+    margin-right: 8px;
     color: var(--accent);
   }
   .reminder .text {
