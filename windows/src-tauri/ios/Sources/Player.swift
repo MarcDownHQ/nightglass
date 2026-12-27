@@ -33,6 +33,8 @@ final class PlayerPlugin: Plugin {
     private var finished = false
     private var surroundings: Surroundings?
     private let reminders = Reminders()
+    private var landscape = false
+    private var returned: NSObjectProtocol?
 
     override func load(webview: WKWebView) {
         self.webview = webview
@@ -45,6 +47,10 @@ final class PlayerPlugin: Plugin {
         webview.layer.insertSublayer(video, at: 0)
         surroundings = Surroundings(webview)
         reminders.attach()
+        returned = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            // iOS turns the app back upright behind the Home screen.
+            if self?.landscape == true { self?.turn(.landscape) }
+        }
     }
 
     @objc func setEvents(_ invoke: Invoke) throws {
@@ -117,7 +123,8 @@ final class PlayerPlugin: Plugin {
         let media = ["CoreMediaErrorDomain", NSOSStatusErrorDomain]
         if media.contains(where: { any($0, [-12938]) }) || any(NSURLErrorDomain, [NSURLErrorFileDoesNotExist]) { return "HTTP 404" }
         if media.contains(where: { any($0, [-12660]) }) || any(NSURLErrorDomain, [NSURLErrorUserAuthenticationRequired, NSURLErrorNoPermissionsToReadFile]) { return "HTTP 403" }
-        if any(NSURLErrorDomain, [NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorNotConnectedToInternet]) {
+        if any(NSURLErrorDomain, [NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorNotConnectedToInternet,
+                                NSURLErrorNetworkConnectionLost, NSURLErrorResourceUnavailable]) {
             return "Connection failed"
         }
         if any(AVFoundationErrorDomain, [AVError.fileFormatNotRecognized.rawValue, AVError.decoderNotFound.rawValue]) {
@@ -339,12 +346,15 @@ final class PlayerPlugin: Plugin {
     @objc func immersive(_ invoke: Invoke) throws {
         let request = try invoke.parseArgs(Orientation.self)
         DispatchQueue.main.async {
-            if #available(iOS 16, *), let scene = self.webview?.window?.windowScene {
-                let mask: UIInterfaceOrientationMask = request.landscape ? .landscape : (request.on ? .all : .portrait)
-                scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
-            }
+            self.landscape = request.landscape
+            self.turn(request.landscape ? .landscape : (request.on ? .all : .portrait))
             invoke.resolve()
         }
+    }
+
+    private func turn(_ mask: UIInterfaceOrientationMask) {
+        guard #available(iOS 16, *), let scene = webview?.window?.windowScene else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
     }
 }
 
