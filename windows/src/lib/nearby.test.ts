@@ -234,6 +234,7 @@ describe('Nearby playback', () => {
     });
     nearby.setDelay('local', 5);
     await nearby.move(peer);
+    await vi.advanceTimersByTimeAsync(0);
     const outgoing = packets().find((data) => data.offer?.requested);
     message({ type: 'take', token: outgoing.offer.token, request: crypto.randomUUID() });
     await vi.advanceTimersByTimeAsync(100);

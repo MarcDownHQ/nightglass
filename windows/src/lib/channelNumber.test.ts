@@ -69,6 +69,7 @@ describe('channel numbers', () => {
     vi.runAllTimers();
     expect(tune).not.toHaveBeenCalled();
     library.hiddenChannels.add('b0');
+    store.catalogs = { ...store.catalogs };
     store.dialChannel(3, tune);
     expect(tune).toHaveBeenCalledWith(expect.objectContaining({ source: expect.objectContaining({ id: 'a' }) }));
   });

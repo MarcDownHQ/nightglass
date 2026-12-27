@@ -1,6 +1,20 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { videoHole } from './video.svelte';
 
+/** `videoHole` as a component would use it. */
+function use(node: HTMLElement) {
+  let action: ReturnType<typeof videoHole>;
+  const unmount = $effect.root(() => {
+    action = videoHole(node);
+  });
+  return {
+    destroy() {
+      action.destroy();
+      unmount();
+    },
+  };
+}
+
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
@@ -22,7 +36,7 @@ it('repositions video when a display scale change leaves the logical window unch
     parentElement: null,
     getBoundingClientRect: () => ({ left: 18, top: 24, width: 320, height: 180, bottom: 204 }),
   } as HTMLElement;
-  const action = videoHole(node);
+  const action = use(node);
   try {
     expect(invoke).toHaveBeenLastCalledWith('video_place', { rect: [18, 24, 320, 180] });
     vi.stubGlobal('devicePixelRatio', 1.5);

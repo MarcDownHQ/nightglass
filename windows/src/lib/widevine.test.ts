@@ -55,14 +55,14 @@ describe('protected content', () => {
   });
 
   it('cancels a download when its window closes', async () => {
-    let finish: (version: string) => void = () => {};
+    let finish: ((version: string) => void) | undefined;
     invoke.mockImplementation((command: string) => (command === 'widevine_install' ? new Promise((resolve) => (finish = resolve)) : Promise.resolve(null)));
     const play = vi.fn();
     widevine.blocked('Locked', play);
     const installing = widevine.install();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(finish).toBeDefined());
     widevine.close();
-    finish('4.10.3112.0');
+    finish!('4.10.3112.0');
     await installing;
     expect(invoke).toHaveBeenCalledWith('widevine_remove');
     expect(play).not.toHaveBeenCalled();
