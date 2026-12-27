@@ -225,3 +225,6 @@ async fn send(child: &mut Child, local: &str, ready: impl FnOnce() -> Result<()>
     let _ = child.wait().await;
     Err("disconnected")
 }
+
+#[cfg(test)]
+mod tests;
