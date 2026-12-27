@@ -57,7 +57,8 @@ cargo test --locked --workspace
 ```
 
 For a faster loop use `npm test -- src/tv/focus.test.ts`, `cargo test -p nightglass-core` or
-`cargo test -p nightglass-sync`. Linux unit tests encrypt with a random process-local key.
+`cargo test -p nightglass-sync`. The interface's unit tests compile Svelte as the app does, without a DOM
+([DEC-20261226-72b78e](../decisions/DEC-20261226-72b78e-tests-compile-svelte-for-client.md)). Linux unit tests encrypt with a random process-local key.
 After the workspace build, run [`bash scripts/test-keyring.sh`](../../windows/scripts/test-keyring.sh)
 to exercise Secret Service. It requires Bubblewrap, GNOME Keyring, D-Bus, gdbus and Python 3.
 On Ubuntu 24.04 the Linux job loads a temporary AppArmor profile for a job-specific copy of

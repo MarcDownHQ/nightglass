@@ -74,6 +74,10 @@ are active, press OK to switch category so you can move up to the controls witho
 - The store removes hidden channels and hidden or locked groups from normal browsing. `lineup.ts` handles
   country prefixes and groups variants by a normalized name. A display group can contain several actual
   streams. A viewer can choose one, or the player can fall back to another when a feed fails.
+- A catalogue that lists one ID twice, as panels do for a title in two categories, [keeps the first entry](../../windows/src/lib/store.svelte.ts).
+  Two rows with one ID stop the interface from starting. The episodes of a series follow the same rule.
+- If the reduced catalogue leaves nothing, Home and Sources say so and [offer the whole one](../../windows/src/lib/FilteredOut.svelte).
+  The [reduced catalogue tests](../../windows/src/lib/reducedCatalog.test.ts) cover one source and all of them.
 
 ## Why a programme is missing
 

@@ -38,7 +38,7 @@ Settings → Interface. Android TV stays in TV mode so viewers can always naviga
 | Interface | Device | Layout |
 | --- | --- | --- |
 | [Desktop](windows/src/lib/DesktopShell.svelte) | Windows, macOS, Linux | Mouse and keyboard, columns and a title bar. |
-| [Phone](windows/src/phone) | Android touch screen | Single column, bottom tabs, stacked pages, bottom sheets and 44 px targets. An inline player expands into landscape full screen or shrinks above the tabs. |
+| [Phone](windows/src/phone) | Android touch screen | Single column, bottom tabs, stacked pages, bottom sheets and 44 px targets. Held sideways, the tabs move to a rail on the left. An inline player expands into landscape full screen or shrinks above the tabs. |
 | [TV](windows/src/tv) | Android TV or a computer connected to a TV | Designed at 960 × 540 for viewing from a couch. Every action is available through arrows, OK and Back. |
 
 The shells render shared state and actions from `windows/src/lib`, including `liveTabs`, `homeFeed`,
@@ -80,13 +80,16 @@ See [Move playback](windows/README.md#move-playback-between-devices) for pairing
 2. Reserve the accent for selection, progress and primary actions. Keep other controls neutral.
 3. Use familiar labels such as Live, Guide, Search, Sources, Now and Next.
 4. Make every action accessible from the keyboard.
+5. Fade a list at the edge it continues past, with [`fades`](windows/src/lib/fades.ts). Keep the focused row clear of the fade.
+6. Say what an empty screen is waiting for. Show Loading while a source is still coming in, never a zero.
+7. Use the names viewers know, such as Dolby Digital Plus or 5.1. Write app copy in American English.
 
 ## Screens
 
 | Screen | Content |
 | --- | --- |
 | Home | Continue watching, favorites, recent channels, current and upcoming programs, replays, movies, series, reminders and local recordings. Hide empty rows. |
-| Live | Three columns for searchable, pinnable categories, channels with favorite stars, and a preview with controls and Up next. A channel with nothing on yet but a later programme in its guide is dimmed and shows when it starts. |
+| Live | Three columns for searchable, pinnable categories, channels with favorite stars, and a preview with controls and Up next. A channel with nothing on yet but a later program in its guide is dimmed and shows when it starts. |
 | Guide | Program grid with replay where the source supports it. |
 | Movies / Series | Poster grid, My list, resume, seasons and episodes. |
 | Player | Full-frame video with channel, times, audio, subtitles and stream controls. Drag the buffer bar, return to live, browse channels, stop, minimize or record. Controls hide when the pointer is idle. |
