@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** A viewer reported that TV inputs were not real text, had no cursor and sent dictation to Google instead. The implementation keeps the app's keys as the default way to type.
 

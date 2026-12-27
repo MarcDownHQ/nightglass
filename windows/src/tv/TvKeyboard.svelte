@@ -1,15 +1,11 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { t } from '../lib/i18n.svelte';
+  import { ANDROID, t } from '../lib/i18n.svelte';
   import { closes } from './back';
   import TvEntry from './TvEntry.svelte';
   import { wrapKeys } from './wrapKeys';
   import { takesFocus } from './focus';
 
-  /**
-   * Typing with a remote: OK on a text field brings this keyboard, which writes into the field. A set's own keyboard
-   * opens from the entry above the keys, but cannot be counted on: not every box has one that works with a remote.
-   */
   let { field, close }: { field: HTMLInputElement | HTMLTextAreaElement; close: () => void } = $props();
 
   const LETTERS = ['1234567890', 'qwertyuiop', 'asdfghjkl-', 'zxcvbnm./:'];
@@ -30,6 +26,7 @@
   const label = field.labels?.[0]?.textContent?.trim() || field.getAttribute('aria-label') || field.placeholder || '';
   // svelte-ignore state_referenced_locally
   const mode = field.type === 'url' || field.inputMode === 'url' ? 'url' : field.inputMode === 'numeric' ? 'numeric' : 'text';
+  let native = $state(ANDROID);
   let entry = $state<TvEntry>();
   const rows = $derived((symbols ? SYMBOLS : LETTERS).map((row) => [...(caps && !symbols ? row.toUpperCase() : row)]));
 
@@ -59,7 +56,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="scrim" role="dialog" data-tv-keyboard tabindex="-1" aria-label={label} use:takesFocus use:closes={close} {onkeydown} {onpaste}>
+<div class="scrim" class:native role="dialog" data-tv-keyboard tabindex="-1" aria-label={label} use:takesFocus use:closes={close} {onkeydown} {onpaste}>
   <div class="board" use:wrapKeys data-focus-group data-focus-wall="up down left right">
     <div class="entry">
       <p class="label">{label}</p>
@@ -77,9 +74,9 @@
       {/if}
     </div>
     <div class="value">
-      <TvEntry bind:this={entry} {value} {write} enter={close} {label} {mode} placeholder={field.placeholder} prefix={protocol} secret={secret && !visible} />
+      <TvEntry bind:native bind:this={entry} {value} {write} enter={close} {label} {mode} placeholder={field.placeholder} prefix={protocol} secret={secret && !visible} />
     </div>
-    <div class="keys" data-focus-nearest>
+    <div class="keys" class:hidden={native} data-focus-nearest>
       {#each rows as row, r (r)}
         {#each row as key, i (i)}
           <button class="tv-key" data-focus-default={r === 1 && i === 0 ? '' : undefined} onclick={() => entry?.insert(key)}>{key}</button>
@@ -106,11 +103,11 @@
     padding: 12px 0 var(--safe-y);
     background: rgb(5 6 10 / 0.72);
   }
-  /* The set's own keyboard pushes the board up, as far as the entry stays on the screen. */
-  .scrim::after {
-    content: '';
-    flex: 0 1 var(--inset-keyboard);
+  .scrim.native {
+    justify-content: flex-start;
+    padding-top: var(--safe-y);
   }
+  .native .value { margin-bottom: 0; }
   .board {
     flex: none;
     width: 560px;
@@ -136,6 +133,7 @@
     --field: var(--bg);
     margin-bottom: 14px;
   }
+  .keys.hidden { display: none; }
   .keys {
     display: grid;
     grid-template-columns: repeat(10, 1fr);

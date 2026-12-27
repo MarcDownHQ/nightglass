@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer, on the ui-pass branch (#84). The viewer requested four-way wrapping and URL shortcuts on 2026-12-19. The implementation uses a Results button to keep matches reachable.
 
