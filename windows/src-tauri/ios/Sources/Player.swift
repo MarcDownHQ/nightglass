@@ -29,6 +29,7 @@ final class PlayerPlugin: Plugin {
     private var observations: [NSKeyValueObservation] = []
     private var notifications: [NSObjectProtocol] = []
     private var timer: Any?
+    private var pausedTimer: Timer?
     private var speed: Float = 1
     private var finished = false
     private var surroundings: Surroundings?
@@ -95,9 +96,13 @@ final class PlayerPlugin: Plugin {
         if let range = item.seekableTimeRanges.first?.timeRangeValue, range.start.seconds.isFinite {
             property("cache-start", range.start.seconds)
         }
-        if let range = item.loadedTimeRanges.last?.timeRangeValue, range.end.seconds.isFinite {
-            property("demuxer-cache-time", range.end.seconds)
-        }
+        updateEdge(item)
+    }
+
+    private func updateEdge(_ item: AVPlayerItem) {
+        let ranges = [item.loadedTimeRanges.last, item.duration.isIndefinite ? item.seekableTimeRanges.last : nil]
+        let ends = ranges.compactMap { $0?.timeRangeValue.end.seconds }.filter(\.isFinite)
+        if let end = ends.max() { property("demuxer-cache-time", end) }
     }
 
     private func finish(_ item: AVPlayerItem, failed: Bool, because error: Error? = nil) {
@@ -139,6 +144,8 @@ final class PlayerPlugin: Plugin {
         notifications.removeAll()
         if let timer { player.removeTimeObserver(timer) }
         timer = nil
+        pausedTimer?.invalidate()
+        pausedTimer = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         UIApplication.shared.isIdleTimerDisabled = false
@@ -194,6 +201,12 @@ final class PlayerPlugin: Plugin {
         timer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) {
             [weak self, weak item] _ in
             if let self, let item, item === self.player.currentItem, !self.finished { self.updateTime(item) }
+        }
+        // The periodic observer rests while paused, when live goes on without the picture.
+        pausedTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self, weak item] _ in
+            guard let self, let item, item === self.player.currentItem, !self.finished,
+                  self.player.timeControlStatus == .paused, item.duration.isIndefinite else { return }
+            self.updateEdge(item)
         }
         if let seconds = options["start"].flatMap(Double.init), seconds.isFinite, seconds > 0 {
             seek(to: seconds, exact: true)

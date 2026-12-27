@@ -232,7 +232,7 @@ class Player {
   /** Live TV behind its live edge, in seconds: after a pause or a rewind. */
   get behind(): number {
     if (!this.current?.live || !this.started || this.atLive || this.stopped) return 0;
-    const b = this.cacheTime - this.time - this.edgeLag;
+    const b = Math.max(this.gap, this.cacheTime - this.time) - this.edgeLag;
     return b > 3 ? b : 0;
   }
 
@@ -244,7 +244,14 @@ class Player {
   /** Following live: no pause or rewind since the stream started or went back to live. */
   private atLive = $state(true);
 
+  /**
+   * The largest gap since the picture left live or last jumped. The cache grows a segment at a time, so the gap of the
+   * moment goes back and forth by that much while the picture stays as far behind.
+   */
+  private gap = $state(0);
+
   private trackEdge() {
+    this.gap = this.atLive ? 0 : Math.max(this.gap, this.cacheTime - this.time);
     if (this.atLive && this.current?.live && this.started && this.cacheTime > 0) {
       this.edgeLag = Math.max(this.edgeLag, this.cacheTime - this.time);
     }
@@ -320,6 +327,7 @@ class Player {
     this.cacheTime = 0;
     this.cacheStart = 0;
     this.edgeLag = 0;
+    this.gap = 0;
     this.atLive = true;
     this.duration = 0;
     this.seekable = !MOBILE;
@@ -719,7 +727,7 @@ class Player {
    */
   leaveLive(forget = false) {
     this.atLive = false;
-    if (forget) this.edgeLag = 0;
+    if (forget) this.edgeLag = this.gap = 0;
   }
 
   /** Back to the live edge after a pause or a rewind. */
@@ -979,6 +987,7 @@ class Player {
         break;
       case 'time-pos':
         if (typeof value !== 'number') break;
+        if (n < this.time || n > this.time + 3) this.gap = 0;
         this.time = n;
         this.report(false);
         this.trackEdge();
@@ -993,6 +1002,7 @@ class Player {
         this.cacheStart = n;
         break;
       case 'demuxer-cache-time':
+        if (n < this.cacheTime) this.gap = 0;
         this.cacheTime = n;
         this.trackEdge();
         break;
