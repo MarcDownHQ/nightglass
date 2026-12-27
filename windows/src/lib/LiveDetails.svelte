@@ -8,17 +8,17 @@
   import { player } from './player.svelte';
   import SignalBars from './SignalBars.svelte';
   import { store } from './store.svelte';
+  import { isViaHost } from './sync';
   import { sync } from './sync.svelte';
-  import { displayName, hm, progress, qualityTag } from './theme';
+  import { displayName, duration, hm, progress, qualityTag } from './theme';
   import TrackMenus from './TrackMenus.svelte';
 
   /** Under the preview: what plays, what comes next, and the actions on it. */
-  let { item, favorite, ontogglefavorite }: { item?: LiveItem; favorite: boolean; ontogglefavorite: () => void } = $props();
+  let { item, feed = item, favorite, ontogglefavorite }: { item?: LiveItem; feed?: LiveItem; favorite: boolean; ontogglefavorite: () => void } = $props();
 
   const np = $derived(item ? store.nowNext(item.channel) : {});
   const upcoming = $derived(item ? store.programmes(item.channel).filter((p) => p.start >= (np.now?.end ?? store.now)).slice(0, 4) : []);
-  const left = $derived(np.now ? Math.max(0, Math.round((np.now.end - store.now) / 60)) : 0);
-  const quality = $derived(item ? qualityTag(item.channel.name) : null);
+  const quality = $derived(feed ? qualityTag(feed.channel.name) : null);
 
   function remind(p: { title: string; start: number; end: number }) {
     if (!item) return;
@@ -37,31 +37,35 @@
       <div class="info">
         <div class="meta">
           {#if item.channel.number}<span class="mono">{item.channel.number}</span><span>·</span>{/if}
-          <b>{displayName(item.channel.name)}</b>
-          {#if quality}<span>·</span><span>{quality}</span>{/if}
-          {#if player.height > 0}<span>·</span><span class="mono">{player.height}p</span>{/if}
-          <span>·</span><span class="source">{item.source.name}</span>
+          {#if np.now}<b>{displayName(item.channel.name)}</b><span>·</span>{/if}
+          {#if quality}<span>{quality}</span><span>·</span>{/if}
+          {#if player.height > 0 && !player.stopped}<span class="mono">{player.height}p</span><span>·</span>{/if}
+          <span class="source">{(feed ?? item).source.name}</span>
         </div>
         <h2 class="display">{np.now?.title ?? displayName(item.channel.name)}</h2>
         {#if np.now}
           <div class="when">
             <span class="mono">{hm(np.now.start)} – {hm(np.now.end)}</span>
             <span class="bar"><span style:width="{progress(np.now, store.now) * 100}%"></span></span>
-            <span>{t('{n} min left', { n: left })}</span>
+            <span>{t('{time} left', { time: duration(np.now.end - store.now) })}</span>
           </div>
         {/if}
         {#if np.now?.desc}<p class="desc">{np.now.desc}</p>{/if}
       </div>
       <div class="actions">
-    {#if nearby.enabled}<button class="chip" aria-label={t('Move playback')} onclick={()=>nearby.open('move')}>{t('Move to…')}</button>{/if}
+    {#if nearby.movable && !player.error}<button class="chip" aria-label={t('Move playback')} onclick={() => nearby.open('move')}>{t('Move to…')}</button>{/if}
+        {#if !isViaHost(item)}
         <button class="chip" class:fav={favorite} aria-pressed={favorite} onclick={ontogglefavorite}>
-          <span class="icon">{favorite ? '' : ''}</span>{favorite ? t('In favorites') : t('Favorite')}
+          <span aria-hidden="true" class="icon">{favorite ? '' : ''}</span>{favorite ? t('In favorites') : t('Favorite')}
         </button>
-        {#if player.current?.live && player.current.item?.id === item.id}
+        {/if}
+        {#if player.current?.live}
+          {#if player.recording || !player.stopped}
           <button class="chip" class:recording={player.recording} onclick={() => player.toggleRecording()}>
             <span class="dot"></span>{player.recording ? t('Stop recording') : t('Record')}
           </button>
-          {#if !sync.status}
+          {/if}
+          {#if sync.canHost && !sync.status}
             <button class="chip" onclick={() => sync.host()} title={t('Watch together: a code for others to follow this channel (Y)')}>{t('Sync')}</button>
           {/if}
         {/if}
@@ -74,16 +78,16 @@
     <section class="next">
       <header>
         <h3>{t('Up next on {name}', { name: displayName(item.channel.name) })}</h3>
-        <button class="link" onclick={openGuide}>{t('Full guide')}</button>
+        {#if !isViaHost(item)}<button class="link" onclick={openGuide}>{t('Full guide')}</button>{/if}
       </header>
       {#each upcoming as p (p.start)}
         {@const on = library.hasReminder(item.id, p.start)}
-        <div class="prog" role="presentation" oncontextmenu={(e) => item && programmeMenu(e, item, p, (row) => void store.tune(row))}>
+        <div class="prog" role="presentation" oncontextmenu={(e) => item && !isViaHost(item) && programmeMenu(e, item, p, (row) => void store.tune(row))}>
           <span class="mono time">{hm(p.start)}</span>
           <span class="title">{p.title}</span>
-          <button class="chip small" aria-label={on ? t('Reminder set') : t('Remind me')} title={on ? t('Reminder set') : t('Remind me')} class:on aria-pressed={on} onclick={() => remind(p)}>
-            <span class="icon">&#xEA8F;</span><span class="reminder">{on ? t('Reminder set') : t('Remind me')}</span>
-          </button>
+          {#if !isViaHost(item)}<button class="chip small" aria-label={on ? t('Reminder set') : t('Remind me')} title={on ? t('Reminder set') : t('Remind me')} class:on aria-pressed={on} onclick={() => remind(p)}>
+            <span aria-hidden="true" class="icon">&#xEA8F;</span><span class="reminder">{on ? t('Reminder set') : t('Remind me')}</span>
+          </button>{/if}
         </div>
       {:else}
         <p class="none">{t('No guide for this channel.')}</p>
@@ -96,8 +100,6 @@
       <SignalBars level={player.signal} />
     </footer>
   </div>
-{:else}
-  <p class="empty">{t('Pick a channel to see what is on.')}</p>
 {/if}
 
 <style>
@@ -266,7 +268,7 @@
   }
   .time {
     flex: none;
-    min-width: 48px;
+    min-width: 58px;
     white-space: nowrap;
     font-size: 13px;
     color: var(--muted);
@@ -279,9 +281,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .none,
-  .empty {
-    margin: 6px 12px 10px;
+  .none {
+    margin: 0;
+    padding: 4px 12px 10px;
     font-size: 13px;
     color: var(--muted);
   }
@@ -311,6 +313,7 @@
     .prog { gap: 8px; padding-inline: 5px; }
     .chip.small { padding-inline: 7px; }
     .next header { padding-inline: 5px; gap: 6px; }
+    .none { padding-inline: 5px; }
   }
   @container (max-width: 350px) {
     .reminder { display: none; }

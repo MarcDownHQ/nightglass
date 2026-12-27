@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from './i18n.svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { dialogFocus, epgMatch } from './dialogs.svelte';
+  import { dialogFocus, dismisses, epgMatch } from './dialogs.svelte';
   import { library } from './library.svelte';
   import { fold } from './lineup';
   import { sourceCacheKey } from './models';
@@ -48,8 +48,10 @@
     epgMatch.item = null;
   }
 
+  let dialog = $state<HTMLElement>();
+
   function onkeydown(e: KeyboardEvent) {
-    if (item && e.key === 'Escape') {
+    if (dismisses(e, dialog)) {
       epgMatch.item = null;
       e.preventDefault();
       e.stopPropagation();
@@ -61,10 +63,10 @@
 
 {#if item}
   <div class="scrim" role="presentation" onmousedown={(e) => e.target === e.currentTarget && (epgMatch.item = null)}>
-    <div class="dialog" role="dialog" aria-label={t('Match the guide…')} use:dialogFocus>
+    <div class="dialog" bind:this={dialog} role="dialog" aria-label={t('Match the guide…')} use:dialogFocus>
       <header>
         <h2>{t('Guide for {name}', { name: displayName(item.channel.name) })}</h2>
-        <button class="icon close" title={t('Close (Esc)')} onclick={() => (epgMatch.item = null)}>&#xE8BB;</button>
+        <button class="icon close" aria-label={t('Close')} title={t('Close (Esc)')} onclick={() => (epgMatch.item = null)}>&#xE8BB;</button>
       </header>
       <p class="hint">
         {t('Playlist id:')} <span class="mono">{item.channel.epgId ?? t('none')}</span>
@@ -104,6 +106,12 @@
     place-items: start center;
     padding-top: round(down, 50vh, 1px);
     background: rgb(10 12 17 / 0.6);
+  }
+  /* Older Android WebViews ignore both round() declarations. */
+  @supports not (padding-top: round(down, 50vh, 1px)) {
+    .scrim {
+      place-items: center;
+    }
   }
   .dialog {
     translate: 0 round(down, -50%, 1px);

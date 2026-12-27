@@ -4,7 +4,7 @@
   import CategorySidebar from './CategorySidebar.svelte';
   import ChannelLogo from './ChannelLogo.svelte';
   import { newList, openChannelMenu, openVariantMenu } from './channelMenu';
-  import { organizer } from './dialogs.svelte';
+  import { covered, organizer } from './dialogs.svelte';
   import { options } from './options.svelte';
   import { library } from './library.svelte';
   import { categoryLabel, type SortMode } from './lineup';
@@ -13,6 +13,8 @@
   import type { LiveItem } from './models';
   import ProgressLine from './ProgressLine.svelte';
   import { store } from './store.svelte';
+  import { typing } from './nav.svelte';
+  import { player } from './player.svelte';
   import Tag from './Tag.svelte';
   import { displayName, progress, qualityTag, startsLabel } from './theme';
   import VirtualList from './VirtualList.svelte';
@@ -24,7 +26,7 @@
     tile?: number;
     drawer?: boolean;
     onpick: (item: LiveItem) => void;
-    onexpand?: () => void;
+    onexpand?: (item: LiveItem) => void;
   } = $props();
 
   const wide = new MediaQuery('(min-width: 1180px)');
@@ -38,6 +40,8 @@
   let filter: HTMLInputElement | undefined = $state();
   let listView: { restore: () => boolean; reveal: (index: number) => void } | undefined = $state();
   let dragged = $state<string | null>(null);
+  /** Each picker is as tall as its place allows: one's scroll position is not another's. */
+  const place = $derived(drawer ? 'drawer:' : tile ? 'tile:' : '');
   const listId = $derived(live.listId);
   const list = $derived(live.filtered);
   const starList = $derived(live.starList);
@@ -57,6 +61,8 @@
     if (i >= 0) listView.reveal(i);
   });
 
+  export const logosOnly = () => slim;
+
   // The same category picker docks beside the list or opens over it in a narrow window.
   export function toggleCategories() {
     if (slim) {expanded=true; options.set('slimList', false);}
@@ -66,7 +72,7 @@
 
   $effect(() => {
     if (!popup) return;
-    if (docked) {
+    if (docked || (!drawer && player.expanded)) {
       popup = false;
       return;
     }
@@ -76,19 +82,31 @@
       if (e.target instanceof Element && e.target.closest('[data-category-toggle]')) return;
       if (!panel?.contains(e.target as Node) && !trigger?.contains(e.target as Node)) popup = false;
     };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || contextMenu.entries.length) return;
+    const onkeydown = (e: KeyboardEvent) => {
+      if (covered('[data-layer]') || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const stops = [...(panel?.querySelectorAll<HTMLElement>('input, button') ?? [])];
+        const i = stops.indexOf(document.activeElement as HTMLElement);
+        stops[e.key === 'ArrowDown' ? Math.min(i + 1, stops.length - 1) : Math.max(i - 1, 0)]?.focus();
+      } else if (e.key === 'Escape' || (e.key.toLowerCase() === 't' && !typing(e))) {
+        popup = false;
+        trigger?.focus();
+      } else return;
       e.preventDefault();
-      popup = false;
-      trigger?.focus();
     };
     addEventListener('mousedown', outside);
-    addEventListener('keydown', escape, true);
+    addEventListener('keydown', onkeydown, true);
     return () => {
       removeEventListener('mousedown', outside);
-      removeEventListener('keydown', escape, true);
+      removeEventListener('keydown', onkeydown, true);
     };
   });
+
+  /** Tab went on to what the list covers. A window or a menu opened from it leaves it there. */
+  function onfocusout({ relatedTarget: to }: FocusEvent) {
+    if (!(to instanceof Element) || panel?.contains(to) || trigger?.contains(to)) return;
+    if (!to.closest('[role=dialog], [role=menu], [data-category-toggle]')) popup = false;
+  }
 
   function pickTab(id: string) {
     live.tab = id;
@@ -174,9 +192,9 @@
       <button class="icon tool" title={t('Show channel names')} aria-label={t('Show channel names')} onclick={() => {expanded=true; options.set('slimList', false);}}>&#xE76C;</button>
     {:else}
       <button class="pick" bind:this={trigger} title={t('Lists and categories')} aria-expanded={docked || popup} onclick={toggleCategories}>
-        <span class="caption">{live.caption}</span><span class="icon">{docked ? '' : popup ? '' : ''}</span>
+        <span class="caption">{live.caption}</span><span aria-hidden="true" class="icon">{docked ? '' : popup ? '' : ''}</span>
       </button>
-      <span class="count mono">{list.length}</span>
+      {#if list.length || !store.filling}<span class="count mono">{list.length}</span>{/if}
       <span class="spacer"></span>
       <button class="icon tool" title={t('Order, feeds, countries, categories')} aria-label={t('Order, feeds, countries, categories')} onclick={viewMenu}>&#xE71C;</button>
       {#if !tile && !drawer}
@@ -185,24 +203,26 @@
     {/if}
   </header>
   {#if popup && !docked}
-    <div class="popover" bind:this={panel}>{@render categories()}</div>
+    <div class="popover" role="presentation" data-layer bind:this={panel} {onfocusout}>{@render categories()}</div>
   {/if}
   {#if !slim}
     <div class="filter">
-      <span class="icon">&#xE721;</span>
+      <span aria-hidden="true" class="icon">&#xE721;</span>
       <input bind:this={filter} bind:value={live.query} placeholder={t('Filter channels')} aria-label={t('Filter channels')} spellcheck="false" onkeydown={filterKey} />
       {#if live.query}
-        <button class="icon" aria-label={t('Clear')} onclick={() => { live.query = ''; filter?.focus(); }}>&#xE711;</button>
+        <button class="icon" tabindex="-1" aria-label={t('Clear')} onclick={() => { live.query = ''; filter?.focus(); }}>&#xE711;</button>
       {/if}
     </div>
   {/if}
   {#if tile}<div class="target">{t('Into tile {n}', { n: tile })}</div>{/if}
+  <div class="rows">
   {#key live.scrollKey}
-    <VirtualList remember={{offsets:live.offsets,key:live.scrollKey,selected}} items={list} rowHeight={68} key={(c) => c.id} row={channelRow} bind:this={listView} />
+    <VirtualList remember={{offsets:live.offsets,key:place+live.scrollKey,selected}} items={list} rowHeight={68} key={(c) => c.id} row={channelRow} keep={list.findIndex(isPlaying)} bind:this={listView} />
   {/key}
-  {#if !list.length}
-    <p class="none">{live.query.trim() ? t('Nothing matches.') : listId ? t('Click the star of a channel to add it here.') : t('No channels here.')}</p>
+  {#if !list.length && (!slim || player.current)}
+    <p class="empty">{live.nothing}</p>
   {/if}
+  </div>
 </section>
 
 {#snippet channelRow(item: LiveItem)}
@@ -212,6 +232,8 @@
   {@const variants = item.variants?.length ?? 0}
   {@const quality = qualityTag(ch.name)}
   {@const star = live.starred(item.id)}
+  {@const about = soon ? `${startsLabel(soon.start, store.now)} · ${soon.title}` : (np.now?.title ?? (ch.group ? categoryLabel(ch.group) : ''))}
+  {@const from = store.visibleSources.length > 1 ? item.source.name : ''}
   <div
     class="row"
     class:on={isPlaying(item)}
@@ -227,10 +249,10 @@
   >
     <button
       class="main"
-      title={`${ch.number ?? ''} ${ch.name}`.trim()}
+      title={[`${ch.number ?? ''} ${ch.name}`.trim(), from].filter(Boolean).join(' · ')}
       draggable={!!listId}
       onclick={() => onpick(item)}
-      ondblclick={onexpand}
+      ondblclick={() => onexpand?.(item)}
       oncontextmenu={(e) => openChannelMenu(e, item, listId)}
       ondragstart={(e) => {
         dragged = item.id;
@@ -242,14 +264,14 @@
       <ChannelLogo channel={ch} size={44} />
       <span class="text">
         <span class="name"><b>{displayName(ch.name)}</b>{#if quality && variants <= 1}<Tag text={quality} />{/if}</span>
-        <small>{#if store.visibleSources.length>1}{item.source.name} · {/if}{#if soon}{startsLabel(soon.start, store.now)} · {soon.title}{:else}{np.now?.title ?? (ch.group ? categoryLabel(ch.group) : '')}{/if}</small>
-        <span class="progress"><ProgressLine value={np.now ? progress(np.now, store.now) : 0} /></span>
+        <small>{#if about}<span>{about}</span>{/if}{#if from}<i>{from}</i>{/if}</small>
+        <span class="progress" class:none={!np.now}><ProgressLine value={np.now ? progress(np.now, store.now) : 0} /></span>
       </span>
     </button>
     <span class="side">
       {#if variants > 1}
-        <button class="feeds" title={t('{n} feeds of this channel', { n: variants })} onclick={(e) => openVariantMenu(e, item)}>
-          <Tag text={quality ? `${quality} · ${variants}` : t('{n} feeds', { n: variants })} />
+        <button class="feeds" aria-label={t('{n} feeds of this channel', { n: variants })} title={t('{n} feeds of this channel', { n: variants })} onclick={(e) => openVariantMenu(e, item)}>
+          <span class="long"><Tag text={quality ? `${quality} · ${variants}` : t('{n} feeds', { n: variants })} /></span><span class="short"><Tag text={String(variants)} /></span>
         </button>
       {/if}
       {#if starList}
@@ -322,15 +344,33 @@
     color: var(--text);
   }
   .channels :global(.viewport) {
-    padding: 0 7px;
+    padding-inline: 7px;
   }
-  .none {
+  .rows {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .empty {
     position: absolute;
-    top: max(130px, 50%);
-    margin: 0 20px;
+    inset: min(60px, 20%) 0 0;
+    margin: 0;
+    padding: 0 20px;
+    overflow-y: auto;
+    text-align: center;
     font-size: 14px;
     line-height: 1.5;
     color: var(--muted);
+  }
+  @media (max-height: 420px) {
+    .empty {
+      inset-block-start: 8%;
+      padding: 0 8px;
+      font-size: 13px;
+      line-height: 1.3;
+    }
   }
   .row {
     height: 64px;
@@ -340,6 +380,7 @@
     gap: 4px;
     padding-right: 6px;
     border-radius: 12px;
+    container-type: inline-size;
   }
   .row:hover {
     background: #141821;
@@ -359,6 +400,14 @@
     gap: 12px;
     padding-left: 6px;
     text-align: left;
+    border-radius: inherit;
+  }
+  .main:focus-visible {
+    outline: none;
+  }
+  .row:has(.main:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   .main[draggable='true'] {
     cursor: grab;
@@ -398,12 +447,28 @@
   }
   /* Kept when empty, so rows without a programme line up with the others. */
   .text small {
-    min-height: 1lh;
+    display: flex;
+    flex-wrap: wrap;
+    height: 1lh;
     font-size: 13px;
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
+  }
+  .text small span {
+    max-width: 100%;
+    overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .text small span + i::before {
+    content: '\00a0· ';
+  }
+  .text i {
+    font-style: normal;
+    color: var(--faint);
+  }
+  .progress.none {
+    visibility: hidden;
   }
   /* Leave the title all the space the feed badge and favourite button do not use. */
   .side {
@@ -439,6 +504,18 @@
   .star.fav {
     color: var(--fav);
   }
+  .short {
+    display: none;
+  }
+  @container (max-width: 290px) {
+    .num,
+    .long {
+      display: none;
+    }
+    .short {
+      display: block;
+    }
+  }
   /* Slim list: the logos alone, the name in the tooltip. */
   .channels.drawer {width:100%;flex:1;border:0}
   .channels.slim {
@@ -450,9 +527,14 @@
   }
   .slim .num,
   .slim .text,
-  .slim .side,
-  .slim .none {
+  .slim .side {
     display: none;
+  }
+  .slim .empty {
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
   }
   .slim .row {
     padding: 0;
@@ -512,6 +594,7 @@
     border-color: var(--accent);
   }
   .filter input {
+    text-overflow: ellipsis;
     min-width: 0;
     flex: 1;
     height: 100%;
@@ -551,6 +634,7 @@
     .channels:not(.drawer, .multi, .slim) { width: 38vw; }
     .channels:not(.drawer, .multi) .count,
     .channels:not(.drawer, .multi) .num { display: none; }
+    .channels:not(.drawer, .multi, .slim) .main { padding-left: 8px; }
     .side { flex-direction: column; gap: 0; }
     .feeds { padding: 2px; }
     .pick { padding-inline: 5px; gap: 4px; }

@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { fades } from './fades';
   import { t } from './i18n.svelte';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import ChannelLogo from './ChannelLogo.svelte';
+  import { dialogFocus, onTop } from './dialogs.svelte';
   import { nav } from './nav.svelte';
   import { multiview } from './tilesState.svelte';
   import { player } from './player.svelte';
@@ -21,17 +23,38 @@
 
   const search = new Searcher();
   let index = $state(0);
+  $effect(() => player.reserve());
+
+  let palette: HTMLElement;
   let input: HTMLInputElement;
+  /** Something was opened from here: the focus does not go back to where it was before. */
+  let left = false;
   let listEl: HTMLElement | undefined = $state();
   const hits = $derived(search.hits);
+  const keyOf = (hit: Hit | undefined) => hit && hit.kind + hit.key;
+  let chosen: string | undefined;
+
+  function select(i: number) {
+    index = i;
+    chosen = keyOf(hits[i]);
+  }
+
+  // The list changes with the clock: the selection stays on its row, or in its place once that is gone.
+  $effect.pre(() => {
+    const at = hits.findIndex((hit) => keyOf(hit) === chosen);
+    untrack(() => (index = at < 0 ? Math.max(0, Math.min(index, hits.length - 1)) : at));
+  });
 
   $effect(() => search.watch());
-  onDestroy(() => search.close());
+  onDestroy(() => {
+    search.forget();
+    search.close();
+  });
 
   $effect(() => {
     void search.query;
     index = 0;
-    search.expanded = [];
+    chosen = undefined;
   });
 
   $effect(() => {
@@ -42,7 +65,7 @@
 
   function watch(item: Extract<Hit, { kind: 'Live' }>['item']) {
     if (multiview.open) {
-      void multiview.assign(multiview.active, item);
+      multiview.pick(item);
       return;
     }
     void player.collapse();
@@ -51,10 +74,12 @@
   }
 
   async function open(hit: Hit) {
+    search.forget();
     if (hit.kind === 'More') return search.expand(hit.of);
-    const now = Date.now() / 1000;
+    const { now } = store;
     const ended = hit.kind === 'TV' && hit.programme.end <= now;
     if (ended && !store.canReplay(hit.item, hit.programme, now)) return;
+    left = true;
     nav.searching = false;
     if (multiview.open && (hit.kind === 'Movie' || hit.kind === 'Series' || ended)) {
       // A film or replay uses the main player, so bring its window back before playback.
@@ -79,30 +104,40 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
+    if (!onTop(e, palette) || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === 'Escape') nav.searching = false;
-    else if (e.key === 'ArrowDown') index = Math.min(index + 1, Math.max(hits.length - 1, 0));
-    else if (e.key === 'ArrowUp') index = Math.max(index - 1, 0);
-    else if (e.key === 'Enter' && hits[index]) open(hits[index]);
+    else if (e.key === 'Enter' && e.target instanceof HTMLButtonElement) return;
+    else if (e.key === 'ArrowDown') select(Math.min(index + 1, Math.max(hits.length - 1, 0)));
+    else if (e.key === 'ArrowUp') select(Math.max(index - 1, 0));
+    else if (e.key === 'Enter') search.enter(() => nav.searching && hits[index] && void open(hits[index]));
     else return;
+    if (e.key !== 'Escape') input.focus();
     e.preventDefault();
     e.stopPropagation();
   }
 </script>
 
-<div class="scrim" transition:fade={{ duration: 150 }} onmousedown={(e) => e.target === e.currentTarget && (nav.searching = false)} role="presentation">
-  <div class="palette" role="dialog" aria-label={t('Search')}>
+<svelte:window onkeydowncapture={onkeydown} />
+
+<div class="scrim" in:fade={{ duration: 150 }} onmousedown={(e) => e.target === e.currentTarget && (nav.searching = false)} role="presentation">
+  <div class="palette" role="dialog" aria-label={t('Search')} bind:this={palette} use:dialogFocus={() => !left}>
     <label class="field">
-      <span class="icon">&#xE721;</span>
-      <input bind:this={input} bind:value={search.query} {onkeydown} placeholder={t('Channels, programmes, movies, series')} spellcheck="false" />
+      <span aria-hidden="true" class="icon">&#xE721;</span>
+      <input bind:this={input} bind:value={search.query} placeholder={t('Channels, programs, movies, series')} spellcheck="false" />
       {#if search.busy}<span class="spinner" role="status" aria-label={t('Searching…')}></span>{/if}
     </label>
     {#if hits.length}
-      <ul bind:this={listEl} role="listbox">
-        {#each hits as hit, i (hit.kind + hit.key)}
+      <ul bind:this={listEl} role="listbox" use:fades>
+        {#each hits as hit, i (keyOf(hit))}
           <li role="option" aria-selected={i === index}>
-            <button class:on={i === index} {@attach rateHit(hit)} class:more={hit.kind === 'More'} onclick={() => open(hit)} onmousemove={() => (index = i)}>
-              <span class="kind">{#if hit.kind !== 'More'}<Tag text={hit.kind === 'Live' ? t('Live') : hit.kind === 'Movie' ? t('Movie') : hit.kind === 'Series' ? t('Series') : t('TV')} color={COLORS[hit.kind]} />{/if}</span>
-              {#if hit.kind === 'Live' || hit.kind === 'TV'}<ChannelLogo channel={hit.item.channel} size={34} />{/if}
+            <button class:on={i === index} {@attach rateHit(hit)} class:more={hit.kind === 'More'} onclick={() => open(hit)} onfocus={() => select(i)} onmousemove={() => select(i)}>
+              <span class="kind" hidden={hit.kind === 'More'}>{#if hit.kind !== 'More'}<Tag text={hit.kind === 'Live' ? t('Live') : hit.kind === 'Movie' ? t('Movie') : hit.kind === 'Series' ? t('Series') : t('TV')} color={COLORS[hit.kind]} />{/if}</span>
+              {#if hit.kind === 'Live' || hit.kind === 'TV'}
+                <ChannelLogo channel={hit.item.channel} size={40} />
+              {:else if hit.kind !== 'More'}
+                {@const poster = hit.kind === 'Movie' ? hit.item.movie.poster : hit.item.series.poster}
+                <span class="art">{#if poster}<img src={poster} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={(e) => ((e.currentTarget as HTMLElement).hidden = true)} />{/if}</span>
+              {/if}
               <span class="text">
                 <span class="title">{hit.title}</span>
                 {#if hit.sub}<small>{hit.sub}</small>{/if}
@@ -183,10 +218,12 @@
   }
   ul {
     margin: 0;
-    padding: 0;
     list-style: none;
-    max-height: 480px;
+    max-height: min(520px, 60vh);
+    padding: 6px 0;
+    box-sizing: border-box;
     overflow-y: auto;
+    scroll-padding: 6px 0;
     border-top: 1px solid rgb(233 236 242 / 0.06);
     scrollbar-width: thin;
   }
@@ -198,12 +235,33 @@
     padding: 8px 18px;
     text-align: left;
   }
+  li button:focus-visible {
+    outline-offset: -2px;
+  }
   li button.on {
     background: rgb(143 168 255 / 0.18);
   }
   .kind {
     flex: none;
-    width: 64px;
+    order: 2;
+    width: 58px;
+    text-align: right;
+  }
+  .art {
+    position: relative;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--r-s);
+    background: var(--raised);
+    overflow: hidden;
+  }
+  .art img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
   .text {
     flex: 1;
@@ -227,6 +285,7 @@
     text-overflow: ellipsis;
   }
   .detail {
+    order: 1;
     flex: none;
     max-width: 30%;
     font-size: 12px;

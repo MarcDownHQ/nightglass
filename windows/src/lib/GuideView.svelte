@@ -1,15 +1,18 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
-  import { ANDROID, dateLocale, t } from './i18n.svelte';
+  import { tick, untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { ANDROID, t } from './i18n.svelte';
   import ChannelLogo from './ChannelLogo.svelte';
   import { openChannelMenu } from './channelMenu';
+  import { covered } from './dialogs.svelte';
+  import { actOnProgramme, programmeLength, programmeState, toggleReminder } from './guideActions';
   import { library } from './library.svelte';
   import { programmeMenu } from './programmeMenu';
   import type { LiveItem, Programme } from './models';
-  import { nav, typing } from './nav.svelte';
+  import { nav, pressing, typing } from './nav.svelte';
   import { player } from './player.svelte';
   import { store } from './store.svelte';
-  import { displayName, hm } from './theme';
+  import { dateLabel, displayName, hm } from './theme';
   import VirtualList from './VirtualList.svelte';
   import { locked } from './widevine.svelte';
 
@@ -17,8 +20,10 @@
    * EPG grid. A time window fitted to the width and paged with ←/→, so the only scroll is vertical
    * and the rows stay virtual. A click picks a programme for the action bar; a double-click acts.
    */
-  const ROW = 66;
   const HALF = 1800;
+
+  const least = new MediaQuery('(max-height: 320px)');
+  const rowHeight = $derived(least.current ? 50 : 66);
 
   let shift = $state(0);
   let width = $state(0);
@@ -37,8 +42,8 @@
     const channel = store.channelsFrom(store.sources).find(c => c.id === id);
     return channel ? [channel, ...store.lineup] : store.lineup;
   });
-  const rows = $derived(lineup.filter((c) => store.programmes(c.channel).length && (!favoritesOnly || library.isFavorite(c.id))));
-  const day = $derived(new Date(start * 1000).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' }));
+  const rows = $derived(lineup.filter((c) => store.programmes(c.channel).length && (!favoritesOnly || library.isFavoriteRow(c))));
+  const day = $derived(dateLabel(start, width < 680 ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'long', day: 'numeric', month: 'long' }));
 
   let listView: { reveal: (index: number) => void } | undefined = $state();
   /** The channel asked for from a right-click elsewhere, marked for a moment. */
@@ -56,7 +61,7 @@
     nav.guideStart = null;
     nav.guideChannel = null;
     const i = rows.findIndex((c) => c.id === id || c.variants?.some((v) => v.id === id));
-    if (i < 0) return player.notify(t('No programme guide for this channel'));
+    if (i < 0) return player.notify(t('No program guide for this channel'));
     const item = rows[i];
     const p = store.programmes(item.channel).find(p => p.start === time);
     shift = time === null ? 0 : Math.floor(time / HALF) - Math.floor(store.now / HALF);
@@ -72,23 +77,14 @@
     nav.section = 'live';
   }
 
-  function remind(item: LiveItem, p: Programme) {
-    library.toggleReminder({ channel: item.id, channelName: displayName(item.channel.name), title: p.title, start: p.start, end: p.end });
-    if (library.hasReminder(item.id, p.start)) player.notify(t('Reminder set for {time}', { time: hm(p.start) }));
-  }
-
-  /** The default action: replay a past programme when the server keeps it, a reminder for a future one, else the channel. */
-  function act(item: LiveItem, p: Programme) {
-    if (p.end <= store.now && store.canReplay(item, p)) void store.playReplay(item, p);
-    else if (p.start > store.now) remind(item, p);
-    else open(item);
-  }
+  const act = (item: LiveItem, p: Programme) => actOnProgramme(item, p, open);
 
   /**
    * The keyboard cursor: a row and a moment. The programme under it is the one the arrows left it on;
    * going up or down keeps the moment, so the cursor stays in the same column.
    */
-  let cursorRow = $state(0);
+  let cursorId = $state<string | null>(null);
+  const cursorRow = $derived(rows.findIndex((c) => c.id === cursorId));
   let cursorTime = $state(0);
   let keyboard = $state(false);
   let previousSpan = 0;
@@ -101,11 +97,30 @@
     const row = rows[cursorRow];
     if (!row || !keyboard) return undefined;
     const list = store.programmes(row.channel);
-    return list.find((p) => p.start <= cursorTime && p.end > cursorTime) ?? list.find((p) => p.start > cursorTime);
+    return list.find((p) => p.start <= cursorTime && p.end > cursorTime) ?? list.find((p) => p.start > cursorTime && p.start < end);
   });
 
   /** What the action bar shows: the keyboard cursor while it moves, else the programme clicked. */
-  const shown = $derived(keyboard && cursorProgramme ? { item: rows[cursorRow], p: cursorProgramme } : chosen);
+  const shown = $derived.by(() => {
+    if (keyboard) return cursorProgramme ? { item: rows[cursorRow], p: cursorProgramme } : null;
+    const item = chosen && rows.find((c) => c.id === chosen!.item.id);
+    return item ? { item, p: chosen!.p } : null;
+  });
+
+  let detailsHeight = $state(0);
+  // Short messages come above the details.
+  $effect(() => {
+    if (!shown || !detailsHeight) return;
+    const { style } = document.documentElement;
+    style.setProperty('--details-height', `${detailsHeight}px`);
+    return () => style.removeProperty('--details-height');
+  });
+  const subject = $derived(shown && `${shown.item.id} ${shown.p.start}`);
+  // The program chosen comes into view. After that only the list getting shorter moves it, and not once scrolled away.
+  $effect(() => {
+    if (!subject) return;
+    void tick().then(() => shown && listView?.reveal(rows.indexOf(shown.item)));
+  });
 
   /** Pages the window so the moment shows. */
   function follow(t: number) {
@@ -113,21 +128,52 @@
     while (t >= end - HALF / 2 && shift < 200) shift += 1;
   }
 
+  /** The moment, or the nearest one the window shows. */
+  const within = (t: number) => Math.max(start + HALF / 2, Math.min(t, end - HALF / 2 - 1));
+
+  /** The cursor starts from the programme clicked, if there is one. */
+  function fromClick(): boolean {
+    if (keyboard || !shown) return false;
+    const { item, p } = shown;
+    keyboard = true;
+    cursorId = item.id;
+    cursorTime = within(p.start + 1);
+    if (p.end > start && p.start < end) cursorTime = Math.min(cursorTime, p.end - 1);
+    return true;
+  }
+
+  /** Another part of the day, and the cursor with it. */
+  function page(steps: number) {
+    fromClick();
+    const moved = cursorTime + steps * HALF;
+    shift += steps;
+    cursorTime = within(moved);
+  }
+
+  function toNow() {
+    fromClick();
+    shift = 0;
+    cursorTime = store.now;
+  }
+
   function moveCursor(rowDelta: number, programmeDelta: number) {
     if (!rows.length) return;
-    if (!keyboard) {
+    // Enter is the cursor's from here on, not a button's still holding the focus.
+    (document.activeElement as HTMLElement | null)?.blur();
+    if (!fromClick() && (!keyboard || cursorRow < 0)) {
+      // The first key shows the cursor where the eye already is: now, or the start of what the window shows.
       keyboard = true;
-      cursorTime = store.now;
-      // The first key shows the cursor where the eye already is: the first row, now.
-      follow(cursorTime);
+      if (cursorRow < 0) cursorId = rows[0].id;
+      cursorTime = within(store.now);
       listView?.reveal(cursorRow);
       return;
     }
-    cursorRow = Math.max(0, Math.min(rows.length - 1, cursorRow + rowDelta));
+    cursorId = rows[Math.max(0, Math.min(rows.length - 1, cursorRow + rowDelta))].id;
     const list = store.programmes(rows[cursorRow].channel);
     if (programmeDelta) {
-      const i = list.findIndex((p) => p.start <= cursorTime && p.end > cursorTime);
-      const next = list[Math.max(0, Math.min(list.length - 1, (i < 0 ? 0 : i) + programmeDelta))];
+      const next = cursorProgramme
+        ? list[Math.max(0, Math.min(list.length - 1, list.indexOf(cursorProgramme) + programmeDelta))]
+        : programmeDelta > 0 ? list.find((p) => p.start > cursorTime) : list.filter((p) => p.end <= cursorTime).at(-1);
       if (next) cursorTime = next.start + 1;
     }
     follow(cursorTime);
@@ -144,11 +190,11 @@
     if (!keyboard) return true;
     const row = rows[cursorRow];
     if (!row) return true;
-    return store.programmes(row.channel).findIndex((p) => p.start <= cursorTime && p.end > cursorTime) <= 0;
+    return !store.programmes(row.channel).some((p) => p.end <= cursorTime);
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.defaultPrevented || player.expanded || nav.searching || typing(e) || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.defaultPrevented || player.expanded || covered() || typing(e) || pressing(e) || e.ctrlKey || e.altKey || e.metaKey) return;
     if (ANDROID) {
       // TV: the menu is the column to the left. In it the system moves the focus; Right comes back into the grid.
       if (e.target instanceof Element && e.target.closest('nav')) {
@@ -169,12 +215,10 @@
     else if (e.key === 'ArrowRight') moveCursor(0, 1);
     else if (e.key === 'ArrowUp') moveCursor(-1, 0);
     else if (e.key === 'ArrowDown') moveCursor(1, 0);
-    else if (e.key === 'PageUp') shift -= 2;
-    else if (e.key === 'PageDown') shift += 2;
-    else if (e.key === 'Home') {
-      shift = 0;
-      cursorTime = store.now;
-    } else if (e.key === 'Enter' && shown) act(shown.item, shown.p);
+    else if (e.key === 'PageUp') page(-2);
+    else if (e.key === 'PageDown') page(2);
+    else if (e.key === 'Home') toNow();
+    else if (e.key === 'Enter' && shown) act(shown.item, shown.p);
     else if (e.key === 'Escape' && (keyboard || chosen)) {
       keyboard = false;
       chosen = null;
@@ -182,24 +226,19 @@
     e.preventDefault();
   }
 
-  const minutes = (s: number) => Math.max(0, Math.round(s / 60));
-  function duration(p: Programme): string {
-    const m = minutes(p.end - p.start);
-    return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`;
-  }
 </script>
 
 <svelte:window {onkeydown} />
 
 <div class="guide" bind:clientWidth={width}>
   <div class="toolbar">
-    <button class="chip icon-only" title={t('Earlier (Page ↑)')} aria-label={t('Earlier (Page ↑)')} onclick={() => (shift -= 2)}><span class="icon">&#xE76B;</span></button>
-    <button class="chip" class:on={shift === 0} onclick={() => (shift = 0)}>{t('Now')}</button>
-    <button class="chip icon-only" title={t('Later (Page ↓)')} aria-label={t('Later (Page ↓)')} onclick={() => (shift += 2)}><span class="icon">&#xE76C;</span></button>
+    <button class="chip icon-only" title={t('Earlier (Page ↑)')} aria-label={t('Earlier (Page ↑)')} onclick={() => page(-2)}><span aria-hidden="true" class="icon">&#xE76B;</span></button>
+    <button class="chip" class:on={shift === 0} onclick={toNow}>{t('Now')}</button>
+    <button class="chip icon-only" title={t('Later (Page ↓)')} aria-label={t('Later (Page ↓)')} onclick={() => page(2)}><span aria-hidden="true" class="icon">&#xE76C;</span></button>
     <span class="day">{day}</span>
     <span class="spacer"></span>
     <button class="chip favorites" aria-label={t('Favorites only')} title={t('Favorites only')} class:on={favoritesOnly} aria-pressed={favoritesOnly} onclick={() => (favoritesOnly = !favoritesOnly)}>
-      <span class="icon star">&#xE735;</span><span class="caption">{t('Favorites only')}</span>
+      <span aria-hidden="true" class="icon star">&#xE735;</span><span class="caption">{t('Favorites only')}</span>
     </button>
   </div>
 
@@ -207,9 +246,9 @@
     <p class="empty">
       {favoritesOnly
         ? t('None of your favorite channels has a guide.')
-        : store.loading.size
-          ? t('Loading the programme guide…')
-          : t('No programme guide yet. Add an XMLTV URL to a source, or wait for it to load.')}
+        : store.filling
+          ? t('Loading the program guide…')
+          : t('No program guide yet. Add an XMLTV URL to a source, or wait for it to load.')}
     </p>
   {:else}
     <div class="grid">
@@ -217,15 +256,18 @@
         <div style:width="{labelWidth}px"></div>
         <div class="times">
           {#each { length: span / HALF } as _, i (i)}
-            <span class="mono" style:left="{i * HALF * perSecond + 2}px">{hm(start + i * HALF)}</span>
+            {@const x = i * HALF * perSecond}
+            <span class="mono" class:covered={Math.abs(x + 26 - (store.now - start) * perSecond) < 58} style:left="{x + 2}px">{hm(start + i * HALF)}</span>
           {/each}
+          {#if store.now > start && store.now < end}
+            <span class="now-tag mono" style:left="{(store.now - start) * perSecond}px">{hm(store.now)}</span>
+          {/if}
         </div>
       </div>
       <div class="rows">
-        <VirtualList items={rows} rowHeight={ROW} key={(c) => c.id} row={guideRow} bind:this={listView} />
+        <VirtualList items={rows} {rowHeight} key={(c) => c.id} row={guideRow} keep={shown ? rows.indexOf(shown.item) : -1} bind:this={listView} />
         {#if store.now > start && store.now < end}
           <span class="line" style:left="{labelWidth + (store.now - start) * perSecond - 1}px"></span>
-          <span class="now-tag mono" style:left="{labelWidth + (store.now - start) * perSecond}px">{hm(store.now)}</span>
         {/if}
       </div>
     </div>
@@ -237,28 +279,28 @@
     {@const past = p.end <= now}
     {@const live = p.start <= now && !past}
     {@const reminded = library.hasReminder(item.id, p.start)}
-    <section class="details" aria-label={t('Selected programme')}>
+    <section class="details" bind:offsetHeight={detailsHeight} aria-label={t('Selected program')}>
       <ChannelLogo channel={item.channel} size={56} />
       <div class="info">
         <div class="meta">
           <span class="channel-name">{#if item.channel.number}<span class="mono">{item.channel.number}</span>{' · '}{/if}{displayName(item.channel.name)}</span>
-          <span class="mono">{hm(p.start)} – {hm(p.end)} · {duration(p)}</span>
+          <span class="mono">{hm(p.start)} – {hm(p.end)}<span class="length">{' · '}{programmeLength(p)}</span></span>
         </div>
         <h2>{p.title}</h2>
         <div class="state">
-          {past ? (store.canReplay(item, p) ? t('Finished · available in replay') : t('Finished')) : live ? t('On now · {n} min left', { n: minutes(p.end - now) }) : t('Starts in {n} min', { n: minutes(p.start - now) })}
+          {programmeState(item, p, now)}
         </div>
       </div>
       <div class="actions">
         {#if live}
-          <button class="chip accent big" onclick={() => open(item)}><span class="icon">&#xE768;</span>{t('Watch')}</button>
-          {#if store.canReplay(item, p)}<button class="chip big" onclick={() => store.playReplay(item, p)}><span class="icon">&#xE72C;</span>{t('Watch from the start')}</button>{/if}
+          <button class="chip accent big" onclick={() => open(item)}><span aria-hidden="true" class="icon">&#xE768;</span>{t('Watch')}</button>
+          {#if store.canReplay(item, p)}<button class="chip big restart" aria-label={t('Watch from the start')} title={t('Watch from the start')} onclick={() => store.playReplay(item, p)}><span aria-hidden="true" class="icon">&#xE72C;</span><span class="caption">{t('Watch from the start')}</span></button>{/if}
         {:else if past}
-          {#if store.canReplay(item, p)}<button class="chip accent big" onclick={() => store.playReplay(item, p)}><span class="icon">&#xE72C;</span>{t('Replay')}</button>{/if}
+          {#if store.canReplay(item, p)}<button class="chip accent big" onclick={() => store.playReplay(item, p)}><span aria-hidden="true" class="icon">&#xE72C;</span>{t('Replay')}</button>{/if}
         {:else}
-          <button class="chip accent big" aria-pressed={reminded} onclick={() => remind(item, p)}><span class="icon">&#xEA8F;</span>{reminded ? t('Reminder set') : t('Remind me')}</button>
+          <button class="chip accent big" aria-pressed={reminded} onclick={() => toggleReminder(item, p)}><span aria-hidden="true" class="icon">&#xEA8F;</span>{reminded ? t('Reminder set') : t('Remind me')}</button>
         {/if}
-        <button class="chip big icon-only" aria-label={t('Close')} title={t('Close')} onclick={() => ((chosen = null), (keyboard = false))}><span class="icon">&#xE711;</span></button>
+        <button class="chip big icon-only" aria-label={t('Close')} title={t('Close')} onclick={() => ((chosen = null), (keyboard = false))}><span aria-hidden="true" class="icon">&#xE711;</span></button>
       </div>
       {#if p.desc}<p class="desc">{p.desc}</p>{/if}
     </section>
@@ -291,7 +333,7 @@
           ondblclick={() => act(item, p)}
           oncontextmenu={(e) => programmeMenu(e, item, p, open)}
         >
-          <b>{#if replay}<span class="icon mark">&#xE72C;</span>{:else if reminded}<span class="icon mark">&#xEA8F;</span>{/if}{p.title}</b>
+          <b>{#if replay}<span aria-hidden="true" class="icon mark">&#xE72C;</span>{:else if reminded}<span aria-hidden="true" class="icon mark">&#xEA8F;</span>{/if}{p.title}</b>
           <small class="mono">{hm(p.start)} – {hm(p.end)}</small>
         </button>
       {/each}
@@ -347,8 +389,8 @@
     color: #fff;
   }
   .chip.on {
-    background: var(--text);
-    color: var(--bg);
+    background: var(--accent-wash);
+    color: var(--accent);
   }
   .chip.icon-only {
     width: 34px;
@@ -382,6 +424,8 @@
     padding: 40px;
     font-size: 15px;
     color: var(--muted);
+    text-align: center;
+    text-wrap: balance;
   }
   .grid {
     flex: 1;
@@ -418,16 +462,22 @@
     position: absolute;
     top: 0;
     bottom: 0;
+    z-index: 1;
     width: 2px;
     background: var(--accent);
+    opacity: 0.5;
     pointer-events: none;
   }
-  .now-tag {
-    position: absolute;
-    top: 0;
+  .times .covered {
+    visibility: hidden;
+  }
+  .times .now-tag {
+    top: auto;
+    bottom: 0;
     transform: translateX(-50%);
-    padding: 2px 6px;
-    border-radius: 0 0 6px 6px;
+    padding: 3px 7px;
+    border-radius: 6px 6px 0 0;
+    white-space: nowrap;
     background: var(--accent);
     color: var(--bg);
     font-size: 11px;
@@ -501,6 +551,8 @@
   }
   .programme b,
   .programme small {
+    position: relative;
+    z-index: 2;
     margin-inline: min(12px, 10%);
     white-space: nowrap;
     overflow: hidden;
@@ -539,6 +591,7 @@
     min-width: 0;
   }
   .meta {
+    overflow: hidden;
     display: flex;
     gap: 8px;
     white-space: nowrap;
@@ -600,6 +653,7 @@
   @container (max-width: 680px) {
     .details { grid-template-columns: minmax(0, 1fr); }
     .label :global(.logo) { display: none; }
+    .num { width: auto; min-width: 17px; }
     .favorites .caption { display: none; }
     .favorites { width: 34px; padding: 0; }
     .toolbar .chip { flex: none; }
@@ -607,10 +661,25 @@
     .ruler { height: 30px; }
     .times span { top: 7px; }
   }
+  @container (max-width: 400px) {
+    .restart { width: 34px; }
+    .restart .caption { display: none; }
+  }
   @media (max-height: 430px) {
-    .details { max-height: 36vh; row-gap: 4px; padding-block: 6px; }
+    .details { max-height: 36vh; row-gap: 4px; padding-block: 6px; grid-template-columns: minmax(0, 1fr) auto; }
+    .actions { flex-wrap: nowrap; }
+    .desc { display: none; }
+  }
+  @media (max-height: 430px) and (max-width: 730px) {
+    .restart { width: 34px; }
+    .restart .caption, .length { display: none; }
+  }
+  /* A reminder has the room of the buttons above: the guide keeps a whole row. */
+  @media (max-height: 420px), (max-width: 679px) and (max-height: 620px) {
+    :global(:root:has(.banners:not(.over))) .toolbar { display: none; }
   }
   @media (max-height: 320px) {
+    .restart { width: 28px; }
     .toolbar { padding: 4px 8px; }
     .chip, .chip.big { height: 28px; font-size: 12px; padding-inline: 6px; }
     .chip.big.icon-only { width: 28px; }
@@ -619,5 +688,6 @@
     .details { row-gap: 3px; padding: 4px 8px; max-height: 31vh; }
     h2 { font-size: 15px; }
     .state { display: none; }
+    .programme { top: 3px; bottom: 3px; gap: 0; }
   }
 </style>
