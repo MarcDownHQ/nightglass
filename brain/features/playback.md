@@ -48,7 +48,9 @@ removes cached access. A failed query preserves it. See [distribution](../archit
    Raw transport streams go through [their own extractors](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/TsExtractors.kt),
    which detect picture boundaries only when the stream does not mark them.
    On iOS, AVPlayer draws under the web view. The Rust relay handles HTTP sources and requests
-   with provider headers. The player rejects Widevine streams.
+   with provider headers. The player rejects Widevine streams. AVPlayer says little about a failure, so
+   [`Player.swift`](../../windows/src-tauri/ios/Sources/Player.swift) looks for the cause under its error and names it in words
+   [`errors.ts`](../../windows/src/lib/errors.ts) translates.
    Protected content uses the desktop helper or Android MediaDrm. It never enters a shared
    [segment pool](sync.md).
 

@@ -52,6 +52,10 @@ and [cloud backup and transfer](../../windows/src-tauri/gen/android/app/src/main
 A previous local Play trial keeps its original date on upgrade. See the [installation decision](../decisions/DEC-20261226-2f4e83-installation-trials.md)
 and [installation tests](../../windows/src-tauri/src/license.rs).
 
+The page keeps programme reminders with the rest of the library. An Android phone also has a copy of the coming ones in the
+`reminders` preferences, titles included, to [show them](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/Reminders.kt)
+while the page is away. The same rules exclude it from backups, and the page hands it over again at every start.
+
 App Store builds use Apple's
 dated zero-price trial purchase instead, measured against the service's time rather than the device clock
 alone. The app also keeps the latest time it has seen and counts from it, so setting the clock back does not

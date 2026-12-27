@@ -7,7 +7,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 ### Added
 
 - Open **Settings → Contact support** to report a problem or suggest an improvement. Open an email draft or copy the address on a computer or phone. On TV, scan the QR code with your phone.
-- An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams. Open the privacy policy in its Settings.
+- An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams. Swipe from the left edge to go back. Text follows the size picked in iOS. Open the privacy policy in its Settings.
 - On a phone held sideways, the tabs move to a rail on the left and the mini player, lists and pages use the full width.
 - If the small catalog hides everything a source offers, Home and Sources say so and offer the whole catalog in one press.
 
@@ -143,6 +143,12 @@ What changed for people using Nightglass. A release's section becomes its notes 
 ### Fixed
 
 - On Android, the seven-day trial keeps its start date when you reopen the app. Version 0.27.0 could start a new trial each time.
+- On a phone, a reminder reaches you when Nightglass is closed or behind another app. Setting the first one asks for permission to notify you. On Android 12 and later it can come up to ten minutes early.
+- The Watch together card on a phone keeps a long code on one line, with Copy and Stop beside each other.
+- Opening Favorites or a list from Home or My library no longer keeps an old channel filter that hid everything in it. The filter also has a button to clear it.
+- A movie or channel that doesn't play says why when the cause is known: a format the device can't play, an address that no longer exists, or a refusal.
+- On a phone, pressing Play before the trial or a purchase no longer turns the screen sideways behind the offer.
+- Adding a source with only movies or series no longer says that no channel is ready.
 
 ## [0.27.0] - 2026-12-26
 
