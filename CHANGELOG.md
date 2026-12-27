@@ -4,6 +4,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Changed
+
+- Android TV opens the system keyboard first in Search and other text fields. Press Back to use the Nightglass keys. They appear automatically if the system keyboard does not open.
+
 ## [0.28.0] - 2026-12-27
 
 ### Added

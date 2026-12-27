@@ -69,10 +69,13 @@ a window or a menu: check it in every new window-level key handler. The
 [desktop keys check](../../windows/scripts/check-desktop-keys.py) covers Search, Help, the category list, and a guide paged or shrunk.
 The [keyboard navigation action](../../windows/src/tv/wrapKeys.ts) wraps within each row and
 between top and bottom, retaining the column through wide keys. The [entry](../../windows/src/tv/TvEntry.svelte)
-above the keys is a real input. On Android, OK on it makes it editable and asks for the system keyboard, which
-closes it again when it goes away. Check it with a keyboard that covers the page and one that floats. Search provides a Results button
-above the keys when matches exist. The [Search check](../../windows/scripts/check-tv-search.py)
-covers wrapping and moving to and from matches. On a [provider server field](sources.md), OK switches the
+above the keys is a real input. On Android, opening Search or editing a field focuses it and
+requests the system keyboard. The Nightglass grid appears on dismissal or after 1.8 seconds
+without a keyboard. OK on the entry tries again. A vertical arrow reaching the field restores the
+grid before focus moves. Search provides a Results button above the keys when matches exist.
+The [Search tests](../../windows/scripts/check-tv-search.py) cover docked, floating and unavailable
+keyboards, initial letter focus on computers, wrapping and moving to and from matches.
+On a [provider server field](sources.md), OK switches the
 protocol and Right enters the address. The keyboard shows the selected prefix before the entry.
 Other URL inputs, including playlist locations, keep the HTTP and HTTPS keyboard shortcuts.
 Clear all empties the active field. Only protected source inputs offer Show on the keyboard.
