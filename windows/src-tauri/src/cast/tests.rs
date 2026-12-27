@@ -194,3 +194,32 @@ async fn cancellation_interrupts_resolution_and_an_unresponsive_sender() {
     let (result, ()) = timeout(Duration::from_secs(3), async { tokio::join!(run, close) }).await.unwrap();
     assert_eq!(result, Ok(()));
 }
+
+#[tokio::test]
+async fn handoff_stays_blocked_until_an_outstanding_cast_request_finishes() {
+    let cast = Cast::default();
+    let relay = RelayServer::new(Http::new());
+    let dir = tempfile::tempdir().unwrap();
+    let path = paired(&cast, dir.path(), "printf 'ready\\n'; read extra || exit 0").await;
+    let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut resolved = input().await.unwrap();
+    resolved.playback.url = Url::parse(&format!("http://{}/live.ts", upstream.local_addr().unwrap())).unwrap();
+    cast.prepare("now", async { Ok(resolved) }).await.unwrap();
+    let (ready, started) = oneshot::channel();
+    let run = cast.run("now", TV, &relay, || spawn(&path, &["cast", TV]), || ready.send(()).map_err(|_| "stopped"));
+    let handoff = async {
+        started.await.unwrap();
+        let local = fs::read_to_string(path.with_extension("input")).unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let request = tokio::spawn(client.get(&local).send());
+        let (mut socket, _) = upstream.accept().await.unwrap();
+        assert!(!cast.shutdown().await);
+        assert!(relay.new_load(&local).is_none());
+        assert!(!cast.shutdown().await);
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nts").await.unwrap();
+        assert_eq!(request.await.unwrap().unwrap().bytes().await.unwrap(), "ts");
+        assert!(cast.shutdown().await);
+    };
+    let (result, ()) = timeout(Duration::from_secs(15), async { tokio::join!(run, handoff) }).await.unwrap();
+    assert_eq!(result, Ok(()));
+}

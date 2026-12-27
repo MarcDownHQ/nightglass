@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { categoryKey } from './lineup';
 import type { LiveItem } from './models';
@@ -140,6 +141,31 @@ describe('Bubo Cast', () => {
     expect(cast.active).toBe('');
     expect(cast.error).toBe('');
     expect(player.notify).not.toHaveBeenCalled();
+  });
+
+  it.each(['active', 'connecting'])('stops the original %s session when its desktop lifetime ends', async (state) => {
+    const unmount = $effect.root(() => cast.watch());
+    await cast.open();
+    const pending = deferred<void>();
+    invoke.mockResolvedValueOnce(undefined).mockReturnValueOnce(pending.promise);
+    const running = cast.start(tv);
+    await vi.waitFor(() => expect(calls('cast_run')).toHaveLength(1));
+    const { id, ready } = calls('cast_run')[0][1];
+    if (state === 'active') {
+      ready.onmessage();
+      flushSync();
+      expect(cast.dialog).toBe(false);
+      expect(cast.active).toBe(tv.name);
+      player.generation++;
+      flushSync();
+      expect(calls('cast_stop')).toEqual([['cast_stop', { id }]]);
+    }
+    unmount();
+    pending.resolve();
+    await running;
+    expect(calls('cast_stop')).toEqual([['cast_stop', { id }]]);
+    expect(cast.active).toBe('');
+    expect(cast.connecting).toBe('');
   });
 
   it('distinguishes missing helper, empty list, veto and opaque errors', async () => {
