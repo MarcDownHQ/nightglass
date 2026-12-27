@@ -1,0 +1,95 @@
+"""Run after npm run build with Playwright and Chromium headless shell."""
+from playwright.sync_api import expect, sync_playwright
+
+from built_app import SCENE, serve
+
+DUE = """
+replies.device_form = 'phone';
+const now = Math.floor(Date.now() / 1000);
+localStorage.reminders = JSON.stringify(['News', 'Weather'].map((title, i) => (
+  { channel: `gone${i}`, channelName: 'North', title, start: now - 60, end: now + 3600 })));
+"""
+COVERED = """() => {
+    const box = document.querySelector('.banner').getBoundingClientRect();
+    return [...document.querySelectorAll('button, input')]
+        .filter(node => !node.closest('.banners, [inert]') && node.checkVisibility({ visibilityProperty: true }))
+        .filter(node => {
+            const { top, right, bottom, left, height } = node.getBoundingClientRect();
+            return height && right > box.left && left < box.right && bottom > box.top && top < box.bottom - 0.5;
+        }).map(node => node.ariaLabel || node.innerText);
+}"""
+
+
+def check(browser, width, height):
+    page = browser.new_page(viewport=dict(width=width, height=height), user_agent="Android", has_touch=True, reduced_motion="reduce")
+    page.set_default_timeout(4000)
+    page.route("**/*", serve)
+    page.add_init_script("localStorage.interface = '\"phone\"';" + SCENE + DUE)
+    page.goto("https://app.invalid/")
+    assert page.evaluate("document.documentElement.lang") == "en"
+    banner = page.locator(".banner").locator("visible=true")
+
+    def free():
+        expect(banner).to_have_count(1)
+        assert page.evaluate(COVERED) == [], (width, height)
+
+    free()
+    page.get_by_role("button", name="Search", exact=True).first.tap()
+    expect(page.locator(".page input")).to_be_visible()
+    free()
+    page.get_by_role("button", name="Back", exact=True).tap()
+    expect(page.locator(".page")).to_have_count(0)
+    page.set_viewport_size(dict(width=height, height=width))
+    page.locator("nav button").nth(1).tap()
+    free()
+    banner.get_by_role("button", name="Dismiss").tap()
+    expect(banner).to_contain_text("Weather")
+    free()
+    banner.get_by_role("button", name="Dismiss").tap()
+    expect(banner).to_have_count(0)
+    assert page.evaluate("document.documentElement.style.getPropertyValue('--reminder-room')") == ""
+    page.close()
+
+
+MINI = """
+replies.device_form = 'phone';
+window.asked = [];
+const { invoke } = window.__TAURI_INTERNALS__;
+window.__TAURI_INTERNALS__.invoke = (command, args) => { window.asked.push(command); return invoke(command, args); };
+"""
+
+
+def mini_player(browser):
+    page = browser.new_page(viewport=dict(width=411, height=914), user_agent="Android", has_touch=True, reduced_motion="reduce")
+    page.set_default_timeout(4000)
+    page.route("**/*", serve)
+    page.add_init_script("localStorage.interface = '\"phone\"';" + SCENE + MINI)
+    page.goto("https://app.invalid/")
+    page.locator("nav button").nth(1).tap()
+    page.locator(".screen:not(.off) .main.ph-row", has_text="City Lights").tap()
+    watch = page.locator(".watch")
+    expect(watch).to_be_visible()
+    for over in ["Search", "Settings"]:
+        page.get_by_role("button", name="Minimize the player").tap()
+        expect(watch).not_to_be_visible()
+        if over == "Settings":
+            page.get_by_role("button", name="More", exact=True).first.tap()
+        page.get_by_role("button", name=over).first.tap()
+        expect(page.locator(".page")).to_be_visible()
+        tunes = page.evaluate("window.asked.filter(command => command === 'mpv_play').length")
+        page.get_by_role("button", name="Open the player").locator("visible=true").tap()
+        expect(page.locator(".page")).to_have_count(0)
+        expect(watch).to_be_visible()
+        expect(watch.locator("h1")).to_have_text("City Lights")
+        assert page.evaluate("window.asked.filter(command => command === 'mpv_play').length") == tunes == 1
+    page.close()
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(headless=True)
+    for size in [(411, 914), (320, 568)]:
+        check(browser, *size)
+    mini_player(browser)
+    browser.close()
+
+print("Phone reminder and mini player passed")

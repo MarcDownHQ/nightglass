@@ -8,6 +8,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 - Open **Settings → Contact support** to report a problem or suggest an improvement. Open an email draft or copy the address on a computer or phone. On TV, scan the QR code with your phone.
 - An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams. Open the privacy policy in its Settings.
+- On a phone held sideways, the tabs move to a rail on the left and the mini player, lists and pages use the full width.
 - If the small catalog hides everything a source offers, Home and Sources say so and offer the whole catalog in one press.
 
 ### Changed
@@ -25,6 +26,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - Closing the player quickly while it opens full screen no longer leaves an empty player on screen.
 - Dialogs open at the top with the focus where you start, including on a phone held sideways.
 - The mini player keeps its video in place after you rotate the phone.
+- On a phone, tapping the mini player from Search, a schedule or Sources opens the player instead of hiding it.
 - On a computer, a channel playing from another of its feeds keeps its guide, reminders and favorite in the Live view.
 - If a channel refuses to open while another one plays, the one that plays keeps its controls. Retry no longer restarts it by mistake.
 - On a computer, Enter and Space press the button you reached with Tab instead of opening full screen or pausing.
@@ -59,7 +61,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - Hosting from Multi-view no longer interrupts a tile while its stream is prepared for sharing, and a tile still opening is shared too.
 - In a shared Multi-view, the sound stays on the tile the host listens to, even if another one is slow to open.
 - **Watch alone** no longer opens a tile whose channel has gone.
+- On TV, **More > Watch together** in the player shows the code and the state of the session, and lets the remote renew, resync, hide or leave it.
 - In full screen, the folded Watch together label no longer stretches down the picture. Over a page it has a solid background, so the text behind it no longer shows through.
+- On a phone without any source, **Join a sync** is on the first page.
+- On a phone, the Watch together card sits under the picture on a channel's page, instead of covering the picture and its error. On the other pages it is at the bottom, above the mini player, and no longer covers the buttons at the top. On a short phone it stays folded until you tap it, so the channels keep their room, and the last rows of a list can be scrolled clear of it.
 - When a guest cannot open the host's channel, the Watch together card says why and offers Retry, even if the channel before it still plays.
 - When the host changes channel, a sign-in or a question about protected content for the previous one closes. Leaving the session or going your own way closes it too.
 - A new sign-in the provider asks for in the middle of a channel no longer makes a guest stop following the host.
@@ -70,13 +75,16 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - On a computer, Retry over the small picture in Live no longer sits under the hidden playback controls, and the player's text no longer shows through its channel list in a small window.
 - The wheel over the full-screen player's channel list scrolls it without changing the volume or turning the sound back on. A swipe sideways over the picture leaves the sound alone too.
 - Tab closes a right-click menu and goes back where it was opened, instead of moving to a button behind it. Escape closes Search or Help before the category list under them, and the arrows move through that list instead of changing the channel behind it.
+- On a phone, the page moves down for a reminder, which no longer covers Back, Search or the list. Several come one at a time.
 - In the guide, Page Up and Page Down take the selected program along, so the arrows and Enter no longer jump back to the earlier hour. They start from the program clicked, too.
 - In the guide, Enter or a double-click on a finished program that has no replay no longer switches to its channel.
 - Without a source, the first page on a computer offers **Join a sync** too.
 - Watch together no longer claims to be in sync while the signal is lost, and a failed channel shows Retry once.
 - In a narrow window, Sources lists every source, the guide shows the day and more of each channel name, and small Multi-view tiles keep theirs.
 - File names and versions of plugins keep their dots apart.
+- On TV, a selected movie or series shows its title on two lines when it is long, and search results end above the screen's edge.
 - An empty favorites list other than the first one says how to add a channel to it.
+- On a phone held sideways, the channel filter stays in reach and leaves room for its results under a reminder.
 - A movie picked in Search while the category list is open answers the player's keys at once.
 - With only the channel logos shown, Live says that your sources are loading or why the list is empty.
 - Screen readers read the English interface with an English voice.
@@ -90,20 +98,25 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - When a guest's signal drops just as the host changes channel or ends the session, the old channel no longer comes back over the new one or asks for a sign-in.
 - The Watch together card no longer covers the menus of the TV player, the locked phone player, the channels opened over a full-screen picture or the tiles of Multi-view, where it sits in the side column.
 - Asking to join a session no longer ends the one you host. On TV, **Watch together** on Home and in the side menu shows your code and lets the remote stop, leave, resync or close the session.
+- On TV, the Watch together card no longer shows buttons the remote cannot reach, and a session where all is well leaves the pages clear. Its menu follows the session while it is open.
 - Picking the channel you already watch keeps it, even if the host is on one you do not have.
 - When the host moves from a channel only they have to one that asks you to sign in, the sign-in stays open.
 - After Watch together, the next channel is the one after what you watch, not after a channel the host tried.
 - A reminder waits while the phone's controls are locked or a menu is open, and appears below the buttons of a full-screen player. It no longer shows once its program is over, and the same one no longer comes twice. On TV, Up from the top of any screen reaches it, the guide included, and dismissing it returns to where you were.
 - **Watch** on a reminder finds its channel in every source, not only the one shown. If the channel is gone, behind the parental PIN or protected, the app says so and what you are watching goes on. While your sources load, the reminder stays and says the channel is not available yet. In full screen, the channel opens in full screen.
+- On a phone, the list of qualities and languages closes when the channel changes, instead of saving a language from the channel before.
 - When a guest leaves, or the host moves on, the error of a channel that did not open, or that stopped, goes away with its Retry.
 - Messages and errors over a full-screen player no longer meet a reminder or the Watch together card.
 - In a Watch together session, Retry on a channel the host has left no longer opens it again and takes you out of sync, even if the host leaves it, or ends the session, while Retry is under way.
 - In full screen on a phone, a channel that is slow to open is named while it loads, and the title stays the one of the picture.
 - **Remind me** and **Cancel** on a program do what they say, even in the seconds after it starts.
+- On a phone held sideways, reminders and Watch together no longer cover the player's buttons. Two reminders come one after the other, and the session stays folded until you open it.
 - In a Watch together session, a channel you pick that does not open no longer makes you stop following the host. A message says why it did not open, while you go back to the host's channel.
 - Pressing Enter in the desktop search right after typing opens the first match for what you typed, not one for the letters before.
 - Showing all the results of a search keeps the programs that are on now or next at the top, and long lists go on past 400 results.
 - A search left open follows the clock: when a program ends, its next airing takes its place in the results.
+- On TV, closing the player returns to the item you opened, such as a search result.
+- On TV, closing the channel list over a stream that stopped returns to **Retry** instead of hiding it, and a viewer who joins or leaves a session no longer takes the remote out of an open window.
 - On a small phone held sideways, the first page fits the screen.
 - In Multi-view, a menu or a swap closes when the host changes the grid, instead of acting on another tile.
 - In Multi-view, Retry stays in view in a small tile that cannot play, under a message that scrolls.
@@ -111,6 +124,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - If a movie or episode ends while something you picked is still opening, the app opens your pick instead of the next episode.
 - **Play from the start** is no longer undone by a channel you picked just before.
 - Episodes play in order even when the source lists the last one first, and a series page resumes the same episode as Continue watching.
+- On a phone, a channel is marked **Live** once it plays, not while it is still opening.
+- On a phone, the channel list marks what plays, not a channel that was refused or is still opening.
 - On a small phone, **Add a source** and **Show the whole catalog** can always be reached, above the mini player and the session.
 - The full-screen player on a phone no longer says **Live** while it is behind the broadcast, and shows that it is reconnecting around the play button instead of behind it.
 - The floating mini player on a computer says when the signal is lost or the stream stopped, and offers Retry.
@@ -119,9 +134,11 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - Moving playback to a nearby device while it is starting asks you to wait a moment instead of saying it cannot be moved.
 - Pressing Stop forgets a channel number you had started to type.
 - On a computer, the controls of the full screen player no longer react to a key once they are hidden, and the seek bar works with the keyboard.
+- On a phone, canceling the sign-in of a channel returns to the film you were watching.
 - When a channel's backup feed asks you to sign in and you cancel, the player says why the channel stopped and offers Retry instead of loading forever.
 - Double-clicking a channel that is slow to open still ends in full screen.
 - Fading edges and centered dialogs display correctly on TVs and phones with an older Android System WebView.
+- On TV, adding your first source keeps the focus on the form and its result, and closing a panel returns to where you were.
 
 ### Fixed
 
