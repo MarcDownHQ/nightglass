@@ -75,6 +75,15 @@
     inset: 40% 0 0;
     background: linear-gradient(to bottom, transparent, var(--bg));
   }
+  /* Under a reminder, the page no longer starts at the edge of the screen. */
+  :global(:root:has(.banners:not(.over))) .banner::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    inset: 0 0 auto;
+    height: 64px;
+    background: linear-gradient(var(--bg), transparent);
+  }
   .head {
     position: relative;
     display: flex;

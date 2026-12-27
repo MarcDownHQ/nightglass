@@ -980,6 +980,8 @@ pub fn run() {
             mobile::android_migration,
             #[cfg(target_os = "android")]
             mobile::android_exit,
+            #[cfg(mobile)]
+            mobile::hold_reminders,
             plugin_inbox,
             plugin_add,
             plugin_update::plugin_check,

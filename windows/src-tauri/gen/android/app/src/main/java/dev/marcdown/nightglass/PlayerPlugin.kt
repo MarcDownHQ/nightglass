@@ -140,6 +140,20 @@ class PlaceArgs {
 }
 
 @InvokeArg
+class ReminderArgs {
+    var id: Int = 0
+    var title: String = ""
+    var body: String = ""
+    var at: Long = 0
+    var until: Long = 0
+}
+
+@InvokeArg
+class HoldRemindersArgs {
+    var reminders: List<ReminderArgs> = emptyList()
+}
+
+@InvokeArg
 class ImmersiveArgs {
     var on: Boolean = false
     var landscape: Boolean = false
@@ -241,6 +255,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun load(webView: WebView) {
         this.webView = webView
+        Reminders.inView = true
         store?.refresh()
         // Android WebView does not reliably forward the remote's dedicated CC key.
         webView.setOnKeyListener { _, key, event ->
@@ -296,6 +311,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     /** Out of sight (Home, another app, the screen off), nothing keeps playing: there is no notification to stop it from. */
     override fun onStop(activity: AppCompatActivity) {
         foreground = false
+        Reminders.inView = false
+        Reminders(activity.applicationContext).tellDue()
         updateMulticast()
         view?.keepScreenOn = false
         player?.playWhenReady = false
@@ -306,6 +323,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun onResume(activity: AppCompatActivity) {
         foreground = true
+        Reminders.inView = true
         store?.refresh()
         updateMulticast()
     }
@@ -940,6 +958,14 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun exitApp(invoke: Invoke) {
         onMain(invoke) { finishTask() }
+    }
+
+    /** What Android tells while the page is away, in place of what it had. */
+    @Command
+    fun holdReminders(invoke: Invoke) {
+        val args = invoke.parseArgs(HoldRemindersArgs::class.java)
+        Reminders(activity.applicationContext).hold(args.reminders.map { Upcoming(it.id, it.title, it.body, it.at, it.until) })
+        invoke.resolve()
     }
 
     /** The phone's full-screen player: the system bars out of the way and, with `landscape`, the screen turned. */

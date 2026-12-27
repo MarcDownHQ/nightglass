@@ -232,22 +232,42 @@ class Player {
   /** Live TV behind its live edge, in seconds: after a pause or a rewind. */
   get behind(): number {
     if (!this.current?.live || !this.started || this.atLive || this.stopped) return 0;
-    const b = this.cacheTime - this.time - this.edgeLag;
-    return b > 3 ? b : 0;
+    return this.lag > 3 ? this.lag : 0;
   }
 
-  /**
-   * How far the cache normally runs ahead of the picture on this stream (HLS reads a few segments
-   * ahead): the largest gap seen while following live. Being behind is the gap beyond it.
-   */
-  private edgeLag = $state(0);
   /** Following live: no pause or rewind since the stream started or went back to live. */
   private atLive = $state(true);
+  /**
+   * Live at second 0 of the clock, in the timeline of `time`: the closest to live the stream was followed. The cache
+   * alone cannot tell, as it grows a segment at a time.
+   */
+  private zero = -Infinity;
+  /** The furthest the cache ran ahead of the picture while following live. */
+  private ahead = 0;
+  /** How far live is ahead of the picture, moved by a second at least so that the time shown stays still. */
+  private lag = $state(0);
+
+  /** Where following live would play now, within what the cache holds. */
+  private edge(): number {
+    const live = this.zero + Date.now() / 1000;
+    return Number.isFinite(live) && live <= this.cacheTime ? live : this.cacheTime - this.ahead;
+  }
 
   private trackEdge() {
-    if (this.atLive && this.current?.live && this.started && this.cacheTime > 0) {
-      this.edgeLag = Math.max(this.edgeLag, this.cacheTime - this.time);
+    if (!this.current?.live || this.cacheTime <= 0) return;
+    if (this.atLive && this.started) {
+      const now = Date.now() / 1000;
+      this.zero = Math.max(this.zero, this.time - now);
+      // Not on the way back to live, where the picture is still behind.
+      if (this.zero + now - this.time < 3) this.ahead = Math.max(this.ahead, this.cacheTime - this.time);
     }
+    const lag = this.atLive ? 0 : Math.max(0, this.edge() - this.time);
+    if (Math.abs(lag - this.lag) >= 1 || !lag) this.lag = lag;
+  }
+
+  private forgetEdge() {
+    this.zero = -Infinity;
+    this.ahead = this.lag = 0;
   }
 
   moving = $state(false);
@@ -319,7 +339,7 @@ class Player {
     this.absoluteTime = null;
     this.cacheTime = 0;
     this.cacheStart = 0;
-    this.edgeLag = 0;
+    this.forgetEdge();
     this.atLive = true;
     this.duration = 0;
     this.seekable = !MOBILE;
@@ -719,7 +739,7 @@ class Player {
    */
   leaveLive(forget = false) {
     this.atLive = false;
-    if (forget) this.edgeLag = 0;
+    if (forget) this.forgetEdge();
   }
 
   /** Back to the live edge after a pause or a rewind. */
@@ -727,9 +747,10 @@ class Player {
     if (this.stopped) return;
     this.onUser?.();
     if (this.current?.live && this.behind > 0) {
-      void invoke('mpv_command', { args: ['seek', String(this.cacheTime - this.edgeLag), 'absolute'] });
+      void invoke('mpv_command', { args: ['seek', String(this.edge()), 'absolute'] });
     }
     this.atLive = true;
+    this.lag = 0;
     if (this.paused) this.togglePause();
   }
 
@@ -775,7 +796,7 @@ class Player {
 
   /** Live TV: where following live plays, in the timeline of `time`. */
   get liveEdge(): number {
-    return this.cacheTime - this.edgeLag;
+    return this.time + this.lag;
   }
 
   /** Films: anywhere. Live TV: within the cache; near the live edge is back to live. */
@@ -932,6 +953,7 @@ class Player {
           this.current.transferred = false;
         }
         this.started = true;
+        this.trackEdge();
         this.applyMove();
         clearTimeout(this.stallTimer);
         this.reconnecting = 0;
@@ -979,6 +1001,7 @@ class Player {
         break;
       case 'time-pos':
         if (typeof value !== 'number') break;
+        if (this.atLive && n < this.time - 60) this.forgetEdge();
         this.time = n;
         this.report(false);
         this.trackEdge();
@@ -993,6 +1016,7 @@ class Player {
         this.cacheStart = n;
         break;
       case 'demuxer-cache-time':
+        if (n < this.cacheTime - 60) this.forgetEdge();
         this.cacheTime = n;
         this.trackEdge();
         break;

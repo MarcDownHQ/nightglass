@@ -100,6 +100,14 @@ Less than 680 px wide or 420 px high, one reminder at a time takes a row of its 
 On a phone it always does: `ReminderBanner` sets `--reminder-room` and `PhoneShell` moves down by it. The
 [phone reminder check](../../windows/scripts/check-phone-reminder.py) taps the buttons under it.
 It also opens the player from the mini player over another page.
+Phones [leave reminders with the system](../decisions/DEC-20261227-59a16b-system-keeps-phone-reminders.md),
+which shows them while the app is closed or behind another one.
+
+iOS tells the page what Android tells it through its insets. [`Surroundings.swift`](../../windows/src-tauri/ios/Sources/Surroundings.swift)
+calls `__ngKeyboard`, `__ngBack` for a swipe from the left edge, and `__ngTextScale` for the text size picked in
+iOS, up to 135%. It also keeps WebKit from sliding the page when a field takes the focus.
+On both phones the keyboard covers the tabs and the mini player first, and the screen or page above ends where it starts.
+[`device.svelte.ts`](../../windows/src/lib/device.svelte.ts) applies them.
 Check a tall narrow window (380 by 450) as well as the smallest one.
 The next channel goes to the tile clicked, else to the first empty one, else to the one heard. The picker names that
 tile, and the [tile tests](../../windows/src/lib/tilesState.test.ts) cover the order. For playback, check

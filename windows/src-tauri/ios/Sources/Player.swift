@@ -19,6 +19,7 @@ private struct Seek: Decodable { let ms: Double }
 private struct Rate: Decodable { let speed: Float }
 private struct Link: Decodable { let url: URL }
 private struct Orientation: Decodable { let on, landscape: Bool }
+private struct Schedule: Decodable { let reminders: [Upcoming] }
 
 final class PlayerPlugin: Plugin {
     private weak var webview: WKWebView?
@@ -28,16 +29,29 @@ final class PlayerPlugin: Plugin {
     private var observations: [NSKeyValueObservation] = []
     private var notifications: [NSObjectProtocol] = []
     private var timer: Any?
+    private var pausedTimer: Timer?
     private var speed: Float = 1
     private var finished = false
+    private var surroundings: Surroundings?
+    private let reminders = Reminders()
+    private var landscape = false
+    private var returned: NSObjectProtocol?
 
     override func load(webview: WKWebView) {
         self.webview = webview
         webview.isOpaque = false
+        // Any colour of its own covers the video.
         webview.backgroundColor = .clear
+        webview.superview?.backgroundColor = .black
         webview.scrollView.backgroundColor = .clear
         webview.scrollView.contentInsetAdjustmentBehavior = .never
         webview.layer.insertSublayer(video, at: 0)
+        surroundings = Surroundings(webview)
+        reminders.attach()
+        returned = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            // iOS turns the app back upright behind the Home screen.
+            if self?.landscape == true { self?.turn(.landscape) }
+        }
     }
 
     @objc func setEvents(_ invoke: Invoke) throws {
@@ -46,7 +60,7 @@ final class PlayerPlugin: Plugin {
     }
 
     @objc func device(_ invoke: Invoke) {
-        invoke.resolve(["tv": false])
+        DispatchQueue.main.async { invoke.resolve(["tv": false, "textScale": Surroundings.textScale]) }
     }
 
     @objc func place(_ invoke: Invoke) throws {
@@ -60,6 +74,10 @@ final class PlayerPlugin: Plugin {
             CATransaction.commit()
             invoke.resolve()
         }
+    }
+
+    @objc func holdReminders(_ invoke: Invoke) throws {
+        reminders.hold(try invoke.parseArgs(Schedule.self).reminders) { invoke.resolve() }
     }
 
     private func property(_ name: String, _ value: Any) {
@@ -78,18 +96,46 @@ final class PlayerPlugin: Plugin {
         if let range = item.seekableTimeRanges.first?.timeRangeValue, range.start.seconds.isFinite {
             property("cache-start", range.start.seconds)
         }
-        if let range = item.loadedTimeRanges.last?.timeRangeValue, range.end.seconds.isFinite {
-            property("demuxer-cache-time", range.end.seconds)
-        }
+        updateEdge(item)
     }
 
-    private func finish(_ item: AVPlayerItem, failed: Bool) {
+    private func updateEdge(_ item: AVPlayerItem) {
+        let ranges = [item.loadedTimeRanges.last, item.duration.isIndefinite ? item.seekableTimeRanges.last : nil]
+        let ends = ranges.compactMap { $0?.timeRangeValue.end.seconds }.filter(\.isFinite)
+        if let end = ends.max() { property("demuxer-cache-time", end) }
+    }
+
+    private func finish(_ item: AVPlayerItem, failed: Bool, because error: Error? = nil) {
         guard item === player.currentItem, !finished else { return }
         finished = true
         UIApplication.shared.isIdleTimerDisabled = false
         property("paused-for-cache", false)
         events?.send(["event": "end-file", "reason": failed ? "error" : "eof",
-                      "error": failed ? "Unable to play this stream." : nil] as JsonObject)
+                      "error": failed ? reason(error ?? item.error) : nil] as JsonObject)
+    }
+
+    /// The cause under AVPlayer's "Cannot Open", in words `errors.ts` knows.
+    private func reason(_ error: Error?) -> String {
+        var causes: [NSError] = []
+        var next = error as NSError?
+        while let cause = next, causes.count < 8 {
+            causes.append(cause)
+            next = cause.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        func any(_ domain: String, _ codes: [Int]) -> Bool {
+            causes.contains { $0.domain == domain && codes.contains($0.code) }
+        }
+        let media = ["CoreMediaErrorDomain", NSOSStatusErrorDomain]
+        if media.contains(where: { any($0, [-12938]) }) || any(NSURLErrorDomain, [NSURLErrorFileDoesNotExist]) { return "HTTP 404" }
+        if media.contains(where: { any($0, [-12660]) }) || any(NSURLErrorDomain, [NSURLErrorUserAuthenticationRequired, NSURLErrorNoPermissionsToReadFile]) { return "HTTP 403" }
+        if any(NSURLErrorDomain, [NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorNotConnectedToInternet,
+                                NSURLErrorNetworkConnectionLost, NSURLErrorResourceUnavailable]) {
+            return "Connection failed"
+        }
+        if any(AVFoundationErrorDomain, [AVError.fileFormatNotRecognized.rawValue, AVError.decoderNotFound.rawValue]) {
+            return "Unsupported stream"
+        }
+        return "Unable to play this stream."
     }
 
     private func stop() {
@@ -98,6 +144,8 @@ final class PlayerPlugin: Plugin {
         notifications.removeAll()
         if let timer { player.removeTimeObserver(timer) }
         timer = nil
+        pausedTimer?.invalidate()
+        pausedTimer = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         UIApplication.shared.isIdleTimerDisabled = false
@@ -133,6 +181,8 @@ final class PlayerPlugin: Plugin {
             DispatchQueue.main.async {
                 guard let self, let item, item === player.currentItem, !self.finished else { return }
                 let status = player.timeControlStatus
+                // The pause that ended the stream before is told late, once this one is asked to play.
+                if status == .paused, player.rate != 0 { return }
                 UIApplication.shared.isIdleTimerDisabled = status != .paused
                 self.property("pause", status == .paused)
                 self.property("paused-for-cache", status == .waitingToPlayAtSpecifiedRate)
@@ -141,13 +191,22 @@ final class PlayerPlugin: Plugin {
         })
         for name in [AVPlayerItem.didPlayToEndTimeNotification, AVPlayerItem.failedToPlayToEndTimeNotification] {
             notifications.append(NotificationCenter.default.addObserver(forName: name, object: item, queue: .main) {
-                [weak self, weak item] _ in
-                if let item { self?.finish(item, failed: name == AVPlayerItem.failedToPlayToEndTimeNotification) }
+                [weak self, weak item] note in
+                if let item {
+                    self?.finish(item, failed: name == AVPlayerItem.failedToPlayToEndTimeNotification,
+                                 because: note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
+                }
             })
         }
         timer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) {
             [weak self, weak item] _ in
             if let self, let item, item === self.player.currentItem, !self.finished { self.updateTime(item) }
+        }
+        // The periodic observer rests while paused, when live goes on without the picture.
+        pausedTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self, weak item] _ in
+            guard let self, let item, item === self.player.currentItem, !self.finished,
+                  self.player.timeControlStatus == .paused, item.duration.isIndefinite else { return }
+            self.updateEdge(item)
         }
         if let seconds = options["start"].flatMap(Double.init), seconds.isFinite, seconds > 0 {
             seek(to: seconds, exact: true)
@@ -300,12 +359,15 @@ final class PlayerPlugin: Plugin {
     @objc func immersive(_ invoke: Invoke) throws {
         let request = try invoke.parseArgs(Orientation.self)
         DispatchQueue.main.async {
-            if #available(iOS 16, *), let scene = self.webview?.window?.windowScene {
-                let mask: UIInterfaceOrientationMask = request.landscape ? .landscape : (request.on ? .all : .portrait)
-                scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
-            }
+            self.landscape = request.landscape
+            self.turn(request.landscape ? .landscape : (request.on ? .all : .portrait))
             invoke.resolve()
         }
+    }
+
+    private func turn(_ mask: UIInterfaceOrientationMask) {
+        guard #available(iOS 16, *), let scene = webview?.window?.windowScene else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
     }
 }
 

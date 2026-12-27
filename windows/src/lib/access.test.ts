@@ -104,4 +104,13 @@ describe('Playback access', () => {
     await access.retry('');
     expect(invoke).toHaveBeenLastCalledWith('access', { operation: 'status', value: undefined });
   });
+
+  it('is barred until a trial or a licence, never without the paywall', () => {
+    const access = new PlaybackAccess();
+    expect(access.barred).toBe(false);
+    for (const [state, barred] of [['available', true], ['expired', true], ['trial', false], ['owned', false]] as const) {
+      access.state = { channel: 'direct', access: state, ends: 0, busy: false, status: 'ready', site: '' };
+      expect(access.barred).toBe(barred);
+    }
+  });
 });

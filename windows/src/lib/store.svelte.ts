@@ -1,6 +1,7 @@
 import { plural, t } from './i18n.svelte';
 import { Channel as IpcChannel, invoke } from '@tauri-apps/api/core';
 import { SvelteSet } from 'svelte/reactivity';
+import { artwork } from './artwork.svelte';
 import { inOrder } from './episodeOrder';
 import { episodeKey, episodeLabel, episodeLine, library, type SavedEpisode } from './library.svelte';
 import { categoryKey, categoryLabel, channelKey, fold, groupDuplicates, splitCountry } from './lineup';
@@ -400,6 +401,7 @@ class Store {
         this.keep(id, catalog);
       } else if (!accept(catalog)) return;
       this.refreshed[id] = Date.now();
+      artwork.retry();
     } catch (e) {
       if (!current()) return;
       if (pending) {
@@ -493,6 +495,9 @@ class Store {
   }
 
   addedMessage(id: string, catalog: Catalog) {
+    if (!catalog.channels.length && (catalog.movies.length || catalog.series.length)) {
+      return t('Added · {movies} movies, {series} series', { movies: catalog.movies.length, series: catalog.series.length });
+    }
     if (this.progress[id]) return plural(catalog.channels.length, '{n} channel ready', '{n} channels ready');
     return t('Added · {channels} channels, {movies} movies, {series} series', {
       channels: catalog.channels.length, movies: catalog.movies.length, series: catalog.series.length,

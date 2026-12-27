@@ -12,6 +12,7 @@
   import { nav } from '../lib/nav.svelte';
   import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
+  import { categoryLabel } from '../lib/lineup';
   import { displayName, hm, progress, startsLabel, whenLabel } from '../lib/theme';
   import PhonePoster from './PhonePoster.svelte';
   import PhoneTopBar from './PhoneTopBar.svelte';
@@ -35,7 +36,7 @@
   const onNow = $derived(feed.onNow);
 
   function toLive(tab: string) {
-    phone.tabs.tab = tab;
+    phone.tabs.open(tab);
     nav.section = 'live';
   }
 </script>
@@ -77,7 +78,7 @@
       <span class="text">
         <small>{t('Last channel watched')}</small>
         <b class="display">{displayName(last.channel.name)}</b>
-        <span class="now">{lastNow?.title ?? last.channel.group ?? ''}</span>
+        <span class="now">{lastNow?.title ?? categoryLabel(last.channel.group ?? '')}</span>
       </span>
       <span aria-hidden="true" class="go icon">&#xE768;</span>
       {#if lastNow}<span class="line"><span style:width="{progress(lastNow, store.now) * 100}%"></span></span>{/if}
@@ -108,7 +109,7 @@
           <button class="tile" onclick={() => phone.watch(item, { title: listLabel(list), list: feed.favorites })} use:longpress={() => phone.channelSheet(item)}>
             <ChannelLogo channel={item.channel} size={40} />
             <b>{displayName(item.channel.name)}</b>
-            <small>{!np.now && np.next ? `${startsLabel(np.next.start, store.now)} · ${np.next.title}` : (np.now?.title ?? item.channel.group ?? '')}</small>
+            <small>{!np.now && np.next ? `${startsLabel(np.next.start, store.now)} · ${np.next.title}` : (np.now?.title ?? categoryLabel(item.channel.group ?? ''))}</small>
             {#if np.now}<span class="line"><span style:width="{progress(np.now, store.now) * 100}%"></span></span>{/if}
           </button>
         {/each}

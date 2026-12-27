@@ -116,7 +116,7 @@
           {:else if access.status === 'missing'}{t('No purchase found for this Apple Account.')}
           {:else if access.status === 'invalid'}{t('This license key is invalid or has been refunded.')}
           {:else if access.status === 'error'}{t('Could not reach the license service. Check your connection and try again.')}
-            <button disabled={playback.busy} onclick={() => playback.retry(key.trim())}>{t('Retry')}</button>
+            <button class="again" disabled={playback.busy} onclick={() => playback.retry(key.trim())}>{t('Retry')}</button>
           {:else if apple}{t('Payment and restoration through the App Store.')}
           {:else}{t('Secure checkout with Paddle. One license works on your computers, phones and TVs.')}{/if}
         </div>
@@ -144,5 +144,7 @@
   .shop p { flex: 1; min-width: 200px; }
   .qr { width: 150px; height: 150px; padding: 8px; border-radius: 9px; background: #fff; }
   .qr :global(svg) { width: 100%; height: 100%; display: block; }
+  .again { display: block; margin-top: 10px; }
+  :global(.form-phone) .again { width: 100%; min-height: 48px; }
   [role=status] { color: var(--muted); font-size: 13px; }
 </style>

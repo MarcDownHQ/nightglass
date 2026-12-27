@@ -48,7 +48,11 @@ removes cached access. A failed query preserves it. See [distribution](../archit
    Raw transport streams go through [their own extractors](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/TsExtractors.kt),
    which detect picture boundaries only when the stream does not mark them.
    On iOS, AVPlayer draws under the web view. The Rust relay handles HTTP sources and requests
-   with provider headers. The player rejects Widevine streams.
+   with provider headers. The player rejects Widevine streams. AVPlayer says little about a failure, so
+   [`Player.swift`](../../windows/src-tauri/ios/Sources/Player.swift) looks for the cause under its error and names it in words
+   [`errors.ts`](../../windows/src/lib/errors.ts) translates.
+   Being behind live is measured on the clock, from the closest to live the stream was followed. The cache
+   grows a segment at a time, so it cannot tell. It only bounds how far "Back to live" can go.
    Protected content uses the desktop helper or Android MediaDrm. It never enters a shared
    [segment pool](sync.md).
 
@@ -105,6 +109,7 @@ Native video sits behind the WebView. The `videoHole` action measures an element
 rectangle in device pixels to `video_place` and exposes just the visible part through the backdrop.
 If video bleeds under a header, check clipping. If it is displaced on a scaled display, compare the
 native placement and pixel ratio. After moving between windows, placement must be sent again.
+The backdrop measures itself, because iOS can report the old window height after a turn.
 
 Desktop PiP has a separate WebView. Its entry point loads `PipView` alone because starting another
 copy of the main player would stop playback. Desktop multi-view stops the main player and uses one

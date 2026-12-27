@@ -3,6 +3,7 @@
   import { device } from '../lib/device.svelte';
   import { t } from '../lib/i18n.svelte';
   import { nav } from '../lib/nav.svelte';
+  import { playback } from '../lib/access.svelte';
   import { player } from '../lib/player.svelte';
   import { sync } from '../lib/sync.svelte';
   import { store } from '../lib/store.svelte';
@@ -76,7 +77,7 @@
     };
   });
 
-  $effect(() => device.immersive(player.expanded));
+  $effect(() => device.immersive(player.expanded && !playback.barred));
   $effect(()=>{if(!player.expanded)phone.locked=false;});
 
   // Asked for by what the interfaces share: a reminder, the last channel at launch, a title found.
@@ -236,7 +237,12 @@
     visibility: hidden;
   }
   .under {
+    /* The keyboard covers what is under the screens first. */
+    --below: calc(var(--tabbar) + var(--inset-bottom) + 1px);
     display: contents;
+  }
+  .under.withMini {
+    --below: calc(var(--tabbar) + var(--inset-bottom) + 69px);
   }
   /* Out of the way of the mini player under a page, whose picture shows through everything. */
   .under.covered {
@@ -281,6 +287,7 @@
     position: relative;
     flex: 1;
     min-height: 0;
+    margin-bottom: max(0px, calc(var(--inset-keyboard) - var(--below)));
   }
   .screen {
     position: absolute;
@@ -335,7 +342,7 @@
   }
   .pages, .pageMini {
     position: absolute;
-    inset: 0;
+    inset: 0 0 var(--inset-keyboard);
     z-index: 30;
   }
   /* Clear while a page comes in, which fades over the screen it covers. */
@@ -343,10 +350,10 @@
     background: var(--bg);
     animation: ph-ground 0.2s;
   }
-  .pages.withMini { bottom: calc(66px + var(--inset-bottom)); }
+  .pages.withMini { bottom: max(var(--inset-keyboard), calc(66px + var(--inset-bottom))); }
   .withMini .layer { --inset-bottom: 0px; }
   .lastMini { flex: none; padding-bottom: var(--inset-bottom); }
-  .pageMini { top: auto; padding-bottom: var(--inset-bottom); }
+  .pageMini { inset: auto 0 0; padding-bottom: var(--inset-bottom); }
   .layer {
     display: contents;
   }
@@ -383,8 +390,11 @@
       width: auto;
       margin: 0;
     }
+    .under.withMini {
+      --below: calc(var(--inset-bottom) + 68px);
+    }
     .under:not(.withMini) .screens {
-      margin-bottom: var(--inset-bottom);
+      margin-bottom: max(var(--inset-bottom), var(--inset-keyboard));
     }
     .under:not(.withMini) .screens::after {
       content: '';

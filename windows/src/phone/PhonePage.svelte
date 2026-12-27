@@ -43,7 +43,6 @@
     z-index: 30;
     display: flex;
     flex-direction: column;
-    padding-bottom: var(--inset-keyboard);
     background: var(--bg);
     animation: ph-page-in 0.2s ease-out;
   }

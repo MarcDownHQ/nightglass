@@ -32,6 +32,11 @@ export class PlaybackAccess {
   failed = $state(false);
   busy = $derived(this.sending || !!this.state?.busy);
 
+  /** Nothing plays until the trial starts or a licence is there. */
+  get barred(): boolean {
+    return !!this.state && this.state.access !== 'owned' && this.state.access !== 'trial';
+  }
+
   get label() {
     const s = this.state;
     if (!s) return t('Playback access');

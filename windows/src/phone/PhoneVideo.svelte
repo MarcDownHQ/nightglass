@@ -1,7 +1,7 @@
 <script lang="ts">
   import OnlineCaptions from '../lib/OnlineCaptions.svelte';
   import { player } from '../lib/player.svelte';
-  import { videoHole } from '../lib/video.svelte';
+  import { followVideo, videoHole } from '../lib/video.svelte';
 
   /**
    * The window onto the video, as large as its box allows at the picture's own shape. The bars beside a picture
@@ -12,6 +12,12 @@
   const ratio = $derived(player.width > 0 && player.height > 0 ? player.width / player.height : 16 / 9);
   const w = $derived(Math.round(Math.min(W, H * ratio)));
   const h = $derived(Math.round(Math.min(H, W / ratio)));
+
+  // Between other bars, the picture can move and keep its size.
+  $effect(() => {
+    void [W, H, w, h];
+    followVideo();
+  });
 </script>
 
 <div class="frame" bind:clientWidth={W} bind:clientHeight={H}>

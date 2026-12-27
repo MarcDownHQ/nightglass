@@ -4,6 +4,7 @@
   import type { LiveItem } from '../lib/models';
   import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
+  import { categoryLabel } from '../lib/lineup';
   import { displayName, progress, startsLabel } from '../lib/theme';
   import { locked } from '../lib/widevine.svelte';
   import { longpress } from './press';
@@ -36,7 +37,7 @@
         {#if item.channel.number !== null}<span class="num mono">{item.channel.number}</span>{/if}
         <b>{displayName(item.channel.name)}</b>
       </span>
-      <span class="now">{soon ? `${startsLabel(soon.start, store.now)} · ${soon.title}` : (np.now?.title ?? item.channel.group ?? '')}</span>
+      <span class="now">{soon ? `${startsLabel(soon.start, store.now)} · ${soon.title}` : (np.now?.title ?? categoryLabel(item.channel.group ?? ''))}</span>
       {#if np.now}<span class="line"><span style:width="{progress(np.now, store.now) * 100}%"></span></span>{/if}
     </span>
   </button>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from '../lib/artwork.svelte';
   import RatingBadge from '../lib/RatingBadge.svelte';
   import type { Title } from '../lib/onlineTitles';
   import { longpress } from './press';
@@ -31,14 +32,13 @@
     onhold?: () => void;
   } = $props();
 
-  let failed = $state<string | null>(null);
   const tone = $derived(TONES[[...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % TONES.length]);
 </script>
 
 <button class="poster" class:dimmed {onclick} use:longpress={onhold}>
-  <span class="art" style:background={url && failed !== url ? null : tone}>
-    {#if url && failed !== url}
-      <img src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => (failed = url)} />
+  <span class="art" style:background={artwork.shows(url) ? null : tone}>
+    {#if artwork.shows(url)}
+      <img src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => artwork.fail(url)} />
     {:else}
       <span class="fallback">{title}</span>
     {/if}

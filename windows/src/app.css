@@ -44,7 +44,7 @@
   /* NG Icons: the same code points from Fluent UI System Icons, where Segoe is missing (macOS). */
   --icons: 'Segoe Fluent Icons', 'Segoe MDL2 Assets', 'NG Icons';
 
-  /* The system bars and the keyboard over an edge-to-edge page (Android): set by `device.svelte.ts`. */
+  /* The system bars and the keyboard over an edge-to-edge page: set by `device.svelte.ts`. */
   --inset-top: 0px;
   --inset-right: 0px;
   --inset-bottom: 0px;
@@ -63,6 +63,8 @@
 }
 
 :root.ios {
+  /* WebKit enlarges some of the text of a page held sideways. See `device.svelte.ts` for the size picked in iOS. */
+  -webkit-text-size-adjust: 100%;
   --inset-top: env(safe-area-inset-top, 0px);
   --inset-right: env(safe-area-inset-right, 0px);
   --inset-bottom: env(safe-area-inset-bottom, 0px);
@@ -212,7 +214,8 @@ input[type='range']::-webkit-slider-thumb {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* The slightest duration delays every change of style by a frame, which the native video would miss. */
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 }

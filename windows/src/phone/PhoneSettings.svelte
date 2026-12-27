@@ -89,6 +89,7 @@
       <span aria-hidden="true" class="icon">&#xE76C;</span>
     </button>
   </section>
+  {#if device.forms.length > 1}
   <section>
     <h2>{t('Interface')}</h2>
     <div class="segments" role="radiogroup" aria-label={t('Interface')}>
@@ -98,6 +99,7 @@
     </div>
     <p class="hint">{t('Automatic shows the interface made for this device. TV is made for a remote control.')}</p>
   </section>
+  {/if}
 
   <section>
     <h2>{t('At launch')}</h2>

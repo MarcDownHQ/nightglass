@@ -16,7 +16,10 @@
 
 <PhoneTopBar title={t('Live')} detail={store.filling && !tabs.filtered.length ? t('Loading…') : plural(tabs.filtered.length, '{n} channel', '{n} channels')} />
 <div class="narrow">
-<input class="filter" type="search" bind:value={tabs.query} placeholder={t('Filter channels')} aria-label={t('Filter channels')} />
+<div class="filter">
+  <input type="search" bind:value={tabs.query} placeholder={t('Filter channels')} aria-label={t('Filter channels')} />
+  {#if tabs.query}<button class="ph-icon" aria-label={t('Clear')} onclick={() => (tabs.query = '')}>&#xE711;</button>{/if}
+</div>
 <PhoneChips label={t('Categories')} entries={tabs.tabs} selected={tabs.tab} onpick={(id) => (tabs.tab = id)} />
 </div>
 
@@ -57,7 +60,18 @@
   }
   .filter {
     flex: none;
+    position: relative;
     margin: 0 var(--gutter) 8px;
+  }
+  .filter button {
+    position: absolute;
+    inset: 0 0 0 auto;
+    height: 100%;
+    font-size: 13px;
+  }
+  .filter input {
+    box-sizing: border-box;
+    width: 100%;
     min-height: 44px;
     padding: 8px 14px;
     appearance: none;
@@ -65,6 +79,12 @@
     color: var(--text);
     background: var(--raised);
     border-radius: 12px;
+  }
+  .filter input:not(:placeholder-shown) {
+    padding-right: 48px;
+  }
+  .filter input::-webkit-search-cancel-button {
+    display: none;
   }
   .narrow {
     flex: none;

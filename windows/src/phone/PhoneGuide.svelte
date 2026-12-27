@@ -1,5 +1,6 @@
 <script lang="ts">
   import ChannelLogo from '../lib/ChannelLogo.svelte';
+  import { device } from '../lib/device.svelte';
   import { t } from '../lib/i18n.svelte';
   import { LiveTabs } from '../lib/liveTabs.svelte';
   import type { LiveItem } from '../lib/models';
@@ -46,7 +47,7 @@
 
 {#if tabs.list.length}
   {#key tabs.tab}
-    <VirtualList items={tabs.list} rowHeight={88} key={(c) => c.id} row={line} />
+    <VirtualList items={tabs.list} rowHeight={Math.round(88 * device.textScale)} key={(c) => c.id} row={line} />
   {/key}
 {:else}
   <p class="ph-note">{store.filling ? t('Loading your sources…') : t('No channel in this list.')}</p>
