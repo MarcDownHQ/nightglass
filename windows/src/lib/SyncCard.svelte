@@ -15,6 +15,7 @@
   const s = $derived(docked || (player.expanded ? !bar : !sync.docked && bar === (device.form === 'desktop')) ? sync.status : null);
   /** The remote does not reach the card: the player's More menu, Home and the rail act for it. */
   const tv = $derived(device.form === 'tv');
+  const phone = $derived(device.form === 'phone');
   let copied = $state(false);
   /** The code the clipboard refused. */
   let uncopied = $state<string | null>(null);
@@ -97,7 +98,7 @@
 {:else if small}
   <button bind:offsetHeight={height} class="pill" class:docked class:bar class:float={!player.expanded && !docked && !bar} class:over={player.expanded && !docked} class:under={tight && player.expanded && player.stopped} class:quiet={on && !asks} class:on onclick={() => ((sync.folded = false), (insisted = crowded))} title={t('Show the sync')}>{@render folded()}{#if docked || bar}<span class="icon down" aria-hidden="true">&#xE70D;</span>{/if}</button>
 {:else}
-  <div bind:offsetHeight={height} class="card" class:bar class:float={!player.expanded && !docked && !bar} class:over={player.expanded && !docked} class:docked class:folds={docked && tight} class:tv role="status" aria-label={t('Watch together')}>
+  <div bind:offsetHeight={height} class="card" class:bar class:float={!player.expanded && !docked && !bar} class:over={player.expanded && !docked} class:docked class:folds={docked && tight} class:tv class:hosts={s.role === 'host'} role="status" aria-label={t('Watch together')}>
     {#if (!docked || tight) && !tv}<button class="fold icon" onclick={() => (sync.folded = true)} title={t('Hide')} aria-label={t('Hide')}>&#xE921;</button>{/if}
     <div class="said">
       {#if s.role === 'host'}
@@ -105,7 +106,7 @@
         {#if s.code}
           <div class="code">
             <span class="mono">{s.code}</span>
-            {#if !tv}<button class="small" onclick={() => s.code && copy(s.code)}>{copied ? t('Copied') : t('Copy')}</button>{/if}
+            {#if !tv && !phone}<button class="small" onclick={() => s.code && copy(s.code)}>{copied ? t('Copied') : t('Copy')}</button>{/if}
           </div>
           <span class="line" class:hint={uncopied !== s.code && !s.followers}>{uncopied === s.code ? t('Copying failed. Select the code or read it out.') : s.followers ? plural(s.followers, '{n} viewer', '{n} viewers') : t('Give this code to the people watching with you')}</span>
         {:else if s.reason === 'codeGuessed'}
@@ -127,6 +128,7 @@
     {#if !tv}
       <div class="actions">
         {#if s.role === 'host'}
+          {#if phone && s.code}<button class="small" onclick={() => s.code && copy(s.code)}>{copied ? t('Copied') : t('Copy')}</button>{/if}
           {#if !s.code && s.reason === 'codeGuessed'}<button class="small" onclick={() => sync.renew()}>{t('New code')}</button>{/if}
           <button class="small" onclick={() => sync.stop()}>{t('Stop')} <kbd>Y</kbd></button>
         {:else}
@@ -151,7 +153,7 @@
     max-width: 340px;
     padding: 12px 34px 12px 14px;
     border-radius: 12px;
-    background: rgb(16 19 26 / 0.98);
+    background: rgb(16 19 26);
     border: 1px solid var(--border);
     font-size: 13px;
   }
@@ -441,6 +443,28 @@
   }
   :global(.form-phone) .code .mono {
     font-size: 18px;
+  }
+  @media (orientation: portrait), (min-height: 561px) {
+    :global(.form-phone) .hosts:not(.folds) {
+      flex-flow: row wrap;
+      align-items: center;
+      gap: 2px 14px;
+    }
+    :global(.form-phone) .hosts:not(.folds) .said {
+      display: contents;
+    }
+    :global(.form-phone) .hosts:not(.folds) :is(.label, .code) {
+      flex: 1 0 100%;
+    }
+    :global(.form-phone) .hosts:not(.folds) .line {
+      flex: 1 1 120px;
+    }
+    :global(.form-phone) .hosts:not(.folds) .actions {
+      margin: 0 0 0 auto;
+    }
+    :global(.form-phone) .docked.hosts:not(.folds) {
+      padding: 10px 8px 6px 14px;
+    }
   }
   @media (max-width: 380px) {
     :global(.form-phone) .code .mono {

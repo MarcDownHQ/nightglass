@@ -3,6 +3,7 @@
   import { device } from '../lib/device.svelte';
   import { t } from '../lib/i18n.svelte';
   import { nav } from '../lib/nav.svelte';
+  import { playback } from '../lib/access.svelte';
   import { player } from '../lib/player.svelte';
   import { sync } from '../lib/sync.svelte';
   import { store } from '../lib/store.svelte';
@@ -76,7 +77,7 @@
     };
   });
 
-  $effect(() => device.immersive(player.expanded));
+  $effect(() => device.immersive(player.expanded && !playback.barred));
   $effect(()=>{if(!player.expanded)phone.locked=false;});
 
   // Asked for by what the interfaces share: a reminder, the last channel at launch, a title found.

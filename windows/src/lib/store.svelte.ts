@@ -493,6 +493,9 @@ class Store {
   }
 
   addedMessage(id: string, catalog: Catalog) {
+    if (!catalog.channels.length && (catalog.movies.length || catalog.series.length)) {
+      return t('Added · {movies} movies, {series} series', { movies: catalog.movies.length, series: catalog.series.length });
+    }
     if (this.progress[id]) return plural(catalog.channels.length, '{n} channel ready', '{n} channels ready');
     return t('Added · {channels} channels, {movies} movies, {series} series', {
       channels: catalog.channels.length, movies: catalog.movies.length, series: catalog.series.length,

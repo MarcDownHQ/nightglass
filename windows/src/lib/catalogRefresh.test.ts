@@ -7,6 +7,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({}) }));
 
 import { library } from './library.svelte';
+import { LiveTabs } from './liveTabs.svelte';
 import { Searcher } from './searcher.svelte';
 import { store } from './store.svelte';
 
@@ -45,6 +46,20 @@ describe('catalogue and guide changes', () => {
       library.hiddenChannels.delete('s0');
       store.activeSource = null;
     }
+  });
+
+  it('shows a whole list opened from another page, whatever was typed before', () => {
+    store.catalogs = { s: catalog(3) };
+    const tabs = new LiveTabs();
+    tabs.query = 'Station 2';
+    expect(tabs.filtered).toHaveLength(1);
+    tabs.open('all');
+    expect(tabs.filtered).toHaveLength(3);
+  });
+
+  it('counts what a new source brought', () => {
+    expect(store.addedMessage('s', catalog(2))).toMatch(/2 channels, 0 movies/);
+    expect(store.addedMessage('s', { ...catalog(0), series: [{ id: 'x' }] } as unknown as Catalog)).toBe('Added · 0 movies, 1 series');
   });
 
   it('discards an old catalogue that finishes after the latest request', async () => {

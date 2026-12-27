@@ -80,6 +80,13 @@ export class LiveTabs {
 
   /** The text filter narrows the current category without renumbering favourites or changing the zap order. */
   query = $state('');
+
+  /** A tab asked for from another page: whole, not through what was last typed here. */
+  open(tab: string) {
+    this.tab = tab;
+    this.query = '';
+  }
+
   readonly offsets = new Map<string, {top:number; selected?:string}>();
   scrollKey = $derived(JSON.stringify([store.activeSource,this.tab,this.query,library.country,library.sort,library.mergeDuplicates]));
   /** Why the list is empty. */

@@ -15,6 +15,7 @@
   import Poster from './Poster.svelte';
   import ProgressLine from './ProgressLine.svelte';
   import { store } from './store.svelte';
+  import { categoryLabel } from './lineup';
   import { displayName, hm, progress, startsLabel, whenLabel } from './theme';
   import { locked } from './widevine.svelte';
   import { videoHole } from './video.svelte';
@@ -82,7 +83,7 @@
         <button class="star" title={t('Remove from favorites')} aria-label={t('Remove from favorites')} onclick={() => library.toggleRow(firstList.id, item)}>&#xE735;</button>
       {/if}
     </div>
-    <small>{!np.now && np.next ? `${startsLabel(np.next.start, store.now)} · ${np.next.title}` : (np.now?.title ?? item.channel.group ?? '')}</small>
+    <small>{!np.now && np.next ? `${startsLabel(np.next.start, store.now)} · ${np.next.title}` : (np.now?.title ?? categoryLabel(item.channel.group ?? ''))}</small>
     {#if np.now}<ProgressLine value={progress(np.now, store.now)} />{/if}
   </div>
 {/snippet}
