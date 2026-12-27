@@ -12,6 +12,10 @@ the selected shell. The store, player, language and common dialogs survive a she
 | Android phone | Phone, TV | Touch, long press, rotation, system Back |
 | Android TV | TV | Direction pad, OK, held OK, Back and number keys |
 
+On Linux, the desktop live preview and full player share a [Cast picker](../../windows/src/lib/CastDialog.svelte).
+Select a paired Bubo TV or press Escape to cancel startup. **Stop casting** appears once the
+helper signals readiness. Leaving the desktop shell closes the session. See [playback](playback.md#casting-a-live-channel-to-bubo).
+
 **Settings → [Contact support](../../windows/src/lib/Support.svelte)** works regardless of playback
 access. The [native commands](../../windows/src-tauri/src/lib.rs) open an email draft or render
 the same link as a QR code locally. The recipient and versioned subject are fixed. The app supplies
@@ -139,6 +143,8 @@ that starts the trial or unlocks playback, and returns there after a code is can
 
 ## Sources
 
+- [Live preview](../../windows/src/lib/LiveDetails.svelte), [full player](../../windows/src/lib/PlayerScreen.svelte),
+  [Cast picker](../../windows/src/lib/CastDialog.svelte), [Cast tests](../../windows/src/lib/cast.test.ts)
 - [TV search](../../windows/src/tv/TvSearch.svelte), [search index](../../windows/src/lib/searcher.svelte.ts),
   [sources](../../windows/src/lib/SourcesView.svelte), [plugins](../../windows/src/lib/Plugins.svelte)
 - [Device selection](../../windows/src/lib/device.svelte.ts), [shell loader](../../windows/src/App.svelte),
