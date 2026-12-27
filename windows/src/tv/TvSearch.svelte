@@ -25,6 +25,7 @@
   $effect(() => search.watch());
   onDestroy(() => search.close());
 
+  let native = $state(ANDROID);
   let entry = $state<TvEntry>();
   const results = () => focusOn(layer().querySelector<HTMLElement>('[data-hit="0"]'));
 
@@ -85,8 +86,8 @@
         <button class="tv-pill" onclick={results}>{t('Results')}<span aria-hidden="true" class="icon">&#xE76C;</span></button>
       {/if}
     </div>
-    <TvEntry bind:this={entry} value={search.query} write={(query) => (search.query = query)} enter={() => search.enter(results)} label={t('Search')} {placeholder} mode="search" action="search" />
-    <div class="keys" data-focus-group data-focus-nearest data-focus-wall="left up down">
+    <TvEntry bind:native bind:this={entry} value={search.query} write={(query) => (search.query = query)} enter={() => search.enter(results)} label={t('Search')} {placeholder} mode="search" action="search" />
+    <div class="keys" class:hidden={native} data-focus-group data-focus-nearest data-focus-wall="left up down">
       {#each KEYS as key, i (key)}
         <button class="tv-key" data-focus-default={i === 0 ? '' : undefined} onclick={() => entry?.insert(key)}>{key}</button>
       {/each}
@@ -98,8 +99,11 @@
 
   <div class="results" data-focus-group data-focus-nearest use:fades>
     {#if !search.query.trim()}
-      <p class="none">{t('Pick letters: results show here as you go.')}</p>
-      {#if ANDROID}<p class="none">{t('To dictate or use the TV keyboard, go up to the search field and press OK.')}</p>{/if}
+      {#if native}
+        <p class="none">{t('Press Back to use the Nightglass keyboard.')}</p>
+      {:else}
+        <p class="none">{t('Pick letters: results show here as you go.')}</p>
+      {/if}
     {:else if !search.hits.length}
       <p class="none">{search.busy ? t('Searching…') : t('Nothing found.')}</p>
     {:else}
@@ -150,6 +154,7 @@
     justify-content: space-between;
     height: 42px;
   }
+  .keys.hidden { display: none; }
   .keys {
     display: grid;
     grid-template-columns: repeat(6, 1fr);

@@ -1,13 +1,12 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { flushSync, tick } from 'svelte';
   import { device } from '../lib/device.svelte';
   import { ANDROID, t } from '../lib/i18n.svelte';
 
-  /**
-   * The text typed on a television. A real field: the set's own keyboard, its dictation and a keyboard plugged in write
-   * into it, and the keys the app draws under it go where its caret is.
-   */
-  let { value, write, enter, label, placeholder = '', prefix = '', secret = false, mode = 'text', action = 'done' }: {
+  const KEYBOARD_WAIT_MS = 1800;
+
+  let { native = $bindable(), value, write, enter, label, placeholder = '', prefix = '', secret = false, mode = 'text', action = 'done' }: {
+    native: boolean;
     value: string;
     write: (value: string) => void;
     /** The keyboard's own Search or Done. */
@@ -47,29 +46,35 @@
     replace('', from === to ? Math.max(0, from - 1) : from, to);
   }
 
-  /**
-   * On Android, OK opens the field for the set's own keyboard, and its closing closes it. Editable from the start, the
-   * keyboard would come up as the focus passes, and never again: a WebView keeps OK on an editable field to itself.
-   */
-  let editing = $state(!ANDROID);
-  let open = false;
   $effect(() => {
-    if (open && !device.keyboard) editing = !ANDROID;
-    open = device.keyboard;
+    if (native && focused) device.showKeyboard();
   });
 
-  async function edit() {
-    editing = true;
-    await tick();
-    device.showKeyboard();
-  }
+  let opened = false;
+  $effect(() => {
+    if (!native || !focused) {
+      opened = false;
+    } else if (device.keyboard) {
+      opened = true;
+    } else if (opened) {
+      native = false;
+    } else {
+      const timeout = setTimeout(() => native = false, KEYBOARD_WAIT_MS);
+      return () => clearTimeout(timeout);
+    }
+  });
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Enter' || e.isComposing) return;
+    if (e.isComposing) return;
+    if (native && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      flushSync(() => native = false);
+      return;
+    }
+    if (e.key !== 'Enter') return;
     e.preventDefault();
     if (e.repeat) return;
-    if (editing) enter();
-    else void edit();
+    if (!ANDROID || native) enter();
+    else native = true;
   }
 </script>
 
@@ -78,12 +83,13 @@
   <input
     bind:this={input}
     data-tv-entry
+    data-focus-default={native ? '' : undefined}
     type={secret ? 'password' : 'text'}
     inputmode={mode}
     enterkeyhint={action}
-    readonly={!editing}
+    readonly={ANDROID && !native}
     aria-label={label}
-    placeholder={focused && !editing ? t('OK: TV keyboard and dictation') : placeholder}
+    placeholder={focused && ANDROID && !native ? t('OK: TV keyboard') : placeholder}
     autocomplete="off"
     autocapitalize="off"
     spellcheck="false"
@@ -92,9 +98,9 @@
     onfocus={() => (focused = true)}
     onblur={() => {
       focused = false;
-      editing = !ANDROID;
+      native = false;
     }}
-    {onkeydown}
+    onkeydowncapture={onkeydown}
   />
 </div>
 
