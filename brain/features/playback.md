@@ -98,7 +98,9 @@ the source, channel and lock can `cast_run` consume the prepared playback.
 The relay uses provider headers over channel defaults and `Sharing::Off`. The helper gets the TV
 ID as an argument and the local URL on stdin. It signals readiness on stdout. Closing stdin
 stops it. Cancellation also interrupts pending work. A main player change, access expiry or exit
-stops the session. Handoff waits for cleanup. See [the decision and time limits](../decisions/DEC-20261227-cd1418-bubo-cast.md).
+stops the session. Handoff and another cast wait for cleanup.
+A revoked relay tracks outstanding requests by weak reference. After five seconds, handoff fails
+if any request is still open. A retry can proceed once the last request finishes. See [the decision and time limits](../decisions/DEC-20261227-cd1418-bubo-cast.md).
 
 ## Moving playback between devices
 
@@ -132,7 +134,7 @@ reconnect state. Verify which tile is audible after a swap, a reconnect and a re
 ## Sources
 
 - [Bubo helper and private relay](../../windows/src-tauri/src/cast.rs), [mock helper tests](../../windows/src-tauri/src/cast/tests.rs),
-  [selection and cancellation](../../windows/src/lib/cast.svelte.ts), [selection tests](../../windows/src/lib/cast.test.ts)
+  [selection and cancellation](../../windows/src/lib/cast.svelte.ts), [selection tests](../../windows/src/lib/cast.svelte.test.ts)
 - [Online subtitles](../../windows/src/lib/onlineSubtitles.svelte.ts), [caption overlay](../../windows/src/lib/OnlineCaptions.svelte),
   [TV controls](../../windows/src/tv/TvPlayer.svelte), [Android tracks](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/ProviderTrack.kt)
 - [Discovery and pairing](../../windows/src-tauri/src/nearby.rs), [handoff](../../windows/src/lib/nearby.svelte.ts),

@@ -8,13 +8,13 @@
 
 **When** 2026-12-27
 
-**What** Require a viewer to choose a paired TV for the current live channel. Resolve through the provider in Rust after checking sharing permission. Reject protected channels and any resolved playback that fails poolable, including DRM and extra tracks. Recheck the selection, catalog and locks before starting the helper. Send only the loopback relay address on stdin with pooling off. Bound list output to 64 KiB, listing to five seconds, resolution and startup to 15 seconds each and graceful helper shutdown to one second.
+**What** Require a viewer to choose a paired TV for the current live channel. Resolve through the provider in Rust after checking sharing permission. Reject protected channels and any resolved playback that fails poolable, including DRM and extra tracks. Recheck the selection, catalog and locks before starting the helper. Send only the loopback relay address on stdin with pooling off. Bound list output to 64 KiB, listing to five seconds, resolution and startup to 15 seconds each and graceful helper shutdown to one second. Refuse a handoff or another cast if the private relay still has requests after its five-second wait. Recheck them on retry.
 
 **Why** A TV should receive media without getting a provider account, signed link or permission to join a watch party. A late reply must not send a different channel. The helper owns pairing and transport and can be installed independently.
 
-**Where** `brain/impact.json` `windows/src-tauri/Cargo.toml` `windows/src-tauri/src/lib.rs#merge_headers` `windows/src-tauri/src/lib.rs#stop_for_move` `windows/src-tauri/src/cast.rs#resolve` `windows/src-tauri/src/cast.rs#relay_to_tv` `windows/src/lib/store.svelte.ts#prepareCast` `windows/src/lib/cast.svelte.ts#Cast` `windows/src/lib/CastDialog.svelte` `windows/src/lib/DesktopShell.svelte` `windows/src/lib/LiveDetails.svelte` `windows/src/lib/PlayerScreen.svelte` `windows/src/lib/fr.ts`
+**Where** `brain/impact.json` `windows/core/src/relay.rs#Retirement` `windows/core/src/lib.rs` `windows/src-tauri/Cargo.toml` `windows/src-tauri/src/lib.rs#merge_headers` `windows/src-tauri/src/lib.rs#stop_for_move` `windows/src-tauri/src/cast.rs#resolve` `windows/src-tauri/src/cast.rs#relay_to_tv` `windows/src/lib/store.svelte.ts#prepareCast` `windows/src/lib/cast.svelte.ts#Cast` `windows/src/lib/CastDialog.svelte` `windows/src/lib/DesktopShell.svelte` `windows/src/lib/LiveDetails.svelte` `windows/src/lib/PlayerScreen.svelte` `windows/src/lib/fr.ts`
 
-**Tests** `windows/src-tauri/src/cast/tests.rs#passes_only_private_relay_on_stdin_then_stops_on_eof_and_retires_it` `windows/src-tauri/src/cast/tests.rs#respects_protection_provider_veto_and_resolved_stream_policy` `windows/src/lib/cast.test.ts`
+**Tests** `windows/src-tauri/src/cast/tests.rs#handoff_stays_blocked_until_an_outstanding_cast_request_finishes` `windows/src-tauri/src/cast/tests.rs#passes_only_private_relay_on_stdin_then_stops_on_eof_and_retires_it` `windows/src-tauri/src/cast/tests.rs#respects_protection_provider_veto_and_resolved_stream_policy` `windows/src/lib/cast.svelte.test.ts`
 
 **Evidence** The maintainer selected two-way integration on 2026-12-27. Bubo supplies the sender CLI, browser pairing and receiving provider in its own project. See the [viewer guide](../../windows/README.md#cast-to-a-bubo-tv-on-linux).
 

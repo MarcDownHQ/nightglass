@@ -144,7 +144,7 @@ that starts the trial or unlocks playback, and returns there after a code is can
 ## Sources
 
 - [Live preview](../../windows/src/lib/LiveDetails.svelte), [full player](../../windows/src/lib/PlayerScreen.svelte),
-  [Cast picker](../../windows/src/lib/CastDialog.svelte), [Cast tests](../../windows/src/lib/cast.test.ts)
+  [Cast picker](../../windows/src/lib/CastDialog.svelte), [Cast tests](../../windows/src/lib/cast.svelte.test.ts)
 - [TV search](../../windows/src/tv/TvSearch.svelte), [search index](../../windows/src/lib/searcher.svelte.ts),
   [sources](../../windows/src/lib/SourcesView.svelte), [plugins](../../windows/src/lib/Plugins.svelte)
 - [Device selection](../../windows/src/lib/device.svelte.ts), [shell loader](../../windows/src/App.svelte),
