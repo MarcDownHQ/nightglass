@@ -1,12 +1,13 @@
+import { tick } from 'svelte';
 import { ratings } from './ratings.svelte';
-import { dateLocale, t } from './i18n.svelte';
+import { t } from './i18n.svelte';
 import { library } from './library.svelte';
 import { categoryLabel, fold } from './lineup';
 import { epgKey, type LiveItem, type MovieItem, type Programme, type SeriesItem } from './models';
 import { player } from './player.svelte';
 import { column, find, type Column, type Found, type Stale } from './search';
 import { store } from './store.svelte';
-import { displayName, hm, qualityTag } from './theme';
+import { decimal, displayName, hm, qualityTag, whenLabel } from './theme';
 
 /** Folded names of everything searchable: built once, kept while the lists stay the same. */
 interface Index {
@@ -61,7 +62,7 @@ export type Hit = { key: string; title: string; detail?: string; sub?: string; b
   | { kind: 'TV'; item: LiveItem; programme: Programme }
   | { kind: 'Movie'; item: MovieItem }
   | { kind: 'Series'; item: SeriesItem }
-  | { kind: 'More'; of: Kind; count: number }
+  | { kind: 'More'; of: Kind }
 );
 
 export function rateHit(hit: Hit) {
@@ -82,33 +83,66 @@ export function rateHit(hit: Hit) {
 }
 
 const LIMITS: Record<Kind, number> = { Live: 12, TV: 8, Movie: 10, Series: 10 };
-/** "Show all": a long list still stays bounded. */
-const ALL = 400;
+/** How many more results each "Show all" or "Show more" brings: a long list still stays bounded. */
+const PAGE = 400;
 
 interface Results {
+  /** The folded query they answer. */
+  q: string;
   live: Found<LiveItem>;
-  tv: Found<{ item: LiveItem; p: Programme }>;
+  /** Every airing found: which are shown depends on the time. */
+  tv: Airing[];
+  /** The kinds asked for in full, once per page. */
+  kinds: Kind[];
   movies: Found<MovieItem>;
   series: Found<SeriesItem>;
 }
 
 const join = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ');
-const stars = (rating: number | null) => (rating ? `★ ${rating.toFixed(1)}` : null);
+const stars = (rating: number | null) => (rating ? `★ ${decimal(rating)}` : null);
 
 function programmeDetail(p: Programme, now: number) {
-  if (p.end <= now) return t('replay');
-  if (p.start <= now) return t('now');
-  const start = new Date(p.start * 1000);
-  if (start.toDateString() === new Date(now * 1000).toDateString()) return hm(p.start);
-  return start.toLocaleDateString(dateLocale(), { weekday: 'short' }) + ' ' + hm(p.start);
+  if (p.end <= now) return join(whenLabel(p.start, now), t('replay'));
+  return p.start <= now ? t('On now') : whenLabel(p.start, now);
 }
+
+type Airing = { item: LiveItem; p: Programme };
+const airingKey = (item: LiveItem, p: Programme) => `${item.id}@${fold(p.title)}`;
+/** On now, coming, or past and replayable. */
+const available = (item: LiveItem, p: Programme, now: number) => p.end > now || store.canReplay(item, p, now);
+
+/** On now, then what comes, then the past, latest first. */
+const rankAt = (now: number) => ({ p }: Airing) => (p.end <= now ? 1e12 - p.start : Math.max(0, p.start - now));
+
+/** One airing of a programme per channel: the one on now, else the next one, else the last one to replay. Soonest first. */
+export function nearestAirings(list: Airing[], now: number): Airing[] {
+  const rank = rankAt(now);
+  const best = new Map<string, Airing>();
+  for (const airing of list) {
+    const key = airingKey(airing.item, airing.p);
+    const known = best.get(key);
+    if (!known || rank(airing) < rank(known)) best.set(key, airing);
+  }
+  return [...best.values()].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The first `limit` airings, soonest first; those of the short list are always among them. */
+function soonestAirings(list: Airing[], now: number, limit: number): Airing[] {
+  const rank = rankAt(now);
+  const bySoonest = (a: Airing, b: Airing) => rank(a) - rank(b);
+  const short = new Set(nearestAirings(list, now).slice(0, LIMITS.TV));
+  const others = list.filter((airing) => !short.has(airing)).sort(bySoonest);
+  return [...short, ...others.slice(0, limit - short.size)].sort(bySoonest);
+}
+
+const pages = (kinds: Kind[], kind: Kind) => kinds.filter((k) => k === kind).length;
 
 /** One field across channels, guide programmes, movies and series. Typing never waits for the search. */
 export class Searcher {
   constructor(readonly scope: SearchScope = 'all') {}
 
   query = $state('');
-  /** The kinds the user asked to see in full. */
+  /** The kinds the user asked to see in full, once for each page. */
   expanded = $state<Kind[]>([]);
   /** The last search that finished: shown until the next one has. */
   results = $state.raw<Results | null>(null);
@@ -131,6 +165,11 @@ export class Searcher {
   /** The body of an `$effect`: searches again when the query or the expanded kinds change. */
   watch(): (() => void) | void {
     const q = fold(this.query.trim());
+    if (q !== this.asked) {
+      this.forget();
+      this.expanded = [];
+    }
+    this.asked = q;
     const kinds = [...this.expanded];
     const id = ++this.run;
     if (!q) {
@@ -157,30 +196,63 @@ export class Searcher {
     this.closed = true;
   }
 
+  /** The query last searched for. */
+  private asked = '';
+  private entered: (() => void) | null = null;
+
+  /** `act` on the results of what is typed: at once if they are there, else when they come, unless the query changes first. */
+  enter(act: () => void) {
+    const q = fold(this.query.trim());
+    if (this.results?.q === q) act();
+    else this.entered = act;
+  }
+
+  /** An Enter still waiting for its results is over: something else was chosen, or the search left. */
+  forget() {
+    this.entered = null;
+  }
+
+  private async answer() {
+    await tick();
+    const act = this.entered;
+    this.entered = null;
+    act?.();
+  }
+
   private async search(q: string, kinds: Kind[], id: number, from: Inputs) {
     const stale = () => this.closed || id !== this.run;
     const ix = await this.getIndex(from);
     if (!ix || stale()) return;
-    const limit = (k: Kind) => (kinds.includes(k) ? ALL : LIMITS[k]);
-    const now = store.now;
+    const limit = (k: Kind) => (pages(kinds, k) * PAGE || LIMITS[k]);
     const live = await find(ix.live, q, limit('Live'), stale);
-    // Programmes on now, coming, or past and replayable.
-    const tv = live && (await find(ix.tv, q, limit('TV'), stale, ({ item, p }) => p.end > now || store.canReplay(item, p)));
+    const tv = live && (await find(ix.tv, q, Infinity, stale, ({ item, p }) => available(item, p, store.now)));
     const movies = tv && (await find(ix.movies, q, limit('Movie'), stale));
     const series = movies && (await find(ix.series, q, limit('Series'), stale));
     if (!live || !tv || !movies || !series) return;
-    this.results = { live, tv, movies, series };
+    this.results = { q, live, tv: tv.list, kinds, movies, series };
     this.busy = false;
+    void this.answer();
   }
 
   private group<T>(kind: Kind, found: Found<T>, hit: (t: T) => Hit): Hit[] {
     const out = found.list.map(hit);
-    const count = Math.min(ALL, found.count);
-    if (count > found.list.length) {
-      out.push({ kind: 'More', key: `more-${kind}`, of: kind, count, title: t('Show {n}', { n: count }) });
+    const page = pages(this.results!.kinds, kind);
+    const shown = found.list.length;
+    const next = (page + 1) * PAGE;
+    if (found.count > shown) {
+      out.push({ kind: 'More', key: `more-${kind}-${page}`, of: kind, title: found.count <= next ? t('Show all {n}', { n: found.count }) : t('Show {n} more', { n: next - shown }) });
     }
     return out;
   }
+
+  /** The airings found, by the clock: what ends gives its place to the next one. */
+  private airings = $derived.by((): Found<Airing> => {
+    if (!this.results) return { list: [], count: 0 };
+    const { tv, kinds } = this.results;
+    const { now } = store;
+    const open = tv.filter(({ item, p }) => available(item, p, now));
+    return { list: kinds.includes('TV') ? soonestAirings(open, now, pages(kinds, 'TV') * PAGE) : nearestAirings(open, now).slice(0, LIMITS.TV), count: open.length };
+  });
 
   hits = $derived.by((): Hit[] => {
     const results = this.results;
@@ -198,16 +270,16 @@ export class Searcher {
         badge: qualityTag(item.channel.name),
         detail: many ? item.source.name : undefined,
       })),
-      ...this.group('TV', results.tv, ({ item, p }) => ({
+      ...this.group('TV', this.airings, ({ item, p }) => ({
         kind: 'TV',
-        key: `${item.id}@${p.start}`,
+        key: results.kinds.includes('TV') ? `${item.id}@${p.start}` : airingKey(item, p),
         item,
         programme: p,
         title: p.title,
         sub: join(displayName(item.channel.name), item.channel.group && categoryLabel(item.channel.group)),
         badge: qualityTag(item.channel.name),
         detail: programmeDetail(p, now),
-      })).filter((hit) => hit.kind !== 'TV' || hit.programme.end > now || store.canReplay(hit.item, hit.programme, now)),
+      })),
       ...this.group('Movie', results.movies, (item) => ({
         kind: 'Movie',
         key: item.id,
@@ -227,13 +299,14 @@ export class Searcher {
     ];
   });
 
-  /** "Show all N" of a kind. */
+  /** The next page of a kind. */
   expand(kind: Kind) {
-    if (!this.expanded.includes(kind)) this.expanded = [...this.expanded, kind];
+    this.forget();
+    if (!this.busy) this.expanded = [...this.expanded, kind];
   }
 
   /** A programme found: replayed when past, reminded of when coming; true when it is on now, for the caller to tune. */
-  programme(item: LiveItem, p: Programme, now = Date.now() / 1000): boolean {
+  programme(item: LiveItem, p: Programme, now = store.now): boolean {
     if (p.end <= now) {
       if (store.canReplay(item, p, now)) void store.playReplay(item, p);
     } else if (p.start > now) {

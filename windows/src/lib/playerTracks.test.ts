@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from './tracks';
-import type { Episode, MovieItem, SeriesItem } from './models';
+import type { Catalog, Episode, MovieItem, SeriesItem } from './models';
 
 const { invoke, listen } = vi.hoisted(() => ({
   invoke: vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => null),
@@ -45,6 +45,21 @@ describe('Video quality', () => {
     expect(selected()).toEqual(['auto']);
   });
 
+  it('ignores a track of the channel before', () => {
+    player.play({ id: 'live', live: true, url: 'test:live', title: 'Live', subtitle: '' });
+    report([{ type: 'audio', id: 1, lang: 'fre', selected: true }, { type: 'sub', id: 1, lang: 'fre', selected: false }, { type: 'sub', id: 3, lang: 'eng', selected: false }]);
+    library.setAudioLang('fre');
+    invoke.mockClear();
+    player.selectTrack('audio', 3);
+    player.selectTrack('sub', 2);
+    expect(invoke).not.toHaveBeenCalledWith('mpv_set', expect.anything());
+    expect(library.audioLang).toBe('fre');
+    player.selectTrack('audio', 1);
+    player.selectTrack('sub', 'no');
+    expect(invoke).toHaveBeenCalledWith('mpv_set', { name: 'aid', value: '1' });
+    expect(invoke).toHaveBeenCalledWith('mpv_set', { name: 'sid', value: 'no' });
+  });
+
   it('reapplies the requested variant when a new period reuses track IDs in a different order', () => {
     player.play({ id: 'film', live: false, url: 'test:film', title: 'Film', subtitle: '' });
     report(video);
@@ -75,13 +90,17 @@ describe('Video quality', () => {
 describe('Provider tracks', () => {
   it.each(['movie', 'episode'])('keeps alternate %s tracks through native playback and lets the viewer switch', async (kind) => {
     const tracks = [{ url: 'test:fr', language: 'fr', title: 'French' }];
-    invoke.mockImplementation(async (name) => name === kind + '_url' ? { url: 'test:video', tracks } : null);
+    const film = { id: 'film', name: 'Film' };
+    const show = { id: 'show', name: 'Show' };
+    const episode = { id: 'ep', title: 'Episode', season: 1, number: 2 } as Episode;
+    invoke.mockImplementation(async (name) => name === kind + '_url' ? { url: 'test:video', tracks } : name === 'episodes' ? [episode] : null);
     const source = { name: 'Source', provider: 'p', id: 'src', config: {} };
+    store.sources = [source];
+    store.catalogs = { src: { channels: [], movies: [film], series: [show] } as unknown as Catalog };
     if (kind === 'movie') {
-      await store.playMovie({ source, id: 'movie', movie: { name: 'Film' } } as MovieItem);
+      await store.playMovie({ source, id: 'movie', movie: film } as unknown as MovieItem);
     } else {
-      const episode = { id: 'ep', title: 'Episode', season: 1, number: 2 } as Episode;
-      await store.playEpisode({ source, id: 'series', series: { name: 'Show' } } as SeriesItem, episode, [episode]);
+      await store.playEpisode({ source, id: 'series', series: show } as unknown as SeriesItem, episode);
     }
     expect(invoke).toHaveBeenCalledWith('mpv_play', expect.objectContaining({ tracks }));
     report([

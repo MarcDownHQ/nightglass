@@ -1,3 +1,4 @@
+import { bySeason, inOrder } from './episodeOrder';
 import { ratings } from './ratings.svelte';
 import { errorText } from './errors';
 import { episodeKey, library } from './library.svelte';
@@ -5,8 +6,24 @@ import type { Episode, Info, MovieItem, SeriesItem } from './models';
 import { store } from './store.svelte';
 import { metaParts } from './titleInfo';
 
-/** Numbered seasons in order, then the episodes that have none. */
-const bySeason = (a: number | null, b: number | null) => (a ?? Infinity) - (b ?? Infinity);
+/** The episode being watched, else the one after the last watched, else the first not watched. */
+export function nextEpisode(item: SeriesItem, episodes: Episode[]): Episode | undefined {
+  const ordered = inOrder(episodes);
+  const seen = (e: Episode) => library.progress[episodeKey(item.id, e)];
+  let last = -1;
+  let latest = 0;
+  let resumed: Episode | undefined;
+  ordered.forEach((e, i) => {
+    const p = seen(e);
+    if (p?.watched && p.updated >= latest) [last, latest] = [i, p.updated];
+    if (library.startAt(episodeKey(item.id, e)) > 0 && p.updated > (resumed ? seen(resumed).updated : 0)) resumed = e;
+  });
+  return (
+    resumed ??
+    [...ordered.slice(last + 1), ...ordered].find((e) => !seen(e)?.watched) ??
+    ordered[0]
+  );
+}
 
 /** A film's own page: what the list said, then what its provider adds. */
 export class MoviePage {
@@ -71,19 +88,14 @@ export class SeriesPage {
   backdrop = $derived(this.info?.backdrop ?? null);
   saved = $derived.by(() => library.myList.has(this.item.id));
 
-  /** The episode to carry on with: the one left unfinished, else the first not watched, else the first. */
-  next = $derived.by((): Episode | undefined => {
-    const state = (e: Episode) => library.progress[episodeKey(this.item.id, e)];
-    const ordered = [...this.episodes].sort((a, b) => bySeason(a.season, b.season) || (a.number ?? 0) - (b.number ?? 0));
-    return ordered.find((e) => library.startAt(episodeKey(this.item.id, e)) > 0) ?? ordered.find((e) => !state(e)?.watched) ?? ordered[0];
-  });
+  next = $derived.by((): Episode | undefined => nextEpisode(this.item, this.episodes));
 
   progress(e: Episode) {
     return library.progress[episodeKey(this.item.id, e)];
   }
 
   play(e: Episode, fromStart = false) {
-    void store.playEpisode(this.item, e, this.episodes, fromStart);
+    void store.playEpisode(this.item, e, fromStart);
   }
 
   toggleWatched(e: Episode) {

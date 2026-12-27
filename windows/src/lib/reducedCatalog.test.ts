@@ -1,0 +1,50 @@
+import { expect, it, vi } from 'vitest';
+import type { Catalog } from './models';
+
+const invoke = vi.hoisted(() => vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => null));
+vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {} }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({}) }));
+vi.mock('./platform', () => ({ ANDROID: true, IOS: false, MOBILE: true }));
+
+import { store } from './store.svelte';
+
+it('says the small catalog may have emptied an Xtream source, not another kind or one that failed', () => {
+  const none = { channels: [], movies: [], series: [] } as unknown as Catalog;
+  const source = (provider: string) => [{ id: 's', name: 'Test', provider, config: {} }];
+  store.loadingSources = false;
+  store.sources = source('xtream');
+  store.catalogs = { s: none };
+  expect(store.filteredOut).toBe(true);
+  store.errors = { s: 'offline' };
+  expect(store.filteredOut).toBe(false);
+  store.errors = {};
+  store.sources = source('m3u');
+  expect(store.filteredOut).toBe(false);
+  store.sources = source('xtream');
+  store.setReduced(false);
+  expect(store.filteredOut).toBe(false);
+});
+
+it('names the small catalog for each source it emptied', () => {
+  const none = { channels: [], movies: [], series: [] } as unknown as Catalog;
+  store.sources = [{ id: 'other', name: 'Test', provider: 'xtream', config: {} }];
+  store.catalogs = { other: none };
+  store.reduced = true;
+  expect(store.contents('other')).toBe('The small catalog hides everything in this source.');
+  store.loading.add('other');
+  expect(store.emptied('other')).toBe(false);
+  store.loading.clear();
+  store.setReduced(false);
+  expect(store.contents('other')).toBe('0 channels');
+});
+
+it('keeps one of the titles and channels a source lists twice', async () => {
+  const twice = (id: string) => [{ id, name: 'First' }, { id, name: 'Second' }];
+  invoke.mockImplementation(async (command) =>
+    command === 'catalog' ? { channels: twice('/c'), movies: twice('/m'), series: twice('/s') } : null,
+  );
+  await store.connect({ id: 'twice', name: 'Twice', provider: 'xtream', config: {} }, () => true);
+  const { channels, movies, series } = store.catalogs.twice;
+  for (const list of [channels, movies, series]) expect(list.map((x) => (x as { name: string }).name)).toEqual(['First']);
+});

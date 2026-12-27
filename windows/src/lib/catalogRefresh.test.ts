@@ -89,19 +89,23 @@ describe('catalogue and guide changes', () => {
     search.close();
   });
 
-  it('offers the actual expansion limit once', async () => {
+  it('offers long results a page at a time, with the count of each', async () => {
     vi.useFakeTimers();
-    store.catalogs = { s: catalog(401) };
+    store.catalogs = { s: catalog(1000) };
     const search = new Searcher();
     search.query = 'station';
-    search.watch();
-    await vi.runAllTimersAsync();
-    expect(search.hits.at(-1)).toMatchObject({ kind: 'More', count: 400 });
+    const run = async () => {
+      search.watch();
+      await vi.runAllTimersAsync();
+      return [search.hits.filter((hit) => hit.kind === 'Live').length, search.hits.find((hit) => hit.kind === 'More')?.title];
+    };
+    expect(await run()).toEqual([12, 'Show 388 more']);
     search.expand('Live');
-    search.watch();
-    await vi.runAllTimersAsync();
-    expect(search.hits).toHaveLength(400);
-    expect(search.hits.at(-1)?.kind).toBe('Live');
+    expect(await run()).toEqual([400, 'Show 400 more']);
+    search.expand('Live');
+    expect(await run()).toEqual([800, 'Show all 1000']);
+    search.expand('Live');
+    expect(await run()).toEqual([1000, undefined]);
     search.close();
   });
 });

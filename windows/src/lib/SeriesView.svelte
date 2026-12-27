@@ -2,8 +2,8 @@
   import { tick } from 'svelte';
   import { t } from './i18n.svelte';
   import { contextMenu } from './menuState.svelte';
-  import { episodeKey, episodeLine, library } from './library.svelte';
-  import type { Episode, SeriesItem } from './models';
+  import { episodeKey, episodeLine, library, type SavedEpisode } from './library.svelte';
+  import type { SeriesItem } from './models';
   import { nav } from './nav.svelte';
   import PosterBrowser, { type ContinueCard } from './PosterBrowser.svelte';
   import SeriesDetail from './SeriesDetail.svelte';
@@ -17,17 +17,23 @@
     nav.openSeries = i;
   }
 
+  /** The page opened, as long as its series can still be watched. */
+  const opened = $derived(nav.openSeries && store.has(nav.openSeries) ? nav.openSeries : null);
+  $effect(() => {
+    if (nav.openSeries && !opened) nav.openSeries = null;
+  });
+
   /** Back puts the focus on the poster it left, so the D-pad carries on from there. */
   function closeDetail() {
     nav.openSeries = null;
     void tick().then(() => returnTo?.focus());
   }
 
-  function menu(e: MouseEvent, item: SeriesItem, episode: Episode) {
+  function menu(e: MouseEvent, item: SeriesItem, episode: SavedEpisode) {
     const key = episodeKey(item.id, episode);
     contextMenu.open(e, [
       { label: t('Resume'), icon: '', action: () => void store.playEpisode(item, episode) },
-      { label: t('Play from the start'), icon: '', action: () => void store.playEpisode(item, episode, undefined, true) },
+      { label: t('Play from the start'), icon: '', action: () => void store.playEpisode(item, episode, true) },
       {
         label: t('Mark as watched'),
         icon: '',
@@ -66,7 +72,7 @@
 </script>
 
 <!-- The grid stays mounted under the page, so Back returns to the same category and scroll. -->
-<div class="series" class:covered={nav.openSeries}>
+<div class="series" class:covered={opened}>
   <PosterBrowser
     items={store.series}
     info={(i) => i.series}
@@ -74,10 +80,11 @@
     onpick={open}
     menu={seriesMenu}
     {continuing}
+    loading={store.filling}
   />
 </div>
-{#if nav.openSeries}
-  <SeriesDetail item={nav.openSeries} close={closeDetail} />
+{#if opened}
+  <SeriesDetail item={opened} close={closeDetail} />
 {/if}
 
 <style>

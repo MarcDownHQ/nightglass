@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { invoke, listen } = vi.hoisted(() => ({
+const { invoke, listen, isFullscreen } = vi.hoisted(() => ({
   invoke: vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => null),
   listen: vi.fn(),
+  isFullscreen: vi.fn(async () => true),
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen }));
-vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ isFullscreen: async () => true }) }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ isFullscreen }) }));
 
+import { dial } from './nav.svelte';
 import { player } from './player.svelte';
 
 const receive = listen.mock.calls.find(([name]) => name === 'mpv')![1];
@@ -22,7 +24,7 @@ const channel = (fallback?: () => void) => ({ id: 'live', live: true, url: 'test
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal('navigator', { onLine: true });
+  vi.stubGlobal('navigator', { onLine: true, language: 'en-US' });
   invoke.mockClear();
 });
 afterEach(() => {
@@ -99,4 +101,261 @@ describe('A live stream that freezes', () => {
     expect(fallback).toHaveBeenCalledOnce();
     expect(opened()).toBe(1);
   });
+
+  it('stops saying another feed is tried once that one failed too', () => {
+    player.trying('Feed failed: trying Backup…');
+    player.play(channel());
+    expect(player.osd).toBe('Feed failed: trying Backup…');
+    ended('error', 'refused');
+    expect(player.error).toBe('refused');
+    expect(player.osd).toBeNull();
+  });
+
+  it('keeps what another action said when a feed fails', () => {
+    player.trying('Feed failed: trying Backup…');
+    player.play(channel());
+    player.notify('Muted');
+    ended('error', 'refused');
+    expect(player.osd).toBe('Muted');
+  });
+});
+
+it('does not open full screen on nothing when playback stops meanwhile', async () => {
+  let answer = (_: boolean) => {};
+  isFullscreen.mockImplementationOnce(() => new Promise<boolean>((resolve) => (answer = resolve)));
+  player.play(channel());
+  const expanding = player.expand();
+  player.stop();
+  answer(false);
+  await expanding;
+  expect(player.expanded).toBe(false);
+});
+
+describe('A stream that gave up', () => {
+  const sent = () => invoke.mock.calls.filter(([command]) => command === 'mpv_command' || command === 'record_path').length;
+  const act = async () => {
+    player.togglePause();
+    player.seek(-10);
+    player.seekTo(5);
+    player.goLive();
+    await player.toggleRecording();
+  };
+
+  it('takes no playback action until it is tried again', async () => {
+    player.play({ ...channel(), transferred: true });
+    ended('error', 'refused');
+    expect(player.stopped).toBe(true);
+    invoke.mockClear();
+    await act();
+    expect(sent()).toBe(0);
+    player.retry();
+    expect(player.stopped).toBe(false);
+    player.togglePause();
+    expect(sent()).toBe(1);
+  });
+
+  it('still stops a recording', async () => {
+    player.play({ ...channel(), transferred: true });
+    picture();
+    player.recording = '/videos/live.ts';
+    player.refuse('refused');
+    ended('error', 'refused');
+    await player.toggleRecording();
+    expect(player.recording).toBeNull();
+  });
+
+  const asked = (again = vi.fn(async (): Promise<unknown> => null)) => ({ ...channel(), id: 'other', title: 'Other', url: '', again });
+
+  it('leaves the channel that plays alone when another one is refused', () => {
+    player.play(channel());
+    picture();
+    player.refuse('The server answered 500.', asked());
+    expect(player.error).toBeNull();
+    expect(player.stopped).toBe(false);
+    expect(player.current?.id).toBe('live');
+    expect(player.refused).toBe('other');
+    expect(player.osd).toMatch(/^Other · /);
+    invoke.mockClear();
+    player.togglePause();
+    expect(sent()).toBe(1);
+    player.play({ ...channel(), id: 'third' });
+    expect(player.refused).toBeNull();
+  });
+
+  it('gives its place to the next channel refused, whose retry never opens the old one', async () => {
+    player.play({ ...channel(), transferred: true });
+    ended('error', 'reset');
+    const other = asked();
+    player.refuse('The server answered 403.', other);
+    expect(player.current?.id).toBe('other');
+    expect(player.stopped).toBe(true);
+    invoke.mockClear();
+    player.retry();
+    expect(player.error).toBeNull();
+    expect(player.loading).toBe(true);
+    await vi.waitFor(() => expect(player.error).toBe('The server answered 403.'));
+    expect(other.again).toHaveBeenCalledOnce();
+    expect(player.loading).toBe(false);
+    expect(opened()).toBe(0);
+  });
+
+  it('counts as stopped when its last feed is refused', () => {
+    player.play({ ...channel(() => player.refuse('The server answered 403.')) });
+    ended('error', 'reset');
+    expect(player.stopped).toBe(true);
+    expect(player.loading).toBe(false);
+  });
+});
+
+it('plays a refused channel once a retry finds its stream', async () => {
+  player.play({ ...channel(), id: 'first', transferred: true });
+  ended('error', 'reset');
+  const found = { ...channel(), url: 'test:found' };
+  player.refuse('The server answered 403.', { ...channel(), url: '', again: async () => player.play(found) });
+  invoke.mockClear();
+  player.retry();
+  await Promise.resolve();
+  expect(opened()).toBe(1);
+  expect(player.current?.url).toBe('test:found');
+  expect(player.error).toBeNull();
+});
+
+describe('A stream the player refuses late', () => {
+  let refuse: (reason: string) => void;
+  const settled = () => new Promise<void>((done) => queueMicrotask(() => queueMicrotask(done)));
+  beforeEach(() => {
+    invoke.mockImplementationOnce(async () => null);
+    invoke.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    void invoke('first');
+  });
+  afterEach(() => {
+    invoke.mockReset();
+    invoke.mockImplementation(async () => null);
+  });
+
+  it('says nothing about the one opened since', async () => {
+    player.play(channel());
+    player.play({ ...channel(), id: 'other' });
+    refuse('too late');
+    await settled();
+    expect(player.current?.id).toBe('other');
+    expect(player.error).toBeNull();
+    expect(player.stopped).toBe(false);
+  });
+
+  it('says nothing after Stop', async () => {
+    player.play(channel());
+    player.stop();
+    refuse('too late');
+    await settled();
+    expect(player.error).toBeNull();
+  });
+
+  it('is told while it is still the one asked for', async () => {
+    player.play(channel());
+    refuse('refused');
+    await settled();
+    expect(player.error).toBe('refused');
+    expect(player.stopped).toBe(true);
+  });
+});
+
+describe('A channel refused while another plays', () => {
+  const asked = { ...channel(), id: 'asked', title: 'Asked' };
+  beforeEach(() => {
+    player.play(channel());
+    picture();
+    player.refuse('The server answered 403.', asked);
+  });
+
+  it('is what zapping continues from, until the one playing is picked again', () => {
+    expect(player.refused).toBe('asked');
+    expect(player.osd).toContain('Asked');
+    invoke.mockClear();
+    player.play(channel());
+    expect(player.refused).toBeNull();
+    expect(player.osd).toBeNull();
+    expect(opened()).toBe(0);
+  });
+
+  it('leaves no message over what plays next, and no other message is taken away', () => {
+    player.play({ ...channel(), id: 'film', live: false });
+    expect(player.osd).toBeNull();
+    player.refuse('The server answered 403.', asked);
+    player.notify('Muted');
+    player.stop();
+    expect(player.osd).toBe('Muted');
+  });
+});
+
+it('names what was refused with nothing playing, and says it again when asked again', () => {
+  const again = vi.fn(async () => {});
+  player.refuse('The server answered 403.', { ...channel(), id: 'asked', title: 'Asked', again });
+  expect(player.failure).toMatch(/^Asked · /);
+  player.retry();
+  expect(again).toHaveBeenCalledOnce();
+  player.asking();
+  expect(player.failure).toBeNull();
+  player.retry();
+  expect(again).toHaveBeenCalledOnce();
+  player.play(channel());
+  ended('error', 'reset');
+  player.asking();
+  expect(player.failure).toMatch(/^Live · /);
+});
+
+it('forgets the digits typed before Stop', () => {
+  const tune = vi.fn();
+  player.play(channel());
+  dial.type('7', tune);
+  player.stop();
+  vi.advanceTimersByTime(2_000);
+  expect(dial.digits).toBe('');
+  expect(tune).not.toHaveBeenCalled();
+});
+
+it('never seeks before the start of a film', () => {
+  player.play({ ...channel(), live: false });
+  picture();
+  player.seekTo(-18);
+  expect(invoke).toHaveBeenLastCalledWith('mpv_command', { args: ['seek', '0', 'absolute'] });
+});
+
+describe('A film that breaks off', () => {
+  const film = () => {
+    const onprogress = vi.fn();
+    player.play({ id: 'film', live: false, url: 'test:film', title: 'Film', subtitle: '', start: 60, onprogress });
+    receive({ payload: { event: 'property', name: 'duration', value: 7200 } });
+    picture();
+    receive({ payload: { event: 'property', name: 'time-pos', value: 3600.5 } });
+    return onprogress;
+  };
+  const options = () => (invoke.mock.calls.filter(([command]) => command === 'mpv_play').at(-1)![1] as { options: string }).options;
+
+  it('keeps its place when the player forgets the position', () => {
+    const onprogress = film();
+    receive({ payload: { event: 'property', name: 'time-pos', value: null } });
+    ended('error', 'reset');
+    expect(player.time).toBe(3600.5);
+    expect(onprogress).toHaveBeenLastCalledWith(3600.5, 7200, false);
+  });
+
+  it('goes on from there on Retry, and again when the first Retry fails too', () => {
+    film();
+    ended('error', 'reset');
+    player.retry();
+    expect(options()).toContain('start=3600');
+    ended('error', 'reset');
+    player.retry();
+    expect(options()).toContain('start=3600');
+  });
+});
+
+it('keeps the error of what was asked for last when what was refused before it lapses', () => {
+  player.stop();
+  player.refuse('refused', { ...channel(), id: 'host', url: '' }, () => false);
+  player.refuse('refused', { ...channel(), id: 'mine', url: '' });
+  player.lapse();
+  expect(player.unopened?.id).toBe('mine');
+  expect(player.error).toBe('refused');
 });
