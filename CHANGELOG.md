@@ -4,9 +4,11 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-27
+
 ### Added
 
-- On Linux desktop, choose **Cast…** in Live or the full player to send an eligible live channel to a paired Bubo TV. Requires the Bubo helper.
+- **To cast from Linux, install the Bubo helper and pair your TV first.** Choose **Cast…** in Live or the full player to send an eligible live channel to the TV.
 
 ### Changed
 
