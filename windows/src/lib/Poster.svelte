@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from './artwork.svelte';
   import RatingBadge from './RatingBadge.svelte';
   import type { Title } from './onlineTitles';
   import { t } from './i18n.svelte';
@@ -37,14 +38,13 @@
     /** Protected, while protected content is off. */
     dimmed?: boolean;
   } = $props();
-  let failed = $state(false);
   const tone = $derived(TONES[[...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % TONES.length]);
 </script>
 
 <button class="poster" class:selected class:dimmed {onclick} {ondblclick} {oncontextmenu} {title}>
-  <span class="art" style:background={url && !failed ? null : tone}>
-    {#if url && !failed}
-      <img src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => (failed = true)} />
+  <span class="art" style:background={artwork.shows(url) ? null : tone}>
+    {#if artwork.shows(url)}
+      <img src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => artwork.fail(url)} />
     {:else}
       <span class="fallback">{title}</span>
     {/if}

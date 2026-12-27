@@ -1,6 +1,7 @@
 import { plural, t } from './i18n.svelte';
 import { Channel as IpcChannel, invoke } from '@tauri-apps/api/core';
 import { SvelteSet } from 'svelte/reactivity';
+import { artwork } from './artwork.svelte';
 import { inOrder } from './episodeOrder';
 import { episodeKey, episodeLabel, episodeLine, library, type SavedEpisode } from './library.svelte';
 import { categoryKey, categoryLabel, channelKey, fold, groupDuplicates, splitCountry } from './lineup';
@@ -400,6 +401,7 @@ class Store {
         this.keep(id, catalog);
       } else if (!accept(catalog)) return;
       this.refreshed[id] = Date.now();
+      artwork.retry();
     } catch (e) {
       if (!current()) return;
       if (pending) {
