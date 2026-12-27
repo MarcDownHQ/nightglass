@@ -85,11 +85,13 @@
   });
 </script>
 
-<svelte:window bind:innerWidth={W} bind:innerHeight={H} onblur={cancelExit} onpointerdowncapture={cancelExit} onkeydowncapture={cancelOnOtherKey} />
+<svelte:window onblur={cancelExit} onpointerdowncapture={cancelExit} onkeydowncapture={cancelOnOtherKey} />
 <svelte:document onvisibilitychange={cancelExit} />
 
 <div
   class="backdrop"
+  bind:clientWidth={W}
+  bind:clientHeight={H}
   style:clip-path={multiview.open
     ? backdropClip(W, H, ...multiview.rects.map((r, i) => (multiview.playing(i) ? r : null)))
     : backdropClip(W, H, hole.rect)}
