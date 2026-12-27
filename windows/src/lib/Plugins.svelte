@@ -17,7 +17,7 @@
   import { MOBILE } from './platform';
   import HudPanel from './HudPanel.svelte';
   import { store } from './store.svelte';
-  import { checkPlugin, installFiles, type PluginList as Plugins } from './pluginFiles';
+  import { checkPlugin, installFiles, pluginError, type PluginList as Plugins } from './pluginFiles';
 
   let error = $state('');
   let notice = $state('');
@@ -29,6 +29,7 @@
   let session = $state<{ id: string; svg: string } | null>(null);
   let upload = $state<{ name: string; size: number } | null>(null);
   let approve = $state<HTMLButtonElement>();
+  let cancel = $state<HTMLButtonElement>();
   let generation = 0;
 
   const snapshot = revision;
@@ -49,6 +50,7 @@
   onDestroy(close);
 
   async function pair() {
+    if (busy) return;
     close();
     panel = 'pair';
     const current = generation;
@@ -56,6 +58,8 @@
       const code = await invoke<{ id: string; svg: string }>('plugin_pair');
       if (current !== generation) return discard(code.id);
       session = code;
+      await tick();
+      cancel?.focus();
       const incoming = await invoke<{ name: string; size: number }>('plugin_receive', { id: code.id });
       if (current !== generation) return;
       upload = incoming;
@@ -114,6 +118,7 @@
   }
 
   async function add() {
+    if (busy) return;
     if (ANDROID && device.detected === 'tv') {
       try {
         inbox = await invoke<Inbox>('plugin_inbox');
@@ -128,6 +133,12 @@
       }
     }
     pick();
+  }
+
+  function askUrl() {
+    if (busy) return;
+    error = '';
+    panel = 'url';
   }
 
   export function installing() {
@@ -185,15 +196,15 @@
       <div class="row" data-focus-row class:error={p.error}>
         <div class="details">
           <b>{p.provider ?? p.file}</b>
-          <small title={p.error ?? p.file}>{p.error ?? p.file}{p.update ? ' · ' + p.update.version : ''}</small>
+          <small title={p.error ?? p.file}>{p.error ? pluginError(p.error) : p.file}{p.update ? ' · ' + p.update.version : ''}</small>
         </div>
         {#if p.update}
           {@const label = t('Check for updates for {name}', { name: p.provider ?? p.file })}
-          <button class={device.form === 'tv' ? 'icon' : 'check'} title={label} aria-label={label} disabled={busy} onclick={() => check(p)}>
-            {#if device.form === 'tv'}&#xE72C;{:else}{t('Check for updates')}{/if}
+          <button class={device.form === 'desktop' ? 'check' : 'icon'} title={label} aria-label={label} aria-disabled={busy} onclick={() => check(p)}>
+            {#if device.form === 'desktop'}{t('Check for updates')}{:else}&#xE72C;{/if}
           </button>
         {/if}
-        <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} disabled={busy} onclick={() => remove(p)}>&#xE74D;</button>
+        <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} aria-disabled={busy} onclick={() => remove(p)}>&#xE74D;</button>
       </div>
     {/each}
     {#if !MOBILE && device.form !== 'tv'}
@@ -205,15 +216,15 @@
     {#if busy && !panel}<small role="status">{t('Loading plugins…')}</small>{/if}
     <div class="actions">
       {#if device.form === 'tv'}
-        <button class="pair" data-focus-default={!store.sources.length ? '' : undefined} disabled={busy} onclick={pair}>{t('Send from phone')}</button>
+        <button class="pair" data-focus-default={!store.sources.length && !store.availableProviders.length ? '' : undefined} aria-disabled={busy} onclick={pair}>{t('Send plugin from phone')}</button>
       {/if}
-      <button disabled={busy} onclick={add}><span class="icon">&#xE710;</span> {t('From a file')}</button>
-      <button disabled={busy} onclick={() => { error = ''; panel = 'url'; }}>{t('From a URL')}</button>
+      <button aria-disabled={busy} onclick={add}><span aria-hidden="true" class="icon">&#xE710;</span> {t('From a file')}</button>
+      <button aria-disabled={busy} onclick={askUrl}>{t('From a URL')}</button>
       {#if device.form !== 'tv'}
-        <button disabled={busy} onclick={pair}>{t('Receive via QR code')}</button>
+        <button aria-disabled={busy} onclick={pair}>{t('Receive via QR code')}</button>
       {/if}
       {#if !MOBILE}
-        <button disabled={busy} onclick={reload} title={t('Load the folder again, after changing its files')}><span class="icon">&#xE72C;</span> {t('Reload')}</button>
+        <button aria-disabled={busy} onclick={reload} title={t('Load the folder again, after changing its files')}><span aria-hidden="true" class="icon">&#xE72C;</span> {t('Reload')}</button>
       {/if}
     </div>
   </div>
@@ -239,7 +250,7 @@
       {/if}
       <div class="actions">
         {#if inbox.picker}<button onclick={() => pick()}>{t('Browse files')}</button>{/if}
-        <button onclick={pair}>{t('Send from phone')}</button>
+        <button onclick={pair}>{t('Send plugin from phone')}</button>
       </div>
     {:else if panel === 'url'}
       <form onsubmit={(e) => { e.preventDefault(); install(); }}>
@@ -261,7 +272,7 @@
         <div>
           <p>{t('Scan with a phone on the same network, then choose a .wasm file.')}</p>
           <small>{t('One file per code. Expires in five minutes.')}</small>
-          <div class="actions"><button onclick={close}>{t('Cancel')}</button></div>
+          <div class="actions"><button bind:this={cancel} onclick={close}>{t('Cancel')}</button></div>
         </div>
       </div>
     {:else if !error}
@@ -275,7 +286,9 @@
 {/if}
 
 <style>
+  /* The font pulls a period under the letter after it: file names and versions read as one word. */
   .plugins {
+    font-kerning: none;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -294,22 +307,31 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .row.error small {
+    white-space: normal;
+  }
   .row button {
     flex: none;
+    height: 34px;
+    min-width: 34px;
+    padding: 0 8px;
+    border-radius: 9px;
     font-size: 14px;
-    padding: 4px 6px;
-    color: var(--dim);
+    color: var(--muted);
+  }
+  .row button:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--hover);
   }
   .row .check {
     flex: 0 1 auto;
     max-width: 48%;
     color: var(--accent);
-    min-height: 38px;
-    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 600;
   }
   :global(.form-phone) .row button { min-height: 44px; min-width: 44px; }
   .row .remove:hover {
-    color: var(--magenta);
+    color: var(--live);
   }
   small {
     font-size: 13px;
@@ -317,6 +339,8 @@
   }
   .error small {
     color: var(--live);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   code {
     font-size: 12px;
@@ -338,19 +362,22 @@
     gap: 8px;
     min-height: 38px;
     padding: 0 12px;
-    border-radius: 999px;
-    border: 1px solid rgb(233 236 242 / 0.1);
+    border-radius: 10px;
+    background: var(--raised);
     font-size: 14px;
-    color: var(--cyan);
+    font-weight: 600;
+    color: var(--soft);
   }
-  .actions button:hover:not(:disabled) {
-    border-color: var(--cyan);
+  .actions button:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--hover);
+    color: var(--text);
   }
-  button:disabled {
+  button:is(:disabled, [aria-disabled='true']) {
     opacity: 0.5;
   }
   .actions .pair { flex-basis: 100%; }
-  .actions .primary, .actions .pair { background: var(--cyan); color: var(--bg); font-weight: 650; }
+  .actions .primary, .actions .pair { background: var(--accent); color: var(--accent-ink); font-weight: 650; }
+  .actions .primary:hover:not(:disabled, [aria-disabled='true']), .actions .pair:hover:not(:disabled, [aria-disabled='true']) { background: var(--accent-hover); color: var(--accent-ink); }
   .scan { display: flex; align-items: center; gap: 20px; }
   .scan img { flex: none; width: min(212px, 40vw, 52vh); border-radius: 10px; }
   p { margin: 0 0 14px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -362,6 +389,7 @@
   form { display: flex; flex-direction: column; min-width: 0; gap: 16px; }
   form p, form .actions { margin: 0; }
   input { box-sizing: border-box; min-width: 0; width: 100%; border: 1px solid var(--border); background: var(--surface); padding: 12px; font-size: 16px; border-radius: 10px; }
+  :global(:root:not(.form-tv)) input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .scan .actions { margin-top: 18px; }
   :global(.form-tv) .actions button { min-height: 42px; }
   :global(.form-phone) .scan { flex-direction: column; text-align: center; }

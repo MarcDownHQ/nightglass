@@ -25,7 +25,7 @@
       {/if}
       {#if !IOS && (widevine.step === 'blocked' || widevine.step === 'explain')}
         <p>{t('Some channels, movies and episodes are encrypted with Widevine, Google’s DRM. To play them, Nightglass downloads Google’s Widevine module (about 20 MB) from Google and keeps it on this computer.')}</p>
-        <p>{t('It is a closed program from Google, under Google’s own licence: Nightglass doesn’t ship it, and no plugin can download it.')}</p>
+        <p>{t('It is a closed program from Google, under Google’s own license: Nightglass doesn’t ship it, and no plugin can download it.')}</p>
         <p>{t('A computer gets Widevine’s software level (L3): services often hold it to SD or 720p, and some refuse it.')}</p>
         <p class="dim">{t('Turning the setting off deletes the module.')}</p>
         <div class="buttons">

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ANDROID, dateLocale, plural, t } from './i18n.svelte';
+  import { ANDROID, dateLocale, t } from './i18n.svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { device } from './device.svelte';
   import EditSource from './EditSource.svelte';
@@ -12,8 +12,8 @@
   import { store } from './store.svelte';
   import Tag from './Tag.svelte';
   import { errorText, friendly } from './errors';
+  import { fades } from './fades';
   import { exportSettings, importSettings } from './settings';
-  import { neon } from './theme';
 
   /** "Expires 12 Dec 2026 · 1/2 connections": what the provider says about the subscription. */
   function accountLine(a: Account): string {
@@ -55,7 +55,7 @@
     const title = t('Remove {name}?', { name: s.name });
     removeError = '';
     try {
-      if (await ask(t('Its channels, films and series leave the app. Favourites are kept.'), { title, kind: 'warning', okLabel: t('Remove'), cancelLabel: t('Cancel') })) store.remove(s);
+      if (await ask(t('Its channels, movies and series leave the app. Favorites are kept.'), { title, kind: 'warning', okLabel: t('Remove'), cancelLabel: t('Cancel') })) store.remove(s);
     } catch (e) {
       removeError = friendly(errorText(e));
     }
@@ -63,7 +63,7 @@
 </script>
 
 <div class="sources">
-  <div class="library" class:tv={device.form === 'tv'} data-focus-group data-focus-wall="up down" data-focus-scroll="cards">
+  <div class="library" class:tv={device.form === 'tv'} data-focus-group data-focus-wall="up down" data-focus-scroll="cards" use:fades>
     <HudPanel caption={t('Sources')} trailing={String(store.sources.length)}>
       <div class="rows">
         {#if removeError}<p class="empty unreadable" role="alert">{removeError}</p>{/if}
@@ -74,9 +74,8 @@
           {@const kind = store.provider(s)?.name ?? s.provider}
           {@const cat = store.catalogs[s.id]}
           <div class="row" data-focus-row class:on={store.activeSource === s.id}>
-            <span class="kind"><Tag text={kind} color={neon(kind)} /></span>
             <div class="text">
-              <button class="toggle" aria-pressed={store.activeSource === s.id} title={t('Click to show only this source')} onclick={() => toggle(s)}>{s.name}</button>
+              <span class="name"><button class="toggle" aria-pressed={store.activeSource === s.id} title={t('Click to show only this source')} onclick={() => toggle(s)}>{s.name}</button><Tag text={t(kind)} /></span>
               {#if store.prompts[s.id]}
                 <SignInPrompt prompt={store.prompts[s.id]} busy={store.loading.has(s.id)} retry={() => void store.refresh(s)} />
               {:else if store.loading.has(s.id)}
@@ -85,7 +84,8 @@
                 <small class="error" title={store.errors[s.id]}>{friendly(store.errors[s.id])}</small>
                 {#if cat}<small>{t('Previously loaded content remains available.')}</small>{/if}
               {:else}
-                <small>{plural(cat?.channels.length ?? 0, '{n} channel', '{n} channels')} · {plural(cat?.movies.length ?? 0, '{n} movie', '{n} movies')} · {plural(cat?.series.length ?? 0, '{n} series', '{n} series')}</small>
+                <small>{store.contents(s.id)}</small>
+                {#if store.emptied(s.id)}<button class="whole" onclick={() => store.setReduced(false)}>{t('Show the whole catalog')}</button>{/if}
               {/if}
               {#if cat?.account}
                 {@const soon = cat.account.expires && cat.account.expires * 1000 - Date.now() < 14 * 86_400_000}
@@ -104,7 +104,7 @@
     </HudPanel>
     {#if device.form === 'tv'}<Plugins />{/if}
   </div>
-  <div class="side" data-focus-group data-focus-wall="up down" data-focus-scroll="cards">
+  <div class="side" data-focus-group data-focus-wall="up down" data-focus-scroll="cards" use:fades>
     <AddSource />
     {#if ANDROID}
       <label class="reduced">
@@ -113,10 +113,10 @@
       </label>
     {/if}
     <div class="transfer">
-      <button onclick={exportSettings} title={t('Back up sources, plugins, favourites, lists, hidden categories and progress')}
-        ><span class="icon">&#xEDE1;</span> {t('Export settings…')}</button
+      <button onclick={exportSettings} title={t('Back up sources, plugins, favorites, lists, hidden categories and progress')}
+        ><span aria-hidden="true" class="icon">&#xEDE1;</span> {t('Export settings…')}</button
       >
-      <button onclick={importSettings} title={t('From a file exported on this computer or another')}><span class="icon">&#xE8B5;</span> {t('Import settings…')}</button>
+      <button onclick={importSettings} title={t('From a file exported on this computer or another')}><span aria-hidden="true" class="icon">&#xE8B5;</span> {t('Import settings…')}</button>
     </div>
     {#if device.form !== 'tv'}<Plugins bind:this={plugins} />{/if}
   </div>
@@ -135,15 +135,17 @@
     grid-template-rows: minmax(0, 1fr);
     align-items: start;
     gap: 32px;
-    padding: 16px 28px;
+    padding: 16px 28px 0;
   }
-  .library:not(.tv) > :global(.hud) { max-height: 100%; }
+  .library:not(.tv) > :global(.hud) { max-height: calc(100% - 24px); }
   .library { display: contents; }
   .library.tv {
     display: flex;
     flex-direction: column;
     gap: 14px;
     max-height: 100%;
+    padding-bottom: 28px;
+    box-sizing: border-box;
     overflow-y: auto;
   }
   .library.tv :global(.hud) { flex-shrink: 0; }
@@ -154,16 +156,36 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+    padding-bottom: 24px;
+    box-sizing: border-box;
   }
   .reduced {
     display: flex;
-    gap: 12px;
+    gap: 14px;
     align-items: flex-start;
+    padding: 14px 18px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
     font-size: 16px;
+  }
+  .reduced input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 1px 0 0;
+  }
+  .reduced:has(input:focus-visible) {
+    outline: 3px solid var(--lit);
+    outline-offset: -3px;
+  }
+  .sources .reduced input:focus {
+    outline: none;
   }
   .reduced small {
     display: block;
-    opacity: 0.6;
+    margin-top: 2px;
+    color: var(--muted);
     font-size: 13px;
   }
   .transfer {
@@ -179,16 +201,18 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    min-height: 39px;
+    min-height: 40px;
     box-sizing: border-box;
-    padding: 8px 12px;
-    border-radius: 999px;
-    border: 1px solid rgb(233 236 242 / 0.1);
-    font-size: 15px;
-    color: var(--cyan);
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: var(--raised);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--soft);
   }
   .transfer button:hover {
-    border-color: var(--cyan);
+    background: var(--hover);
+    color: var(--text);
   }
   .rows {
     overflow-y: auto;
@@ -227,11 +251,11 @@
     border-radius: 2px;
     background: var(--magenta);
   }
-  /* One width for every source type, so the names line up. */
-  .kind {
-    flex: none;
-    width: 58px;
+  .name {
     display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
   }
   .text {
     flex: 1;
@@ -244,7 +268,7 @@
     text-align: left;
     overflow-wrap: anywhere;
     border-radius: var(--r-s);
-    font-size: 19px;
+    font-size: 17px;
     font-weight: 600;
   }
   .toggle::after {
@@ -252,12 +276,40 @@
     position: absolute;
     inset: 0;
   }
+  .row .toggle:focus-visible {
+    outline: none;
+  }
+  .toggle:focus-visible::after {
+    outline: 2px solid var(--accent);
+    outline-offset: -3px;
+    border-radius: var(--r-m);
+  }
+  .tv .toggle:focus::after {
+    outline: 3px solid var(--lit);
+    outline-offset: -3px;
+    border-radius: var(--r-m);
+  }
   .text :global(.prompt) {
     position: relative;
   }
   .text small {
     font-size: 14px;
     color: var(--dim);
+  }
+  .whole {
+    position: relative;
+    align-self: flex-start;
+    min-height: 34px;
+    margin: 6px 0;
+    padding: 0 14px;
+    border-radius: 9px;
+    background: var(--raised);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .whole:hover {
+    background: var(--hover);
   }
   .text .error {
     color: var(--live);
@@ -274,58 +326,47 @@
   }
   .row > button {
     position: relative;
-    font-size: 14px;
-    padding: 6px;
-    color: var(--dim);
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    font-size: 15px;
+    color: var(--muted);
   }
   .row:has(button.edit) {
-    gap: 8px;
+    gap: 4px;
   }
-  .row button:hover {
+  .row > button:hover {
+    background: var(--hover);
     color: var(--text);
   }
   .row .remove:hover {
-    color: var(--magenta);
+    color: var(--live);
   }
   :global(.form-desktop) .sources {
     grid-template-columns: minmax(0, 1fr) min(48%, 460px);
     gap: clamp(14px, 2vw, 32px);
-    padding: 14px clamp(12px, 2vw, 28px);
+    padding: 14px clamp(12px, 2vw, 28px) 0;
   }
   :global(.form-desktop) .text {
     overflow-wrap: anywhere;
-  }
-  :global(.form-desktop) .kind :global(.tag) {
-    box-sizing: border-box;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-  }
-  @media (max-width: 920px) {
-    :global(.form-desktop) .row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto auto auto;
-      gap: 6px;
-      padding: 10px 14px;
-    }
-    :global(.form-desktop) .kind {
-      width: auto;
-    }
-    :global(.form-desktop) .text {
-      grid-area: 2 / 1 / 3 / -1;
-    }
   }
   @media (max-width: 735px) {
     :global(.form-desktop) .sources {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: max-content max-content;
       align-content: start;
+      padding-bottom: 14px;
       overflow-y: auto;
     }
     :global(.form-desktop) .library > :global(.hud) {
-      max-height: clamp(180px, 46vh, 360px);
+      max-height: none;
     }
     :global(.form-desktop) .side {
       max-height: none;
+      padding-bottom: 0;
       overflow: visible;
     }
   }

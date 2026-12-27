@@ -20,7 +20,7 @@
   $effect(() => void getVersion().then((v) => (version = v)));
 
   const STARTS: [StartScreen, string, string][] = [
-    ['home', 'Home', 'The last channel, recents, favourites and what was left half-watched'],
+    ['home', 'Home', 'The last channel, recents, favorites and what was left half-watched'],
     ['live', 'Live', 'The channel list'],
     ['last', 'Last channel', 'Live, playing the channel watched last'],
   ];
@@ -45,17 +45,24 @@
   }
 </script>
 
+{#snippet go(title: string, hint: string, open: () => void)}
+  <button class="go" onclick={open}>
+    <span><b>{title}</b><small>{hint}</small></span>
+    <span aria-hidden="true" class="icon">&#xE76C;</span>
+  </button>
+{/snippet}
+
 <Modal title={t('Settings')} close={() => (panels.settings = false)}>
   <div class="settings">
     {#if playback.state}
-      <section>
-        <h3 class="mono">{t('Playback access')}</h3>
-        <button class="link" onclick={() => { playback.open = true; }}>{playback.label}</button>
-      </section>
+      {@render go(t('Playback access'), playback.label, () => (playback.open = true))}
     {/if}
-    <section><button class="primary" onclick={() => nearby.open('devices')}>{t('Nearby devices')}</button></section>
+    {@render go(t('Nearby devices'), t('Pair on your home network to share what is playing and move it between screens.'), () => {
+      panels.settings = false;
+      nearby.open('devices');
+    })}
     <section>
-      <h3 class="mono">{t('At launch')}</h3>
+      <h3>{t('At launch')}</h3>
       {#each STARTS as [value, label, hint] (value)}
         <label class="choice">
           <input type="radio" name="start" checked={options.startScreen === value} onchange={() => options.set('startScreen', value)} />
@@ -69,7 +76,7 @@
     </section>
 
     <section>
-      <h3 class="mono">{t('Sources')}</h3>
+      <h3>{t('Sources')}</h3>
       <label class="choice">
         <input type="checkbox" checked={ratings.enabled} onchange={() => ratings.toggle()} />
         <span><b>{t('IMDb ratings')}</b><small>{t('Send movie and series titles or IMDb IDs to Cinemeta to look up ratings.')}</small></span>
@@ -90,7 +97,7 @@
     </section>
 
     <section>
-      <h3 class="mono">{t('Protected content (Widevine)')}</h3>
+      <h3>{t('Protected content (Widevine)')}</h3>
       <label class="choice">
         <input
           type="checkbox"
@@ -106,14 +113,14 @@
         />
         <span
           ><b>{t('Play protected channels, movies and episodes')}</b><small
-            >{widevine.version ? t('Google’s Widevine module {version} is installed', { version: widevine.version }) : t('Off: they are greyed out. Turning it on downloads a module from Google.')}</small
+            >{widevine.version ? t('Google’s Widevine module {version} is installed', { version: widevine.version }) : t('Off: they are grayed out. Turning it on downloads a module from Google.')}</small
           ></span
         >
       </label>
     </section>
 
     <section>
-      <h3 class="mono">{t('Watch together')}</h3>
+      <h3>{t('Watch together')}</h3>
       <label class="choice">
         <input type="checkbox" checked={options.restream} onchange={(e) => options.set('restream', e.currentTarget.checked)} />
         <span
@@ -127,7 +134,7 @@
     </section>
 
     <section>
-      <h3 class="mono">{t('Language')}</h3>
+      <h3>{t('Language')}</h3>
       <label class="select">
         <select value={i18n.choice} onchange={(e) => i18n.set(e.currentTarget.value as Language)}>
           <option value="auto">{t('Same as the device')}</option>
@@ -138,7 +145,7 @@
     </section>
 
     <section>
-      <h3 class="mono">{t('Interface')}</h3>
+      <h3>{t('Interface')}</h3>
       <label class="select">
         <select value={device.choice} disabled={switching} onchange={(e) => setInterface(e.currentTarget)}>
           {#each ['auto', ...device.forms] as const as f (f)}
@@ -151,38 +158,32 @@
     </section>
 
     <section>
-      <h3 class="mono">{t('Interface size')}</h3>
+      <h3>{t('Interface size')}</h3>
       <div class="zoom">
-        <button onclick={() => options.stepZoom(-0.1)} title={t('Smaller (Ctrl −)')} class="icon">&#xE738;</button>
-        <span class="mono">{Math.round(options.zoom * 100)} %</span>
-        <button onclick={() => options.stepZoom(0.1)} title={t('Larger (Ctrl +)')} class="icon">&#xE710;</button>
+        <button onclick={() => options.stepZoom(-0.1)} aria-label={t('Smaller (Ctrl −)')} title={t('Smaller (Ctrl −)')} class="icon">&#xE738;</button>
+        <span class="mono">{t('{n}%', { n: Math.round(options.zoom * 100) })}</span>
+        <button onclick={() => options.stepZoom(0.1)} aria-label={t('Larger (Ctrl +)')} title={t('Larger (Ctrl +)')} class="icon">&#xE710;</button>
         <button class="link" disabled={options.zoom === 1} onclick={() => options.set('zoom', 1)}>{t('Reset (Ctrl 0)')}</button>
       </div>
       <small class="hint">{t('Larger for a TV across the room.')}</small>
     </section>
 
-    <section>
-      <h3 class="mono">{t('Channels and parental control')}</h3>
-      <button
-        class="link"
-        onclick={() => {
-          panels.settings = false;
-          organizer.open = true;
-        }}>{t('Categories, favourites lists and PIN…')}</button
-      >
-    </section>
+    {@render go(t('Channels and parental control'), t('Categories, favorites lists and PIN…'), () => {
+      panels.settings = false;
+      organizer.open = true;
+    })}
 
     <section>
-      <h3 class="mono">{t('Settings file')}</h3>
+      <h3>{t('Settings file')}</h3>
       <div class="row">
         <button class="link" onclick={exportSettings}>{t('Export…')}</button>
         <button class="link" onclick={importSettings}>{t('Import…')}</button>
       </div>
-      <small class="hint">{t('Back up sources, plugins, favourites, lists, hidden categories and progress.')}</small>
+      <small class="hint">{t('Back up sources, plugins, favorites, lists, hidden categories and progress.')}</small>
     </section>
 
     <section>
-      <h3 class="mono">Nightglass {version}</h3>
+      <h3>Nightglass {version}</h3>
       <div class="row">
         <button
           class="link"
@@ -211,7 +212,40 @@
   .settings {
     display: flex;
     flex-direction: column;
-    gap: 22px;
+    gap: 26px;
+  }
+  .go {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 16px;
+    border-radius: var(--r-m);
+    background: var(--surface);
+    text-align: left;
+  }
+  .go:hover {
+    background: var(--raised);
+  }
+  .go > span:first-child {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .go b {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .go small {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .go .icon {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .go + .go {
+    margin-top: -14px;
   }
   section {
     display: flex;
@@ -219,10 +253,9 @@
     gap: 8px;
   }
   h3 {
-    margin: 0;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--acid);
+    margin: 0 0 2px;
+    font-size: 16px;
+    font-weight: 650;
   }
   .choice {
     display: flex;
@@ -233,17 +266,15 @@
   /* Radios and the checkbox share one box, centred on the first line of the label. */
   .choice input {
     flex: none;
-    width: 16px;
-    height: 16px;
-    margin: 2px 0 0;
-    accent-color: var(--magenta);
+    margin: 1px 0 0;
   }
   .choice span {
     display: flex;
     flex-direction: column;
   }
   .choice b {
-    font-size: 16px;
+    font-size: 15px;
+    font-weight: 550;
     line-height: 20px;
   }
   .choice small,

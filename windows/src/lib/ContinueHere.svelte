@@ -8,7 +8,7 @@
 {#if nearby.idle}
   {#each nearby.offers.slice(skip) as s (s.peer.id)}
     <button class="handoff" onclick={() => nearby.ask(s)}>
-      <span class="icon">&#xE768;</span>
+      <span aria-hidden="true" class="icon">&#xE768;</span>
       <span>{t('Continue from {name}', { name: deviceName(s.peer) })}<b>{s.offer.name}</b></span>
       <span class="mono">{s.offer.kind === 'live' ? t('Live') : clock(s.offer.position)}</span>
     </button>

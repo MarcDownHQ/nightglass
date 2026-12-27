@@ -10,9 +10,10 @@
   import { library } from './library.svelte';
   import type { LiveItem, Programme } from './models';
   import { programmeMenu } from './programmeMenu';
+  import { recordingInfo } from './recordings';
   import { player } from './player.svelte';
   import { store } from './store.svelte';
-  import { displayName, hm } from './theme';
+  import { displayName, hm, whenLabel } from './theme';
 
   let { feed, onfocus }: { feed: HomeFeed; onfocus?: (item: LiveItem, p: Programme) => void } = $props();
   let recordings = $state.raw<string[]>([]);
@@ -22,7 +23,6 @@
       .then((files) => (recordings = files))
       .catch(() => {});
   });
-  const title = (file: string) => file.split(/[\\/]/).at(-1)?.replace(/\.ts$/, '') ?? file;
 </script>
 
 <div class="highlights" class:phone={device.form === 'phone'} class:tv={device.form === 'tv'}>
@@ -40,7 +40,7 @@
             onclick={() => i ? store.playReplay(item, p) : toggleReminder(item, p)}
           >
             <span class="station">
-              <ChannelLogo channel={item.channel} size={27} /><span>{displayName(item.channel.name)}</span><time>{hm(p.start)}</time>
+              <ChannelLogo channel={item.channel} size={27} /><span>{displayName(item.channel.name)}</span><time>{i ? whenLabel(p.start, store.now) : hm(p.start)}</time>
             </span>
             <b>{p.title}</b>
             <small>{i ? t('Replay') : reminder ? t('Cancel the reminder') : t('Remind me')}</small>
@@ -53,17 +53,20 @@
     <h2>{t('Recordings')}</h2>
     <div class="strip" data-focus-group>
       {#each recordings as url (url)}
+        {@const info = recordingInfo(url)}
         <button
           class="event"
           class:tv-row={device.form === 'tv'}
           disabled={url === player.recording}
           onclick={() => {
             playPrompt.cancel();
-            player.play({ url, id: url, title: title(url), live: false, subtitle: t('Recordings') });
+            player.play({ url, id: url, title: info.title, live: false, subtitle: info.when || t('Recordings') });
             void player.expand();
           }}
         >
-          <b>{title(url)}</b><small>{t('Play')}</small>
+          <b>{info.title}</b>
+          {#if info.when}<span class="when mono">{info.when}</span>{/if}
+          <small>{t('Play')}</small>
         </button>
       {/each}
     </div>
@@ -76,23 +79,34 @@
   }
   .highlights {
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
   }
   h2 {
-    font-size: 18px;
-    margin: 12px 0 6px;
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+  }
+  h2:not(:first-child) {
+    margin-top: 16px;
   }
   .strip {
     display: flex;
-    gap: 12px;
+    gap: 14px;
     overflow-x: auto;
-    padding: 5px 2px 12px;
-    scrollbar-width: thin;
+    padding: 4px var(--edge);
+    margin: -4px calc(-1 * var(--edge));
+    scroll-padding-inline: var(--edge);
+    scrollbar-width: none;
   }
   .event {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
     gap: 8px;
     flex: none;
-    width: 230px;
+    width: 240px;
     text-align: left;
     background: var(--surface);
     padding: 14px;
@@ -108,14 +122,21 @@
     min-width: 0;
   }
   time {
+    flex: none;
     margin-left: auto;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   b,
   .station span {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .when {
+    font-size: 13px;
+    color: var(--muted);
   }
   small {
     color: var(--accent);
@@ -124,21 +145,57 @@
   .event:hover {
     background: var(--raised);
   }
-  .tv .event {
-    height: auto;
-    font-size: 16px;
+  .event b {
+    font-size: 15px;
+    font-weight: 600;
   }
-  .tv .event:focus-visible :is(small, .station) {
+  .tv,
+  .phone {
+    gap: 0;
+  }
+  .tv h2 {
+    margin: 6px 14px 0;
+    font-size: 16px;
+    font-weight: 650;
+    color: var(--soft);
+  }
+  .tv .strip {
+    margin: 0;
+    padding: 12px var(--safe-x) 12px 14px;
+    scroll-padding: 0 70px 0 14px;
+  }
+  .tv .strip .event {
+    display: grid;
+    width: 220px;
+    padding: 14px;
+    background: var(--surface);
+  }
+  .tv .strip .event:focus {
+    background: var(--lit);
+  }
+  .tv .event:focus-visible :is(small, .station, .when) {
     color: inherit;
   }
-  .tv .strip,
-  .phone .strip {
-    scrollbar-width: none;
-  }
   .phone h2 {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    margin-top: 26px;
     padding: 0 16px;
+    font-weight: 650;
   }
   .phone .strip {
-    padding-inline: 16px;
+    gap: 10px;
+    margin: 0;
+    padding: 4px 16px 2px;
+    scroll-padding-inline: 16px;
+  }
+  .phone .event {
+    width: 236px;
+    border: 0;
+    border-radius: var(--r-m);
+  }
+  .phone .event:active {
+    background: var(--hover);
   }
 </style>

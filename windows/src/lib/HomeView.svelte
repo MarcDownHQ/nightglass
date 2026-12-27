@@ -15,7 +15,7 @@
   import Poster from './Poster.svelte';
   import ProgressLine from './ProgressLine.svelte';
   import { store } from './store.svelte';
-  import { displayName, hm, progress, startsLabel } from './theme';
+  import { displayName, hm, progress, startsLabel, whenLabel } from './theme';
   import { locked } from './widevine.svelte';
   import { videoHole } from './video.svelte';
 
@@ -32,8 +32,10 @@
   const today = $derived(feed.today);
 
   /** The last channel is the one playing: its card shows the picture, not just the sound. */
-  const playingId = $derived(player.current?.live && !player.expanded && !player.pip ? player.current.item?.id : undefined);
+  const playingId = $derived(player.current?.live && !player.stopped && !player.expanded && !player.pip ? player.current.item?.id : undefined);
   const live = $derived(!!last && !!playingId && (last.id === playingId || !!last.variants?.some((v) => v.id === playingId)));
+  const waiting = $derived(store.filling && !store.lineup.length && !store.movies.length && !store.series.length);
+  let missing = $state('');
   let scroller = $state<HTMLElement>();
   let screen = $state<HTMLElement>();
   /** Only while the whole picture is in view: the video window can't be cut by the scroll area's edge. */
@@ -77,18 +79,18 @@
       <ChannelLogo channel={item.channel} size={40} />
       <button class="tile-name" onclick={() => watch(item)} ondblclick={() => watchFullscreen(item)}>{displayName(item.channel.name)}</button>
       {#if removable && firstList}
-        <button class="star" title={t('Remove from favorites')} aria-label={t('Remove from favorites')} onclick={() => library.toggleFavorite(firstList.id, item.id)}>&#xE735;</button>
+        <button class="star" title={t('Remove from favorites')} aria-label={t('Remove from favorites')} onclick={() => library.toggleRow(firstList.id, item)}>&#xE735;</button>
       {/if}
     </div>
     <small>{!np.now && np.next ? `${startsLabel(np.next.start, store.now)} · ${np.next.title}` : (np.now?.title ?? item.channel.group ?? '')}</small>
-    <ProgressLine value={np.now ? progress(np.now, store.now) : 0} />
+    {#if np.now}<ProgressLine value={progress(np.now, store.now)} />{/if}
   </div>
 {/snippet}
 
 {#snippet shelf(title: string, items: (MovieItem | SeriesItem)[], section?: 'movies' | 'series')}
   {#if items.length}
     <section>
-      <h2>{#if section}<button class="more" onclick={() => { if (section === 'series') nav.openSeries = null; nav.section = section; }}>{title}<span class="icon">&#xE76C;</span></button>{:else}{title}{/if}</h2>
+      <h2>{#if section}<button class="more" onclick={() => { if (section === 'series') nav.openSeries = null; nav.section = section; }}>{title}<span aria-hidden="true" class="icon">&#xE76C;</span></button>{:else}{title}{/if}</h2>
       <div class="shelf">
         {#each items as item (item.id)}
           {@const about = 'movie' in item ? item.movie : item.series}
@@ -108,7 +110,9 @@
     {#if !sync.status}<button class="join" onclick={() => (sync.joinOpen = true)} title={t('Follow someone else with their code (J)')}>{t('Join a sync')}</button>{/if}
   </header>
 
-  {#if last || continuing.length}
+  {#if waiting}
+    <p class="hint" role="status">{t('Loading your sources…')}</p>
+  {:else if last || continuing.length}
     <section>
       <h2>{t('Pick up where you left off')}</h2>
       <div class="resume" class:films={!last} class:alone={!!last && !continuing.length} class:withGuide={!!nowRows.length}>
@@ -118,24 +122,27 @@
             <span class="hero-top" bind:this={screen}>
               {#if live && inView}
                 <span class="screen" use:videoHole={13}></span>
+              {:else if np.now?.artwork && missing !== np.now.artwork}
+                {@const url = np.now.artwork}
+                {#key url}<img class="artwork" src={url} alt="" referrerpolicy="no-referrer" onerror={() => (missing = url)} />{/key}
               {:else}
-                <ChannelLogo channel={last.channel} size={72} />
+                <ChannelLogo channel={last.channel} size={104} />
               {/if}
               <span class="live-badge"><span></span>{t('LIVE')}</span>
             </span>
             <span class="hero-bottom">
               <span class="hero-text">
-                <span class="meta">{last.channel.number ? `${last.channel.number} · ` : ''}{displayName(last.channel.name)} · {t('last channel watched')}</span>
+                <span class="meta">{last.channel.number ? `${last.channel.number} · ` : ''}{np.now ? `${displayName(last.channel.name)} · ` : ''}{t('last channel watched')}</span>
                 <b>{np.now?.title ?? displayName(last.channel.name)}</b>
                 {#if np.now}<span class="bar"><ProgressLine value={progress(np.now, store.now)} /></span>{/if}
               </span>
-              <span class="play"><span class="icon">&#xE768;</span>{t('Watch')}</span>
+              <span class="play"><span aria-hidden="true" class="icon">&#xE768;</span>{t('Watch')}</span>
             </span>
           </button>
         {/if}
         {#if nowRows.length}
           <div class="now">
-            <h2><button class="more" onclick={() => (nav.section = 'guide')}>{t('On now')}<span class="icon">&#xE76C;</span></button></h2>
+            <h2><button class="more" onclick={() => (nav.section = 'guide')}>{t('On now')}<span aria-hidden="true" class="icon">&#xE76C;</span></button></h2>
             {#each nowRows as { item, now } (item.id)}
               <button class="airing" oncontextmenu={(e) => programmeMenu(e, item, now, watch)} onclick={() => watch(item)}>
                 <ChannelLogo channel={item.channel} size={38} />
@@ -168,7 +175,7 @@
         {#each favorites as item (item.id)}{@render tile(item, true)}{/each}
       </div>
     </section>
-  {:else if firstList && !store.movies.length && !store.series.length}
+  {:else if firstList && !waiting && !store.movies.length && !store.series.length}
     <section>
       <h2>{listLabel(firstList)}</h2>
       <p class="hint">{t('No favorite channel yet. In Live, click the star of a channel to find it here.')}</p>
@@ -206,7 +213,7 @@
       <h2>{t('Reminders')}</h2>
       {#each upcoming as r (r.channel + r.start)}
         <div class="reminder">
-          <span class="mono time">{hm(r.start)}</span>
+          <span class="mono time">{whenLabel(r.start, store.now)}</span>
           <span class="what"><b>{r.title}</b><small>{r.channelName}</small></span>
           <button class="chip" onclick={() => library.toggleReminder(r)}>{t('Cancel')}</button>
         </div>
@@ -223,7 +230,8 @@
     display: flex;
     flex-direction: column;
     gap: 30px;
-    padding: 26px 36px 36px;
+    --edge: 36px;
+    padding: 26px var(--edge) 36px;
   }
   header {
     display: flex;
@@ -238,6 +246,9 @@
     color: var(--soft);
     font-size: 13px;
     font-weight: 600;
+  }
+  :global(:root:has(.banners:not(.over))) .join {
+    margin-left: 6px;
   }
   .join:hover {
     background: var(--hover);
@@ -365,7 +376,7 @@
     flex: 1;
     display: grid;
     place-items: center;
-    background: #1a2030;
+    background: radial-gradient(ellipse 75% 95% at 50% 45%, #2b3b63, #141a28 78%);
   }
   /* Playing: the card lets the video through above its caption. */
   .hero.live,
@@ -374,6 +385,13 @@
   }
   .hero.live .hero-bottom {
     background: var(--surface);
+  }
+  .artwork {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
   .screen {
     position: absolute;
@@ -421,6 +439,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .meta::first-letter {
+    text-transform: uppercase;
+  }
   .hero-text b {
     font-size: 16px;
     font-weight: 600;
@@ -458,7 +479,7 @@
   }
   .tiles {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
     gap: 14px;
   }
   .tile {
@@ -543,7 +564,8 @@
   }
   .time {
     flex: none;
-    width: 52px;
+    min-width: 64px;
+    white-space: nowrap;
     font-size: 13px;
     font-weight: 600;
     color: var(--accent);
@@ -596,7 +618,7 @@
     .shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   @media (max-width: 800px) {
-    .home { padding: 16px; gap: 20px; }
+    .home { --edge: 16px; padding: 16px; gap: 20px; }
     header { flex-wrap: wrap; gap: 8px; }
     .resume, .resume.films { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .hero, .now { grid-column: 1 / -1; }
