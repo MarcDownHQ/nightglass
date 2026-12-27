@@ -10,19 +10,23 @@
   document.title = 'Nightglass PiP';
   let title = $state('');
   let paused = $state(false);
+  let error = $state<string | null>(null);
+  let opening = $state<string | null>(null);
   let idle = $state(true);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   $effect(() => {
-    const off = listen<{ title: string; paused: boolean }>('pip-info', ({ payload }) => {
+    const off = listen<{ title: string; paused: boolean; error: string | null; opening: string | null }>('pip-info', ({ payload }) => {
       title = payload.title;
       paused = payload.paused;
+      error = payload.error;
+      opening = payload.opening;
     });
     void emit('pip-ready');
     return () => void off.then((f) => f());
   });
 
-  const act = (action: 'pause' | 'expand') => void emit('pip-action', action);
+  const act = (action: 'pause' | 'expand' | 'retry') => void emit('pip-action', action);
 
   function poke() {
     idle = false;
@@ -38,13 +42,22 @@
   }
 </script>
 
-<div class="pip" class:idle onmousemove={poke} onmouseleave={() => (idle = true)} {onmousedown} role="presentation">
+<div class="pip" class:idle={idle && !error && !opening} onmousemove={poke} onmouseleave={() => (idle = true)} {onmousedown} role="presentation">
   <div class="top">
     <span class="title">{title}</span>
     <button class="icon" title={t('Back to the app')} aria-label={t('Back to the app')} onclick={() => act('expand')}>&#xE73F;</button>
     <button class="icon" title={t('Close the mini player')} aria-label={t('Close the mini player')} onclick={() => getCurrentWindow().close()}>&#xE8BB;</button>
   </div>
-  <button class="icon play" aria-label={paused ? t('Play') : t('Pause')} onclick={() => act('pause')}>{@html paused ? '&#xE768;' : '&#xE769;'}</button>
+  {#if error}
+    <div class="failed" role="alert">
+      <p>{error}</p>
+      <button class="retry" onclick={() => act('retry')}>{t('Retry')}</button>
+    </div>
+  {:else if opening}
+    <div class="failed" role="status"><p>{opening}</p></div>
+  {:else}
+    <button class="icon play" aria-label={paused ? t('Play') : t('Pause')} onclick={() => act('pause')}>{@html paused ? '&#xE768;' : '&#xE769;'}</button>
+  {/if}
 </div>
 
 <style>
@@ -86,6 +99,29 @@
   .top button:hover {
     background: rgb(255 255 255 / 0.12);
     color: #fff;
+  }
+  .failed {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    max-width: calc(100% - 24px);
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: rgb(10 12 17 / 0.85);
+    font-size: 13px;
+    text-align: center;
+    text-wrap: balance;
+  }
+  .failed p {
+    margin: 0;
+    color: var(--soft);
+  }
+  .retry {
+    padding: 5px 14px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--bg);
+    font-weight: 600;
   }
   .play {
     width: 48px;

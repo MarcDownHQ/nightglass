@@ -45,25 +45,25 @@
       title={updater.error ?? updating ?? t('Install version {version}; Nightglass restarts', { version: updater.available.version })}
       onclick={() => updater.install()}
     >
-      <span class="icon" class:installing={updating}>&#xE896;</span>
+      <span aria-hidden="true" class="icon" class:installing={updating}>&#xE896;</span>
       <span class="version">{updating ?? t('Update {version}', { version: updater.available.version })}</span>
       {#if percent !== null}<span class="percent mono">{percent}%</span>{/if}
     </button>
   {/if}
   {#if library.pinHash && library.lockedGroups.size}
-    <button class="pill square" class:open={library.unlocked} onclick={lock} title={library.unlocked ? t('Lock the PIN categories again') : t('Show the categories behind the PIN')}>
-      <span class="icon">{library.unlocked ? '' : ''}</span>
+    <button class="pill square" class:open={library.unlocked} onclick={lock} aria-label={library.unlocked ? t('Lock the PIN categories again') : t('Show the categories behind the PIN')} title={library.unlocked ? t('Lock the PIN categories again') : t('Show the categories behind the PIN')}>
+      <span aria-hidden="true" class="icon">{library.unlocked ? '' : ''}</span>
     </button>
   {/if}
   {#if store.sources.length > 1}
     <Menu label={t('Source')} items={choices} onpick={(id) => store.setActive(id || null)} title={t('Choose the source to show')}>
       {#snippet trigger()}
-        <span class="pill"><span class="dot"></span><span class="name">{store.sourceLabel}</span><span class="icon chevron">&#xE70D;</span></span>
+        <span class="pill"><span class="dot"></span><span class="name">{store.sourceLabel}</span><span aria-hidden="true" class="icon chevron">&#xE70D;</span></span>
       {/snippet}
     </Menu>
   {/if}
   <button class="pill search" aria-label={t('Search')} title={t('Search')} onclick={() => (nav.searching = true)}>
-    <span class="icon">&#xE721;</span><span class="hint">{t('Channels, programmes, movies, series')}</span><kbd>{t('Ctrl K')}</kbd>
+    <span aria-hidden="true" class="icon">&#xE721;</span><span class="hint wide">{t('Channels, programs, movies, series')}</span><span class="hint short">{t('Search')}</span><kbd>{t('Ctrl K')}</kbd>
   </button>
   {#if !MAC}<div class="controls">
     <button class="icon" aria-label={t('Minimize')} onclick={() => win.minimize()}>&#xE921;</button>
@@ -192,7 +192,10 @@
     background: #c42b1c;
     color: #fff;
   }
+  .short { display: none; }
   @media (max-width: 960px) {
+    .search .wide { display: none; }
+    .search .short { display: inline; }
     header { padding-left: 14px; gap: 6px; height: 50px; }
     h1 { font-size: 17px; white-space: nowrap; }
     .name { max-width: 104px; }
@@ -208,7 +211,7 @@
   }
   @media (max-width: 700px) {
     header { gap: 4px; padding-left: 8px; height: 44px; }
-    .search .hint { display: none; }
+    .search .hint.short { display: none; }
     .search, .square, .update {
       flex: none;
       width: 32px;

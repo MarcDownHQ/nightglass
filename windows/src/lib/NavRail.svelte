@@ -34,7 +34,7 @@
 
 {#snippet item(id: Section, title: string, glyph: string)}
   <button class="item" title={t(title)} aria-label={t(title)} class:on={nav.section === id && !multiview.open} aria-current={nav.section === id && !multiview.open ? 'page' : undefined} onclick={() => show(id)}>
-    <span class="icon">{glyph}</span>{#if !iconsOnly}{t(title)}{/if}
+    <span aria-hidden="true" class="icon">{glyph}</span>{#if !iconsOnly}{t(title)}{/if}
   </button>
 {/snippet}
 
@@ -45,17 +45,17 @@
   {#each MAIN as s (s.id)}{@render item(s.id, s.title, s.glyph)}{/each}
   {#if !ANDROID}
     <button class="item" aria-label={t('Multi-view')} class:on={multiview.open} aria-current={multiview.open ? 'page' : undefined} title={t('Multi-view: 2 or 4 channels at once (V)')} onclick={() => void multiview.show()}>
-      <span class="icon">&#xF0E2;</span>{#if !iconsOnly}{t('Multi-view')}{/if}
+      <span aria-hidden="true" class="icon">&#xF0E2;</span>{#if !iconsOnly}{t('Multi-view')}{/if}
     </button>
   {/if}
   <div class="spacer" data-tauri-drag-region></div>
   {#if !compact.current}
     <button class="item fold" title={collapsed ? t('Show labels') : t('Hide labels')} aria-label={collapsed ? t('Show labels') : t('Hide labels')} onclick={toggle}>
-      <span class="icon">{collapsed ? '' : ''}</span>
+      <span aria-hidden="true" class="icon">{collapsed ? '' : ''}</span>
     </button>
   {/if}
   {@render item('sources', 'Sources', '')}
-  <button class="item" aria-label={t('Settings')} title={t('Settings')} onclick={() => (panels.settings = true)}><span class="icon">&#xE713;</span>{#if !iconsOnly}{t('Settings')}{/if}</button>
+  <button class="item" aria-label={t('Settings')} title={t('Settings')} onclick={() => (panels.settings = true)}><span aria-hidden="true" class="icon">&#xE713;</span>{#if !iconsOnly}{t('Settings')}{/if}</button>
 </nav>
 
 <style>

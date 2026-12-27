@@ -1,18 +1,17 @@
 <script lang="ts">
   import { t } from './i18n.svelte';
   import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { fly } from 'svelte/transition';
   import { device } from './device.svelte';
-  import { library, type Reminder } from './library.svelte';
-  import { nav } from './nav.svelte';
+  import type { Reminder } from './library.svelte';
   import { player } from './player.svelte';
-  import { store } from './store.svelte';
-  import { multiview } from './tilesState.svelte';
+  import { reminders } from './reminders.svelte';
   import { hm } from './theme';
+  import { followVideo } from './video.svelte';
 
   /** Programmes the user asked about, starting now: a Windows notification and a banner with Watch. */
-  let due = $state<Reminder[]>([]);
+  const shown = $derived(player.reserved || (device.form === 'tv' && player.expanded) ? [] : reminders.offered);
 
   async function notify(r: Reminder) {
     try {
@@ -25,10 +24,40 @@
   }
 
   function check() {
-    for (const r of library.takeDue(Date.now() / 1000)) {
-      due = [...due, r];
-      void notify(r);
-    }
+    for (const r of reminders.check()) void notify(r);
+  }
+
+  let box = $state<HTMLElement>();
+  let height = $state(0);
+  // A phone's page makes room for it. See PhoneShell.
+  $effect(() => {
+    if (device.form !== 'phone' || player.expanded || !shown.length || !height) return;
+    const { style } = document.documentElement;
+    style.setProperty('--reminder-room', `${height + 10}px`);
+    followVideo();
+    return () => {
+      style.removeProperty('--reminder-room');
+      followVideo();
+    };
+  });
+
+  /** What had the focus before it came here. */
+  let from: HTMLElement | null = null;
+
+  function onfocusin(e: FocusEvent) {
+    const { relatedTarget: left } = e;
+    if (left instanceof Node && box?.contains(left)) return;
+    from = left instanceof HTMLElement ? left : null;
+  }
+
+  /** The focus of a banner that goes moves to the next one, else back where it came from. */
+  async function answer(r: Reminder, act: () => void) {
+    const held = !!box?.contains(document.activeElement);
+    act();
+    if (!held || reminders.offered.includes(r)) return;
+    await tick();
+    const next = box?.querySelector<HTMLElement>('.banner:not([inert]) .go') ?? from;
+    if (next?.isConnected) next.focus();
   }
 
   onMount(() => {
@@ -36,28 +65,21 @@
     const timer = setInterval(check, 15_000);
     return () => clearInterval(timer);
   });
-
-  function watch(r: Reminder) {
-    due = due.filter((x) => x !== r);
-    void player.collapse();
-    nav.focusChannel = r.channel;
-    nav.section = 'live';
-    if (multiview.open) void multiview.close('replace');
-    if (!store.channels.some((c) => c.id === r.channel)) player.notify(t('{name} is not in the sources shown', { name: r.channelName }));
-  }
 </script>
 
-{#if due.length && !(device.form === 'tv' && player.expanded)}
-  <div class="banners">
-    {#each due as r (r.channel + r.start)}
+{#if shown.length}
+  <div class="banners" class:over={player.expanded} data-focus-above bind:this={box} bind:offsetHeight={height} {onfocusin}>
+    {#each shown as r, i (r.channel + r.start)}
+      {@const note = reminders.note(r)}
       <div class="banner" transition:fly={{ y: -20, duration: 200 }}>
-        <span class="icon bell">&#xEA8F;</span>
+        <span aria-hidden="true" class="icon bell">&#xEA8F;</span>
         <div class="text">
           <b>{r.title}</b>
-          <small>{hm(r.start)} · {r.channelName}</small>
+          <small class:note role="status">{note ?? `${hm(r.start)} · ${r.channelName}`}</small>
         </div>
-        <button class="watch" onclick={() => watch(r)}>{t('Watch')}</button>
-        <button class="icon close" title={t('Dismiss')} onclick={() => (due = due.filter((x) => x !== r))}>&#xE8BB;</button>
+        {#if i === 0 && shown.length > 1}<span class="others">+{shown.length - 1}</span>{/if}
+        <button class="go" onclick={() => answer(r, () => reminders.watch(r))}>{t('Watch')}</button>
+        <button class="icon close" aria-label={t('Dismiss')} title={t('Dismiss')} onclick={() => answer(r, () => reminders.dismiss(r))}>&#xE8BB;</button>
       </div>
     {/each}
   </div>
@@ -74,19 +96,33 @@
     gap: 10px;
   }
   .banner {
-    width: 380px;
+    box-sizing: border-box;
+    width: min(410px, calc(100vw - 48px));
     display: flex;
     align-items: center;
     gap: 12px;
     padding: 12px 14px;
     border-radius: 12px;
     background: var(--ink);
-    border: 1px solid rgb(245 196 81 / 0.5);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow);
   }
   :global(.form-phone) .banners {
-    top: calc(var(--inset-top) + 8px);
-    right: 12px;
-    left: 12px;
+    top: calc(var(--inset-top) + 6px);
+    right: calc(var(--inset-right) + 12px);
+    left: calc(var(--inset-left) + 12px);
+  }
+  /* Under the player's own buttons. */
+  .banners.over {
+    top: max(110px, calc(var(--tools-bottom, 0px) + 10px));
+    right: 36px;
+  }
+  :global(.form-phone) .banners.over {
+    top: calc(var(--inset-top) + 68px);
+    right: calc(var(--inset-right) + 12px);
+  }
+  :global(.form-phone) .banners:not(.over) .banner {
+    box-shadow: none;
   }
   :global(.form-phone) .banner {
     width: auto;
@@ -97,9 +133,102 @@
     min-width: 44px;
     min-height: 44px;
   }
+  .others {
+    display: none;
+    padding: 0 6px;
+    color: var(--soft);
+  }
+  :global(.form-phone) .banner + .banner {
+    display: none;
+  }
+  :global(.form-phone) .others {
+    display: block;
+  }
+  /* A small window with a large interface. */
+  @media (max-height: 420px), (max-width: 679px) {
+    /* In the room the page leaves for it under the title bar. */
+    :global(.form-desktop) .banners:not(.over) {
+      top: 48px;
+      right: 12px;
+    }
+    :global(.form-desktop) .banner {
+      gap: 8px;
+      width: min(410px, calc(100vw - 70px));
+      padding: 6px 12px;
+      font-size: 13px;
+    }
+    :global(.form-desktop) .banners:not(.over) .banner {
+      box-shadow: none;
+    }
+    :global(.form-desktop) .banner + .banner {
+      display: none;
+    }
+    :global(.form-desktop) .others {
+      display: block;
+      padding: 0;
+    }
+    :global(.form-desktop) .go {
+      padding: 5px 11px;
+    }
+  }
+  @media (max-width: 679px) {
+    :global(.form-desktop) .banners.over {
+      right: 12px;
+    }
+  }
+  @media (max-height: 420px) {
+    /* In the place of the title, beside Reduce: under the buttons is what the player says. */
+    :global(.form-desktop) .banners.over {
+      top: 2px;
+      right: 98px;
+    }
+    :global(.form-desktop) .banners.over .banner {
+      width: min(410px, calc(100vw - 106px));
+      padding-block: 4px;
+    }
+  }
+  @media (max-height: 420px) and (min-width: 701px) {
+    :global(.form-desktop) .banners:not(.over) { top: 54px; }
+  }
+  @media (max-height: 420px) and (min-width: 961px) {
+    :global(.form-desktop) .banners:not(.over) { top: 64px; }
+  }
+  /* A phone on its side: beside its tabs. */
+  @media (orientation: landscape) and (max-height: 560px) {
+    :global(.form-phone) .banners:not(.over) {
+      left: calc(var(--inset-left) + 88px);
+    }
+    :global(.form-phone:has(.pages)) .banners:not(.over) {
+      left: calc(var(--inset-left) + 12px);
+    }
+    :global(.form-phone) .banner {
+      padding-block: 2px;
+    }
+  }
+  /* On the shortest ones it takes the place of the title, between Back and up to three buttons. */
+  @media (orientation: landscape) and (max-height: 380px) {
+    :global(.form-phone) .banners.over {
+      top: calc(var(--inset-top) + 4px);
+      left: calc(var(--inset-left) + 56px);
+      right: calc(var(--inset-right) + 168px);
+    }
+  }
   .bell {
     font-size: 18px;
-    color: var(--acid);
+    color: var(--accent);
+  }
+  @media (max-width: 420px) {
+    :global(.form-desktop) .bell {
+      display: none;
+    }
+  }
+  @media (max-width: 340px) {
+    .bell {
+      display: none;
+    }
+    :global(.form-phone) .banner {
+      padding-left: 12px;
+    }
   }
   .text {
     flex: 1;
@@ -117,12 +246,16 @@
   .text small {
     color: var(--dim);
   }
-  .watch {
+  .text .note {
+    color: var(--text);
+    white-space: normal;
+  }
+  .go {
     padding: 6px 14px;
     border-radius: 999px;
-    background: var(--acid);
-    color: var(--ink);
-    font-weight: 700;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 650;
   }
   .close {
     padding: 6px;
