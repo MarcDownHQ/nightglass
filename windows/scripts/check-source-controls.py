@@ -105,7 +105,16 @@ def check(browser, form, width, height):
         expect(protocol).to_have_text("https://")
         expect(server).to_have_value("example.test:8080/path")
         page.keyboard.press("Enter")
-        expect(board.locator("[data-focus-default]")).to_be_focused()
+        entry = board.locator("input")
+        expect(entry).to_be_focused()
+        expect(entry).to_be_editable()
+        page.evaluate("window.__ngInsets({typing:true, keyboard:300, top:0, right:0, bottom:0, left:0})")
+        expect(board.locator(".keys")).to_be_hidden()
+        expect(entry).to_be_in_viewport(ratio=1)
+        assert entry.bounding_box()["y"] + entry.bounding_box()["height"] < 240
+        page.evaluate("window.__ngInsets({typing:false, keyboard:0, top:0, right:0, bottom:0, left:0})")
+        expect(entry).not_to_be_editable()
+        board.locator("[data-focus-default]").focus()
         shows(board, "example.test:8080/path", "https://")
         expect(board.get_by_role("button", name="https://")).to_have_count(0)
         for direction, text in [("Left", "p"), ("Right", "q"), ("Up", "1"), ("Up", None), ("Up", "Tout effacer"),
@@ -141,6 +150,7 @@ def check(browser, form, width, height):
         expect(server).to_have_value("example.test/on/live")
         page.keyboard.press("ArrowDown")
         key = board.locator("button:focus").text_content()
+        assert key.isdigit(), key
         page.keyboard.press("Enter")
         expect(server).to_have_value(f"example.test/on/{key}live")
         page.keyboard.type("0")
@@ -160,7 +170,11 @@ def check(browser, form, width, height):
         expect(password).to_be_focused()
         page.keyboard.press("Enter")
         expect(board.get_by_role("button", name="https://")).to_have_count(0)
-        expect(board.locator("[data-focus-default]")).to_be_focused()
+        expect(entry).to_be_focused()
+        expect(entry).to_have_attribute("type", "password")
+        expect(entry).to_be_editable()
+        expect(board.locator(".keys")).to_be_visible()
+        board.locator("[data-focus-default]").focus()
         for key in ["Enter", "ArrowUp", "ArrowUp"]:
             page.keyboard.press(key)
         expect(board.locator("input")).to_have_attribute("type", "password")
