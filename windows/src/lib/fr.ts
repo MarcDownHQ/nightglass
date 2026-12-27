@@ -325,7 +325,7 @@ export const FR: Record<string, string> = {
   'Channels and programs': 'Chaînes et programmes',
   'Channels, programs, movies, series': 'Chaînes, programmes, films, séries',
   'Nothing matches.': 'Aucun résultat.',
-  'This device cannot decode this video format. Try another feed.': 'Cet appareil ne peut pas décoder ce format vidéo. Essayez un autre flux.',
+  'This device can’t play this video format. Another version may work.': 'Cet appareil ne peut pas lire ce format vidéo. Une autre version peut fonctionner.',
   'The interface could not load.': 'Impossible de charger l’interface.',
   'Show all {n}': 'Afficher les {n} résultats',
   'Show {n} more': 'Afficher {n} résultats de plus',
@@ -587,8 +587,8 @@ export const FR: Record<string, string> = {
   'The server answered, but not like an IPTV server: check the address.': 'Le serveur a répondu, mais pas comme un serveur IPTV : vérifiez l’adresse.',
   'The file can’t be read: check the path.': 'Le fichier est illisible : vérifiez le chemin.',
   'This address doesn’t lead to a video stream.': 'Cette adresse ne mène pas à un flux vidéo.',
-  'The stream didn’t play: the channel may be offline, blocked in this country, or refused by the provider.':
-    'Le flux n’a pas démarré : la chaîne est peut-être hors ligne, bloquée dans ce pays, ou refusée par le fournisseur.',
+  'The stream didn’t play: it may be offline, blocked in this country, or refused by the provider.':
+    'La lecture n’a pas démarré : le flux est peut-être hors ligne, bloqué dans ce pays, ou refusé par le fournisseur.',
   'Stream ended.': 'Le flux s’est arrêté.',
 
   // Help

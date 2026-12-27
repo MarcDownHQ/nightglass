@@ -20,8 +20,10 @@ const EXIT_WINDOW = 3000;
 class Device {
   playStore = $state(false);
   exitPending = $state(false);
-  /** Android's own keyboard is on the screen. */
+  /** The system's own keyboard is on the screen. */
   keyboard = $state(false);
+  /** How much larger than usual iOS writes the page. */
+  textScale = $state(1);
   private exitDeadline = 0;
   private exitTimer?: ReturnType<typeof setTimeout>;
 
@@ -56,8 +58,38 @@ class Device {
         console.warn(`device: ${e}`);
       }
     }
+    if (IOS) await this.followIos();
     if (!this.forms.includes(this.form)) this.choice = 'auto';
     this.mark();
+  }
+
+  private async followIos() {
+    const page = window as unknown as { __ngBack?: () => void; __ngKeyboard?: (height: number) => void; __ngTextScale?: (scale: number) => void };
+    page.__ngBack = () => void this.onBack?.();
+    page.__ngKeyboard = (height) => this.keyboardMoved(height);
+    page.__ngTextScale = (scale) => this.scaleText(scale);
+    try {
+      const { textScale } = await invoke<{ textScale?: number }>('device');
+      if (textScale) this.scaleText(textScale);
+    } catch (e) {
+      console.warn(`device: ${e}`);
+    }
+  }
+
+  private scaleText(scale: number) {
+    this.textScale = scale;
+    document.documentElement.style.setProperty('-webkit-text-size-adjust', `${Math.round(scale * 100)}%`);
+  }
+
+  private keyboardMoved(height: number) {
+    this.keyboard = height > 0;
+    const { style } = document.documentElement;
+    style.setProperty('--inset-keyboard', `${Math.round(height)}px`);
+    // It covers the home indicator, whose room is measured from its top.
+    if (this.keyboard) style.setProperty('--inset-bottom', '0px');
+    else style.removeProperty('--inset-bottom');
+    followVideo();
+    if (this.keyboard) document.activeElement?.scrollIntoView({ block: 'nearest' });
   }
 
   set(choice: FormChoice) {

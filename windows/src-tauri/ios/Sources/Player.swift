@@ -30,14 +30,18 @@ final class PlayerPlugin: Plugin {
     private var timer: Any?
     private var speed: Float = 1
     private var finished = false
+    private var surroundings: Surroundings?
 
     override func load(webview: WKWebView) {
         self.webview = webview
         webview.isOpaque = false
+        // Any colour of its own covers the video.
         webview.backgroundColor = .clear
+        webview.superview?.backgroundColor = .black
         webview.scrollView.backgroundColor = .clear
         webview.scrollView.contentInsetAdjustmentBehavior = .never
         webview.layer.insertSublayer(video, at: 0)
+        surroundings = Surroundings(webview)
     }
 
     @objc func setEvents(_ invoke: Invoke) throws {
@@ -46,7 +50,7 @@ final class PlayerPlugin: Plugin {
     }
 
     @objc func device(_ invoke: Invoke) {
-        invoke.resolve(["tv": false])
+        DispatchQueue.main.async { invoke.resolve(["tv": false, "textScale": Surroundings.textScale]) }
     }
 
     @objc func place(_ invoke: Invoke) throws {
@@ -83,13 +87,36 @@ final class PlayerPlugin: Plugin {
         }
     }
 
-    private func finish(_ item: AVPlayerItem, failed: Bool) {
+    private func finish(_ item: AVPlayerItem, failed: Bool, because error: Error? = nil) {
         guard item === player.currentItem, !finished else { return }
         finished = true
         UIApplication.shared.isIdleTimerDisabled = false
         property("paused-for-cache", false)
         events?.send(["event": "end-file", "reason": failed ? "error" : "eof",
-                      "error": failed ? "Unable to play this stream." : nil] as JsonObject)
+                      "error": failed ? reason(error ?? item.error) : nil] as JsonObject)
+    }
+
+    /// The cause under AVPlayer's "Cannot Open", in words `errors.ts` knows.
+    private func reason(_ error: Error?) -> String {
+        var causes: [NSError] = []
+        var next = error as NSError?
+        while let cause = next, causes.count < 8 {
+            causes.append(cause)
+            next = cause.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        func any(_ domain: String, _ codes: [Int]) -> Bool {
+            causes.contains { $0.domain == domain && codes.contains($0.code) }
+        }
+        let media = ["CoreMediaErrorDomain", NSOSStatusErrorDomain]
+        if media.contains(where: { any($0, [-12938]) }) || any(NSURLErrorDomain, [NSURLErrorFileDoesNotExist]) { return "HTTP 404" }
+        if media.contains(where: { any($0, [-12660]) }) || any(NSURLErrorDomain, [NSURLErrorUserAuthenticationRequired, NSURLErrorNoPermissionsToReadFile]) { return "HTTP 403" }
+        if any(NSURLErrorDomain, [NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorNotConnectedToInternet]) {
+            return "Connection failed"
+        }
+        if any(AVFoundationErrorDomain, [AVError.fileFormatNotRecognized.rawValue, AVError.decoderNotFound.rawValue]) {
+            return "Unsupported stream"
+        }
+        return "Unable to play this stream."
     }
 
     private func stop() {
@@ -133,6 +160,8 @@ final class PlayerPlugin: Plugin {
             DispatchQueue.main.async {
                 guard let self, let item, item === player.currentItem, !self.finished else { return }
                 let status = player.timeControlStatus
+                // The pause that ended the stream before is told late, once this one is asked to play.
+                if status == .paused, player.rate != 0 { return }
                 UIApplication.shared.isIdleTimerDisabled = status != .paused
                 self.property("pause", status == .paused)
                 self.property("paused-for-cache", status == .waitingToPlayAtSpecifiedRate)
@@ -141,8 +170,11 @@ final class PlayerPlugin: Plugin {
         })
         for name in [AVPlayerItem.didPlayToEndTimeNotification, AVPlayerItem.failedToPlayToEndTimeNotification] {
             notifications.append(NotificationCenter.default.addObserver(forName: name, object: item, queue: .main) {
-                [weak self, weak item] _ in
-                if let item { self?.finish(item, failed: name == AVPlayerItem.failedToPlayToEndTimeNotification) }
+                [weak self, weak item] note in
+                if let item {
+                    self?.finish(item, failed: name == AVPlayerItem.failedToPlayToEndTimeNotification,
+                                 because: note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
+                }
             })
         }
         timer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) {
