@@ -2,9 +2,11 @@ import { ANDROID, IOS } from './lib/platform';
 import { mount } from 'svelte';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import './app.css';
-import { MAC, t } from './lib/i18n.svelte';
+import { i18n, MAC, t } from './lib/i18n.svelte';
 import { device } from './lib/device.svelte';
 
+// Screen readers pick their voice by it.
+document.documentElement.lang = i18n.lang;
 if (IOS) document.documentElement.classList.add('ios');
 else if (ANDROID) document.documentElement.classList.add('android');
 else if (/Linux/.test(navigator.userAgent)) document.documentElement.classList.add('linux');

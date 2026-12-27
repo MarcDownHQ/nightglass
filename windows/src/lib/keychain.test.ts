@@ -38,7 +38,7 @@ it('can quit from the French warning without opening the system dialog', async (
   invoke.mockResolvedValueOnce('dev.marcdown.nightglass');
   ask.mockResolvedValueOnce(false);
   expect(await prepareKeychain()).toBe(false);
-  expect(ask).toHaveBeenCalledWith(expect.stringContaining('« Autoriser »'), {
+  expect(ask).toHaveBeenCalledWith(expect.stringContaining('«\u00a0Autoriser\u00a0»'), {
     title: 'Accès au trousseau pour Nightglass', kind: 'warning', okLabel: 'Continuer', cancelLabel: 'Quitter Nightglass',
   });
   expect(invoke).toHaveBeenCalledExactlyOnceWith('keychain_prepare', { interactive: false });
