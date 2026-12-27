@@ -22,15 +22,18 @@
     /** The header lies over the content, which starts at the top edge: a title's artwork. */
     floating?: boolean;
   } = $props();
+
+  let top = $state(0);
+  const solid = $derived(floating && top > 130);
 </script>
 
 <section class="page" class:floating aria-label={title}>
-  <header>
+  <header class:solid>
     <button class="ph-icon" aria-label={t('Back')} onclick={() => phone.pop()}>&#xE72B;</button>
-    {#if heading}{@render heading()}{:else if floating}<span class="gap"></span>{:else}<h1 class="display">{title}</h1>{/if}
+    {#if heading}{@render heading()}{:else if floating}<span class="name display" aria-hidden="true">{title}</span>{:else}<h1 class="display">{title}</h1>{/if}
     {@render actions?.()}
   </header>
-  <div class="body" class:scroll>{@render children()}</div>
+  <div class="body" class:scroll onscroll={(e) => (top = e.currentTarget.scrollTop)}>{@render children()}</div>
 </section>
 
 <style>
@@ -40,7 +43,7 @@
     z-index: 30;
     display: flex;
     flex-direction: column;
-    padding-bottom: max(var(--inset-bottom), var(--inset-keyboard));
+    padding-bottom: var(--inset-keyboard);
     background: var(--bg);
     animation: ph-page-in 0.2s ease-out;
   }
@@ -60,29 +63,48 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .gap {
+  .name {
     flex: 1;
+    min-width: 0;
+    padding-left: 6px;
+    font-size: 18px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.16s;
+  }
+  .solid .name {
+    opacity: 1;
   }
   .floating header {
     position: absolute;
     inset: 0 0 auto;
     z-index: 2;
+    transition: background-color 0.16s;
+  }
+  .floating header.solid {
+    background: var(--bg);
   }
   .floating header .ph-icon {
     background: rgb(9 11 16 / 0.55);
     color: #fff;
-    margin-left: 6px;
-    width: 40px;
-    height: 40px;
+    margin-left: 4px;
+    transition: background-color 0.16s;
+  }
+  .floating .solid .ph-icon {
+    background: none;
   }
   .body {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
+    padding-bottom: var(--inset-bottom);
   }
   .body.scroll {
     display: block;
+    padding-bottom: calc(var(--inset-bottom) + var(--float-room, 0px));
     overflow-y: auto;
     overscroll-behavior: contain;
   }
