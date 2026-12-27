@@ -1,8 +1,8 @@
-import { dateLocale, t } from './i18n.svelte';
+import { t } from './i18n.svelte';
 import { episodeLine, library } from './library.svelte';
 import type { LiveItem, MovieItem, Programme, SeriesItem } from './models';
 import { store } from './store.svelte';
-import { clock } from './theme';
+import { dateLabel, duration } from './theme';
 
 /** A film or an episode left unfinished, as a Home screen shows it. */
 export interface Continuing {
@@ -36,7 +36,7 @@ export class HomeFeed {
       if (r.kind === 'movie') {
         const movie = this.movies.get(id);
         if (!movie) continue;
-        const subtitle = t('{time} left', { time: clock(p.duration - p.position) });
+        const subtitle = t('{time} left', { time: duration(p.duration - p.position) });
         out.push({ id, title: movie.movie.name, subtitle, poster: movie.movie.poster, progress, play: () => void store.playMovie(movie), movie });
       } else {
         const series = this.shows.get(r.series);
@@ -121,5 +121,5 @@ export class HomeFeed {
     return h >= 5 && h < 18 ? t('Hello') : t('Good evening');
   });
 
-  today = $derived(new Date(store.now * 1000).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' }));
+  today = $derived(dateLabel(store.now, { weekday: 'long', day: 'numeric', month: 'long' }));
 }

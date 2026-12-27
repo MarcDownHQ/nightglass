@@ -53,12 +53,20 @@ remotes that Android also identifies as joysticks. Test with the physical remote
 arrow keys can still work when the remote fails.
 
 The phone shell keeps tabs underneath detail pages. Check returning from a movie or episode page,
-the mini player and landscape full screen. On TV, use focusable controls. The top visible layer owns
+the mini player and landscape full screen. In [landscape](../../windows/src/phone/PhoneShell.svelte) the
+tabs form a rail on the left and title pages shorten their banner, so Play stays above the mini player.
+Scrolling lists use [`fades`](../../windows/src/lib/fades.ts) at the edge they continue past. It mirrors the scroll
+position into a mask, and drops the mask while a dialog is open inside the list because a mask also
+clips fixed children. [Dialogs](../../windows/src/lib/Modal.svelte) pick their first useful control and open at the
+top, which the [dialog tests](../../windows/src/lib/dialogs.test.ts) cover. On TV, use focusable controls. The top visible layer owns
 focus, and `data-focus-group` remembers the last control inside a row or column. Set a sensible
 `data-focus-default` for a new panel. Check that arrows can also leave it. Held OK opens a menu.
 The TV Back stack tries the last registered closer first. [Shared dialogs](../../windows/src/lib/Modal.svelte)
 handle Escape and the TV keys GoBack and BrowserBack. The on-screen
 [keyboard](../../windows/src/tv/TvKeyboard.svelte) takes precedence over the underlying dialog.
+On a computer, `covered()` in [dialogs](../../windows/src/lib/dialogs.svelte.ts) keeps the keys of a page from acting under
+a window or a menu: check it in every new window-level key handler. The
+[desktop keys check](../../windows/scripts/check-desktop-keys.py) covers Search, Help, the category list, and a guide paged or shrunk.
 The [keyboard navigation action](../../windows/src/tv/wrapKeys.ts) wraps within each row and
 between top and bottom, retaining the column through wide keys. The [entry](../../windows/src/tv/TvEntry.svelte)
 above the keys is a real input. On Android, OK on it makes it editable and asks for the system keyboard, which
@@ -87,14 +95,21 @@ Run the [episode navigation check](../../windows/scripts/check-tv-episodes.py) a
 
 Desktop adapts to the available space in CSS pixels after zoom. At 900 px wide or less,
 a movie opens a full detail page. At 640 px or less the category button opens a searchable
-list. In narrow windows Multi-view puts the channel picker in a drawer. For playback, check
+list. In narrow windows Multi-view puts the channel picker in a drawer.
+Less than 680 px wide or 420 px high, one reminder at a time takes a row of its own above the page.
+Check a tall narrow window (380 by 450) as well as the smallest one.
+The next channel goes to the tile clicked, else to the first empty one, else to the one heard. The picker names that
+tile, and the [tile tests](../../windows/src/lib/tilesState.test.ts) cover the order. For playback, check
 both window resizing and a change of pixel ratio with the same logical dimensions. The
 [video surface](../../windows/src/lib/video.svelte.ts) uses physical pixels for native placement.
 
 On TV, Live, Movies and Series open the letter grid with a section filter. Live includes guide
-programmes. Home and the side menu search the whole library. Back returns to the Search button.
+programs. Home and the side menu search the whole library. Back returns to the Search button.
 In Sources the remote reveals a whole card when it fits, then individual rows for taller lists.
 A remembered target must still be a focusable candidate in its group.
+
+The page [builds for Chrome 105](../../windows/vite.config.ts) because televisions keep an old WebView. Wrap a newer CSS
+feature in `@supports` and give it a fallback.
 
 Use `t` with the English string as the key. Keep named placeholders in the French translation.
 Check translated text at TV size and in phone portrait. The [design guide](../../DESIGN.md) covers

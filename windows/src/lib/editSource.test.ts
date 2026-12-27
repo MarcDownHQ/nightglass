@@ -82,10 +82,13 @@ describe('editing a saved source', () => {
 
   it('separates cached movie metadata when provider IDs are reused', async () => {
     const movie = { id: 'm' } as MovieItem['movie'];
-    invoke.mockResolvedValueOnce({ title: 'Before' });
-    await store.movieInfo({ source: original, id: 'firstm', movie });
+    const listed = { channels: [], movies: [movie], series: [] } as unknown as Catalog;
+    let title = 'Before';
+    invoke.mockImplementation(async (command) => (command === 'movie_info' ? { title } : command === 'catalog' ? listed : null));
+    store.catalogs = { first: listed };
+    expect(await store.movieInfo({ source: original, id: 'firstm', movie })).toEqual({ title });
     await store.editSource(original, 'Updated', input());
-    invoke.mockResolvedValueOnce({ title: 'After' });
+    title = 'After';
     expect(await store.movieInfo({ source: store.sources[0], id: 'firstm', movie })).toEqual({ title: 'After' });
   });
 

@@ -1,14 +1,18 @@
 import { MOBILE } from './platform';
 import { MAC, t } from './i18n.svelte';
+import { friendly, promptOf, Withdrawn } from './errors';
+import { displayName } from './theme';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { untrack } from 'svelte';
 import { prefs } from './prefs';
 import { library } from './library.svelte';
 import { chapterAt, nextChapter, previousChapter } from './chapters';
 import type { Chapter, LiveItem, Playback } from './models';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
 import { qualityLabel, videoQualities, type Track } from './tracks';
+import { dial } from './nav.svelte';
 import { playPrompt } from './playPrompt.svelte';
 import { onlineSubs } from './onlineSubtitles.svelte';
 import { hole } from './video.svelte';
@@ -26,6 +30,8 @@ export interface Playable {
   tracks?: Playback['tracks'];
   live: boolean;
   media?: import('./handoff').Media;
+  /** The id of the source it comes from, for what was refused before its `media` was known. */
+  source?: string;
   /** A transferred stream cannot automatically retry or fall back on refusal. */
   transferred?: boolean;
   number?: number;
@@ -36,7 +42,13 @@ export interface Playable {
   /** Films and episodes: the position as it plays, then once more at the end or on stop. */
   onprogress?: (time: number, duration: number, final: boolean) => void;
   /** Live TV: another feed of the same channel, tried when this one fails. */
-  fallback?: () => void;
+  fallback?: () => void | boolean;
+  /** Live TV: the same channel as its source gives it now, for the app's own attempts. */
+  fresh?: () => Promise<Playable>;
+  /** Asks for its address again, for a retry; a film goes on from `from`. */
+  reopen?: (from?: number, automatic?: boolean) => Promise<void>;
+  /** Asked for but never opened: how a retry asks for it again. */
+  again?: () => Promise<unknown>;
   /** The next episode, offered in the HUD and played when this one ends. */
   next?: { title: string; play: () => void };
   /** Films and episodes: sorted by start. */
@@ -95,7 +107,7 @@ class Player {
   /** A short message over the picture: the volume as it changes. */
   osd = $state<string | null>(null);
   private osdTimer: ReturnType<typeof setTimeout> | undefined;
-  private started = false;
+  private started = $state(false);
   private quality = $state<number | 'auto'>('auto');
   /** A subtitle track was picked by hand in this file: the captions preference no longer overrides mpv. */
   private subtitleChosen = false;
@@ -109,6 +121,8 @@ class Player {
   private wasFullscreen = false;
   /** Called when the user pauses or moves the picture (not when the app does). */
   onUser: (() => void) | null = null;
+  /** Asked before a Retry: true when there is nothing to try again, or what to do in its place. */
+  onRetry: (() => true | (() => Promise<void>) | null) | null = null;
 
   constructor() {
     void listen<MpvEvent>('mpv', ({ payload }) => this.handle(payload));
@@ -118,7 +132,7 @@ class Player {
     void this.applyLanguages();
     // The PiP window outlives the page too.
     void invoke('pip_close');
-    void listen<'pause' | 'expand'>('pip-action', ({ payload }) => (payload === 'pause' ? this.togglePause() : void this.expand()));
+    void listen<'pause' | 'expand' | 'retry'>('pip-action', ({ payload }) => (payload === 'pause' ? this.togglePause() : payload === 'retry' ? this.retry() : void this.expand()));
     void listen('pip-closed', () => {
       // Back in the main window, the video's place must be sent again.
       hole.forget();
@@ -217,7 +231,7 @@ class Player {
 
   /** Live TV behind its live edge, in seconds: after a pause or a rewind. */
   get behind(): number {
-    if (!this.current?.live || !this.started || this.atLive) return 0;
+    if (!this.current?.live || !this.started || this.atLive || this.stopped) return 0;
     const b = this.cacheTime - this.time - this.edgeLag;
     return b > 3 ? b : 0;
   }
@@ -240,19 +254,43 @@ class Player {
   generation = $state(0);
   private opening: Promise<unknown> | undefined;
 
-  play(p: Playable) {
+  /** Counts what was played: the same thing chosen twice counts twice. */
+  plays = 0;
+
+  /** `restart`: from the start even when it already plays. `automatic`: the app's choice, which leaves what was refused before it as it is. */
+  play(p: Playable, restart = false, automatic = false) {
     if (this.moving) return;
-    if (p.id === this.current?.id && !this.error) return;
+    this.plays++;
+    if (p.id === this.current?.id && !this.error && !this.ended && !this.current.again && !restart) return this.accept();
     this.cancelReconnect();
     this.report(true);
     void this.stopRecording();
     if (p.live) prefs.set('movedAway', null);
     this.current = p;
     this.retunes = 0;
+    if (!automatic) this.accept();
     this.load(p);
   }
 
-  /** `p`, the channel playing opened anew, in its place: not a change of channel. */
+  /** `id` from the start, when it is what plays. */
+  restart(id: string): boolean {
+    if (this.current?.id !== id || !this.startOver()) return false;
+    if (this.paused) this.togglePause();
+    return true;
+  }
+
+  /** What plays, from its start: a choice like another, which one still opening must not undo. */
+  startOver(): boolean {
+    if (!this.started || !this.seekable || this.ended || this.error) return false;
+    playPrompt.cancel();
+    dial.cancel();
+    this.settle();
+    this.accept();
+    this.seekTo(0);
+    return true;
+  }
+
+  /** `p`, the channel playing opened anew, in its place: not a change of channel, nor an answer to what was asked for since. */
   replace(p: Playable) {
     if (p.id !== this.current?.id) return;
     this.cancelReconnect();
@@ -262,11 +300,14 @@ class Player {
   }
 
   private load(p: Playable) {
-    this.generation++;
+    const generation = ++this.generation;
+    const opened = this.current;
     this.clearMove();
     this.nativeTracks = [];
     onlineSubs.start(p.media);
     this.error = null;
+    this.broke = null;
+    this.ended = false;
     this.loading = true;
     this.buffering = false;
     this.started = false;
@@ -284,7 +325,9 @@ class Player {
     this.seekable = !MOBILE;
     // Per-file options: the start position and the subtitle choice must not carry over to the next file.
     const options = [p.start ? `start=${Math.floor(p.start)}` : '', 'vid=auto', 'aid=auto', `sid=${initialSid(library.subtitles)}`].filter(Boolean).join(',');
-    this.opening = invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options, drm: p.drm, tracks: p.tracks }).catch((e) => (this.error = String(e)));
+    this.opening = invoke('mpv_play', { url: p.url, headers: p.headers ?? {}, options, drm: p.drm, tracks: p.tracks }).catch((e) => {
+      if (opened && this.current === opened && this.generation === generation) this.fail(String(e));
+    });
   }
 
   /** Tells the film or episode where it is; `final` when it stops being played. */
@@ -325,16 +368,22 @@ class Player {
     }
   }
 
-  stop() {
+  /** `opening`: what is being opened still opens. */
+  stop(opening = false) {
     this.clearMove();
-    playPrompt.cancel();
+    if (!opening) playPrompt.cancel();
     this.cancelReconnect();
     this.report(true);
     void this.stopRecording();
     void invoke('mpv_command', { args: ['stop'] });
     this.current = null;
+    this.unopened = null;
     this.loading = false;
     this.error = null;
+    this.ended = false;
+    dial.cancel();
+    this.accept();
+    this.settle();
     this.nativeTracks = [];
     onlineSubs.start();
     this.absoluteTime = null;
@@ -349,7 +398,9 @@ class Player {
       await win.setFocus();
     }
     if (!this.current || this.expanded) return;
-    this.wasFullscreen = MOBILE || (await win.isFullscreen());
+    const filled = MOBILE || (await win.isFullscreen());
+    if (!this.current || this.expanded) return;
+    this.wasFullscreen = filled;
     this.expanded = true;
     if (!this.wasFullscreen && !MAC) await win.setFullscreen(true);
   }
@@ -371,13 +422,29 @@ class Player {
     if (!this.wasFullscreen && !MAC) await win.setFullscreen(false);
   }
 
-  /** Again, after an error: the same stream from the start. */
+  /** Again, after an error: a film goes on from where it broke off. */
   retry() {
+    const instead = this.onRetry?.();
+    if (instead === true) return;
     const p = this.current;
-    if (!p) return;
+    if (!p) return void this.unopened?.again?.();
     this.cancelReconnect();
     this.retunes = 0;
-    this.load(p);
+    if (!p.live && this.started) p.start = this.time;
+    const again = instead ?? p.again ?? (p.reopen && (() => p.reopen!(p.start)));
+    if (!again) {
+      this.accept();
+      return this.load(p);
+    }
+    this.broke = this.error;
+    this.error = null;
+    this.loading = true;
+    const attempt = again();
+    const { request } = playPrompt;
+    void attempt.finally(() => {
+      // Whatever was asked for meanwhile, the same channel included, says what happens next.
+      if (this.current === p && this.loading && playPrompt.wanted(request)) this.fail(this.broke);
+    });
   }
 
   /**
@@ -389,19 +456,47 @@ class Player {
     const delays = [1, 2, 4, 8, 15, 30, 30, 30];
     if (this.retunes >= delays.length) return false;
     const delay = delays[this.retunes++];
+    if (!this.reconnecting) this.sake = this.onRetry?.() ?? null;
     this.reconnecting = this.retunes;
     this.loading = true;
     this.error = null;
     this.cancelTimers();
     const go = () => {
       this.onOnline = null;
-      if (this.current === p) this.load(p);
+      if (this.current === p) void this.reload(p);
     };
     if (!navigator.onLine) {
       this.onOnline = go;
       addEventListener('online', go, { once: true });
     } else this.retryTimer = setTimeout(go, delay * 1000);
     return true;
+  }
+
+  /** What `onRetry` answered when the signal was lost: a session over since then is not signed in for. */
+  private sake: ReturnType<NonNullable<Player['onRetry']>> = null;
+
+  /** The next attempt at `p`, at the address its source gives now. */
+  private async reload(p: Playable) {
+    if (!p.fresh) return this.load(p);
+    const attempt = this.retunes;
+    const waiting = () => this.current === p && this.retunes === attempt && this.reconnecting > 0;
+    this.watchStall(p);
+    try {
+      const { url, headers, drm, tracks, shared } = await p.fresh();
+      if (!waiting()) return;
+      Object.assign(p, { url, headers, drm, tracks, shared });
+      this.load(p);
+    } catch (e) {
+      if (!waiting()) return;
+      if (promptOf(e) && p.reopen && !playPrompt.key) {
+        this.cancelReconnect();
+        this.ended = true;
+        const instead = this.onRetry?.() || this.sake;
+        if (!instead) return void p.reopen(undefined, true);
+        if (instead !== true) void instead();
+        if (playPrompt.key !== p.id) this.fail(t('The provider asks you to sign in again.'));
+      } else this.dropped(p, String(e), !(e instanceof Withdrawn));
+    }
   }
 
   private cancelTimers() {
@@ -416,9 +511,167 @@ class Player {
   private dropped(p: Playable, error: string | null, retry: boolean) {
     if (retry && this.reconnect(p)) return;
     this.cancelReconnect();
-    if (!p.transferred && p.fallback) return p.fallback();
-    this.loading = false;
-    this.error = error ?? 'Stream ended.';
+    this.ended = true;
+    this.broke = error;
+    if (!p.transferred && p.fallback && p.fallback() !== false) return;
+    this.fail(error);
+  }
+
+  /** Why the stream of `current` ended, until another takes over. */
+  private broke: string | null = null;
+
+  /** A film or episode over, whose successor is being opened. */
+  get finished(): boolean {
+    return this.ended && !this.error && !!this.current && !this.current.live;
+  }
+
+  /** Something else is opening, or waits for an answer. */
+  pending = () => playPrompt.key !== null;
+
+  /** What was to take over from an ended stream will not: a channel says why it ended, a film leaves. */
+  abandoned() {
+    if (!this.current || !this.ended || this.error) return;
+    if (this.current.live || this.broke) this.fail(this.broke);
+    else this.stop();
+  }
+
+  /** The stream of `current` gave up: the picture is gone, whatever `error` says about a later request. */
+  private ended = $state(false);
+
+  /** Nothing plays until a retry or another choice. A refused channel can leave the previous one playing. */
+  get stopped(): boolean {
+    return !!this.error && this.ended;
+  }
+
+  private fail(error: string | null) {
+    this.ended = true;
+    this.refuse(error ?? 'Stream ended.');
+  }
+
+  /** The channel last asked for and refused while another one plays: zapping goes on from it. */
+  refused = $state<string | null>(null);
+  refusal = $state<string | null>(null);
+
+  /** Why the user's last choice could not be opened, until something else is asked for. */
+  denied: string | null = null;
+
+  /** Something plays or nothing is asked for any more: the refusal before it is over, and so is its message. */
+  accept() {
+    if (this.refusal && this.osd === this.refusal) this.osd = null;
+    this.refusal = null;
+    this.refused = null;
+    this.turned = null;
+  }
+
+  /** What `refused` is about, to take the place of a stream not waited for any more. */
+  private turned: (() => void) | null = null;
+
+  /** Stops tuning `current` again: what was refused since the signal was lost takes its place, with its error and its retry. */
+  giveWay() {
+    const { turned } = this;
+    if (!turned || !this.reconnecting) return;
+    this.cancelReconnect();
+    void invoke('mpv_command', { args: ['stop'] });
+    this.ended = true;
+    this.accept();
+    turned();
+  }
+
+  /** A menu, the channels or the lock has the screen: floating cards and reminders wait. */
+  get reserved(): boolean {
+    return this.holds > 0;
+  }
+  private holds = $state(0);
+
+  /** Reserves the screen until the function returned is called. */
+  reserve(): () => void {
+    untrack(() => this.holds++);
+    let held = true;
+    return () => {
+      if (held) this.holds--;
+      held = false;
+    };
+  }
+
+  /** What was refused while nothing played. */
+  unopened = $state<Playable | null>(null);
+
+  /** What to say while there is no picture yet. */
+  get awaited(): string {
+    return this.reconnecting ? t('Signal lost: reconnecting (attempt {n})…', { n: this.reconnecting }) : t('Loading {name}…', { name: displayName(playPrompt.waiting ?? this.current?.title ?? '') });
+  }
+
+  /** The error, until what was asked for since is slow enough to be named instead. */
+  get failed(): string | null {
+    return playPrompt.waiting ? null : this.error;
+  }
+
+  /** The error with the name of what it is about, for a screen that does not show it. */
+  get failure(): string | null {
+    if (!this.error) return null;
+    const title = (this.current ?? this.unopened)?.title;
+    return title ? `${displayName(title)} · ${friendly(this.error)}` : friendly(this.error);
+  }
+
+  /**
+   * Something asked for could not be opened. A stream that plays goes on, and a message names what was refused.
+   * A stream that gave up leaves its place to `asked`, so that the error and its retry are about the same channel.
+   * `asker` when something else than the user asked for it, and says so itself: the refusal lasts as long as it answers true.
+   * `automatic`: the app's choice, and what was refused before it lasts as long as it did.
+   */
+  refuse(error: string, asked?: Playable, asker: (() => boolean) | null = null, automatic = false) {
+    this.settle();
+    if (asked) {
+      if (!automatic) this.asker = asker;
+      const why = `${displayName(asked.title)} · ${friendly(error)}`;
+      if (this.current && !this.ended) {
+        this.refused = asked.id;
+        this.turned = () => this.refuse(error, asked, asker);
+        if (asker) this.refusal = why;
+        else this.deny(why);
+        return;
+      }
+      if (!asker) this.denied = why;
+    }
+    if (asked && this.current) {
+      this.cancelReconnect();
+      this.report(true);
+      void this.stopRecording();
+      this.current = asked;
+      this.time = 0;
+      this.duration = 0;
+    }
+    if (this.ended) this.loading = false;
+    this.unopened = (!this.current && asked) || null;
+    this.error = error;
+    this.failures++;
+  }
+
+  private asker: (() => boolean) | null = null;
+
+  /** What was refused is no longer asked for: its error and its retry go too. */
+  lapse() {
+    if (!this.asker || this.asker()) return;
+    this.asker = null;
+    this.accept();
+    if (this.current || !this.unopened) return;
+    this.error = null;
+    this.unopened = null;
+  }
+
+  /** Counts the errors: the same one twice is said twice. */
+  failures = $state(0);
+
+  /** Says the error where the player does not show it, until something plays. */
+  announce() {
+    if (this.failure) this.deny(this.failure);
+  }
+
+  /** Why something could not be opened, until something plays or is asked for. */
+  deny(why: string) {
+    this.denied = why;
+    this.refusal = why;
+    this.notify(why, 5000);
   }
 
   private watchStall(p: Playable) {
@@ -440,6 +693,7 @@ class Player {
   }
 
   togglePause() {
+    if (this.stopped) return;
     this.onUser?.();
     if (this.current) void invoke('mpv_command', { args: ['cycle', 'pause'] });
   }
@@ -447,7 +701,7 @@ class Player {
   /** Films: anywhere. Live TV: within what the cache holds, never past the live edge. */
   seek(by: number) {
     this.resumeDelay = 0;
-    if (!this.current) return;
+    if (!this.current || this.stopped) return;
     this.onUser?.();
     // Without `exact`, mpv lands on the next keyframe, which can be 10 s further.
     if (!this.current.live) void invoke('mpv_command', { args: ['seek', String(by), 'relative+exact'] });
@@ -470,6 +724,7 @@ class Player {
 
   /** Back to the live edge after a pause or a rewind. */
   goLive() {
+    if (this.stopped) return;
     this.onUser?.();
     if (this.current?.live && this.behind > 0) {
       void invoke('mpv_command', { args: ['seek', String(this.cacheTime - this.edgeLag), 'absolute'] });
@@ -481,7 +736,7 @@ class Player {
   /** Records the stream as it comes, to `Videos\\Nightglass`. */
   async toggleRecording() {
     if (this.recording) return this.stopRecording();
-    if (!this.current) return;
+    if (!this.current || this.stopped) return;
     const d = new Date();
     const two = (n: number) => String(n).padStart(2, '0');
     const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}h${two(d.getMinutes())}`;
@@ -507,7 +762,7 @@ class Player {
   async togglePip() {
     // Closing it comes back as `pip-closed`.
     if (this.pip) return void (await invoke('pip_close'));
-    if (!this.current) return;
+    if (!this.current || this.stopped) return;
     await this.leaveFullscreen();
     this.pip = true;
     try {
@@ -526,6 +781,8 @@ class Player {
   /** Films: anywhere. Live TV: within the cache; near the live edge is back to live. */
   seekTo(seconds: number) {
     this.resumeDelay = 0;
+    if (this.stopped) return;
+    seconds = Math.max(0, seconds);
     this.onUser?.();
     if (this.current?.live) {
       if (seconds >= this.liveEdge - 3) return this.goLive();
@@ -559,6 +816,7 @@ class Player {
       }
       onlineSubs.clear();
     }
+    if (id !== 'no' && !this.tracks.some((tr) => tr.type === type && tr.id === id)) return;
     void invoke('mpv_set', { name: type === 'audio' ? 'aid' : 'sid', value: String(id) });
     if (type === 'audio') {
       const lang = this.tracks.find((t) => t.type === 'audio' && t.id === id)?.lang;
@@ -633,6 +891,30 @@ class Player {
     await invoke('mpv_set', { name: 'mute', value: library.muted ? 'yes' : 'no' }).catch(() => {});
   }
 
+  private attempt: string | null = null;
+
+  trying(text: string) {
+    this.attempt = text;
+    this.notify(text);
+  }
+
+  /** Something new is asked for: an error with nothing playing was about the request before it. */
+  asking() {
+    this.settle();
+    this.denied = null;
+    dial.cancel();
+    if (this.refusal && this.osd === this.refusal) this.osd = null;
+    if (this.current) return;
+    this.error = null;
+    this.unopened = null;
+  }
+
+  /** The attempt `trying` told about is over: its message goes, another one stays. */
+  settle() {
+    if (this.attempt && this.osd === this.attempt) this.osd = null;
+    this.attempt = null;
+  }
+
   /** A short message at the bottom of the window. */
   notify(text: string, ms = 1600) {
     this.osd = text;
@@ -661,14 +943,17 @@ class Player {
         // A live stream never ends on its own: the server dropped it.
         if (p.live) this.dropped(p, e.error, this.started || this.reconnecting > 0);
         else if (e.reason === 'error') {
-          this.loading = false;
-          this.error = e.error ?? 'Stream ended.';
+          this.fail(e.error);
         } else {
           // Watched to the end: tell it so, then the next episode if there is one.
           if (p.onprogress && this.duration > 0) p.onprogress(this.duration, this.duration, true);
           this.started = false;
-          if (p.next) p.next.play();
-          else this.stop();
+          // Something else asked for meanwhile takes the place, not the next episode.
+          const asked = this.pending();
+          if (!asked && !p.next) return this.stop();
+          this.ended = true;
+          this.loading = true;
+          if (!asked) p.next?.play();
         }
         break;
       }
@@ -693,6 +978,7 @@ class Player {
         this.watchSteady();
         break;
       case 'time-pos':
+        if (typeof value !== 'number') break;
         this.time = n;
         this.report(false);
         this.trackEdge();

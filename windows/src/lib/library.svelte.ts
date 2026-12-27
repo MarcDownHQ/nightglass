@@ -1,15 +1,23 @@
 import { MOBILE } from './platform';
 import { SvelteSet } from 'svelte/reactivity';
 import type { SortMode } from './lineup';
-import type { Episode } from './models';
+import type { Episode, LiveItem } from './models';
 import { mpvVolume, volumePercent } from './volume';
 import { dateLocale, t } from './i18n.svelte';
 import { encodePin, pinAttempts, verifyPin } from './pin';
 import { prefs } from './prefs';
 import type { SubtitlePrefs } from './subtitles';
 
+/** An episode as it is remembered: what the Continue row shows. Its address can hold an account's password, and changes with it. */
+export type SavedEpisode = Pick<Episode, 'id' | 'title' | 'season' | 'number' | 'aired' | 'duration' | 'availableUntil' | 'protected'>;
 /** What a Continue card needs to play again, without the screen that started it. */
-export type Resume = { kind: 'movie'; id: string } | { kind: 'episode'; series: string; episode: Episode };
+export type Resume = { kind: 'movie'; id: string } | { kind: 'episode'; series: string; episode: SavedEpisode };
+
+function savedResume(resume: Resume): Resume {
+  if (resume.kind !== 'episode') return resume;
+  const { id, title, season, number, aired, duration, availableUntil, protected: encrypted } = resume.episode;
+  return { ...resume, episode: { id, title, season, number, aired, duration, availableUntil, protected: encrypted } };
+}
 
 export interface Progress {
   position: number;
@@ -19,6 +27,17 @@ export interface Progress {
   watched: boolean;
   resume: Resume;
   dismissed?: boolean;
+}
+
+/** An imported backup can hold anything. */
+const complete = (p?: Partial<Progress> | null) => !!p && (p.resume?.kind === 'movie' || (p.resume?.kind === 'episode' && !!p.resume.episode));
+
+/** Earlier versions, and their backups, kept the addresses of episodes: they are dropped from storage too. */
+function savedProgress(): Record<string, Progress> {
+  const read = prefs.json<Record<string, Progress> | null>('progress', {}) ?? {};
+  const progress = Object.fromEntries(Object.entries(read).filter(([, p]) => complete(p)).map(([id, p]) => [id, { ...p, resume: savedResume(p.resume) }]));
+  if (JSON.stringify(progress) !== JSON.stringify(read)) prefs.setJson('progress', progress);
+  return progress;
 }
 
 /** Past this share of the duration a film counts as watched: the credits don't need to run. */
@@ -44,11 +63,15 @@ export interface Reminder {
   end: number;
 }
 
+const same = (channel: string, start: number) => (r: Reminder) => r.channel === channel && r.start === start;
+
 /** The first list holds what was starred before lists existed. */
 function initialLists(): FavoriteList[] {
   const saved = prefs.json<FavoriteList[] | null>('favoriteLists', null);
   return saved ?? [{ id: 'favorites', name: 'Favorites', items: prefs.json<string[]>('favorites', []) }];
 }
+
+type Feeds = Pick<LiveItem, 'id' | 'variants'>;
 
 /** What the user did with the catalogs: recents, hidden channels and categories, where they stopped, volume and languages. */
 class Library {
@@ -83,7 +106,7 @@ class Library {
   lockedGroups = new SvelteSet<string>(prefs.json('lockedGroups', []));
   /** The PIN was typed in this session: locked categories show until the app closes or is locked again. */
   unlocked = $state(false);
-  progress = $state<Record<string, Progress>>(prefs.json('progress', {}));
+  progress = $state<Record<string, Progress>>(savedProgress());
   // Keep the native level on disk so an upgrade does not make a quiet player louder.
   outputVolume = $state<number>(prefs.json('volume', 100));
   volume = $derived(MOBILE ? this.outputVolume : volumePercent(this.outputVolume));
@@ -160,18 +183,23 @@ class Library {
     }
   }
 
+  /** The reminders whose program is starting, until they are answered. */
+  due = $state.raw<Reminder[]>([]);
+
   hasReminder(channel: string, start: number): boolean {
-    return this.reminders.some((r) => r.channel === channel && r.start === start);
+    return [...this.reminders, ...this.due].some(same(channel, start));
   }
 
   toggleReminder(r: Reminder) {
-    this.reminders = this.hasReminder(r.channel, r.start)
-      ? this.reminders.filter((x) => !(x.channel === r.channel && x.start === r.start))
-      : [...this.reminders, r].sort((a, b) => a.start - b.start);
+    const matches = same(r.channel, r.start);
+    if (this.hasReminder(r.channel, r.start)) {
+      this.reminders = this.reminders.filter((x) => !matches(x));
+      this.due = this.due.filter((x) => !matches(x));
+    } else this.reminders = [...this.reminders, r].sort((a, b) => a.start - b.start);
     this.persist('reminders');
   }
 
-  /** Reminders that are due: removed from the list and returned. Old ones are dropped. */
+  /** Moves the reminders that start now to `due`, and returns them. Old ones are dropped. */
   takeDue(now: number): Reminder[] {
     const due = this.reminders.filter((r) => r.start - 60 <= now && r.end > now);
     const keep = this.reminders.filter((r) => r.start - 60 > now);
@@ -179,6 +207,7 @@ class Library {
       this.reminders = keep;
       this.persist('reminders');
     }
+    this.due = [...this.due.filter((r) => r.end > now), ...due];
     return due;
   }
 
@@ -190,6 +219,21 @@ class Library {
 
   isFavorite(id: string): boolean {
     return this.favoriteLists.some((l) => l.items.includes(id));
+  }
+
+  isFavoriteRow(row: Feeds): boolean {
+    return this.isFavorite(row.id) || !!row.variants?.some((v) => this.isFavorite(v.id));
+  }
+
+  savedFeeds(listId: string, row: Feeds): string[] {
+    const ids = new Set([row.id, ...(row.variants ?? []).map((v) => v.id)]);
+    return this.favoriteLists.find((l) => l.id === listId)?.items.filter((id) => ids.has(id)) ?? [];
+  }
+
+  toggleRow(listId: string, row: Feeds, id = row.id) {
+    const saved = this.savedFeeds(listId, row);
+    if (!saved.length) this.toggleFavorite(listId, id);
+    else for (const feed of saved) this.toggleFavorite(listId, feed);
   }
 
   /** Adds to the list or takes out of it. */
@@ -257,7 +301,7 @@ class Library {
     // State and storage change every few seconds, not on every frame: the screens under the player derive from it.
     if (!force && !(watched && !previous?.watched) && Math.abs(position - this.lastSaved) < 5) return;
     this.lastSaved = position;
-    this.progress[id] = { position: watched ? 0 : position, duration, updated: Date.now(), watched: watched || (previous?.watched ?? false), dismissed: previous?.dismissed, resume };
+    this.progress[id] = { position: watched ? 0 : position, duration, updated: Date.now(), watched: watched || (previous?.watched ?? false), dismissed: previous?.dismissed, resume: savedResume(resume) };
     this.save();
   }
 
@@ -273,7 +317,7 @@ class Library {
 
   private mark(id: string, resume: Resume, watched: boolean) {
     const p = this.progress[id];
-    this.progress[id] = { position: 0, duration: p?.duration ?? 0, updated: Date.now(), watched, resume };
+    this.progress[id] = { position: 0, duration: p?.duration ?? 0, updated: Date.now(), watched, resume: savedResume(resume) };
   }
 
   /** Where to start: the saved position, unless it was watched to the end or barely started. */
@@ -360,17 +404,17 @@ export function listLabel(list: FavoriteList): string {
   return list.id === 'favorites' && list.name === 'Favorites' ? t('Favorites') : list.name;
 }
 
-export function episodeKey(series: string, episode: Episode): string {
+export function episodeKey(series: string, episode: SavedEpisode): string {
   return `${series}/${episode.id}`;
 }
 
 /** "S2E5", "E5", or for a dated broadcast the day it aired. */
-export function episodeLabel(e: Episode): string {
+export function episodeLabel(e: SavedEpisode): string {
   if (e.number != null) return e.season != null ? `S${e.season}E${e.number}` : `E${e.number}`;
   return e.aired ? new Date(e.aired * 1000).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 }
 
 /** The episode's label and title, either left out when missing. */
-export function episodeLine(e: Episode): string {
+export function episodeLine(e: SavedEpisode): string {
   return [episodeLabel(e), e.title].filter(Boolean).join(' · ');
 }

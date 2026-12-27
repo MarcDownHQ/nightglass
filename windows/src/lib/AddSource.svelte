@@ -1,6 +1,7 @@
 <script lang="ts">
   import SourceInput from './SourceInput.svelte';
   import { onDestroy } from 'svelte';
+  import { device } from './device.svelte';
   import { t } from './i18n.svelte';
   import { friendly, promptOf } from './errors';
   import { sourceField } from './sourceField';
@@ -14,7 +15,8 @@
   let name = $state('');
   /** What was typed, per provider and field. */
   let typed = $state<Record<string, Record<string, string>>>({});
-  let message = $state<{ text: string; error: boolean } | null>(null);
+  let message = $state<{ text: string; error: boolean; id?: string } | null>(null);
+  const emptied = $derived(!!message?.id && store.emptied(message.id));
   let busy = $state(false);
   let generation = 0;
   onDestroy(() => { generation++; });
@@ -38,6 +40,10 @@
     typed[provider.id] = { ...p.config };
   }
 
+  function shown(el: HTMLElement) {
+    el.scrollIntoView?.({ block: 'nearest' });
+  }
+
   /** Addresses go through `parse_location`, which also turns a Windows path (C:\…\list.m3u) into a file URL. */
   async function settings(p: ProviderInfo): Promise<Record<string, string>> {
     const config: Record<string, string> = {};
@@ -50,7 +56,7 @@
   }
 
   async function connect() {
-    if (busy) return;
+    if (busy || missing) return;
     const p = provider;
     const request = ++generation;
     const active = () => generation === request;
@@ -65,7 +71,7 @@
       source = { id: crypto.randomUUID(), name: name.trim() || host || p.name, provider: p.id, config };
       const catalog = await store.connect(source, active);
       if (!active() || !catalog) return;
-      message = { text: store.addedMessage(source.id, catalog), error: false };
+      message = { text: store.addedMessage(source.id, catalog), error: false, id: source.id };
       name = '';
       typed[p.id] = {};
     } catch (e) {
@@ -90,9 +96,9 @@
       void connect();
     }}
   >
-    <div class="kinds">
+    <div class="kinds" data-focus-group data-focus-wall="right" data-focus-default={device.form === 'tv' && !store.sources.length ? '' : undefined}>
       {#each store.availableProviders as p (p.id)}
-        <NeonTab title={p.name} selected={p.id === provider?.id} onclick={() => choose(p)} />
+        <NeonTab title={t(p.name)} selected={p.id === provider?.id} onclick={() => choose(p)} />
       {/each}
     </div>
     <SourceInput value={name} change={v => name = v} />
@@ -105,9 +111,13 @@
       {/each}
     {/if}
     <div>
-      <button type="submit" class="connect" disabled={busy || missing}>{busy ? t('Connecting…') : t('Connect')}</button>
+      <button type="submit" class="connect" aria-disabled={busy || missing}>{busy ? t('Connecting…') : t('Connect')}</button>
     </div>
-    {#if message}<p class="message" class:error={message.error}>{message.text}</p>{/if}
+    {#if message}
+      <p class="message" class:error={message.error} role="status" use:shown>
+        {emptied && message.id ? t('Added · {what}', { what: store.contents(message.id) }) : message.text}
+      </p>
+    {/if}
   </form>
 </HudPanel>
 
@@ -130,20 +140,25 @@
     color: var(--cyan);
   }
   .connect {
-    padding: 10px 22px;
-    border-radius: 999px;
-    background: var(--magenta);
-    color: var(--ink);
-    font-size: 18px;
-    font-weight: 700;
-    transition: opacity 0.15s, box-shadow 0.15s;
+    height: 40px;
+    padding: 0 22px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 15px;
+    font-weight: 650;
+    transition: opacity 0.15s, background 0.15s;
   }
-  .connect:disabled {
+  .connect:hover:not([aria-disabled='true']) {
+    background: var(--accent-hover);
+  }
+  .connect[aria-disabled='true'] {
     opacity: 0.5;
     cursor: default;
   }
   .message {
     margin: 0;
+    scroll-margin: 40px;
     font-size: 14px;
     font-weight: 600;
     color: var(--cyan);

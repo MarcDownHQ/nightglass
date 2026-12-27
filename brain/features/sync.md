@@ -14,6 +14,11 @@ to player events, and the Rust `sync` crate decides how to follow the host.
   different buffer starts. The guest estimates the host clock offset, seeks for large gaps within
   reach and adjusts speed for smaller ones. Without a usable time it must wait.
 - A guest's own pause, seek or channel change suspends following while the session stays connected.
+  A choice still opening holds back the host's changes, including one that was already opening. If it
+  plays, the guest leaves the sync. If not, the guest opens what the host shows by then.
+  What the app opens for the host carries `wanted`, which tells it from a choice and closes its
+  sign-in once the host moves on. `sync.failing` covers a host channel refused while another plays,
+  and `sync.refusal` gives the reason.
   Automatic recovery must preserve this distinction. Resync returns control to the host.
 
 ## When media moves between peers
@@ -29,12 +34,23 @@ tracks, encrypted HLS and streams vetoed by the provider stay out. The pool keep
 and 128 MiB per view. A progressive stream already playing when the session starts must begin
 producing shareable chunks at that point if eligible. A relay URL alone says nothing about permission to share.
 
+A channel played via host lives at a local address that closes with the session, when the host stops
+passing it on and when the view changes channel. `Sync.relay` therefore gives the current address for each
+opening, reconnection and Retry, or refuses. When the session ends, the UI empties the player or tile showing it.
+
+The page numbers each session it starts, and every status carries that number. One already on its way when a session
+stops, or a join is canceled, is ignored even if it arrives after the native side has stopped. The native side checks
+that a session was not given up while it was set up. The next one starts once `sync_stop` has answered.
+
+A channel already playing when hosting starts is opened again to be shared, unless the viewer stopped the
+session, chose something else or began recording meanwhile. It plays on until its shared stream is found.
+
 Review protocol changes on both sides. JSON control messages and binary chunks use separate framing.
 A change an old peer could misinterpret needs a new application offer.
 
 ## Sources
 
-- [Channel matching](../../windows/src/lib/sync.ts), [UI session](../../windows/src/lib/sync.svelte.ts),
+- [Channel matching](../../windows/src/lib/sync.ts), [UI session](../../windows/src/lib/sync.svelte.ts), [its tests](../../windows/src/lib/syncSession.test.ts),
   [bridge](../../windows/src-tauri/src/sync.rs), [sharing decision](../../windows/src-tauri/src/lib.rs)
 - [Protocol](../../windows/sync/src/protocol.rs), [framing](../../windows/sync/src/chunk.rs),
   [session](../../windows/sync/src/session.rs), [corrections](../../windows/sync/src/follow.rs)

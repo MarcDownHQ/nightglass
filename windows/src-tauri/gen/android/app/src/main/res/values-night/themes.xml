@@ -1,6 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
     <style name="Theme.nightglass" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
+        <!-- The page is dark whatever the system theme, and this shows before it loads and at the edges of the video. -->
+        <item name="android:windowBackground">@color/night</item>
     </style>
 </resources>

@@ -41,7 +41,7 @@
 <Modal title={t('Edit source')} width={500} close={() => { if (!busy) close(); }}>
   <form id={formId} onsubmit={e => { e.preventDefault(); void save(); }}>
     <fieldset data-focus-group disabled={busy}>
-      <legend>{provider?.name ?? source.provider}</legend>
+      <legend>{t(provider?.name ?? source.provider)}</legend>
       <SourceInput editing required value={name} change={v => name = v} />
       {#each provider?.fields ?? [] as field (field.key)}
         <SourceInput editing {field} masked={hidden(field)} value={fields[field.key]} change={v => fields[field.key] = v}

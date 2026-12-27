@@ -10,6 +10,12 @@ function filename(path: string) {
   return path.slice(path.startsWith('/') ? path.lastIndexOf('/') + 1 : Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 }
 
+export function pluginError(raw: string) {
+  return /already exists/.test(raw)
+    ? t('Another plugin already provides this source.')
+    : t('This plugin could not be loaded: it may be damaged, or made for another version of Nightglass.');
+}
+
 export async function confirmDrop(paths: string[]) {
   const files = [...new Set(paths.filter((path) => path.endsWith('.wasm')))];
   if (!files.length) return [];

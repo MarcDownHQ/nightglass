@@ -1,7 +1,8 @@
 import { plural, t } from './i18n.svelte';
 import { Channel as IpcChannel, invoke } from '@tauri-apps/api/core';
 import { SvelteSet } from 'svelte/reactivity';
-import { episodeKey, episodeLabel, episodeLine, library } from './library.svelte';
+import { inOrder } from './episodeOrder';
+import { episodeKey, episodeLabel, episodeLine, library, type SavedEpisode } from './library.svelte';
 import { categoryKey, categoryLabel, channelKey, fold, groupDuplicates, splitCountry } from './lineup';
 import {
   epgKey,
@@ -17,25 +18,46 @@ import {
   type Programme,
   type Prompt,
   type ProviderInfo,
+  type Series,
   type SeriesItem,
   type Source,
 } from './models';
 import { options } from './options.svelte';
-import { dial } from './nav.svelte';
+import { dial, nav } from './nav.svelte';
 import { player, type Playable } from './player.svelte';
 import { withoutOverlaps } from './epg';
-import { errorText, promptOf, protectedOff } from './errors';
+import { promptOf, protectedOff, Withdrawn } from './errors';
+import { displayName } from './theme';
 import { playPrompt } from './playPrompt.svelte';
+import { isViaHost } from './sync';
 import { ANDROID, IOS } from './platform';
 import { prefs } from './prefs';
 import { hiddenField, sameOrigin, sourceField } from './sourceField';
 import { locked, widevine } from './widevine.svelte';
 
+/** What a film or episode is, before its address is known. */
+type Asked = Pick<Playable, 'id' | 'title' | 'subtitle' | 'media' | 'source'>;
+
+/** How a film, an episode or a replay opens when nobody just picked it. */
+interface Opening {
+  /** Where it broke off. */
+  from?: number;
+  /** A retry, or the next episode at the end of one: full screen, reduced or in the mini player's window, as before it. */
+  inPlace?: boolean;
+}
+
 interface TuneOptions {
   transferred?: boolean;
   fullscreen?: boolean;
   wanted?: () => boolean;
+  /** Asked for by the host: the session's card says why it was refused. */
+  led?: boolean;
+  /** The app's choice: the next feed, or what played opened again. What was refused before stays as it is. */
+  automatic?: boolean;
 }
+
+/** What the app opens again by itself is for nobody in particular: nothing makes it over but another choice. */
+const always = () => true;
 
 function noSetup(p: ProviderInfo) {
   return p.fields.every((f) => !f.required && f.kind !== 'secret' && f.default?.trim()) &&
@@ -48,6 +70,7 @@ class Store {
   loadingSources = $state(true);
   catalogs = $state.raw<Record<string, Catalog>>({});
   loading = new SvelteSet<string>();
+  filling = $derived(this.loadingSources || this.loading.size > 0);
   progress = $state<Record<string, Omit<CatalogProgress, 'live'>>>({});
   availableProviders = $derived(this.providers.filter((p) => p.fields.length > 0 || !noSetup(p) || !this.sources.some((s) => s.provider === p.id)));
   errors = $state<Record<string, string>>({});
@@ -105,6 +128,11 @@ class Store {
 
   channelsFrom(sources: Source[]) {
     return this.allowedChannels(this.channelRows(sources));
+  }
+
+  /** A channel by its id: its row in the lists, else from a source or a country not shown. */
+  find(id: string): LiveItem | undefined {
+    return this.lineup.find((c) => c.id === id || c.variants?.some((v) => v.id === id)) ?? this.channelsFrom(this.sources).find((c) => c.id === id);
   }
 
   private allowedChannels(rows: LiveItem[]) {
@@ -188,6 +216,9 @@ class Store {
   }
 
   series = $derived(this.seriesFrom(this.visibleSources));
+  filteredOut = $derived(
+    ANDROID && this.reduced && !this.filling && !this.lineup.length && !this.movies.length && !this.series.length && this.visibleSources.some((s) => s.provider === 'xtream' && !this.errors[s.id]),
+  );
 
   seriesFrom(sources: Source[]) {
     return sources.flatMap((source) =>
@@ -197,8 +228,14 @@ class Store {
     );
   }
 
+  /** On the minute and the half: what starts then is on for every label and every key at once. */
+  private tick() {
+    this.now = Date.now() / 1000;
+    setTimeout(() => this.tick(), 30_000 - (Date.now() % 30_000));
+  }
+
   async init() {
-    setInterval(() => (this.now = Date.now() / 1000), 30_000);
+    this.tick();
     [this.providers, this.sources] = await Promise.all([
       invoke<ProviderInfo[]>('providers'),
       invoke<Source[]>('sources_load').catch((e) => {
@@ -233,7 +270,7 @@ class Store {
       ]);
       if (!this.sources.includes(source)) return;
       if (catalog && !this.catalogs[source.id]) {
-        this.catalogs = { ...this.catalogs, [source.id]: catalog };
+        this.keep(source.id, catalog);
         this.mergeProgrammes(source.id, catalog);
       }
       if (guide) this.mergeGuide(source.id, guide);
@@ -254,7 +291,73 @@ class Store {
 
   refresh(source: Source) {
     if (this.editing.has(source)) return Promise.resolve();
-    return this.load(source);
+    const work = this.load(source).finally(() => {
+      if (this.running.get(source.id) === work) this.running.delete(source.id);
+    });
+    this.running.set(source.id, work);
+    return work;
+  }
+
+  private running = new Map<string, Promise<void>>();
+
+  private barred(entry: { group?: string | null }) {
+    return this.locking && library.isLocked(entry.group && categoryKey(entry.group));
+  }
+
+  /** Whether `item`, kept from an earlier list, can still be opened: its source is there, lists it or is being asked for its list, and no lock hides it. */
+  has(item: LiveItem | MovieItem | SeriesItem): boolean {
+    const source = this.sources.find((s) => s.id === item.source.id);
+    if (!source) return false;
+    const [kind, kept] = 'channel' in item ? (['channels', item.channel] as const) : 'movie' in item ? (['movies', item.movie] as const) : (['series', item.series] as const);
+    const catalog = this.catalogs[source.id];
+    const entry = catalog?.[kind]?.find((e) => e.id === kept.id);
+    if (this.barred(entry ?? kept)) return false;
+    return !!entry || this.loading.has(source.id);
+  }
+
+  /**
+   * `kept` and its source as they are now: something kept on screen, for a retry or in a grid outlives a change of
+   * password, a removed source or a lock. A source whose list is missing is asked for it.
+   */
+  private async latest<K extends 'channels' | 'movies' | 'series'>(from: Source, kind: K, kept: Catalog[K][number]): Promise<{ source: Source; entry: Catalog[K][number] }> {
+    const find = () => {
+      const source = this.sources.find((s) => s.id === from.id);
+      if (!source) throw new Withdrawn(t('This source was removed.'));
+      const catalog = this.catalogs[from.id];
+      const entry = (catalog?.[kind] as Catalog[K][number][] | undefined)?.find((e) => e.id === kept.id);
+      if (this.barred(entry ?? kept)) throw new Withdrawn(t('This category is locked. Unlock it to watch.'));
+      return { source, catalog, entry };
+    };
+    let { source, catalog, entry } = find();
+    if (!entry && !catalog && !this.running.has(from.id)) void this.refresh(source);
+    while (!entry && this.running.has(from.id)) {
+      await this.running.get(from.id);
+      ({ source, catalog, entry } = find());
+    }
+    if (entry) return { source, entry };
+    const prompt = this.prompts[from.id];
+    if (prompt) throw { prompt };
+    if (this.errors[from.id]) throw this.errors[from.id];
+    throw new Withdrawn(t('This is no longer in the source.'));
+  }
+
+  /**
+   * What `ask` answers for `kept`. Every address goes through here. An answer that comes after the source was edited,
+   * the entry changed or a lock closed is dropped, and asked again when it still can be. An episode is in no list kept
+   * here: `sameList` drops an answer older than a refresh, whatever the entry says.
+   */
+  private async address<K extends 'channels' | 'movies' | 'series', T>(from: Source, kind: K, kept: Catalog[K][number], ask: (source: Source, entry: Catalog[K][number]) => Promise<T>, sameList = false): Promise<T> {
+    for (;;) {
+      const { source, entry } = await this.latest(from, kind, kept);
+      const answer = await ask(source, entry).then(
+        (value) => () => value,
+        (error: unknown) => () => {
+          throw error;
+        },
+      );
+      const now = await this.latest(from, kind, kept);
+      if (now.source === source && (now.entry === entry || (!sameList && JSON.stringify(now.entry) === JSON.stringify(entry)))) return answer();
+    }
   }
 
   private async load(source: Source, pending?: {
@@ -294,7 +397,7 @@ class Store {
       const catalog = await invoke<Catalog>('catalog', { source, reduced: this.reducedArg, progress });
       if (!current()) return;
       if (this.progress[id] && !pending) {
-        this.catalogs = { ...this.catalogs, [id]: catalog };
+        this.keep(id, catalog);
       } else if (!accept(catalog)) return;
       this.refreshed[id] = Date.now();
     } catch (e) {
@@ -321,9 +424,15 @@ class Store {
     }
   }
 
+  /** Panels list a title once per category it is in: only the first keeps its id. */
+  private keep(id: string, catalog: Catalog) {
+    const { channels, movies, series } = catalog;
+    this.catalogs = { ...this.catalogs, [id]: { ...catalog, channels: distinct(channels), movies: distinct(movies), series: distinct(series) } };
+  }
+
   private setCatalog(source: Source, catalog: Catalog) {
     this.guides.delete(source.id);
-    this.catalogs = { ...this.catalogs, [source.id]: catalog };
+    this.keep(source.id, catalog);
     this.mergeProgrammes(source.id, catalog);
     if (catalog.epgUrl) void this.loadGuide(source, catalog.epgUrl, catalog.channels);
   }
@@ -454,6 +563,7 @@ class Store {
         delete this.prompts[id];
         delete this.progress[id];
         if (changed) {
+          playPrompt.cancelFrom(id);
           this.forgetGuide(id);
           const { [id]: _, ...rest } = this.catalogs;
           this.catalogs = rest;
@@ -479,8 +589,12 @@ class Store {
     const { [source.id]: _, ...rest } = this.catalogs;
     this.catalogs = rest;
     delete this.prompts[source.id];
+    playPrompt.cancelFrom(source.id);
+    if (nav.openSeries?.source.id === source.id) nav.openSeries = null;
     if (this.activeSource === source.id) this.setActive(null);
-    if (player.current?.item?.source.id === source.id) player.stop();
+    if (player.unopened?.item?.source.id === source.id) player.asking();
+    const playing = player.current;
+    if (playing && (playing.source ?? (playing.item ?? playing.media?.item)?.source.id) === source.id) player.stop(playPrompt.key !== null);
     void invoke('cache_drop', { id: sourceCacheKey(source) });
     void this.save();
   }
@@ -551,7 +665,9 @@ class Store {
 
   /** What a player opens for `item`: its own playback when it came with one. */
   async itemPlayback(item: LiveItem, shown?: number): Promise<Playback> {
-    return item.playback ?? this.playback(item.source, item.channel, shown);
+    if (isViaHost(item) && this.relay) return this.relay(item);
+    if (item.playback) return item.playback;
+    return this.address(item.source, 'channels', item.channel, (source, channel) => this.playback(source, channel, shown));
   }
 
   async playable(item: LiveItem, shown?: number): Promise<Playable> {
@@ -570,27 +686,31 @@ class Store {
       number: channel.number ?? undefined,
       item,
       fallback: this.fallback(item),
+      fresh: () => this.playable(item),
+      reopen: this.retry(item, {}),
       shared,
     };
   }
 
   /** A past programme of a channel whose server keeps them, played like a film. */
-  async playReplay(item: LiveItem, p: Programme, position?: number) {
+  async playReplay(item: LiveItem, p: Programme, position?: number, opening: Opening = {}) {
     if (player.moving) return;
     const id = `replay:${item.id}:${p.start}`;
-    const again = () => this.playReplay(item, p, position);
-    if (locked(item.channel)) return widevine.blocked(p.title, again);
-    const token = playPrompt.starting(id);
+    const again = (inPlace = opening.inPlace) => this.playReplay(item, p, position, { ...opening, inPlace });
+    if (locked(item.channel)) return this.barredFrom(id, p.title, again);
+    const asked: Asked = { id, title: p.title, subtitle: t('{channel} · replay', { channel: item.channel.name }), media: { kind: 'replay', item, programme: p } };
+    player.asking();
+    const token = playPrompt.starting(id, item.source.id, p.title);
     try {
-      const { url, headers, drm, tracks, chapters } = await invoke<Playback>('catchup_url', { source: item.source, channel: item.channel, start: p.start, end: p.end });
+      const { url, headers, drm, tracks, chapters } = await this.address(item.source, 'channels', item.channel, (source, channel) =>
+        invoke<Playback>('catchup_url', { source, channel, start: p.start, end: p.end }),
+      );
       if (!playPrompt.wanted(token)) return;
       playPrompt.done(id);
       player.play({
-        id,
-        title: p.title,
-        start: position,
-        media: { kind: 'replay', item, programme: p },
-        subtitle: t('{channel} · replay', { channel: item.channel.name }),
+        ...asked,
+        start: position ?? opening.from,
+        reopen: (from) => this.playReplay(item, p, undefined, { from, inPlace: true }),
         url,
         headers,
         drm,
@@ -598,10 +718,10 @@ class Store {
         live: false,
         chapters,
       });
-      void player.expand();
+      if (!opening.inPlace) void player.expand();
     } catch (e) {
       if (position !== undefined && playPrompt.wanted(token)) playPrompt.done(id);
-      else if (playPrompt.wanted(token)) this.unavailable(e, (error) => t('Replay unavailable: {error}', { error }), id, p.title, again);
+      else if (playPrompt.wanted(token)) this.unavailable(e, (error) => t('Replay unavailable: {error}', { error }), id, p.title, again, asked);
     }
   }
 
@@ -616,15 +736,19 @@ class Store {
 
   /** Whether an answer still matters: nothing else was asked for or started playing meanwhile. */
   private stillWanted(request: number, playing: Playable | null): boolean {
-    return request === this.vodRequest && player.current === playing;
+    return request === this.vodRequest && (player.current === playing || !player.current);
   }
 
-  /** A movie's or an episode's playback, from its provider (which checks a stored link); null once said why not, or when overtaken. */
-  private async vod(ask: () => Promise<Playback>, key: string, title: string, again?: () => Promise<void>): Promise<Playback | null> {
+  /**
+   * A movie's or an episode's playback, from its provider (which checks a stored link); null once said why not, or when
+   * overtaken. `key` stays asked for until its caller plays it: nothing else may start in between.
+   */
+  private async vod(source: Source, ask: (wanted: () => boolean) => Promise<Playback>, key: string, again: ((inPlace?: boolean) => Promise<void>) | undefined, asked: Asked): Promise<Playback | null> {
     if (player.moving) return null;
     const request = ++this.vodRequest;
     const playing = player.current;
-    const token = playPrompt.starting(key);
+    player.asking();
+    const token = playPrompt.starting(key, source.id, asked.title);
     const wanted = () => {
       if (!playPrompt.wanted(token)) return false;
       if (this.stillWanted(request, playing)) return true;
@@ -632,14 +756,12 @@ class Store {
       return false;
     };
     try {
-      const playback = await ask();
-      if (!wanted()) return null;
-      playPrompt.done(key);
-      return playback;
+      const playback = await ask(() => playPrompt.wanted(token));
+      return wanted() ? playback : null;
     } catch (e) {
       if (!wanted()) return null;
       if (!again) playPrompt.done(key);
-      else this.unavailable(e, (error) => t('Playback unavailable: {error}', { error }), key, title, again);
+      else this.unavailable(e, (error) => t('Playback unavailable: {error}', { error }), key, asked.title, again, asked);
       return null;
     }
   }
@@ -648,97 +770,183 @@ class Store {
    * Why `key` can't play. A plugin waiting for the user keeps its prompt on screen and tries `again` until it plays;
    * an encrypted stream offers to turn protected content on and play `again`.
    */
-  private unavailable(e: unknown, said: (error: string) => string, key: string, title: string, again: () => Promise<void>) {
+  private unavailable(e: unknown, said: (error: string) => string, key: string, title: string, again: (inPlace?: boolean) => Promise<void>, asked: Asked) {
     const prompt = promptOf(e);
     if (prompt) return playPrompt.show(key, title, prompt, again);
     playPrompt.done(key);
-    if (protectedOff(e)) widevine.blocked(title, again);
-    else player.notify(said(String(e)));
+    if (protectedOff(e)) return this.blocked(key, title, again);
+    if (player.finished) return player.refuse(String(e), { ...asked, url: '', live: false, again: () => again(true) });
+    player.abandoned();
+    player.deny(said(String(e)));
+  }
+
+  /** A choice that needs protected content turned on is still the last one: what was opening before it does not open. */
+  barredFrom(key: string, title: string, again: () => Promise<void>, asker?: () => boolean) {
+    player.asking();
+    playPrompt.cancel();
+    this.blocked(key, title, again, asker);
+  }
+
+  /** What the open window about protected content was opened for, and what `playPrompt` knows of who asked. */
+  private unprotected = $state.raw<{ key: string; asker?: () => boolean } | null>(null);
+
+  /** What the user asked for and neither plays nor was given up: still opening, or waiting for protected content. */
+  get choosing(): string | null {
+    if (playPrompt.key !== null && !playPrompt.automatic) return playPrompt.key;
+    return widevine.waiting && this.unprotected && !this.unprotected.asker ? this.unprotected.key : null;
+  }
+
+  /** What was asked for, by the user or not, and neither plays nor was given up. */
+  get pending(): string | null {
+    return playPrompt.key ?? (widevine.waiting ? (this.unprotected?.key ?? null) : null);
+  }
+
+  opening(id: string): boolean {
+    return this.pending === id;
+  }
+
+  /** What was asked for will not open: what had ended before it goes, unless something else is on its way. */
+  givenUp() {
+    if (this.pending === null) player.abandoned();
+  }
+
+  /** What was opening by itself, for something that is over, is given up, and so is its refusal. */
+  lapse() {
+    player.lapse();
+    if (playPrompt.lapsed) playPrompt.dismiss();
+    const asker = widevine.waiting && this.unprotected?.asker;
+    if (asker && !asker() && widevine.step !== 'installing') widevine.close();
+  }
+
+  /** `again` once protected content is on, unless something else was asked for since. */
+  private blocked(key: string, title: string, again: () => Promise<void>, asker?: () => boolean) {
+    player.abandoned();
+    this.unprotected = { key, asker };
+    const { request } = playPrompt;
+    widevine.blocked(title, () => playPrompt.wanted(request) && void again());
   }
 
   /** From where it was left, unless `fromStart`. */
-  async playMovie(item: MovieItem, fromStart = false, position?: number) {
+  async playMovie(item: MovieItem, fromStart = false, position?: number, opening: Opening = {}) {
     if (player.moving) return;
     const { id, source, movie } = item;
-    const again = () => this.playMovie(item, fromStart, position);
-    if (locked(movie)) return widevine.blocked(movie.name, again);
-    const playback = await this.vod(() => invoke<Playback>('movie_url', { source, movie }), id, movie.name, position === undefined ? again : undefined);
+    const again = (inPlace = opening.inPlace) => this.playMovie(item, fromStart, position, { ...opening, inPlace });
+    if (locked(movie)) return this.barredFrom(id, movie.name, again);
+    if (fromStart && player.restart(id)) return void player.expand();
+    const asked: Asked = { id, title: movie.name, subtitle: movie.group ?? '', media: { kind: 'movie', item } };
+    const playback = await this.vod(source, () => this.address(source, 'movies', movie, (source, movie) => invoke<Playback>('movie_url', { source, movie })), id, position === undefined ? again : undefined, asked);
     if (!playback) return;
     const resume = { kind: 'movie' as const, id };
+    playPrompt.done(id);
     player.play({
-      id,
-      title: movie.name,
-      subtitle: movie.group ?? '',
+      ...asked,
       url: playback.url,
       headers: playback.headers,
       drm: playback.drm,
       tracks: playback.tracks,
       live: false,
-      media: { kind: 'movie', item },
-      start: position ?? (fromStart ? 0 : library.startAt(id)),
+      start: position ?? opening.from ?? (fromStart ? 0 : library.startAt(id)),
+      reopen: (from) => this.playMovie(item, false, undefined, { from, inPlace: true }),
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
       chapters: playback.chapters,
-    });
-    void player.expand();
+    }, fromStart);
+    if (!opening.inPlace) void player.expand();
   }
 
-  /** `list` is the series' episodes, for the next one; asked for when missing (the Continue row). */
-  async playEpisode(item: SeriesItem, e: Episode, list?: Episode[], fromStart = false, position?: number) {
+  /** `saved` as its source lists it now: a saved episode knows no address, a kept one may know an old one. */
+  async playEpisode(item: SeriesItem, saved: SavedEpisode, fromStart = false, position?: number, opening: Opening = {}) {
     if (player.moving) return;
-    const again = () => this.playEpisode(item, e, list, fromStart, position);
-    if (locked(e)) return widevine.blocked(e.title, again);
-    const id = episodeKey(item.id, e);
-    let episodes = list;
-    if (!episodes) {
-      const token = playPrompt.starting(id);
-      try {
-        episodes = await this.episodes(item);
-      } catch (err) {
-        console.warn(`episodes ${item.series.name}: ${errorText(err)}`);
-      }
-      if (!playPrompt.wanted(token)) return;
-      playPrompt.done(id);
-    }
-    const resume = { kind: 'episode' as const, series: item.id, episode: e };
-    const i = episodes?.findIndex((x) => x.id === e.id) ?? -1;
-    const next = i >= 0 ? episodes?.[i + 1] : undefined;
+    const again = (inPlace = opening.inPlace) => this.playEpisode(item, saved, fromStart, position, { ...opening, inPlace });
+    const id = episodeKey(item.id, saved);
+    if (locked(saved)) return this.barredFrom(id, saved.title, again);
+    if (fromStart && player.restart(id)) return void player.expand();
     const { source, series } = item;
-    const playback = await this.vod(() => invoke<Playback>('episode_url', { source, series, episode: e }), id, e.title, position === undefined ? again : undefined);
+    const about = (episode: Episode | SavedEpisode) => ({ id, source: source.id, title: episode.title, subtitle: [series.name, episodeLabel(episode)].filter(Boolean).join(' · ') });
+    let episodes: Episode[] = [];
+    let i = -1;
+    const find = (list: Episode[]) => {
+      episodes = list;
+      i = episodes.findIndex((e) => e.id === saved.id);
+      if (i < 0) throw new Withdrawn(t('This is no longer in the source.'));
+      return JSON.stringify(episodes[i]);
+    };
+    const playback = await this.vod(source, (wanted) => this.address(source, 'series', series, async (source, series) => {
+      try {
+        for (;;) {
+          const asked = find(await this.listing(item.id, source, series));
+          if (!wanted()) throw new Withdrawn(saved.title);
+          const playback = await invoke<Playback>('episode_url', { source, series, episode: episodes[i] });
+          // Its page can have listed the series again meanwhile.
+          if (find(this.known(item.id, source, series) ?? episodes) === asked) return playback;
+        }
+      } catch (e) {
+        // Refused or missing: the next attempt starts from a new list.
+        this.listed = null;
+        throw e;
+      }
+    }, true), id, position === undefined ? again : undefined, about(saved));
     if (!playback) return;
+    const episode = episodes[i];
+    const next = episodes[i + 1];
+    const resume = { kind: 'episode' as const, series: item.id, episode };
+    playPrompt.done(id);
     player.play({
-      id,
-      title: e.title,
-      subtitle: [item.series.name, episodeLabel(e)].filter(Boolean).join(' · '),
+      ...about(episode),
+      media: { kind: 'episode', item, episode },
       url: playback.url,
       headers: playback.headers,
       drm: playback.drm,
       tracks: playback.tracks,
       live: false,
-      media: { kind: 'episode', item, episode: e },
-      start: position ?? (fromStart ? 0 : library.startAt(id)),
+      start: position ?? opening.from ?? (fromStart ? 0 : library.startAt(id)),
+      reopen: (from) => {
+        this.listed = null;
+        return this.playEpisode(item, saved, false, undefined, { from, inPlace: true });
+      },
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
       next: next && {
         title: episodeLine(next),
-        play: () => void this.playEpisode(item, next, episodes),
+        play: () => void this.playEpisode(item, next, false, undefined, { inPlace: true }),
       },
       chapters: playback.chapters,
-    });
-    void player.expand();
+    }, fromStart);
+    if (!opening.inPlace) void player.expand();
   }
 
-  episodes({ source, series }: SeriesItem): Promise<Episode[]> {
-    return invoke<Episode[]>('episodes', { source, series });
+  /** The last series listed: the next episode follows without asking again, until its source is edited or refreshed. */
+  private listed: { id: string; source: Source; series: Series; episodes: Episode[] } | null = null;
+  private listings = 0;
+
+  private known(id: string, source: Source, series: Series): Episode[] | null {
+    const { listed } = this;
+    return listed?.id === id && listed.source === source && listed.series === series ? listed.episodes : null;
+  }
+
+  private async listing(id: string, source: Source, series: Series, fresh = false): Promise<Episode[]> {
+    const before = this.known(id, source, series);
+    if (!fresh && before) return before;
+    const request = ++this.listings;
+    const episodes = inOrder(distinct(await invoke<Episode[]>('episodes', { source, series })));
+    // A list asked for after this one, and here before it, is the newer of the two.
+    if (request !== this.listings) return this.known(id, source, series) ?? episodes;
+    this.listed = { id, source, series, episodes };
+    return episodes;
+  }
+
+  /** In the order they are watched: the pages, the next one to play and the end of an episode all follow it. */
+  episodes({ id, source, series }: SeriesItem): Promise<Episode[]> {
+    return this.address(source, 'series', series, (source, series) => this.listing(id, source, series, true));
   }
 
   private infos = new WeakMap<Source, Map<string, Promise<Info>>>();
 
   /** What the provider says about a film: asked once, then kept. A failed ask is not kept. */
   movieInfo({ source, movie }: MovieItem): Promise<Info> {
-    return this.info(source, `movie:${movie.id}`, () => invoke<Info>('movie_info', { source, movie }));
+    return this.info(source, `movie:${movie.id}`, () => this.address(source, 'movies', movie, (source, movie) => invoke<Info>('movie_info', { source, movie })));
   }
 
   seriesInfo({ source, series }: SeriesItem): Promise<Info> {
-    return this.info(source, `series:${series.id}`, () => invoke<Info>('series_info', { source, series }));
+    return this.info(source, `series:${series.id}`, () => this.address(source, 'series', series, (source, series) => invoke<Info>('series_info', { source, series })));
   }
 
   private info(source: Source, key: string, ask: () => Promise<Info>): Promise<Info> {
@@ -779,24 +987,55 @@ class Store {
 
   /** Watching together: what plays keeps its last minute, for the others to repair theirs from. */
   together = false;
+  /** Where a channel that comes through the host plays now: its address changes each time the host passes it on again. */
+  relay: ((item: LiveItem) => Promise<Playback>) | null = null;
   /** Asked before a failed feed falls back to the next one: true keeps it on the failed feed. */
   onFallback: ((failed: LiveItem) => boolean) | null = null;
-  /** The feed a fallback is tuning: the app's choice, not the user's. */
+  /** The channel the app is tuning by itself: the next feed, or what played opened again. */
   fallingBack: string | null = null;
 
   /** When a feed fails, the next one of the same channel, saying so. */
   private fallback(item: LiveItem): (() => void) | undefined {
     const variants = item.variants;
     if (!variants || variants.length < 2) return undefined;
-    const next = variants[variants.indexOf(variants.find((v) => v.id === item.id)!) + 1];
-    if (!next) return undefined;
+    const others = variants.slice(variants.findIndex((v) => v.id === item.id) + 1);
+    if (!others.length) return undefined;
     return () => {
       // A late failure from the previous feed must not overtake a new selection.
-      if (playPrompt.key !== null || this.onFallback?.(item)) return;
-      player.notify(t('Feed failed: trying {name}', { name: next.channel.name }));
-      this.fallingBack = next.id;
-      void this.tune({ ...next, variants });
+      if (playPrompt.key !== null || this.onFallback?.(item)) return true;
+      const next = others.find((v) => this.has(v));
+      if (!next) return false;
+      player.trying(t('Feed failed: trying {name}', { name: next.channel.name }));
+      void this.tune({ ...next, variants }, { automatic: true });
+      return true;
     };
+  }
+
+  /** The feeds of the channel `item` plays from. */
+  feedsOf(item: LiveItem): LiveItem[] {
+    return (item.variants ?? this.rowOf(item).variants ?? []).filter((v) => this.has(v));
+  }
+
+  /** The channel a feed belongs to, as the lists show it: a fallback or a hand-picked feed keeps its name, number and guide. */
+  rowOf(item: LiveItem): LiveItem {
+    return this.lineup.find((row) => row.id === item.id || row.variants?.some((v) => v.id === item.id)) ?? item;
+  }
+
+  emptied(id: string): boolean {
+    const cat = this.catalogs[id];
+    const xtream = this.sources.some((s) => s.id === id && s.provider === 'xtream');
+    return ANDROID && this.reduced && xtream && !!cat && !this.loading.has(id) && !this.errors[id] && !cat.channels.length && !cat.movies.length && !cat.series.length;
+  }
+
+  contents(id: string): string {
+    if (this.emptied(id)) return t('The small catalog hides everything in this source.');
+    const cat = this.catalogs[id];
+    const parts = [
+      cat?.movies.length && plural(cat.movies.length, '{n} movie', '{n} movies'),
+      cat?.series.length && plural(cat.series.length, '{n} series', '{n} series'),
+    ].filter(Boolean);
+    if (cat?.channels.length || !parts.length) parts.unshift(plural(cat?.channels.length ?? 0, '{n} channel', '{n} channels'));
+    return parts.join(' · ');
   }
 
   /** A feed picked by hand: played now, and the one its channel plays from then on. */
@@ -822,43 +1061,94 @@ class Store {
 
   private tunedAt = 0;
 
-  async tune(item: LiveItem, options: TuneOptions = {}) {
+  /** The channel to open fullscreen once it plays. */
+  private fullscreenFor: string | null = null;
+
+  /** What plays, fullscreen; `item` once it plays when it is still being opened. */
+  expand(item: LiveItem) {
+    if (playPrompt.key === item.id) this.fullscreenFor = item.id;
+    else void player.expand();
+  }
+
+  async tune(item: LiveItem, options: TuneOptions = {}): Promise<void> {
     if (player.moving) return;
     if (options.wanted && !options.wanted()) return;
-    if (locked(item.channel)) return widevine.blocked(item.channel.name, () => this.tune(item, options));
+    this.fallingBack = options.automatic ? item.id : null;
+    if (!options.automatic) {
+      player.asking();
+      this.fullscreenFor = null;
+    }
+    if (locked(item.channel)) return this.barredFrom(item.id, item.channel.name, () => this.tune(item, options), options.wanted);
     const previous = player.current?.item;
-    if (previous && this.tunedAt) library.watched(previous.id, (Date.now() - this.tunedAt) / 1000);
+    if (previous && this.tunedAt && !player.current?.again) library.watched(previous.id, (Date.now() - this.tunedAt) / 1000);
     this.tunedAt = Date.now();
     await this.startLive(item, options);
   }
 
+  /** `item` as the player shows it when its stream was refused. */
+  private unopened(item: LiveItem, options: TuneOptions): Playable {
+    const { channel } = item;
+    return {
+      id: item.id,
+      title: channel.name,
+      subtitle: this.nowNext(channel).now?.title ?? channel.group ?? '',
+      url: '',
+      live: true,
+      number: channel.number ?? undefined,
+      item,
+      transferred: options.transferred,
+      again: this.retry(item, options),
+    };
+  }
+
+  /** `item` asked for again, by hand unless `automatic`. What it was opened for, a host to follow or full screen, may be over. */
+  private retry(item: LiveItem, options: TuneOptions) {
+    return (_start?: number, automatic = false) => this.tune(item, {
+      transferred: false,
+      fullscreen: options.fullscreen && !player.current,
+      wanted: options.wanted?.() && (automatic || options.wanted !== always) ? options.wanted : automatic ? always : undefined,
+      led: options.led && options.wanted?.(),
+      automatic,
+    });
+  }
+
+  /** The place in `rows` of the channel last asked for, still opening or refused, or of the one that plays: fast steps add up. */
+  standing(rows: LiveItem[]): number {
+    const at = (id: string | null | undefined) => (id ? rows.findIndex((row) => row.id === id || row.variants?.some((v) => v.id === id)) : -1);
+    const { key } = playPrompt;
+    const asked = at(key !== null && key === this.fallingBack ? (player.refused ?? key) : (key ?? player.refused));
+    return asked < 0 ? at(player.current?.item?.id) : asked;
+  }
+
   /** The channel's stream, played; a plugin waiting for the user keeps its prompt on screen and this is tried again. */
   private async startLive(item: LiveItem, options: TuneOptions): Promise<void> {
-    const token = playPrompt.starting(item.id);
+    const token = playPrompt.starting(item.id, item.source.id, item.channel.name, options.wanted);
     const wanted = () => {
       if (!playPrompt.wanted(token)) return false;
       if (!options.wanted || options.wanted()) return true;
       playPrompt.done(item.id);
+      player.abandoned();
       return false;
     };
     try {
       const playable = await this.playable(item);
       if (!wanted()) return;
       playPrompt.done(item.id);
-      player.play({ ...playable, transferred: options.transferred });
-      if (options.fullscreen && !player.expanded) void player.expand();
+      player.play({ ...playable, transferred: options.transferred, reopen: this.retry(item, options) }, false, options.automatic);
+      if ((options.fullscreen || this.fullscreenFor === item.id) && !player.expanded) void player.expand();
+      this.fullscreenFor = null;
     } catch (e) {
       if (!wanted()) return;
       if (options.transferred) {
         playPrompt.done(item.id);
-        player.error = String(e);
+        player.refuse(String(e), this.unopened(item, options));
         return;
       }
       const prompt = promptOf(e);
-      if (prompt) return playPrompt.show(item.id, item.channel.name, prompt, () => this.startLive(item, options));
+      if (prompt) return playPrompt.show(item.id, displayName(item.channel.name), prompt, () => this.startLive(item, options));
       playPrompt.done(item.id);
-      if (protectedOff(e)) widevine.blocked(item.channel.name, () => this.tune(item, options));
-      else player.error = String(e);
+      if (protectedOff(e)) this.blocked(item.id, item.channel.name, () => this.tune(item, options), options.wanted);
+      else player.refuse(String(e), this.unopened(item, options), options.led ? options.wanted : null, options.automatic);
     }
   }
 }
@@ -878,8 +1168,20 @@ function categoriesOf(items: LiveItem[]): { key: string; label: string }[] {
 }
 
 /** The country of a channel: its own prefix, or its category's. */
+function distinct<T extends { id: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  const kept = items.filter(({ id }) => !seen.has(id) && seen.add(id));
+  return kept.length === items.length ? items : kept;
+}
+
 function countryOf(c: LiveItem): string | null {
   return splitCountry(c.channel.name).country ?? (c.channel.group ? splitCountry(c.channel.group).country : null);
 }
 
 export const store = new Store();
+player.pending = () => store.pending !== null;
+widevine.onClose = () => store.givenUp();
+playPrompt.onDismiss = () => {
+  store.fallingBack = null;
+  store.givenUp();
+};

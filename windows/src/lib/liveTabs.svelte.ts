@@ -82,6 +82,14 @@ export class LiveTabs {
   query = $state('');
   readonly offsets = new Map<string, {top:number; selected?:string}>();
   scrollKey = $derived(JSON.stringify([store.activeSource,this.tab,this.query,library.country,library.sort,library.mergeDuplicates]));
+  /** Why the list is empty. */
+  nothing = $derived(
+    this.query.trim() ? t('Nothing matches.')
+      : store.loading.size ? t('Loading your sources…')
+      : this.listId === library.favoriteLists[0]?.id ? t('Click the star of a channel to add it here.')
+      : this.listId ? t('Right-click any channel to add it here.')
+      : t('No channels here.'),
+  );
   filtered = $derived.by(() => {
     const query = fold(this.query.trim());
     if (!query) return this.list;
@@ -106,21 +114,12 @@ export class LiveTabs {
     return row.id === id || !!row.variants?.some((v) => v.id === id);
   }
 
-  private savedFeeds(id: string) {
-    const row = this.byId.get(id);
-    const list = library.favoriteLists.find((l) => l.id === this.starList);
-    return list?.items.filter((saved) => saved === id || (row && this.byId.get(saved) === row)) ?? [];
-  }
-
   starred(id: string): boolean {
-    return this.savedFeeds(id).length > 0;
+    return !!this.starList && library.savedFeeds(this.starList, this.byId.get(id) ?? { id }).length > 0;
   }
 
   toggleStar(id: string) {
-    if (!this.starList) return;
-    const saved = this.savedFeeds(id);
-    if (!saved.length) library.toggleFavorite(this.starList, id);
-    else for (const feed of saved) library.toggleFavorite(this.starList, feed);
+    if (this.starList) library.toggleRow(this.starList, this.byId.get(id) ?? { id }, id);
   }
 
   /** The tab before or after the one shown, around the ends. */

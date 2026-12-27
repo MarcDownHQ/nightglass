@@ -27,6 +27,14 @@ describe('French', () => {
     expect(broken).toEqual([]);
   });
 
+  it('keeps a sign with the word before it at the end of a line', () => {
+    i18n.set('fr');
+    const plain = Object.keys(FR).filter((en) => / [:;?!»]|« /.test(t(en)));
+    expect(plain).toEqual([]);
+    expect(t('OK: TV keyboard and dictation')).toContain('OK\u00a0:');
+    i18n.set('en');
+  });
+
   it('fills placeholders and follows the language', () => {
     i18n.set('fr');
     expect(t('Loading {name}…', { name: 'Arte' })).toBe('Chargement de Arte…');

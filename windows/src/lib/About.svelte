@@ -5,7 +5,7 @@
   import Modal from './Modal.svelte';
 </script>
 
-<Modal title={t('About Nightglass')} close={() => (panels.about = false)} width={680} scrollWithArrows>
+<Modal title={t('About Nightglass')} close={() => (panels.about = false)} width={playback.state ? 600 : 420} scrollWithArrows>
   <article>
     {#if playback.state}
       <section>

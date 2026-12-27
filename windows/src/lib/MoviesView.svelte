@@ -8,13 +8,17 @@
   import MovieDetail from './MovieDetail.svelte';
   import PosterBrowser, { type ContinueCard } from './PosterBrowser.svelte';
   import { store } from './store.svelte';
-  import { clock } from './theme';
+  import { decimal, duration } from './theme';
 
   const byId = $derived(new Map(store.movies.map((m) => [m.id, m])));
   const narrow = new MediaQuery('(max-width: 900px)');
   const fullPage = $derived(ANDROID || narrow.current);
   let opened = $state.raw<MovieItem | null>(null);
   let browser: { focusItem: (id: string) => Promise<void> };
+
+  $effect(() => {
+    if (opened && !store.has(opened)) opened = null;
+  });
 
   /** Back puts the focus on the poster it left, so the D-pad carries on from there. */
   function closeDetail() {
@@ -54,7 +58,7 @@
         {
           id,
           title: m.movie.name,
-          subtitle: t('{time} left', { time: clock(p.duration - p.position) }),
+          subtitle: t('{time} left', { time: duration(p.duration - p.position) }),
           media: m.movie,
           poster: m.movie.poster,
           progress: p.position / p.duration,
@@ -77,6 +81,7 @@
   {menu}
   {status}
   {continuing}
+  loading={store.filling}
   details={fullPage ? undefined : details}
 />
 </div>
@@ -93,16 +98,18 @@
     <div class="cover">{#if i.movie.poster}<img src={i.movie.poster} alt="" referrerpolicy="no-referrer" />{:else}<span>{i.movie.name}</span>{/if}</div>
     <h2>{i.movie.name}</h2>
     <div class="meta">
-      {#if rating}<span class="mono">★ {rating.toFixed(1)}</span>{/if}
+      {#if rating}<span class="mono score"><span aria-hidden="true" class="icon">&#xE735;</span>{decimal(rating)}</span>{/if}
+      {#if i.movie.year}<span>{i.movie.year}</span>{/if}
+      {#if i.movie.duration}<span>{duration(i.movie.duration)}</span>{/if}
       {#if i.movie.group}<span>{i.movie.group}</span>{/if}
       {#if p?.watched}<span>{t('Watched')}</span>{/if}
     </div>
     <div class="actions">
-      <button class="btn accent" onclick={() => void store.playMovie(i)}><span class="icon">&#xE768;</span>{started ? t('Resume') : t('Play')}</button>
-      <button class="btn" class:on={saved} aria-pressed={saved} onclick={() => toggleMine(i)}><span class="icon">{saved ? '' : ''}</span>{t('My list')}</button>
+      <button class="btn accent" onclick={() => void store.playMovie(i)}><span aria-hidden="true" class="icon">&#xE768;</span>{started ? t('Resume') : t('Play')}</button>
+      <button class="btn" class:on={saved} aria-pressed={saved} onclick={() => toggleMine(i)}><span aria-hidden="true" class="icon">{saved ? '' : ''}</span>{t('My list')}</button>
     </div>
     {#if started && p}
-      <div class="left"><span class="bar"><span style:width="{(p.position / p.duration) * 100}%"></span></span>{t('{time} left', { time: clock(p.duration - p.position) })}</div>
+      <div class="left"><span class="bar"><span style:width="{(p.position / p.duration) * 100}%"></span></span>{t('{time} left', { time: duration(p.duration - p.position) })}</div>
       <button class="link" onclick={() => void store.playMovie(i, true)}>{t('Play from the start')}</button>
     {/if}
     {#if i.movie.plot}<p class="plot">{i.movie.plot}</p>{/if}
@@ -127,8 +134,10 @@
   }
   .cover {
     position: relative;
+    flex: none;
+    width: 100%;
     aspect-ratio: 2 / 3;
-    max-height: 360px;
+    max-height: 48vh;
     border-radius: 14px;
     overflow: hidden;
     background: var(--raised);

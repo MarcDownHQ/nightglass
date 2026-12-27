@@ -2,12 +2,13 @@
   import { ratings } from './ratings.svelte';
   import { untrack, onMount } from 'svelte';
   import { fade } from 'svelte/transition';
+  import { covered } from './dialogs.svelte';
   import { t } from './i18n.svelte';
   import { library } from './library.svelte';
   import type { Info, MovieItem } from './models';
-  import { nav } from './nav.svelte';
   import { player } from './player.svelte';
   import { store } from './store.svelte';
+  import { decimal } from './theme';
   import { metaParts, openTrailer } from './titleInfo';
 
   let { item, close }: { item: MovieItem; close: () => void } = $props();
@@ -44,7 +45,7 @@
   onMount(() => play?.focus());
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !e.defaultPrevented && !player.expanded && !nav.searching) {
+    if (e.key === 'Escape' && !e.defaultPrevented && !player.expanded && !covered()) {
       e.preventDefault();
       close();
     }
@@ -58,18 +59,18 @@
   <div class="body">
     <div class="cover">{#if item.movie.poster}<img src={item.movie.poster} alt="" referrerpolicy="no-referrer" />{/if}</div>
     <div class="info">
-      <button class="back" onclick={close}><span class="icon">&#xE76B;</span> {t('Back')}</button>
+      <button class="back" onclick={close}><span aria-hidden="true" class="icon">&#xE76B;</span> {t('Back')}</button>
       <h1 class="display">{item.movie.name}</h1>
       <div class="meta">
-        {#if rating && rating > 0}<span class="mono">★ {rating.toFixed(1)}</span>{/if}
+        {#if rating && rating > 0}<span class="mono score"><span aria-hidden="true" class="icon">&#xE735;</span>{decimal(rating)}</span>{/if}
         {#each meta as part (part)}<span>{part}</span>{/each}
         {#if library.progress[item.id]?.watched}<span>{t('Watched')}</span>{/if}
       </div>
       <div class="actions">
-        <button class="act accent" bind:this={play} onclick={() => store.playMovie(item)}><span class="icon">&#xE768;</span>{started ? t('Resume') : t('Play')}</button>
+        <button class="act accent" bind:this={play} onclick={() => store.playMovie(item)}><span aria-hidden="true" class="icon">&#xE768;</span>{started ? t('Resume') : t('Play')}</button>
         {#if started}<button class="act" onclick={() => store.playMovie(item, true)}>{t('Play from the start')}</button>{/if}
         {#if info?.trailer}<button class="act" onclick={() => info?.trailer && void openTrailer(info.trailer).catch((e) => player.notify(String(e)))}>{t('Trailer')}</button>{/if}
-        <button class="act" class:on={saved} aria-pressed={saved} onclick={() => library.toggleHidden(library.myList, item.id)}>{t('My list')}</button>
+        <button class="act" class:on={saved} aria-pressed={saved} onclick={() => library.toggleHidden(library.myList, item.id)}><span aria-hidden="true" class="icon">{saved ? '\uEB52' : '\uEB51'}</span>{t('My list')}</button>
       </div>
       {#if plot}<p class="plot">{plot}</p>{:else if loading}<p class="plot dim mono">{t('Loading…')}</p>{/if}
       {#if info?.director}<p class="credit"><b>{t('Director')}</b> {info.director}</p>{/if}

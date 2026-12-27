@@ -8,6 +8,7 @@ import { player, type MoveSettings } from './player.svelte';
 import { playPrompt } from './playPrompt.svelte';
 import { prefs } from './prefs';
 import { store } from './store.svelte';
+import { isViaHost } from './sync';
 import { multiview } from './tilesState.svelte';
 import { locked } from './widevine.svelte';
 
@@ -70,7 +71,7 @@ export async function resolveOffer(o: Offer): Promise<{ media: Media; start: (po
     for (const e of episodes) {
       if ((await fingerprint(row.source, row.series.id, e.id)) !== o.episode) continue;
       if (!locked(e) && (!e.availableUntil || e.availableUntil > store.now))
-        return { media: { kind: 'episode', item: row, episode: e }, start: position => store.playEpisode(row, e, episodes, false, position) };
+        return { media: { kind: 'episode', item: row, episode: e }, start: position => store.playEpisode(row, e, false, position) };
     }
   }
 }
@@ -81,6 +82,11 @@ async function prepare(o: Offer) {
 
 class Nearby {
   enabled = $state(false);
+
+  /** What plays can go on elsewhere: a channel that comes through the host of a session only plays here. */
+  get movable() {
+    return this.enabled && !isViaHost(player.current?.item);
+  }
   changing = $state(false);
   panel = $state<'devices' | 'move' | 'receive' | null>(null);
   peers = $state.raw<Peer[]>([]);
@@ -111,6 +117,11 @@ class Nearby {
 
   get decoded() {
     return !!player.current?.url?.includes('nightglass-cdm://');
+  }
+
+  /** What plays is still opening: it can be moved in a moment. */
+  get starting() {
+    return player.loading || player.moving || !!playPrompt.key;
   }
 
   get transferable() {

@@ -13,7 +13,7 @@
 
 <div class="logo" style:width="{size}px" style:height="{size}px" style:background={channel.logo && !failed ? null : tone} style:border-radius="{Math.round(size * 0.24)}px">
   {#if channel.logo && !failed}
-    <img src={channel.logo} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => (failed = true)} />
+    <img style:padding="{Math.max(2, Math.round(size * 0.12))}px" src={channel.logo} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => (failed = true)} />
   {:else}
     <span style:font-size="{Math.round(size * 0.3)}px">{initials(channel.name)}</span>
   {/if}
@@ -23,6 +23,8 @@
   .logo {
     flex: none;
     display: grid;
+    /* Held to the tile: a tall logo would grow an automatic row and lose its foot. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     box-sizing: border-box;
     background: var(--raised);
@@ -32,7 +34,6 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
-    padding: 5px;
     box-sizing: border-box;
   }
   span {

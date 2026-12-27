@@ -80,7 +80,7 @@
           {visible ? '\uED1A' : '\uE7B3'}
         </button>
       {/if}
-      <button type="button" class="icon" aria-label={t('Clear {field}', { field: label })} title={t('Clear')} aria-controls={id}
+      <button type="button" class="icon" tabindex="-1" aria-label={t('Clear {field}', { field: label })} title={t('Clear')} aria-controls={id}
         onmousedown={e => e.preventDefault()} onclick={() => { change(''); input.focus(); }}>&#xE711;</button>
     {/if}
   </div>

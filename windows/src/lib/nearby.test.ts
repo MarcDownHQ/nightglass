@@ -201,6 +201,15 @@ describe('Nearby playback', () => {
     expect(nearby.transferable).toBeUndefined();
   });
 
+  it('says that what plays is still starting rather than that it cannot move', () => {
+    player.current = current;
+    expect(nearby.starting).toBe(false);
+    player.loading = true;
+    expect(nearby.starting).toBe(true);
+    expect(nearby.transferable).toBeFalsy();
+    player.loading = false;
+  });
+
   it('does not restore tracks or timing to a superseding selection', async () => {
     vi.mocked(store.tune).mockImplementationOnce(async () => {
       player.generation += 2;
@@ -234,6 +243,7 @@ describe('Nearby playback', () => {
     });
     nearby.setDelay('local', 5);
     await nearby.move(peer);
+    await vi.advanceTimersByTimeAsync(0);
     const outgoing = packets().find((data) => data.offer?.requested);
     message({ type: 'take', token: outgoing.offer.token, request: crypto.randomUUID() });
     await vi.advanceTimersByTimeAsync(100);

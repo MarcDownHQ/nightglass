@@ -79,6 +79,9 @@ export interface SyncStatus {
   reason: SyncReason | null;
 }
 
+/** A status as sent: with the number this page gave its session. */
+export type SentStatus = SyncStatus & { session: number };
+
 /** The uploads as sent, checked. */
 export function asUploads(v: unknown): Upload[] {
   if (!Array.isArray(v)) return [];
@@ -100,11 +103,23 @@ export const VIA_HOST = 'via-host';
 /** The host's `view`, playing `ref`, as this app plays it through the host at `url`. */
 export function viaHost(view: string, ref: StreamRef, url: string, label: string): LiveItem {
   return {
-    id: `${VIA_HOST}:${view}:${ref.provider}:${ref.channel}`,
+    id: viaHostId(view, ref),
     source: { id: VIA_HOST, name: label, provider: VIA_HOST, config: {} },
     channel: { id: view, name: ref.name, number: null, group: label, logo: null, epgId: ref.epg, stream: url, headers: {} },
     playback: { url, headers: {} },
   };
+}
+
+function viaHostId(view: string, ref: StreamRef): string {
+  return `${VIA_HOST}:${view}:${ref.provider}:${ref.channel}`;
+}
+
+/** Whether the host still passes on `item`, which only plays through it: a follower's view that shows that channel. */
+export function passesOn(status: SyncStatus | null, item: LiveItem): boolean {
+  if (status?.role !== 'follower' || status.state === 'ended') return false;
+  const view = item.channel.id;
+  const stream = status.host?.views.find((v) => v.id === view)?.stream;
+  return !!stream && status.restreamed.includes(view) && viaHostId(view, stream) === item.id;
 }
 
 /** How this app opens one of the host's views: its own channel, through the host, or not at all. */

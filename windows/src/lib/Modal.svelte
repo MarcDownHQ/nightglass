@@ -2,7 +2,8 @@
   import { device } from './device.svelte';
   import { t } from './i18n.svelte';
   import type { Snippet } from 'svelte';
-  import { dialogFocus } from './dialogs.svelte';
+  import { dialogFocus, onTop } from './dialogs.svelte';
+  import { fades } from './fades';
 
   /** A window over the app: Esc or a click outside closes it. */
   let { title, close, width = 640, feature = false, scrollWithArrows = false, actions, children }: { title: string; close: () => void; width?: number; feature?: boolean; scrollWithArrows?: boolean; actions?: Snippet; children: Snippet } = $props();
@@ -29,7 +30,7 @@
       }
     }
     const back = device.form === 'tv' && (e.key === 'GoBack' || e.key === 'BrowserBack');
-    if ((back || e.key === 'Escape') && !e.defaultPrevented && dialog === [...document.querySelectorAll('[role=dialog]')].at(-1) && !document.querySelector('[data-tv-keyboard]')) {
+    if ((back || e.key === 'Escape') && onTop(e, dialog) && !document.querySelector('[data-tv-keyboard]')) {
       e.preventDefault();
       e.stopPropagation();
       if (!back || !e.repeat) close();
@@ -43,9 +44,9 @@
   <div class="dialog" class:feature class:withActions={!!actions} use:fitActions bind:this={dialog} role="dialog" aria-label={title} use:dialogFocus style:width="min({width}px, calc(100vw - 80px))">
     {#if !feature}<header>
       <h2 class="display">{title}</h2>
-      <button class="icon close" title={t('Close (Esc)')} onclick={close}>&#xE8BB;</button>
+      <button class="icon close" aria-label={t('Close')} title={t('Close (Esc)')} onclick={close}>&#xE8BB;</button>
     </header>{/if}
-    <div class="body" class:scrolling={!!actions}>{@render children()}</div>
+    <div class="body" class:scrolling={!!actions} use:fades>{@render children()}</div>
     {@render actions?.()}
   </div>
 </div>
@@ -68,6 +69,7 @@
     }
   }
   .dialog {
+    outline: none;
     translate: 0 round(down, -50%, 1px);
     max-height: calc(100vh - 100px);
     display: flex;
@@ -79,6 +81,7 @@
     border: 1px solid rgb(233 236 242 / 0.1);
   }
   .dialog.feature { padding: 0; overflow: hidden; }
+  .dialog.feature > .body { padding: 0; margin: 0; }
   :global(.form-phone) .scrim {
     padding: calc(var(--inset-top) + 12px) 12px calc(max(var(--inset-bottom), var(--inset-keyboard)) + 12px);
     place-items: center;
@@ -106,19 +109,26 @@
     font-size: 24px;
   }
   .close {
-    padding: 8px;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    margin-right: -8px;
+    border-radius: 9px;
     font-size: 12px;
-    color: var(--dim);
+    color: var(--soft);
   }
-  :global(.form-tv) .body {
-    /* Keep the remote focus ring inside the scrollable area. */
-    padding: 6px;
-    margin: -6px;
+  .close:hover {
+    background: var(--hover);
+    color: var(--text);
   }
   .dialog.withActions { overflow-y: auto; }
   .dialog:global(.compact) > .body { flex: none; overflow: visible; }
   .body.scrolling { scroll-padding-block: 6px; }
   .body {
+    /* Keep the focus rings inside the scrollable area. */
+    padding: 6px;
+    margin: -6px;
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: thin;

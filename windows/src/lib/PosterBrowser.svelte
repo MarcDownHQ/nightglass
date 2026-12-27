@@ -42,6 +42,7 @@ export interface ContinueCard {
     status,
     details,
     continuing = [],
+    loading = false,
   }: {
     items: T[];
     info: (item: T) => import('./onlineTitles').Title;
@@ -54,6 +55,7 @@ export interface ContinueCard {
     details?: Snippet<[T]>;
     /** Shown above the grid in All. */
     continuing?: ContinueCard[];
+    loading?: boolean;
   } = $props();
 
   /** TV: the system moves the focus between posters, but not from the category column across to them. */
@@ -71,6 +73,7 @@ export interface ContinueCard {
   let choosing = $state(false);
   const short = new MediaQuery('(max-height: 460px)');
   const GAP = 18;
+  const CONTINUE_EXTRA = 48;
   const ALL = 'all';
   const MINE = 'mine';
   let category = $state(ALL);
@@ -106,7 +109,7 @@ export interface ContinueCard {
   const card = $derived(Math.floor(Math.max(minimumWidth, (inner - GAP * (columns - 1)) / columns)));
   // Poster (2:3), two lines of title, then the gap to the next row.
   const rowHeight = $derived(Math.round(card * 1.5 + 8 + 44 + GAP));
-  const header = $derived(category === ALL && !minimum && order === 'source' && continuing.length ? 40 + rowHeight : 0);
+  const header = $derived(category === ALL && !minimum && order === 'source' && continuing.length ? 40 + rowHeight + CONTINUE_EXTRA : 0);
   const rows = $derived(
     Array.from({ length: Math.ceil(shown.length / columns) }, (_, r) => ({ r, cells: shown.slice(r * columns, (r + 1) * columns) })),
   );
@@ -156,7 +159,7 @@ export interface ContinueCard {
 
 <div class="browser">
   {#if !items.length}
-    <p class="empty">{empty}</p>
+    <p class="empty" role={loading ? 'status' : undefined}>{loading ? t('Loading catalog…') : empty}</p>
   {:else}
     {#if !compact.current}
       {@render sidebar()}
@@ -169,7 +172,7 @@ export interface ContinueCard {
       <header>
         {#if compact.current}
           <button class="choose" aria-haspopup="dialog" title={t('Categories')} onclick={() => choosing = true}>
-            <span>{caption}</span><span class="icon">&#xE70D;</span>
+            <span>{caption}</span><span aria-hidden="true" class="icon">&#xE70D;</span>
           </button>
         {:else}
           <h2>{caption}</h2>
@@ -200,6 +203,7 @@ export interface ContinueCard {
       <Poster title={c.title} subtitle={c.subtitle} url={c.poster} media={c.media} progress={c.progress} onclick={c.play} oncontextmenu={c.menu} />
     {/each}
   </div>
+  <h3 class="rest">{t('All')}</h3>
 {/snippet}
 
 {#snippet posterRow(row: { r: number; cells: T[] })}
@@ -301,7 +305,9 @@ export interface ContinueCard {
     flex-direction: column;
     /* Room for the hover zoom at the edges. */
     margin: 0 -10px;
-    padding: 0 10px;
+  }
+  .grid :global(.viewport) {
+    padding-inline: 10px;
   }
   h3 {
     margin: 0;
@@ -310,13 +316,27 @@ export interface ContinueCard {
     font-size: 14px;
     font-weight: 600;
   }
+  h3.rest {
+    position: absolute;
+    bottom: 0;
+    height: auto;
+    padding: 0;
+  }
+  .grid :global(.header) {
+    position: relative;
+  }
   .strip {
     display: grid;
     grid-auto-flow: column;
     justify-content: start;
     overflow-x: auto;
     scrollbar-width: none;
-    padding-top: 14px;
+    margin-inline: -4px;
+    padding: 14px 4px 4px;
+  }
+  .strip :global(.caption b) {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
   }
   .cells {
     display: grid;

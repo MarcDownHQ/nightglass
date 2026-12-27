@@ -71,7 +71,6 @@
   .support {
     display: grid;
     gap: 16px;
-    padding: 5px;
     font-size: 16px;
     line-height: 1.45;
   }

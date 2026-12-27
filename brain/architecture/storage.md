@@ -4,7 +4,7 @@
 | --- | --- |
 | Source configurations | App data, normally `sources.bin`. The entire list is encrypted and saved by writing a temporary file and renaming it. |
 | Catalogue, guide and guide channel names | App cache, keyed by source ID and optional configuration revision. The same encryption protects cached stream URLs that can include credentials. |
-| Favourites, hidden groups, progress and settings | WebView local storage through `prefs`. Use stable IDs here and keep credentials out. |
+| Favourites, hidden groups, progress and settings | WebView local storage through `prefs`. Use stable IDs here and keep credentials out. An episode keeps its ID and labels, never its address: entries from before that rule are stripped at launch, and damaged ones ignored. An ID that is itself an address, as for an M3U channel, [is still kept](../../TODO.md#sources). |
 | Plugin keys | Separate space per provider ID, with optional expiry. Persistent entries go in the plugin's JSON file. Treat this storage as distinct from the encrypted source list. |
 | Manual JSON export | Can include plaintext passwords. Never use a real export as a test fixture. |
 

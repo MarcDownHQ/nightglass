@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Filter chip: quiet when off, light when selected. (`color` is kept for callers.) */
+  /** Filter chip: quiet when off, in the accent when selected. (`color` is kept for callers.) */
   let {
     title,
     selected,
@@ -30,7 +30,7 @@
     color: #fff;
   }
   .tab.on {
-    background: var(--text);
-    color: var(--bg);
+    background: var(--accent-wash);
+    color: var(--accent);
   }
 </style>

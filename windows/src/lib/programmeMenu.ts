@@ -9,7 +9,7 @@ import { hm } from './theme';
 
 export function programmeMenu(e: MouseEvent, item: LiveItem, p: Programme, open: (item: LiveItem) => void) {
   const now = store.now;
-  const entries: MenuEntry[] = [{ heading: `${hm(p.start)}–${hm(p.end)} · ${p.title}` }];
+  const entries: MenuEntry[] = [{ heading: `${hm(p.start)} – ${hm(p.end)} · ${p.title}` }];
   if (p.start <= now && p.end > now) entries.push({ label: t('Watch live'), icon: '', action: () => open(item) });
   if (store.canReplay(item, p)) {
     entries.push({ label: p.end > now ? t('Watch from the start') : t('Replay'), icon: '', action: () => void store.playReplay(item, p) });
@@ -21,14 +21,16 @@ export function programmeMenu(e: MouseEvent, item: LiveItem, p: Programme, open:
       action: () => toggleReminder(item, p),
     });
   }
-  entries.push({
-    label: t('Show in the guide'),
-    icon: '',
-    action: () => {
-      nav.guideStart = p.start;
-      nav.guideChannel = item.id;
-      nav.section = 'guide';
-    },
-  });
+  if (nav.section !== 'guide') {
+    entries.push({
+      label: t('Show in the guide'),
+      icon: '',
+      action: () => {
+        nav.guideStart = p.start;
+        nav.guideChannel = item.id;
+        nav.section = 'guide';
+      },
+    });
+  }
   contextMenu.open(e, entries);
 }

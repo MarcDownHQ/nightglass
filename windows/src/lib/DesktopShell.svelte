@@ -8,7 +8,7 @@
   import GuideView from './GuideView.svelte';
   import HelpDialog from './HelpDialog.svelte';
   import HomeView from './HomeView.svelte';
-  import { panels } from './dialogs.svelte';
+  import { covered, panels } from './dialogs.svelte';
   import { options } from './options.svelte';
   import SettingsDialog from './SettingsDialog.svelte';
   import { LiveTabs } from './liveTabs.svelte';
@@ -23,6 +23,7 @@
   import PlayerScreen from './PlayerScreen.svelte';
   import SearchPalette from './SearchPalette.svelte';
   import SeriesView from './SeriesView.svelte';
+  import SyncCard from './SyncCard.svelte';
   import SourcesView from './SourcesView.svelte';
   import { store } from './store.svelte';
   import NavRail from './NavRail.svelte';
@@ -40,7 +41,10 @@
   async function onkeydown(e: KeyboardEvent) {
     if (dial.choice) return;
     const n = Number(e.key);
+    // Search gives way to another page. A window asking for something, or a menu, does not.
+    const held = covered('.palette, [data-layer]');
     if (mod(e) && e.key === '.') player.stop();
+    else if (held && ((mod(e) && ((n >= 1 && n <= SECTIONS.length) || e.key.toLowerCase() === 'k')) || (e.key === 'F1' && !panels.help))) e.preventDefault();
     else if (mod(e) && n >= 1 && n <= SECTIONS.length) {
       nav.searching = false;
       nav.section = SECTIONS[n - 1].id;
@@ -51,15 +55,15 @@
     else if (mod(e) && (e.key === '+' || e.key === '=')) options.stepZoom(0.1);
     else if (mod(e) && e.key === '-') options.stepZoom(-0.1);
     else if (mod(e) && e.key === '0') options.set('zoom', 1);
-    else if (e.key === 'F1' || (e.key === '?' && !typing(e) && !nav.searching)) panels.help = !panels.help;
-    else if (e.ctrlKey || e.altKey || e.metaKey || nav.searching || typing(e) || e.defaultPrevented) return;
+    else if (e.key === 'F1' || (e.key === '?' && !typing(e) && (panels.help || !covered('[data-layer]')))) panels.help = !panels.help;
+    else if (e.ctrlKey || e.altKey || e.metaKey || covered() || typing(e) || e.defaultPrevented) return;
     else if (e.key === '+' || e.key === '=') player.setVolume(library.volume + 5);
     else if (e.key === '-') player.setVolume(library.volume - 5);
     else if (e.key.toLowerCase() === 'm') player.toggleMute();
     else if (e.key.toLowerCase() === 'y' && sync.hosting) sync.stop();
     else if (e.key.toLowerCase() === 'y' && sync.canHost) void sync.host();
     else if (e.key.toLowerCase() === 'j' && sync.status?.state === 'desynced') sync.resync();
-    else if (e.key.toLowerCase() === 'j' && !sync.following) sync.joinOpen = true;
+    else if (e.key.toLowerCase() === 'j' && !sync.status) sync.joinOpen = true;
     else return;
     e.preventDefault();
     if (multiview.open) void multiview.applySound();
@@ -112,15 +116,17 @@
   <NavRail />
   <div class="main">
     <TitleBar />
+    <div class="reminder-room"></div>
     {#if multiview.open}
       <MultiView {live} />
     {:else if nav.section === 'sources'}
       <SourcesView bind:this={sources} />
-    {:else if ready && !store.sources.length}
+    {:else if ready && !store.sources.length && !(nav.section === 'live' && sync.following)}
       <div class="empty">
         <h1>{t('No source yet')}</h1>
         <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
         <button class="primary" onclick={() => (nav.section = 'sources')}>{t('Add a source')}</button>
+        {#if !sync.status}<button class="join" onclick={() => (sync.joinOpen = true)}>{t('Join a sync')}</button>{/if}
       </div>
     {:else if ready}
       {#if nav.section === 'home'}
@@ -137,6 +143,7 @@
     {:else}
       <p class="starting">{t('Loading…')}</p>
     {/if}
+    <SyncCard bar />
   </div>
 </div>
 
@@ -186,6 +193,17 @@
     display: flex;
     flex-direction: column;
   }
+  .reminder-room {
+    display: none;
+    flex: none;
+    height: 48px;
+  }
+  /* A small window with a large interface: a reminder would cover what the page says and its buttons. */
+  @media (max-height: 420px), (max-width: 679px) {
+    :global(:root:has(.banners:not(.over))) .reminder-room {
+      display: block;
+    }
+  }
   .library {
     position: relative;
     flex: 1;
@@ -229,5 +247,15 @@
     color: var(--accent-ink);
     font-size: 18px;
     font-weight: 700;
+  }
+  .join {
+    padding: 8px 16px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--soft);
+  }
+  .join:hover {
+    background: var(--hover);
   }
 </style>

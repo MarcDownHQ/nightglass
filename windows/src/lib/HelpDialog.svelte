@@ -25,11 +25,11 @@
         ['↑ ↓', 'Previous, next channel'],
         ['B', 'Last watched channel'],
         ['← →', 'Previous, next tab'],
-        ['0–9', 'Channel number (in a favourites tab: its position)'],
+        ['0–9', 'Channel number (in a favorites tab: its position)'],
         ['Enter', 'Fullscreen'],
         ['Space', 'Pause'],
-        ['S', 'Favourite'],
-        ['Alt ↑ ↓', 'Move in the favourites list'],
+        ['S', 'Favorite'],
+        ['Alt ↑ ↓', 'Move in the favorites list'],
         ['R', 'Record'],
         ['P', 'Mini player'],
         ['T', 'Lists and categories'],
@@ -52,7 +52,7 @@
     [
       'Guide',
       [
-        ['↑ ↓ ← →', 'Move between programmes'],
+        ['↑ ↓ ← →', 'Move between programs'],
         ['Enter', 'Watch, replay or set a reminder'],
         ['Page ↑ ↓', 'Earlier, later (an hour)'],
         ['Home', 'Back to now'],
@@ -84,11 +84,11 @@
   }
 </script>
 
-<Modal title={t('Keyboard shortcuts')} width={820} close={() => (panels.help = false)}>
+<Modal title={t('Keyboard shortcuts')} width={820} scrollWithArrows close={() => (panels.help = false)}>
   <div class="groups">
     {#each GROUPS as [title, keys] (title)}
       <section>
-        <h3 class="mono">{t(title)}</h3>
+        <h3>{t(title)}</h3>
         <dl>
           {#each keys as [key, what] (key)}
             <dt><kbd class="mono">{keyLabel(key)}</kbd></dt>
@@ -110,10 +110,9 @@
     margin-bottom: 20px;
   }
   h3 {
-    margin: 0 0 8px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--acid);
+    margin: 0 0 10px;
+    font-size: 15px;
+    font-weight: 650;
   }
   /* One key column for every group, so all the descriptions start at the same place. */
   dl {
@@ -130,14 +129,15 @@
   }
   kbd {
     padding: 2px 7px;
-    border-radius: 5px;
-    border: 1px solid rgb(233 236 242 / 0.25);
+    border-radius: 6px;
+    background: var(--raised);
+    border: 1px solid var(--border-strong);
     font-size: 12px;
   }
   dd {
     margin: 0;
-    font-size: 15px;
+    font-size: 14px;
     line-height: 20px;
-    color: var(--dim);
+    color: var(--soft);
   }
 </style>

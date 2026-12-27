@@ -49,7 +49,7 @@
     <p>{prompt.message}</p>
     {#if prompt.url}
       {@const url = prompt.url}
-      <a href={url} title={t('Open in the browser')} onclick={(e) => open(e, url)}>{url}</a>
+      {#if device.form === 'tv'}<b class="address">{url}</b>{:else}<a href={url} title={t('Open in the browser')} onclick={(e) => open(e, url)}>{url}</a>{/if}
     {/if}
     <div class="actions">
       {#if prompt.code}
@@ -110,6 +110,11 @@
     font-size: 15px;
     color: var(--acid);
   }
+  .address {
+    font-size: 17px;
+    font-weight: 600;
+    word-break: break-all;
+  }
   a {
     font-size: 15px;
     color: var(--cyan);
@@ -145,6 +150,12 @@
   }
   .retry:hover:not(:disabled) {
     border-color: var(--cyan);
+  }
+  :global(.form-phone) :is(a, .code, .retry) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    box-sizing: border-box;
   }
   .retry:disabled {
     opacity: 0.5;

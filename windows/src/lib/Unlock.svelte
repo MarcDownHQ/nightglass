@@ -127,17 +127,19 @@
 
 <style>
   .offer, form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .offer { padding: 6px; }
   button, input { scroll-margin: 6px; max-width: 100%; }
   p { color: var(--soft); margin: 0; line-height: 1.5; }
   .row { display: flex; flex-wrap: wrap; gap: 12px; }
-  button, input { background: var(--raised); border: 1px solid var(--border-strong); border-radius: 9px; padding: 10px 14px; font: inherit; color: var(--text); }
+  button, input { box-sizing: border-box; background: var(--raised); border: 1px solid var(--border-strong); border-radius: 9px; padding: 10px 14px; font: inherit; color: var(--text); }
   button:hover { background: var(--hover); }
-  button.primary { background: var(--accent); color: var(--lit-ink); font-weight: 650; }
+  button.primary { background: var(--accent); color: var(--accent-ink); font-weight: 650; }
   button:disabled { opacity: 0.55; }
   form { border-top: 1px solid var(--border); padding-top: 15px; gap: 8px; }
   :global(.form-tv) form .row { flex-direction: column; }
   input { flex: 1; min-width: 120px; background: var(--bg); }
+  :global(.form-phone) .row :is(button, input) { flex: 1 1 180px; min-height: 48px; }
+  :global(.form-phone) form .row { flex-direction: column; }
+  :global(.form-phone) form .row :is(button, input) { flex: none; }
   .shop { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
   .shop p { flex: 1; min-width: 200px; }
   .qr { width: 150px; height: 150px; padding: 8px; border-radius: 9px; background: #fff; }

@@ -18,7 +18,12 @@ class Widevine {
   progress = $state<Progress | null>(null);
   error = $state<string | null>(null);
   /** Played once the module is in. */
-  private then: (() => void) | null = null;
+  private then = $state.raw<(() => void) | null>(null);
+
+  /** Something started waits for the module. */
+  get waiting(): boolean {
+    return this.then !== null;
+  }
 
   get enabled(): boolean {
     return ANDROID || this.version !== null;
@@ -83,7 +88,10 @@ class Widevine {
     if (this.step === 'installing') void this.remove();
     this.then = null;
     this.step = null;
+    this.onClose();
   }
+
+  onClose = () => {};
 }
 
 export const widevine = new Widevine();

@@ -36,7 +36,7 @@
             <b>{item.channel.name}</b>
             <small>{item.source.name}</small>
           </span>
-          <span class="icon">&#xE768;</span>
+          <span aria-hidden="true" class="icon">&#xE768;</span>
         </button>
       {:else}
         <p>{t('Channel {n} unavailable · {source}', { n: choice.number, source: store.sourceLabel })}</p>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ratings } from './ratings.svelte';
+  import { covered } from './dialogs.svelte';
   import { ANDROID, t } from './i18n.svelte';
   import { untrack, onMount, tick } from 'svelte';
   import { fade } from 'svelte/transition';
@@ -8,10 +9,12 @@
   import { errorText } from './errors';
   import { episodeKey, episodeLabel, library } from './library.svelte';
   import type { Episode, Info, SeriesItem } from './models';
-  import { nav } from './nav.svelte';
   import { player } from './player.svelte';
   import { store } from './store.svelte';
+  import { decimal, duration } from './theme';
   import { metaParts, openTrailer } from './titleInfo';
+  import { bySeason } from './episodeOrder';
+  import { nextEpisode } from './titlePage.svelte';
   import { locked } from './widevine.svelte';
 
   let { item, close }: { item: SeriesItem; close: () => void } = $props();
@@ -26,10 +29,13 @@
   const rating = $derived(ratings.value(item.series, info?.rating));
   const meta = $derived(metaParts(info));
 
-  /** Numbered seasons in order, then the episodes that have none. */
-  const bySeason = (a: number | null, b: number | null) => (a ?? Infinity) - (b ?? Infinity);
   const seasons = $derived([...new Set(episodes.map((e) => e.season))].sort(bySeason));
   const list = $derived(episodes.filter((e) => e.season === season));
+  const stills = $derived(list.some((e) => e.thumbnail));
+  let missing = $state<string[]>([]);
+  const next = $derived(nextEpisode(item, episodes));
+  const resuming = $derived(!!next && library.startAt(episodeKey(item.id, next)) > 0);
+  const saved = $derived(library.myList.has(item.id));
 
   $effect(() => {
     void item.id;
@@ -50,7 +56,7 @@
       .then((list) => {
         if (current !== item) return;
         episodes = list;
-        season = list.map((e) => e.season).sort(bySeason)[0] ?? null;
+        season = nextEpisode(current, list)?.season ?? null;
       })
       .catch((e) => (error = errorText(e)))
       .finally(() => {
@@ -89,8 +95,8 @@
     const started = library.startAt(key) > 0;
     const its = e.season;
     contextMenu.open(ev, [
-      { label: started ? t('Resume') : t('Play'), icon: "", action: () => void store.playEpisode(item, e, episodes) },
-      ...(started ? [{ label: t('Play from the start'), icon: "", action: () => void store.playEpisode(item, e, episodes, true) }] : []),
+      { label: started ? t('Resume') : t('Play'), icon: "", action: () => void store.playEpisode(item, e) },
+      ...(started ? [{ label: t('Play from the start'), icon: "", action: () => void store.playEpisode(item, e, true) }] : []),
       library.progress[key]?.watched
         ? { label: t('Mark as unwatched'), icon: "", action: () => toggleWatched(e) }
         : { label: t('Mark as watched'), icon: "", action: () => toggleWatched(e) },
@@ -105,7 +111,7 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !e.defaultPrevented && !player.expanded && !nav.searching) {
+    if (e.key === 'Escape' && !e.defaultPrevented && !player.expanded && !covered()) {
       e.preventDefault();
       close();
     }
@@ -121,12 +127,19 @@
       {#if item.series.poster}<img src={item.series.poster} alt="" referrerpolicy="no-referrer" />{/if}
     </div>
     <div class="info">
-      <button class="back" onclick={close}><span class="icon">&#xE76B;</span> {t('Back')}</button>
+      <button class="back" onclick={close}><span aria-hidden="true" class="icon">&#xE76B;</span> {t('Back')}</button>
       <h1 class="display">{item.series.name}</h1>
       <div class="meta">
-        {#if rating}<span class="mono">★ {rating.toFixed(1)}</span>{/if}
+        {#if rating}<span class="mono score"><span aria-hidden="true" class="icon">&#xE735;</span>{decimal(rating)}</span>{/if}
         {#each meta as part (part)}<span>{part}</span>{/each}
-        {#if info?.trailer}<button class="trailer" onclick={() => info?.trailer && void openTrailer(info.trailer).catch((e) => player.notify(String(e)))}>{t('Trailer')}</button>{/if}
+      </div>
+      <div class="actions">
+        {#if next}
+          {@const episode = episodeLabel(next) || next.title}
+          <button class="act accent" onclick={() => store.playEpisode(item, next)}><span aria-hidden="true" class="icon">&#xE768;</span>{resuming ? t('Resume {episode}', { episode }) : t('Play {episode}', { episode })}</button>
+        {/if}
+        {#if info?.trailer}<button class="act" onclick={() => info?.trailer && void openTrailer(info.trailer).catch((e) => player.notify(String(e)))}>{t('Trailer')}</button>{/if}
+        <button class="act" class:on={saved} aria-pressed={saved} onclick={() => library.toggleHidden(library.myList, item.id)}><span aria-hidden="true" class="icon">{saved ? '\uEB52' : '\uEB51'}</span>{t('My list')}</button>
       </div>
       {#if plot}<p class="plot">{plot}</p>{/if}
       {#if info?.cast}<p class="credit"><b>{t('Cast')}</b> {info.cast}</p>{/if}
@@ -155,7 +168,17 @@
           {#each list as e (e.id)}
             {@const p = library.progress[episodeKey(item.id, e)]}
             <div class="episode" class:watched={p?.watched} class:locked={locked(e)}>
-              <button class="main" onclick={() => store.playEpisode(item, e, episodes)} oncontextmenu={(ev) => menu(ev, e)}>
+              <button class="main" onclick={() => store.playEpisode(item, e)} oncontextmenu={(ev) => menu(ev, e)}>
+                {#if stills}
+                  <span class="still">
+                    {#if e.thumbnail && !missing.includes(e.thumbnail)}
+                      {@const url = e.thumbnail}
+                      <img src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => missing.push(url)} />
+                    {:else}
+                      <span aria-hidden="true" class="icon">&#xE768;</span>
+                    {/if}
+                  </span>
+                {/if}
                 <span class="num mono">{e.number ?? ''}</span>
                 <span class="text">
                   <b>{e.title}</b>
@@ -163,9 +186,10 @@
                   {#if e.plot}<small>{e.plot}</small>{/if}
                   {#if p && !p.watched && p.position > 30}<span class="bar"><span style:width="{(p.position / p.duration) * 100}%"></span></span>{/if}
                 </span>
-                <span class="icon play">&#xE768;</span>
+                {#if e.duration}<span class="mono length">{duration(e.duration)}</span>{/if}
+                <span aria-hidden="true" class="icon play">&#xE768;</span>
               </button>
-              <button class="icon seen" title={p?.watched ? t('Mark as unwatched') : t('Mark as watched')} onclick={() => toggleWatched(e)}>&#xE73E;</button>
+              <button class="icon seen" aria-label={p?.watched ? t('Mark as unwatched') : t('Mark as watched')} title={p?.watched ? t('Mark as unwatched') : t('Mark as watched')} onclick={() => toggleWatched(e)}>&#xE73E;</button>
             </div>
           {/each}
         </div>
@@ -261,19 +285,37 @@
     font-size: 15px;
     color: var(--dim);
   }
-  .trailer {
-    height: 32px;
-    padding: 0 14px;
-    border-radius: 6px;
-    border: 1.5px solid rgb(233 236 242 / 0.25);
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .act {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 42px;
+    padding: 0 18px;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 0.08);
     font-size: 15px;
     font-weight: 600;
-    color: var(--text);
   }
-  .trailer:hover,
-  .trailer:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+  .act:hover {
+    background: rgb(255 255 255 / 0.14);
+  }
+  .act .icon {
+    font-size: 13px;
+  }
+  .act.on .icon {
+    color: var(--accent);
+  }
+  .act.accent {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .act.accent:hover {
+    background: var(--accent-hover);
   }
   .credit {
     margin: 0;
@@ -308,25 +350,24 @@
     gap: 8px;
   }
   .seasons button {
-    height: 30px;
-    box-sizing: border-box;
-    padding: 0 12px;
-    line-height: 17px;
-    border-radius: 5px;
-    border: 1.5px solid rgb(233 236 242 / 0.2);
-    font-size: 16px;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.08);
+    font-size: 14px;
     font-weight: 600;
-    color: var(--dim);
+    color: var(--soft);
   }
   .seasons button:hover {
-    color: var(--text);
+    background: rgb(255 255 255 / 0.14);
   }
   .seasons button.on {
-    color: #fff;
-    border-color: var(--magenta);
+    background: var(--accent-wash);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
   .info :global(.episodes) {
-    max-width: 900px;
+    max-width: 1100px;
   }
   .note {
     margin: 0;
@@ -359,17 +400,22 @@
   }
   .seen {
     flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
     margin-right: 10px;
-    padding: 6px;
     border-radius: 50%;
-    font-size: 13px;
-    color: rgb(233 236 242 / 0.25);
+    font-size: 14px;
+    color: var(--faint);
   }
   .seen:hover {
+    background: rgb(255 255 255 / 0.08);
     color: var(--text);
   }
   .watched .seen {
-    color: var(--acid);
+    background: var(--accent-wash);
+    color: var(--accent);
   }
   .bar {
     display: block;
@@ -385,10 +431,36 @@
     border-radius: 2px;
     background: var(--magenta);
   }
+  .still {
+    position: relative;
+    flex: none;
+    width: clamp(84px, 12cqw, 124px);
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 9;
+    border-radius: var(--r-s);
+    font-size: 14px;
+    color: var(--faint);
+    background: var(--raised);
+    overflow: hidden;
+  }
+  .still img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .length {
+    flex: none;
+    font-size: 13px;
+    color: var(--dim);
+  }
   .num {
     flex: none;
-    width: 24px;
-    font-size: 12px;
+    width: 22px;
+    text-align: center;
+    font-size: 14px;
     color: var(--dim);
   }
   .text {
@@ -405,7 +477,7 @@
     text-overflow: ellipsis;
   }
   .text b {
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 600;
   }
   .text small {

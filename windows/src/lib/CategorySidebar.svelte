@@ -41,7 +41,7 @@
 
 {#snippet entry(e: SideEntry)}
   <button class="entry" class:on={e.id === selected} aria-current={e.id === selected} onclick={() => onpick(e.id)} oncontextmenu={(ev) => onmenu(ev, e)}>
-    {#if e.glyph}<span class="icon" style:color={e.tint}>{e.glyph}</span>{/if}
+    {#if e.glyph}<span aria-hidden="true" class="icon" style:color={e.tint}>{e.glyph}</span>{/if}
     <span class="label">{e.label}</span>
     <span class="count">{e.count}</span>
   </button>
@@ -49,7 +49,7 @@
 
 <section class="side" aria-label={t('Categories')}>
   <label class="filter">
-    <span class="icon">&#xE721;</span>
+    <span aria-hidden="true" class="icon">&#xE721;</span>
     <input bind:value={query} placeholder={t('Find a category')} spellcheck="false" aria-label={t('Find a category')} onkeydown={(e) => e.key === 'Escape' && (query = '')} />
   </label>
   <div class="scroll" bind:this={listEl}>

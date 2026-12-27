@@ -35,6 +35,15 @@ The following issues remain for HLS.
   frames over a channel to a writer task and remove the entry from `pending` when the caller leaves.
   A few hours.
 
+## Sources
+
+- [ ] **Addresses used as identifiers.** In an M3U playlist a channel's ID is its stream address
+  (`windows/core/src/m3u.rs`), and a plugin may use a media address as the ID of a movie or episode.
+  Favorites, recent channels, reminders and saved positions keep these IDs in the WebView preferences,
+  so a token or password in the address is stored there, and a renewed one loses the entry. Give each
+  item a local ID without a secret, keep the mapping in encrypted storage, and migrate preferences and
+  backups together.
+
 ## Testing
 
 - [x] Measure lines in the Linux Rust workspace and TypeScript/Svelte app. Enforce separate

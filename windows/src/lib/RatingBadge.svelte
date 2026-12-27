@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Title } from './onlineTitles';
   import { ratings } from './ratings.svelte';
+  import { decimal } from './theme';
 
   let { title }: { title: Title } = $props();
   let anchor: HTMLElement;
@@ -22,18 +23,18 @@
   });
 </script>
 
-<span class="badge mono" bind:this={anchor}>
+<span class="badge mono" class:rated={!!rating} bind:this={anchor}>
   {#if rating}
-    {#if ratings.get(title)?.rating}IMDb{:else}<span class="icon">&#xE735;</span>{/if}
-    {rating.toFixed(1)}
+    {#if ratings.get(title)?.rating}IMDb{:else}<span aria-hidden="true" class="icon">&#xE735;</span>{/if}
+    {decimal(rating)}
   {/if}
 </span>
 
 <style>
   .badge {
     position: absolute;
-    bottom: 8px;
-    left: 7px;
+    top: 8px;
+    left: 8px;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -42,11 +43,11 @@
     font-weight: 650;
     font-size: 12px;
     color: var(--text);
-    background: rgb(9 11 16 / 0.88);
-    border-radius: 5px;
   }
-  .badge:not(:empty) {
+  .rated {
     padding: 3px 6px;
+    border-radius: 6px;
+    background: rgb(9 11 16 / 0.88);
   }
   .icon {
     color: var(--fav);

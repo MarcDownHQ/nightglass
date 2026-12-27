@@ -49,8 +49,10 @@
       <span class="fallback">{title}</span>
     {/if}
     {#if media}<RatingBadge title={media} />{/if}
-    {#if watched}<span class="watched icon" title={t('Watched')}>&#xE73E;</span>{/if}
-    {#if saved}<span class="saved icon" title={t('In my list')}>&#xEB52;</span>{/if}
+    <span class="marks">
+      {#if saved}<span aria-hidden="true" class="icon" title={t('In my list')}>&#xEB52;</span>{/if}
+      {#if watched}<span aria-hidden="true" class="icon" title={t('Watched')}>&#xE73E;</span>{/if}
+    </span>
     {#if progress > 0}<span class="bar"><span style:width="{progress * 100}%"></span></span>{/if}
   </span>
   <span class="caption">
@@ -100,29 +102,20 @@
     height: 100%;
     object-fit: cover;
   }
-  .watched {
+  .marks {
     position: absolute;
     top: 8px;
     right: 8px;
+    display: grid;
+    gap: 6px;
+  }
+  .marks .icon {
     display: grid;
     place-items: center;
     width: 26px;
     height: 26px;
     border-radius: 50%;
-    background: rgb(10 12 17 / 0.8);
-    color: var(--soft);
-    font-size: 13px;
-  }
-  .saved {
-    position: absolute;
-    top: 8px;
-    left: 8px;
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    border-radius: 7px;
-    background: rgb(10 12 17 / 0.8);
+    background: rgb(9 11 16 / 0.88);
     color: var(--accent);
     font-size: 12px;
   }

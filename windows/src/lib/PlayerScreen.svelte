@@ -3,20 +3,21 @@
   import { onDestroy } from 'svelte';
   import { MAC, t } from './i18n.svelte';
   import ChannelLogo from './ChannelLogo.svelte';
+  import { covered } from './dialogs.svelte';
   import { dial, nav } from './nav.svelte';
   import NeonText from './NeonText.svelte';
   import { player } from './player.svelte';
   import SignalBars from './SignalBars.svelte';
   import StopButton from './StopButton.svelte';
   import { store } from './store.svelte';
-  import { clock, displayName, hm, qualityTag } from './theme';
+  import { clock, displayName, duration, hm, qualityTag } from './theme';
   import TrackMenus from './TrackMenus.svelte';
   import OnlineCaptions from './OnlineCaptions.svelte';
   import Menu from './Menu.svelte';
   import { videoHole } from './video.svelte';
   import ChannelPicker from './ChannelPicker.svelte';
   import type { LiveTabs } from './liveTabs.svelte';
-  import { typing } from './nav.svelte';
+  import { pressing, typing } from './nav.svelte';
   let { live }: {live: LiveTabs} = $props();
   import Volume from './Volume.svelte';
   import { library } from './library.svelte';
@@ -24,29 +25,53 @@
   import type { LiveItem } from './models';
   import { friendly } from './errors';
   import { chapterAt } from './chapters';
+  import { isViaHost } from './sync';
   import { sync } from './sync.svelte';
+  import { volumeStep } from './wheel';
 
   /** Fullscreen playback: the picture, with bars that fade when the pointer rests. */
   let idle = $state(false);
   let drawer = $state(false);
+  $effect(() => {
+    if (drawer) return player.reserve();
+  });
+  let headHeight = $state(0);
+  let tools: HTMLElement | undefined = $state();
+  // The session and the reminders come under the buttons, which take a second line when the window is narrow.
+  $effect(() => {
+    if (!headHeight || !tools) return;
+    const { style } = document.documentElement;
+    style.setProperty('--tools-bottom', `${tools.offsetTop + tools.offsetHeight}px`);
+    return () => style.removeProperty('--tools-bottom');
+  });
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let root: HTMLElement | undefined;
 
   const item = $derived(player.current?.item);
-  const np = $derived(item ? store.nowNext(item.channel) : {});
+  const row = $derived(item && store.rowOf(item));
+  const np = $derived(row ? store.nowNext(row.channel) : {});
   const quality = $derived(item ? qualityTag(item.channel.name) : null);
-  const left = $derived(np.now ? Math.max(0, Math.round((np.now.end - store.now) / 60)) : 0);
   const isRow = (row: LiveItem) => row.id === item?.id || !!row.variants?.some((v) => v.id === item?.id);
   /** The playing channel's feeds, to switch between them here too. */
-  const feeds = $derived(item ? (item.variants ?? store.lineup.find(isRow)?.variants ?? []) : []);
-  const firstList = $derived(library.favoriteLists[0]);
-  const favorite = $derived(!!item && !!firstList?.items.includes(item.id));
+  const feeds = $derived(item ? store.feedsOf(item) : []);
+  const firstList = $derived(isViaHost(item) ? undefined : library.favoriteLists[0]);
+  const favorite = $derived(!!row && !!firstList && library.savedFeeds(firstList.id, row).length > 0);
   const zapList = $derived(drawer || live.filtered.some(isRow) ? live.filtered : store.lineup);
 
   function poke() {
     idle = false;
     clearTimeout(timer);
-    // The bars stay while the drawer is open.
-    timer = setTimeout(() => (idle = !drawer), 2500);
+    timer = setTimeout(rest, root?.querySelector('.hud :focus-visible') ? 8000 : 2500);
+  }
+
+  /**
+   * The bars stay while the drawer or a menu is open, or the pointer is on one of their controls, and longer for the
+   * keyboard. They leave without the focus: a key must not press a button nobody sees.
+   */
+  function rest() {
+    if (drawer || root?.querySelector('.hud .menu [role=menu], .hud :is(button, input, [role=slider]):hover')) return poke();
+    root?.querySelector<HTMLElement>('.hud :focus')?.blur();
+    idle = true;
   }
 
   $effect(() => {
@@ -55,7 +80,7 @@
   });
 
   function zap(delta: number) {
-    const i = zapList.findIndex(isRow);
+    const i = store.standing(zapList);
     if (!zapList.length) return;
     const index = i < 0 ? (delta < 0 ? zapList.length - 1 : 0) : (i + delta + zapList.length) % zapList.length;
     void store.tune(zapList[index]);
@@ -70,9 +95,9 @@
 
   function onkeydown(e: KeyboardEvent) {
     poke();
-    if (typing(e) || document.querySelector('[role=dialog]')) return;
+    if (typing(e) || pressing(e) || covered()) return;
     if (drawer && e.key === 'Escape' && !e.defaultPrevented) {drawer=false; e.preventDefault();return;}
-    if (dial.choice || e.defaultPrevented || nav.searching || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (dial.choice || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === 'Escape' || e.key.toLowerCase() === 'f') void reduce();
     else if (e.key === ' ') player.togglePause();
     else if (e.key === 'ArrowLeft') player.seek(-10);
@@ -80,7 +105,7 @@
     else if (e.key === 'ArrowUp') zap(-1);
     else if (e.key === 'ArrowDown') zap(1);
     else if (e.key.toLowerCase()==='b' && store.previous) void store.tune(store.previous);
-    else if (e.key.toLowerCase() === 'c' && item) drawer = !drawer;
+    else if (e.key.toLowerCase() === 'c' && item && store.sources.length) drawer = !drawer;
     else if (e.key.toLowerCase() === 'n' && player.current?.next) player.current.next.play();
     else if (e.key === 'PageUp' && player.chapters.length) player.seekChapter(-1);
     else if (e.key === 'PageDown' && player.chapters.length) player.seekChapter(1);
@@ -93,9 +118,10 @@
     e.preventDefault();
   }
 
-  function onwheel(e: WheelEvent) {
+  function onwheel(e: WheelEvent & { currentTarget: Element }) {
     poke();
-    player.setVolume(library.volume + (e.deltaY < 0 ? 5 : -5));
+    const step = volumeStep(e, e.currentTarget);
+    if (step) player.setVolume(library.volume + step);
   }
 
   /** Live: the buffer bar, from the oldest second kept to the last one arrived. Dragging previews, letting go seeks. */
@@ -127,7 +153,14 @@
 
   function seekAt(e: MouseEvent) {
     const { left, width } = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    player.seekTo((player.duration * (e.clientX - left)) / width);
+    player.seekTo(player.duration * Math.min(1, Math.max(0, (e.clientX - left) / width)));
+  }
+
+  /** The arrows and Page Up or Down are the screen's own. */
+  function onseekkey(e: KeyboardEvent) {
+    if (e.key !== 'Home') return;
+    e.preventDefault();
+    player.startOver();
   }
 
   /** Films: the chapter under the pointer on the seek bar, and where. */
@@ -147,47 +180,49 @@
 <div
   class="screen"
   class:idle
+  bind:this={root}
   use:videoHole={0}
   onmousemove={poke}
   onmousedown={poke}
+  onfocusin={poke}
   {ondblclick}
   {onwheel}
   role="presentation"
 >
   <OnlineCaptions />
   {#if player.loading || player.error}
-    <div class="status" class:error={player.error}>
-      {player.error ? friendly(player.error) : player.reconnecting ? t('Signal lost: reconnecting (attempt {n})…', { n: player.reconnecting }) : t('Loading {name}…', { name: displayName(player.current?.title ?? '') })}
-      {#if player.error}<button class="retry" onclick={() => player.retry()}>{t('Retry')}</button>{/if}
+    <div class="status" class:error={player.failed}>
+      <span>{player.failed ? friendly(player.failed) : player.awaited}</span>
+      {#if player.failed}<button class="retry" onclick={() => player.retry()}>{t('Retry')}</button>{/if}
     </div>
   {/if}
   {#if dial.digits}<div class="dial"><NeonText text={dial.digits} size={90} /></div>{/if}
 
   <div class="hud">
-    <header class:mac={MAC}>
-      {#if item}<ChannelLogo channel={item.channel} size={56} />{/if}
+    <header class:mac={MAC} bind:offsetHeight={headHeight}>
+      {#if row}<ChannelLogo channel={row.channel} size={56} />{/if}
       <div class="title">
         <div class="meta">
-          {#if player.current?.live}<span class="live-badge"><span></span>{t('LIVE')}</span>{/if}
+          {#if player.current?.live && !player.error && !player.loading}<span class="live-badge"><span></span>{t('LIVE')}</span>{/if}
           {#if player.recording}<span class="rec" title={player.recording}>● REC</span>{/if}
-          {#if item}
-            {#if item.channel.number}<span class="mono">{item.channel.number}</span><span>·</span>{/if}
-            <b>{displayName(item.channel.name)}</b>
-            {#if quality}<span>·</span><span>{quality}</span>{/if}
-          {:else if !item && player.current?.subtitle}
+          {#if row}
+            {#if row.channel.number}<span class="mono">{row.channel.number}</span>{/if}
+            {#if np.now}{#if row.channel.number}<span>·</span>{/if}<b>{displayName(row.channel.name)}</b>{/if}
+            {#if quality}{#if row.channel.number || np.now}<span>·</span>{/if}<span>{quality}</span>{/if}
+          {:else if player.current?.subtitle}
             <span class="subtitle">{player.current.subtitle}</span>
           {/if}
         </div>
-        <h1 class="display">{item ? (np.now?.title ?? displayName(item.channel.name)) : displayName(player.current?.title ?? '')}</h1>
+        <h1 class="display">{row ? (np.now?.title ?? displayName(row.channel.name)) : displayName(player.current?.title ?? '')}</h1>
         {#if !item && player.chapters[player.chapter]}
           <p class="chapter">{player.chapters[player.chapter].title}</p>
         {/if}
         {#if np.now}
-          <p class="when mono">{hm(np.now.start)} – {hm(np.now.end)} · {t('{n} min left', { n: left })}</p>
+          <p class="when mono">{hm(np.now.start)} – {hm(np.now.end)} · {t('{time} left', { time: duration(np.now.end - store.now) })}</p>
         {/if}
       </div>
-      <div class="tools">
-    {#if nearby.enabled}<button class="pill" aria-label={t('Move playback')} onclick={()=>nearby.open('move')}>{t('Move to…')}</button>{/if}
+      <div class="tools" bind:this={tools}>
+    {#if nearby.movable && !player.stopped}<button class="pill" aria-label={t('Move playback')} onclick={() => nearby.open('move')}>{t('Move to…')}</button>{/if}
       {#if feeds.length > 1}
         <Menu
           label={t('Feeds')}
@@ -196,10 +231,10 @@
         />
       {/if}
       <TrackMenus />
-      <button class="icon tool" onclick={() => player.togglePip()} title={t('Mini player above the other windows (P)')} aria-label={t('Mini player above the other windows (P)')}>&#xE8A7;</button>
+      {#if !player.stopped}<button class="icon tool" onclick={() => player.togglePip()} title={t('Mini player above the other windows (P)')} aria-label={t('Mini player above the other windows (P)')}>&#xE8A7;</button>{/if}
       <StopButton />
-      <button class="pill reduce" onclick={reduce} title={t('Back to the list (Esc), playback continues')}>
-        <span class="icon">&#xE73F;</span>{t('Reduce')}<kbd>{t('Esc')}</kbd>
+      <button class="pill reduce" onclick={reduce} title={player.current?.live ? t('Back to the list (Esc), playback continues') : t('Back to the list (Esc), playback stops')}>
+        <span aria-hidden="true" class="icon">&#xE73F;</span>{player.current?.live ? t('Reduce') : t('Back')}<kbd>{t('Esc')}</kbd>
       </button>
       </div>
     </header>
@@ -208,7 +243,7 @@
       <aside class="drawer" aria-label={t('Change channel')}>
         <div class="drawer-head">
           <h2>{t('Channels')}</h2>
-           {#if store.previous}<button class="pill" onclick={()=>store.previous && store.tune(store.previous)}>↶ {displayName(store.previous.channel.name)}</button>{/if}
+           {#if store.previous}<button class="pill" title={t('Previous channel watched')} onclick={()=>store.previous && store.tune(store.previous)}><span aria-hidden="true" class="icon">&#xE81C;</span><span>{displayName(store.previous.channel.name)}</span></button>{/if}
           <span class="spacer"></span>
           <button class="icon tool small" aria-label={t('Close')} onclick={() => (drawer = false)}>&#xE711;</button>
         </div>
@@ -219,7 +254,7 @@
 
     <footer>
       {#if item}
-        {#if player.current?.live && span > 1}
+        {#if player.current?.live && span > 1 && !player.stopped}
           <div class="buffer mono">
             <span title={t('Oldest moment kept in memory')}>−{clock(player.liveEdge - player.cacheStart)}</span>
             <div
@@ -245,9 +280,11 @@
           </div>
         {/if}
         <div class="controls">
+          {#if !player.stopped}
           <button class="icon tool" onclick={() => player.seek(-10)} title={t('Back 10 seconds (←)')} aria-label={t('Back 10 seconds (←)')}>&#xED3C;</button>
           <button class="icon play" onclick={() => player.togglePause()} aria-label={player.paused ? t('Play') : t('Pause')}>{@html player.paused ? '&#xE768;' : '&#xE769;'}</button>
-          {#if item}
+          {/if}
+          {#if item && zapList.length}
             <div class="channel" role="group" aria-label={t('Channel')}>
               <button class="icon tool small" onclick={() => zap(-1)} title={t('Previous channel (↑)')} aria-label={t('Previous channel (↑)')}>&#xE70E;</button>
               <span>{t('Channel')}</span>
@@ -255,17 +292,17 @@
             </div>
           {/if}
           <Volume />
-          {#if player.behind}
+          {#if player.behind && !player.stopped}
             <button class="pill accent" onclick={() => player.goLive()} title={t('Back to live (L)')}>{t('Go live')}</button>
           {/if}
           <span class="spacer"></span>
           <SignalBars level={player.signal} />
           {#if firstList}
-            <button class="pill" class:fav={favorite} aria-pressed={favorite} onclick={() => library.toggleFavorite(firstList.id, item.id)}>
-              <span class="icon">{@html favorite ? '&#xE735;' : '&#xE734;'}</span>{favorite ? t('In favorites') : t('Favorite')}
+            <button class="pill" class:fav={favorite} aria-pressed={favorite} onclick={() => row && library.toggleRow(firstList.id, row)}>
+              <span aria-hidden="true" class="icon">{@html favorite ? '&#xE735;' : '&#xE734;'}</span>{favorite ? t('In favorites') : t('Favorite')}
             </button>
           {/if}
-          {#if player.current?.live}
+          {#if player.current?.live && (player.recording || !player.stopped)}
             <button class="pill" class:recording={player.recording} onclick={() => player.toggleRecording()} title={player.recording ? t('Stop recording (R)') : t('Record to Videos\\Nightglass (R)')}>
               <span class="dot"></span>{player.recording ? t('Stop recording') : t('Record')}
             </button>
@@ -274,13 +311,29 @@
             <button class="pill" onclick={() => sync.host()} title={t('Watch together: a code for others to follow this channel (Y)')}>{t('Sync')}<kbd>Y</kbd></button>
             <button class="pill" onclick={() => (sync.joinOpen = true)} title={t('Follow someone else with their code (J)')}>{t('Join')}<kbd>J</kbd></button>
           {/if}
-          <button class="pill" class:on={drawer} aria-expanded={drawer} onclick={() => (drawer = !drawer)}><span class="icon">&#xE8FD;</span>{t('Channels')}</button>
+          {#if store.sources.length}<button class="pill" class:on={drawer} aria-expanded={drawer} onclick={() => (drawer = !drawer)}><span aria-hidden="true" class="icon">&#xE8FD;</span>{t('Channels')}</button>{/if}
         </div>
       {:else}
         <div class="controls">
+          {#if player.stopped}
+            <span class="spacer"></span>
+          {:else}
           <button class="icon play" onclick={() => player.togglePause()} aria-label={player.paused ? t('Play') : t('Pause')}>{@html player.paused ? '&#xE768;' : '&#xE769;'}</button>
           <span class="mono time">{clock(player.time)}</span>
-          <button class="seek" onclick={seekAt} onpointermove={hoverAt} onpointerleave={() => (hovered = null)} aria-label={t('Seek')}>
+          <div
+            class="seek"
+            role="slider"
+            tabindex="0"
+            aria-label={t('Position')}
+            aria-valuemin={0}
+            aria-valuemax={Math.round(player.duration)}
+            aria-valuenow={Math.round(player.time)}
+            aria-valuetext={clock(player.time)}
+            onclick={seekAt}
+            onkeydown={onseekkey}
+            onpointermove={hoverAt}
+            onpointerleave={() => (hovered = null)}
+          >
             {#if player.duration > 0 && player.cacheTime > player.time}
               <span class="ahead" style:left="{(player.time / player.duration) * 100}%" style:width="{(Math.min(player.cacheTime, player.duration) - player.time) / player.duration * 100}%"></span>
             {/if}
@@ -291,12 +344,13 @@
               {/each}
             {/if}
             {#if hovered}<span class="tip" style:left="{hovered.at}%">{hovered.title}</span>{/if}
-          </button>
+          </div>
           <span class="mono time">{clock(player.duration)}</span>
+          {/if}
           <Volume />
           {#if player.current?.next}
             <button class="pill next" onclick={() => player.current?.next?.play()} title={t('Next episode (N)')}>
-              <span>{t('Next episode')} · {player.current.next.title}</span><span class="icon">&#xE893;</span>
+              <span>{t('Next episode')} · {player.current.next.title}</span><span aria-hidden="true" class="icon">&#xE893;</span>
             </button>
           {/if}
         </div>
@@ -506,7 +560,7 @@
     text-overflow: ellipsis;
   }
   .drawer :global(.viewport) {
-    padding: 0 8px;
+    padding-inline: 8px;
   }
   .hint {
     flex: none;
@@ -528,6 +582,12 @@
     min-width: 90px;
     flex: 1;
     height: 18px;
+    cursor: pointer;
+  }
+  .seek:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 6px;
   }
   .seek::before {
     content: '';
@@ -619,7 +679,13 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+  }
+  .controls > .tool {
+    font-size: 21px;
+  }
+  .controls :global(.bars) {
+    margin-inline: 8px;
   }
   .channel {
     flex: none;
@@ -628,14 +694,14 @@
     gap: 2px;
     margin-left: 6px;
     padding: 0 4px;
-    border-radius: 999px;
-    border: 1px solid rgb(255 255 255 / 0.15);
+    border-radius: 11px;
+    background: rgb(20 24 33 / 0.8);
   }
   .channel span {
     padding: 0 4px;
     font-size: 13px;
     font-weight: 600;
-    color: var(--dim);
+    color: var(--soft);
   }
   .play {
     width: 52px;
@@ -671,9 +737,11 @@
     left: 50%;
     top: 50%;
     transform: translate(-50%, -50%);
+    width: max-content;
     max-width: 60%;
     margin: 0;
     padding: 10px 18px;
+    text-wrap: balance;
     border-radius: 10px;
     background: rgb(10 12 17 / 0.75);
     font-size: 16px;
@@ -683,22 +751,75 @@
   .status.error {
     color: #ff9a8d;
   }
+  /* Beside the session: under it, a low window has no room. */
+  @media (min-width: 680px) and (min-height: 421px) and (max-height: 620px) {
+    :global(:root:has(.card.over, .banners)) .status {
+      left: calc(50% - 213px);
+      box-sizing: border-box;
+      max-width: calc(100% - 450px);
+    }
+  }
+  @media (max-width: 679px) and (min-height: 421px) {
+    .status { max-width: calc(100% - 24px); box-sizing: border-box; font-size: 14px; }
+  }
+  /* Too narrow for that: between the session and the controls. */
+  @media (max-width: 679px) and (min-height: 421px) and (max-height: 620px) {
+    :global(:root:has(.card.over, .banners)) .status {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      top: auto;
+      bottom: 116px;
+      transform: translateX(-50%);
+      padding: 6px 12px;
+      font-size: 13px;
+      line-height: 1.3;
+    }
+    :global(:root:has(.card.over, .banners)) .status .retry { flex: none; margin: 0; }
+  }
+  /* No room under the session or a reminder either: one line of its own below them. */
+  @media (max-height: 420px) {
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      top: calc(var(--tools-bottom, 78px) + 40px);
+      transform: translateX(-50%);
+      box-sizing: border-box;
+      max-width: calc(100% - 24px);
+      padding: 6px 12px;
+      font-size: 13px;
+      line-height: 1.3;
+    }
+    .status .retry {
+      flex: none;
+      margin: 0;
+    }
+  }
+  @media (max-height: 320px) {
+    .status { gap: 8px; padding: 4px 10px; font-size: 12px; line-height: 1.25; }
+    .status .retry { padding-inline: 12px; font-size: 12px; }
+  }
   .dial {
     position: absolute;
-    top: 120px;
-    right: 50px;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    padding: 6px 34px 12px;
+    border-radius: var(--r-l);
+    background: rgb(9 11 16 / 0.85);
   }
   .meta b,
   .meta .subtitle,
   .when,
   .chapter,
   .next > span:first-child,
-  .drawer-head .pill {
+  .drawer-head .pill span:last-child {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .drawer-head .pill { min-width: 0; flex: 1; display: block; }
+  .drawer-head .pill { min-width: 0; flex: 0 1 auto; height: 34px; }
   .drawer-head h2 { flex: none; }
   .next { max-width: min(36vw, 420px); margin-left: auto; }
   .tools :global(.trigger) { white-space: nowrap; }
@@ -729,9 +850,14 @@
     .mac .reduce { top: 44px; }
     .pill, .tools :global(.stop) { font-size: 12px; height: 31px; padding-inline: 7px; }
     .next { max-width: min(48vw, 300px); }
-    .drawer { top: 12px; bottom: 12px; right: 12px; }
+    .drawer { top: 12px; bottom: 12px; right: 12px; background: rgb(12 14 20); }
     .drawer-head { padding: 8px 8px 4px 12px; }
     .hint { padding: 8px 12px; }
+  }
+  /* A reminder takes the place of the title here. */
+  @media (max-height: 420px) {
+    :global(.form-desktop:has(.banners.over .banner)) header > .title,
+    :global(.form-desktop:has(.banners.over .banner)) header > :global(.logo) { visibility: hidden; }
   }
   @media (max-height: 320px) {
     header, footer { padding: 5px 8px; gap: 4px; min-height: 0; overflow-y: auto; }
