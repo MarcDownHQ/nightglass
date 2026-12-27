@@ -1,6 +1,7 @@
 import { untrack } from 'svelte';
 import { devicePixelRatio as scale } from 'svelte/reactivity/window';
 import { invoke } from '@tauri-apps/api/core';
+import { overScroller } from './wheel';
 
 export interface HoleRect {
   x: number;
@@ -48,6 +49,10 @@ export const hole = new VideoHole();
 
 /** The `update` of each element showing the video: what a scroll moved must follow in the same frame. */
 const followers = new Set<() => void>();
+
+export function followVideo() {
+  for (const follow of followers) follow();
+}
 
 /** Action: the element becomes the window onto the video. */
 export function videoHole(node: HTMLElement, radius = 0) {
@@ -103,12 +108,12 @@ export function wheelScroll(node: HTMLElement) {
   const step = () => {
     at = Math.abs(target - at) < 0.5 ? target : at + (target - at) * 0.3;
     node.scrollTop = at;
-    for (const follow of followers) follow();
+    followVideo();
     frame = at === target ? 0 : requestAnimationFrame(step);
   };
   const onwheel = (e: WheelEvent) => {
     // The preview's own wheel (volume), and zoom, stay as they are.
-    if (e.defaultPrevented || e.ctrlKey) return;
+    if (e.defaultPrevented || e.ctrlKey || overScroller(e, node)) return;
     e.preventDefault();
     if (!frame) target = at = node.scrollTop;
     const max = node.scrollHeight - node.clientHeight;

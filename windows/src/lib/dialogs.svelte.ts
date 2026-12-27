@@ -51,12 +51,36 @@ export const panels = new Panels();
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
-/** Action for a window over the app: the focus goes in, Tab stays in, and goes back where it was on close. */
-export function dialogFocus(node: HTMLElement) {
+/** A window, a menu or a list (`data-layer`) is open over the page, whose keys wait. `but`: one that does not count. */
+export function covered(but?: string): boolean {
+  return [...document.querySelectorAll('[role=dialog], [role=menu], [data-layer]')].some((node) => !but || !node.matches(but));
+}
+
+/** A key for the window `node`: only while it is the one on top, and not when a window above has just taken the key. */
+export function onTop(e: KeyboardEvent, node: HTMLElement | undefined): boolean {
+  return !e.defaultPrevented && !!node && node === [...document.querySelectorAll('[role=dialog]')].at(-1);
+}
+
+export function dismisses(e: KeyboardEvent, node: HTMLElement | undefined): boolean {
+  return e.key === 'Escape' && onTop(e, node);
+}
+
+/** Where the focus starts in a window. Its main action disabled for now: the window itself, not a field further down. */
+export function startOf(node: HTMLElement, controls: HTMLElement[]): HTMLElement | undefined {
+  const main = node.querySelector<HTMLElement>('[data-focus-default]');
+  if (main?.matches(':disabled')) {
+    node.tabIndex = -1;
+    return node;
+  }
+  return controls.find((el) => el === main) ?? controls.find((el) => !el.closest('header')) ?? controls[0];
+}
+
+/** Action for a window over the app: the focus goes in, Tab stays in, and goes back where it was on close, unless `returns` says no. */
+export function dialogFocus(node: HTMLElement, returns = () => true) {
   const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const all = () => [...node.querySelectorAll<HTMLElement>(FOCUSABLE)];
   // After the content's own autofocus (the prompt's field); the close button only when nothing else takes the focus.
-  queueMicrotask(() => node.contains(document.activeElement) || (all().find((el) => !el.closest('header')) ?? all()[0])?.focus());
+  queueMicrotask(() => node.contains(document.activeElement) || startOf(node, all())?.focus());
   const onkeydown = (e: KeyboardEvent) => {
     const at = document.activeElement;
     // A window opened over this one (a prompt over Organize) keeps its own Tab.
@@ -73,7 +97,7 @@ export function dialogFocus(node: HTMLElement) {
   return {
     destroy() {
       removeEventListener('keydown', onkeydown, true);
-      if (back?.isConnected) back.focus();
+      if (back?.isConnected && returns()) back.focus();
     },
   };
 }

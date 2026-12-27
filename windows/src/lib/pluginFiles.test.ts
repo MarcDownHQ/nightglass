@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { checkPlugin, confirmDrop, installFiles } from './pluginFiles';
+import { checkPlugin, confirmDrop, installFiles, pluginError } from './pluginFiles';
 
 const { invoke, ask } = vi.hoisted(() => ({ invoke: vi.fn(), ask: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
@@ -66,4 +66,9 @@ it('abandons checks when the plugin view closes before or during confirmation', 
   await checkPlugin(plugin, vi.fn().mockReturnValueOnce(true).mockReturnValue(false));
   expect(ask).toHaveBeenCalledOnce();
   expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['plugin_check', 'plugin_check']);
+});
+
+it('explains a plugin that did not load without its technical error', () => {
+  expect(pluginError('plugin public already exists')).toBe('Another plugin already provides this source.');
+  expect(pluginError('wasm trap: unreachable')).toBe('This plugin could not be loaded: it may be damaged, or made for another version of Nightglass.');
 });

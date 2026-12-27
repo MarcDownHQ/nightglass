@@ -57,3 +57,22 @@ export function typing(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null;
   return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
 }
+
+const control = (target: EventTarget | null) => (target as Element | null)?.closest?.('button, a[href], summary, [role=button]') ?? null;
+let clicked: Element | null = null;
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', (e) => (clicked = control(e.target)), true);
+  document.addEventListener('focusin', (e) => {
+    if (control(e.target) !== clicked) clicked = null;
+  }, true);
+}
+
+/**
+ * Enter or Space on a button reached with the keyboard presses that button. A click only leaves the focus behind:
+ * the same keys are then still the screen's shortcuts.
+ */
+export function pressing(e: KeyboardEvent): boolean {
+  if (e.key !== 'Enter' && e.key !== ' ') return false;
+  const on = control(e.target);
+  return !!on && on !== clicked;
+}

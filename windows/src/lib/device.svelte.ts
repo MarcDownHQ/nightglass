@@ -1,6 +1,7 @@
 import { ANDROID, IOS, MOBILE } from './platform';
 import { invoke } from '@tauri-apps/api/core';
 import { prefs } from './prefs';
+import { followVideo } from './video.svelte';
 
 /** The interface the app shows: windows and a mouse, a touch screen held in one hand, or a television and its remote. */
 export type Form = 'desktop' | 'phone' | 'tv';
@@ -108,6 +109,8 @@ class Device {
     this.keyboard = i.typing ?? i.keyboard > 0;
     const style = document.documentElement.style;
     for (const side of ['top', 'right', 'bottom', 'left', 'keyboard'] as const) style.setProperty(`--inset-${side}`, `${Math.round(i[side])}px`);
+    // They come after the rotation: the mini player moves without being resized.
+    followVideo();
   }
 }
 

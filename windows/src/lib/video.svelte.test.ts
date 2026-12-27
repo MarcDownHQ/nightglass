@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { videoHole } from './video.svelte';
+import { followVideo, videoHole } from './video.svelte';
 
 /** `videoHole` as a component would use it. */
 function use(node: HTMLElement) {
@@ -47,4 +47,29 @@ it('repositions video when a display scale change leaves the logical window unch
   } finally {
     action.destroy();
   }
+});
+
+it('follows an element that moved without being resized', () => {
+  invoke.mockClear();
+  const events = new EventTarget();
+  vi.stubGlobal('devicePixelRatio', 1);
+  vi.stubGlobal('addEventListener', events.addEventListener.bind(events));
+  vi.stubGlobal('removeEventListener', events.removeEventListener.bind(events));
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    disconnect() {}
+  });
+  let top = 700;
+  const node = {
+    parentElement: null,
+    getBoundingClientRect: () => ({ left: 18, top, width: 80, height: 45, bottom: top + 45 }),
+  } as HTMLElement;
+  const action = use(node);
+  top = 676;
+  followVideo();
+  expect(invoke).toHaveBeenLastCalledWith('video_place', { rect: [18, 676, 80, 45] });
+  action.destroy();
+  top = 600;
+  followVideo();
+  expect(invoke).toHaveBeenCalledTimes(2);
 });

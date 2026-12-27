@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { dateLocale, i18n } from './i18n.svelte';
-import { displayName, hm, qualityTag, startsLabel } from './theme';
+import { dateLabel, decimal, displayName, duration, hm, qualityTag, startsLabel, timeColumn, whenLabel } from './theme';
 
 describe('displayName', () => {
   it.each([
@@ -55,5 +55,34 @@ describe('startsLabel', () => {
     expect(startsLabel(start, now)).toBe(`Commence à ${hm(start)}`);
     expect(startsLabel(now + 5 * 60, now)).toBe('Commence dans 5 min');
     i18n.set('en');
+  });
+});
+
+describe('times, dates and numbers in the user’s language', () => {
+  const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime() / 1000;
+  const spaced = (text: string) => text.replace(/\s/g, ' ');
+  afterEach(() => i18n.set('en'));
+
+  it('writes lengths in minutes, then hours', () => {
+    expect([0, 45 * 60, 60 * 60, 90 * 60, 231 * 60, -5].map(duration)).toEqual(['0 min', '45 min', '1 h', '1 h 30 min', '3 h 51 min', '0 min']);
+  });
+
+  it('names the day only when it is not today', () => {
+    i18n.set('en');
+    const now = at(26, 10);
+    expect(whenLabel(at(26, 21, 5), now)).toBe(hm(at(26, 21, 5)));
+    expect(whenLabel(at(28, 21, 5), now)).toBe(`${new Date(at(28, 21, 5) * 1000).toLocaleDateString(dateLocale(), { weekday: 'short' })} ${hm(at(28, 21, 5))}`);
+  });
+
+  it('follows the language for clocks, dates and decimals', () => {
+    i18n.set('fr');
+    expect(hm(at(26, 8, 5))).toBe('08:05');
+    expect(timeColumn()).toBe('5ch');
+    expect(dateLabel(at(28, 12), { weekday: 'long', day: 'numeric' })).toBe('Lundi 28');
+    expect(decimal(7.84)).toBe('7,8');
+    expect(decimal(9)).toBe('9,0');
+    i18n.set('en');
+    expect(spaced(dateLabel(at(28, 12), { month: 'long' }))).toBe('December');
+    expect(decimal(7.84)).toBe('7.8');
   });
 });

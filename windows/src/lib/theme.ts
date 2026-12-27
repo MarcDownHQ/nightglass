@@ -41,9 +41,48 @@ export function initials(name: string): string {
     .toUpperCase();
 }
 
-/** Hours and minutes of a Unix time, in the user's locale. */
+const clocks = new Map<string | undefined, Intl.DateTimeFormat>();
+
+/** Hours and minutes of a Unix time, in the user's locale: "8:05 PM" on a 12-hour clock, "08:05" on a 24-hour one. */
 export function hm(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
+  const locale = dateLocale();
+  let format = clocks.get(locale);
+  if (!format) {
+    const { hour12 } = new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions();
+    format = new Intl.DateTimeFormat(locale, { hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit' });
+    clocks.set(locale, format);
+  }
+  return format.format(seconds * 1000);
+}
+
+export function duration(seconds: number): string {
+  const m = Math.max(0, Math.round(seconds / 60));
+  if (m < 60) return `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
+}
+
+export function whenLabel(seconds: number, now: number): string {
+  const day = new Date(seconds * 1000);
+  if (day.toDateString() === new Date(now * 1000).toDateString()) return hm(seconds);
+  return `${day.toLocaleDateString(dateLocale(), { weekday: 'short' })} ${hm(seconds)}`;
+}
+
+export function dateLabel(seconds: number, options: Intl.DateTimeFormatOptions): string {
+  const text = new Date(seconds * 1000).toLocaleDateString(dateLocale(), options);
+  return text.charAt(0).toLocaleUpperCase() + text.slice(1);
+}
+
+const decimals = new Map<string | undefined, Intl.NumberFormat>();
+
+export function decimal(n: number): string {
+  const locale = dateLocale();
+  let format = decimals.get(locale);
+  if (!format) decimals.set(locale, (format = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })));
+  return format.format(n);
+}
+
+export function timeColumn(): string {
+  return `${hm(new Date(2020, 0, 1, 22, 0).getTime() / 1000).length}ch`;
 }
 
 export function startsLabel(start: number, now: number): string {
