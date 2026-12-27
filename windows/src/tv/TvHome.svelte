@@ -1,10 +1,12 @@
 <script lang="ts">
+  import FilteredOut from '../lib/FilteredOut.svelte';
   import type { Title } from '../lib/onlineTitles';
   import { ratings } from '../lib/ratings.svelte';
   import Highlights from '../lib/Highlights.svelte';
   import { nearby } from '../lib/nearby.svelte';
   import TvHandoff from './TvHandoff.svelte';
   import ContinueHere from '../lib/ContinueHere.svelte';
+  import Crossfade from '../lib/Crossfade.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { HomeFeed, type Continuing } from '../lib/homeFeed.svelte';
   import { t } from '../lib/i18n.svelte';
@@ -12,7 +14,7 @@
   import type { LiveItem, MovieItem, SeriesItem } from '../lib/models';
   import { nav } from '../lib/nav.svelte';
   import { store } from '../lib/store.svelte';
-  import { displayName, hm, progress } from '../lib/theme';
+  import { decimal, displayName, hm, progress, whenLabel } from '../lib/theme';
   import { locked } from '../lib/widevine.svelte';
   import { sync } from '../lib/sync.svelte';
   import { tv } from './state.svelte';
@@ -54,6 +56,8 @@
   const np = $derived(featured ? store.nowNext(featured.channel) : {});
   const airing = $derived(feed.personal.filter(c => store.nowNext(c.channel).now && !favorites.includes(c) && !recent.includes(c)).slice(0, 16));
   let failed = $state('');
+  const artwork = $derived((featured ? np.now?.artwork : stage?.kind === 'title' ? stage.art : null) ?? null);
+  const art = $derived(artwork !== failed ? artwork : null);
 </script>
 
 <section class="home">
@@ -70,49 +74,41 @@
       <div class="about">
         <p class="line">
           <ChannelLogo channel={item.channel} size={30} />
-          <span>{displayName(item.channel.name)}</span><span>{item.source.name}</span>
           {#if item.channel.number !== null}<span class="mono faint">{item.channel.number}</span>{/if}
+          {#if np.now}<span>{displayName(item.channel.name)}</span>{/if}
+          {#if store.sources.length > 1}<span class="source">{item.source.name}</span>{/if}
         </p>
         <h1 class="display">{np.now?.title ?? displayName(item.channel.name)}</h1>
         {#if np.now}
           <p class="when">
             <span class="mono">{hm(np.now.start)} – {hm(np.now.end)}</span>
-            <span class="tv-progress live"><span style:width="{progress(np.now, store.now) * 100}%"></span></span>
+            <span class="tv-progress"><span style:width="{progress(np.now, store.now) * 100}%"></span></span>
           </p>
           {#if np.now.desc}<p class="plot">{np.now.desc}</p>{/if}
         {:else}
-          <p class="plot">{t('No programme information')}</p>
+          <p class="plot">{t('No program information')}</p>
         {/if}
         {#if np.next}<p class="next"><span class="mono">{hm(np.next.start)}</span> {np.next.title}</p>{/if}
       </div>
-      {#if np.now?.artwork && failed !== np.now.artwork}
-        {@const url = np.now.artwork}
-        {#key url}<div class="art"><img src={url} alt="" referrerpolicy="no-referrer" onerror={() => failed = url} /></div>{/key}
-      {:else}
-        <div class="brand"><ChannelLogo channel={item.channel} size={110}/></div>
-      {/if}
+      {#if !art}<div class="brand"><ChannelLogo channel={item.channel} size={110}/></div>{/if}
     {:else if stage?.kind === 'title'}
       {@const rating = stage.media && ratings.value(stage.media)}
       <div class="about">
         <p class="line">
-          {#if rating}<span class="mono rating">★ {rating.toFixed(1)}</span>{/if}
+          {#if rating}<span class="mono rating"><span aria-hidden="true" class="icon">&#xE735;</span>{decimal(rating)}</span>{/if}
           <span>{stage.line}</span>
         </p>
         <h1 class="display">{stage.name}</h1>
         {#if stage.plot}<p class="plot long">{stage.plot}</p>{/if}
       </div>
-      {#if stage.art && failed !== stage.art}
-        {@const url = stage.art}
-        {#key url}<div class="art"><img src={url} alt="" referrerpolicy="no-referrer" onerror={() => failed = url} /></div>{/key}
-      {:else if stage.station}
-        <div class="brand"><ChannelLogo channel={stage.station.channel} size={110} /></div>
-      {/if}
+      {#if !art && stage.station}<div class="brand"><ChannelLogo channel={stage.station.channel} size={110} /></div>{/if}
     {:else}
       <div class="about">
         <p class="line"><span>{feed.today}</span></p>
         <h1 class="display">{feed.greeting}</h1>
       </div>
     {/if}
+    {#if art}<div class="art"><Crossfade src={art} onfail={(url) => (failed = url)} /></div>{/if}
     <span class="clock mono">{hm(store.now)}</span>
   </header>
   {/if}
@@ -123,12 +119,12 @@
       {#if primary}
         {@const last = primary}
         <button class="tv-pill resume" onfocus={() => (stage = { kind: 'channel', item: last })} onclick={() => tv.watch(last)}>
-          <span class="icon">&#xE768;</span> {t('Play')} · {displayName(last.channel.name)}
+          <span aria-hidden="true" class="icon">&#xE768;</span> {t('Play')} · {displayName(last.channel.name)}
         </button>
       {/if}
       <button class="tv-pill" onfocus={() => (stage = null)} onclick={() => (tv.searching = 'all')}>{t('Search')}</button>
       <button class="tv-pill" onfocus={() => (stage = null)} onclick={() => (nav.section = 'sources')}>{t('Sources')}</button>
-      <button class="tv-pill" onfocus={() => (stage = null)} onclick={() => (sync.joinOpen = true)}>{t('Watch together')}</button>
+      <button class="tv-pill" onfocus={() => (stage = null)} aria-haspopup={sync.status ? 'menu' : 'dialog'} onclick={(e) => tv.syncMenu(e)}>{t('Watch together')}</button>
     </div>
     {#if feed.continuing.length}
       <h2>{t('Continue watching')}</h2>
@@ -194,7 +190,7 @@
       <div class="strip" data-focus-group>
         {#each feed.upcoming as r (r.channel + r.start)}
           <button class="tv-pill" onfocus={() => stage = {kind:'title', name:r.title,line:r.channelName,art:null,plot:t('Cancel the reminder')}}
-            onclick={() => library.toggleReminder(r)}>{hm(r.start)} · {r.title}</button>
+            onclick={() => library.toggleReminder(r)}><span class="mono">{whenLabel(r.start, store.now)}</span>{r.title}</button>
         {/each}
       </div>
     {/if}
@@ -202,6 +198,8 @@
     {@render posterRow(t('My list'), saved)}
     {@render posterRow(t('Movies'), films, () => (nav.section = 'movies'), t('All movies'))}
     {@render posterRow(t('Series'), shows, () => (nav.section = 'series'), t('All series'))}
+    {#if store.filteredOut}<FilteredOut note="none" button="tv-pill" />{/if}
+    {#if store.filling && !store.lineup.length && !films.length && !shows.length}<p class="none">{t('Loading your sources…')}</p>{/if}
   </div>
 </section>
 
@@ -253,8 +251,18 @@
   .faint {
     color: var(--faint);
   }
+  .source {
+    font-weight: 500;
+    color: var(--muted);
+  }
   .rating {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     color: var(--fav);
+  }
+  .rating .icon {
+    font-size: 13px;
   }
   h1 {
     margin: 0;
@@ -313,7 +321,7 @@
     inset: 0 0 0 auto;
     width: 65%;
   }
-  .art img {
+  .art :global(img) {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -324,7 +332,7 @@
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(to right, var(--bg), rgb(10 12 17 / .65) 28%, transparent 76%), linear-gradient(to top, var(--bg), transparent 55%);
+    background: linear-gradient(to right, var(--bg), rgb(9 11 16 / 0.86) 24%, rgb(9 11 16 / 0.5) 46%, transparent 78%), linear-gradient(to top, var(--bg), transparent 55%);
   }
   .clock {
     position: absolute;
@@ -333,7 +341,8 @@
     z-index: 1;
     font-size: 16px;
     font-weight: 600;
-    color: var(--soft);
+    color: var(--text);
+    text-shadow: 0 1px 8px rgb(0 0 0 / 0.8);
   }
   .rows {
     flex: 1;
@@ -342,6 +351,12 @@
     scrollbar-width: none;
     scroll-padding: 38px 0 18px;
     padding-bottom: 30px;
+    mask-image: linear-gradient(to bottom, transparent, #000 12px);
+  }
+  .none {
+    margin: 40px 14px;
+    font-size: 16px;
+    color: var(--muted);
   }
   h2 {
     margin: 6px 14px 0;

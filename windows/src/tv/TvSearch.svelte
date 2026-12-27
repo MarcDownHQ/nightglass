@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { fades } from '../lib/fades';
+  import { onDestroy, untrack } from 'svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { ANDROID, t } from '../lib/i18n.svelte';
+  import { player } from '../lib/player.svelte';
   import { rateHit, Searcher, type Hit } from '../lib/searcher.svelte';
   import { closes } from './back';
   import TvEntry from './TvEntry.svelte';
@@ -11,12 +13,12 @@
 
   /** Search with a remote: letters picked on the screen, results beside them as they come. */
   const KEYS = [...'abcdefghijklmnopqrstuvwxyz1234567890'];
-  const HEADINGS = { Live: 'Channels', TV: 'Programmes', Movie: 'Movies', Series: 'Series' } as const;
+  const HEADINGS = { Live: 'Channels', TV: 'Programs', Movie: 'Movies', Series: 'Series' } as const;
 
   const search = new Searcher(tv.searching ?? 'all');
   const placeholder = $derived({
-    all: t('Channels, programmes, movies, series'),
-    live: t('Channels and programmes'),
+    all: t('Channels, programs, movies, series'),
+    live: t('Channels and programs'),
     movies: t('Movies'),
     series: t('Series'),
   }[search.scope]);
@@ -36,7 +38,17 @@
     expanding = null;
   });
 
+  let focused: { key: string; index: number } | null = null;
+  // The list changes with the clock: the focus stays on its row, or in its place once that is gone.
+  $effect(() => {
+    const { hits } = search;
+    if (!focused || untrack(() => expanding) || layer().contains(document.activeElement)) return;
+    const at = hits.findIndex((hit) => hit.key === focused?.key);
+    focusOn(layer().querySelector<HTMLElement>(`[data-hit="${at < 0 ? Math.min(focused.index, hits.length - 1) : at}"]`));
+  });
+
   function pick(hit: Hit) {
+    search.forget();
     if (hit.kind === 'More') {
       expanding = { index: search.hits.indexOf(hit), query: search.query, kind: hit.of };
       search.expand(hit.of);
@@ -70,21 +82,21 @@
     <div class="title">
       <h1 class="tv-screen-title display">{t('Search')}</h1>
       {#if search.hits.length}
-        <button class="tv-pill" onclick={results}>{t('Results')} →</button>
+        <button class="tv-pill" onclick={results}>{t('Results')}<span aria-hidden="true" class="icon">&#xE76C;</span></button>
       {/if}
     </div>
-    <TvEntry bind:this={entry} value={search.query} write={(query) => (search.query = query)} enter={results} label={t('Search')} {placeholder} mode="search" action="search" />
+    <TvEntry bind:this={entry} value={search.query} write={(query) => (search.query = query)} enter={() => search.enter(results)} label={t('Search')} {placeholder} mode="search" action="search" />
     <div class="keys" data-focus-group data-focus-nearest data-focus-wall="left up down">
       {#each KEYS as key, i (key)}
         <button class="tv-key" data-focus-default={i === 0 ? '' : undefined} onclick={() => entry?.insert(key)}>{key}</button>
       {/each}
       <button class="tv-key wide" onclick={() => entry?.insert(' ')}>{t('Space')}</button>
-      <button class="tv-key wide" aria-label={t('Erase')} onclick={() => entry?.erase()}><span class="icon">&#xE72B;</span></button>
+      <button class="tv-key wide" aria-label={t('Erase')} onclick={() => entry?.erase()}><span aria-hidden="true" class="icon">&#xE72B;</span></button>
       <button class="tv-key wide" onclick={() => (search.query = '')}>{t('Clear')}</button>
     </div>
   </div>
 
-  <div class="results" data-focus-group data-focus-nearest>
+  <div class="results" data-focus-group data-focus-nearest use:fades>
     {#if !search.query.trim()}
       <p class="none">{t('Pick letters: results show here as you go.')}</p>
       {#if ANDROID}<p class="none">{t('To dictate or use the TV keyboard, go up to the search field and press OK.')}</p>{/if}
@@ -95,8 +107,12 @@
         {#if hit.kind !== 'More' && search.hits[i - 1]?.kind !== hit.kind}
           <p class="heading">{t(HEADINGS[hit.kind])}</p>
         {/if}
-        <button class="tv-row hit" {@attach rateHit(hit)} data-hit={i} class:more={hit.kind === 'More'} onclick={() => pick(hit)} oncontextmenu={(e) => menu(e, hit)}>
-          {#if hit.kind === 'Live' || hit.kind === 'TV'}<ChannelLogo channel={hit.item.channel} size={34} />{/if}
+        <button class="tv-row hit" onfocus={() => (focused = { key: hit.key, index: i })} {@attach rateHit(hit)} data-hit={i} class:more={hit.kind === 'More'} onclick={() => pick(hit)} oncontextmenu={(e) => menu(e, hit)}>
+          {#if hit.kind === 'Live' || hit.kind === 'TV'}<ChannelLogo channel={hit.item.channel} size={34} />
+          {:else if hit.kind === 'Movie' || hit.kind === 'Series'}
+            {@const poster = hit.kind === 'Movie' ? hit.item.movie.poster : hit.item.series.poster}
+            <span class="poster">{#if poster}<img src={poster} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={(e) => ((e.currentTarget as HTMLElement).hidden = true)} />{/if}</span>
+          {/if}
           <span class="text">
             <b>{hit.title}</b>
             {#if hit.sub}<small>{hit.sub}</small>{/if}
@@ -124,6 +140,9 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+  }
+  .title .icon {
+    font-size: 12px;
   }
   .title {
     display: flex;
@@ -155,7 +174,8 @@
     overflow-y: auto;
     scrollbar-width: none;
     scroll-padding: 60px 0;
-    padding: 46px 0 30px;
+    margin-bottom: var(--safe-y);
+    padding: 46px 0 6px;
   }
   .heading {
     margin: 14px 14px 4px;
@@ -167,6 +187,20 @@
   }
   .hit {
     min-height: 52px;
+  }
+  .poster {
+    flex: none;
+    width: 34px;
+    height: 51px;
+    margin: 6px 0;
+    border-radius: 5px;
+    background: var(--raised);
+    overflow: hidden;
+  }
+  .poster img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
   .hit.more {
     min-height: 42px;

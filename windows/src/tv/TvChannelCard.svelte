@@ -13,7 +13,7 @@
   const np = $derived(store.nowNext(item.channel));
   const now = $derived(np.now);
   const soon = $derived(now ? undefined : np.next);
-  const playing = $derived(player.current?.item?.id === item.id || !!item.variants?.some((v) => v.id === player.current?.item?.id));
+  const playing = $derived(!player.stopped && (player.current?.item?.id === item.id || !!item.variants?.some((v) => v.id === player.current?.item?.id)));
 </script>
 
 <button class="tv-card card" class:upcoming={!!soon && !playing} {onfocus} onclick={() => tv.watch(item,from)} oncontextmenu={(e) => tv.channelMenu(e, item, from)}>
@@ -26,7 +26,7 @@
       <ChannelLogo channel={item.channel} size={54} />
     {/if}
     {#if playing}<span class="on"></span>{/if}
-    {#if now}<span class="tv-progress live"><span style:width="{progress(now, store.now) * 100}%"></span></span>{/if}
+    {#if now}<span class="tv-progress"><span style:width="{progress(now, store.now) * 100}%"></span></span>{/if}
   </span>
   <b>{displayName(item.channel.name)}</b>
   <small>{soon ? `${startsLabel(soon.start, store.now)} · ${soon.title}` : (now?.title ?? '')}</small>
