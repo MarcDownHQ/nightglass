@@ -4,6 +4,8 @@
   let root: HTMLElement | undefined = $state();
   let left = $state(0);
   let top = $state(0);
+  /** What had the focus before the menu. */
+  let back: Element | null = null;
 
   // Kept inside the window: flipped left or up when it would overflow.
   $effect(() => {
@@ -11,14 +13,20 @@
     const { width, height } = root.getBoundingClientRect();
     left = Math.max(8, Math.min(contextMenu.x, innerWidth - width - 8));
     top = contextMenu.y + height > innerHeight - 8 ? Math.max(8, contextMenu.y - height) : contextMenu.y;
+    if (!root.contains(document.activeElement)) back = document.activeElement;
     root.querySelector('button')?.focus();
   });
+
+  function leave() {
+    contextMenu.close();
+    if (back instanceof HTMLElement && back.isConnected) back.focus();
+  }
 
   function onkeydown(e: KeyboardEvent) {
     if (!contextMenu.entries.length) return;
     const buttons = [...(root?.querySelectorAll('button') ?? [])];
     const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === 'Escape') contextMenu.close();
+    if (e.key === 'Escape' || e.key === 'Tab') leave();
     else if (e.key === 'ArrowDown') buttons[(i + 1) % buttons.length]?.focus();
     else if (e.key === 'ArrowUp') buttons[(i - 1 + buttons.length) % buttons.length]?.focus();
     else return;
@@ -45,11 +53,11 @@
             role={entry.checked === undefined ? 'menuitem' : 'menuitemradio'}
             aria-checked={entry.checked}
             onclick={() => {
-              contextMenu.close();
+              leave();
               entry.action();
             }}
           >
-            <span class="icon">{entry.checked ? '' : (entry.icon ?? '')}</span>{entry.label}
+            <span aria-hidden="true" class="icon">{entry.checked ? '' : (entry.icon ?? '')}</span>{entry.label}
           </button>
         {/if}
       </li>
@@ -95,6 +103,7 @@
   }
   .heading {
     display: block;
+    max-width: 300px;
     padding: 8px 10px 4px;
     font-size: 11px;
     color: var(--acid);

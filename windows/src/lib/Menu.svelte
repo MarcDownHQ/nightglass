@@ -1,6 +1,7 @@
 <script lang="ts" generics="T">
   import type { Snippet } from 'svelte';
   import { menuPlacement } from './menuPlacement';
+  import { player } from './player.svelte';
 
   /** A label that opens a short list: audio and subtitle tracks, the source picker. */
   let {
@@ -30,6 +31,10 @@
     const at = menuPlacement(button.getBoundingClientRect(), { width: list.offsetWidth, height: list.scrollHeight }, { width: innerWidth, height: innerHeight });
     Object.assign(list.style, { left: `${at.left}px`, top: `${at.top}px`, maxHeight: `${at.maxHeight}px` });
     (list.querySelector<HTMLElement>('[aria-checked=true]') ?? list.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
+  });
+
+  $effect(() => {
+    if (open) return player.reserve();
   });
 
   // Fixed in the window, it would stay behind when its pane scrolls.
@@ -87,6 +92,7 @@
     font-size: 15px;
     font-weight: 600;
     padding: 6px 4px;
+    border-radius: 6px;
   }
   .trigger.custom {
     padding: 0;

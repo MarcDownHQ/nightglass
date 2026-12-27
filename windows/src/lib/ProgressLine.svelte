@@ -9,6 +9,8 @@
 <style>
   .line {
     background: rgb(233 236 242 / 0.1);
+    border-radius: 2px;
+    overflow: hidden;
   }
   .fill {
     height: 100%;

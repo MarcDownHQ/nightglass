@@ -95,5 +95,12 @@
   }
   :global(.phone) .filters button {
     min-height: 44px;
+    padding: 0 16px;
+    border-radius: 22px;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  :global(.phone) .filters button.active {
+    background: var(--accent-wash);
   }
 </style>

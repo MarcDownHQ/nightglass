@@ -25,7 +25,7 @@
       {/if}
     {/await}
   {:else}
-    <span class="icon">&#xE76C;</span>
+    <span aria-hidden="true" class="icon">&#xE76C;</span>
   {/if}
 </button>
 

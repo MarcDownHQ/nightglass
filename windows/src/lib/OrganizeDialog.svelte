@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from './i18n.svelte';
-  import { dialogFocus, organizer } from './dialogs.svelte';
+  import { dialogFocus, dismisses, organizer } from './dialogs.svelte';
   import { newList } from './channelMenu';
   import { library, listLabel } from './library.svelte';
   import { categoryKey, categoryLabel } from './lineup';
@@ -50,8 +50,10 @@
     library.persist('categoryNames');
   }
 
+  let dialog = $state<HTMLElement>();
+
   function onkeydown(e: KeyboardEvent) {
-    if (organizer.open && e.key === 'Escape') {
+    if (dismisses(e, dialog)) {
       organizer.open = false;
       e.preventDefault();
       e.stopPropagation();
@@ -63,10 +65,10 @@
 
 {#if organizer.open}
   <div class="scrim" role="presentation" onmousedown={(e) => e.target === e.currentTarget && (organizer.open = false)}>
-    <div class="dialog" role="dialog" aria-label={t('Organize')} use:dialogFocus>
+    <div class="dialog" bind:this={dialog} role="dialog" aria-label={t('Organize')} use:dialogFocus>
       <header>
         <h2>{t('Organize')}</h2>
-        <button class="icon close" title={t('Close (Esc)')} onclick={() => (organizer.open = false)}>&#xE8BB;</button>
+        <button class="icon close" aria-label={t('Close')} title={t('Close (Esc)')} onclick={() => (organizer.open = false)}>&#xE8BB;</button>
       </header>
 
       <div class="columns">
@@ -95,17 +97,17 @@
                   dragged = null;
                 }}
               >
-                <span class="icon grip">&#xE76F;</span>
+                <span aria-hidden="true" class="icon grip">&#xE76F;</span>
                 <input value={c.label} aria-label={t('Name of {name}', { name: c.label })} onchange={(e) => rename(c.key, original(c.key), e.currentTarget.value)} />
-                <button class="icon" title={t('Up')} disabled={i === 0} onclick={() => step(c.key, -1)}>&#xE70E;</button>
-                <button class="icon" title={t('Down')} disabled={i === categories.length - 1} onclick={() => step(c.key, 1)}>&#xE70D;</button>
-                <button class="icon eye" title={hidden ? t('Show') : t('Hide')} onclick={() => library.toggleHidden(library.hiddenGroups, c.key)}>
+                <button class="icon" aria-label={t('Up')} title={t('Up')} disabled={i === 0} onclick={() => step(c.key, -1)}>&#xE70E;</button>
+                <button class="icon" aria-label={t('Down')} title={t('Down')} disabled={i === categories.length - 1} onclick={() => step(c.key, 1)}>&#xE70D;</button>
+                <button class="icon eye" aria-label={hidden ? t('Show') : t('Hide')} title={hidden ? t('Show') : t('Hide')} onclick={() => library.toggleHidden(library.hiddenGroups, c.key)}>
                   {hidden ? '' : ''}
                 </button>
                 <button
                   class="icon lock"
                   class:on={library.lockedGroups.has(c.key)}
-                  title={library.lockedGroups.has(c.key) ? t('Behind the parental PIN') : t('Put behind the parental PIN')}
+                  aria-label={library.lockedGroups.has(c.key) ? t('Behind the parental PIN') : t('Put behind the parental PIN')} title={library.lockedGroups.has(c.key) ? t('Behind the parental PIN') : t('Put behind the parental PIN')}
                   onclick={() => toggleCategoryLock(c.key)}
                 >
                   {library.lockedGroups.has(c.key) ? '' : ''}
@@ -126,11 +128,11 @@
           <ul class="list">
             {#each library.favoriteLists as l, i (l.id)}
               <li>
-                <span class="icon star">&#xE735;</span>
+                <span aria-hidden="true" class="icon star">&#xE735;</span>
                 <input value={listLabel(l)} aria-label={t('Name of {name}', { name: listLabel(l) })} onchange={(e) => library.renameList(l.id, e.currentTarget.value)} />
                 <span class="count mono">{l.items.length}</span>
                 <!-- The first list can't be deleted: its button keeps its place, hidden, so the counts line up. -->
-                <button class="icon" class:placeholder={i === 0} disabled={i === 0} title={t('Delete the list')} onclick={() => library.deleteList(l.id)}>&#xE74D;</button>
+                <button class="icon" class:placeholder={i === 0} disabled={i === 0} aria-label={t('Delete the list')} title={t('Delete the list')} onclick={() => library.deleteList(l.id)}>&#xE74D;</button>
               </li>
             {/each}
           </ul>
@@ -167,6 +169,12 @@
     place-items: start center;
     padding-top: round(down, 50vh, 1px);
     background: rgb(10 12 17 / 0.6);
+  }
+  /* Older Android WebViews ignore both round() declarations. */
+  @supports not (padding-top: round(down, 50vh, 1px)) {
+    .scrim {
+      place-items: center;
+    }
   }
   .dialog {
     translate: 0 round(down, -50%, 1px);
@@ -213,9 +221,8 @@
   }
   h3 {
     margin: 0;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--acid);
+    font-size: 16px;
+    font-weight: 650;
   }
   .link {
     font-size: 14px;
@@ -264,8 +271,8 @@
     color: var(--dim);
   }
   .star {
-    font-size: 12px;
-    color: var(--acid);
+    font-size: 13px;
+    color: var(--fav);
   }
   input {
     flex: 1;

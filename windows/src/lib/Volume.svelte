@@ -21,6 +21,7 @@
     max="130"
     step="1"
     value={library.muted ? 0 : library.volume}
+    style:--level={library.muted ? 0 : library.volume / 130}
     aria-label={t('Volume')}
     title="Volume {library.volume}% (+/−)"
     oninput={(e) => {
@@ -42,6 +43,5 @@
   }
   input {
     width: 110px;
-    accent-color: var(--cyan);
   }
 </style>

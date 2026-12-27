@@ -1,25 +1,34 @@
 <script lang="ts">
   import { t } from './i18n.svelte';
-  import { dialogFocus, prompt } from './dialogs.svelte';
+  import { dialogFocus, dismisses, prompt } from './dialogs.svelte';
 
   let input: HTMLInputElement | undefined = $state();
+  let dialog = $state<HTMLElement>();
 
   $effect(() => {
     if (prompt.title) input?.select();
   });
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') prompt.answer(null);
-    else if (e.key === 'Enter') prompt.answer(prompt.value);
-    else return;
+    if (e.key !== 'Enter') return;
+    prompt.answer(prompt.value);
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function escape(e: KeyboardEvent) {
+    if (!dismisses(e, dialog)) return;
+    prompt.answer(null);
     e.preventDefault();
     e.stopPropagation();
   }
 </script>
 
+<svelte:window onkeydowncapture={escape} />
+
 {#if prompt.title}
   <div class="scrim" role="presentation" onmousedown={(e) => e.target === e.currentTarget && prompt.answer(null)}>
-    <div class="dialog" role="dialog" aria-label={prompt.title} use:dialogFocus>
+    <div class="dialog" bind:this={dialog} role="dialog" aria-label={prompt.title} use:dialogFocus>
       <h2>{prompt.title}</h2>
       <!-- svelte-ignore a11y_autofocus -->
       <input bind:this={input} bind:value={prompt.value} type={prompt.secret ? 'password' : 'text'} {onkeydown} autofocus spellcheck="false" />

@@ -12,13 +12,15 @@
   const audio = $derived(player.audioTracks.map((tr) => ({ id: tr.id, name: trackName(tr) || t('Track {n}', { n: tr.id }), selected: tr.selected })));
 </script>
 
-{#if chapters.length}
-  <Menu label={t('Chapters')} items={chapters} onpick={(i) => player.seekTo(player.chapters[i].start)} />
+{#if !player.stopped}
+  {#if chapters.length}
+    <Menu label={t('Chapters')} items={chapters} onpick={(i) => player.seekTo(player.chapters[i].start)} />
+  {/if}
+  {#if video.length}
+    <Menu label={t('Quality')} items={video} onpick={(id) => player.selectQuality(id)} />
+  {/if}
+  {#if audio.length > 1}
+    <Menu label={t('Audio')} items={audio} onpick={(id) => player.selectTrack('audio', id)} />
+  {/if}
+  <SubtitleMenu tracks={player.tracks} onpick={(id) => player.selectTrack('sub', id)} />
 {/if}
-{#if video.length}
-  <Menu label={t('Quality')} items={video} onpick={(id) => player.selectQuality(id)} />
-{/if}
-{#if audio.length > 1}
-  <Menu label={t('Audio')} items={audio} onpick={(id) => player.selectTrack('audio', id)} />
-{/if}
-<SubtitleMenu tracks={player.tracks} onpick={(id) => player.selectTrack('sub', id)} />
