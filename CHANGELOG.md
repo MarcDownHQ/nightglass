@@ -4,10 +4,12 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-27
+
 ### Added
 
 - Open **Settings → Contact support** to report a problem or suggest an improvement. Open an email draft or copy the address on a computer or phone. On TV, scan the QR code with your phone.
-- An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams. Swipe from the left edge to go back. Text follows the size picked in iOS. Open the privacy policy in its Settings.
+- An iPhone and iPad build uses the touch interface and Apple's native video player for compatible streams. Swipe from the left edge to go back. Text follows the size picked in iOS. Open the privacy policy in its Settings. It is not among the downloads yet: it has to be built from the source code on a Mac.
 - On a phone held sideways, the tabs move to a rail on the left and the mini player, lists and pages use the full width.
 - If the small catalog hides everything a source offers, Home and Sources say so and offer the whole catalog in one press.
 
@@ -21,6 +23,19 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Fixed
 
+- On Android, the seven-day trial keeps its start date when you reopen the app. Version 0.27.0 could start a new trial each time.
+- On a phone, a reminder reaches you when Nightglass is closed or behind another app. Setting the first one asks for permission to notify you. On Android 12 and later it can come up to ten minutes early.
+- The Watch together card on a phone keeps a long code on one line, with Copy and Stop beside each other.
+- Opening Favorites or a list from Home or My library no longer keeps an old channel filter that hid everything in it. The filter also has a button to clear it.
+- A movie or channel that doesn't play says why when the cause is known: a format the device can't play, an address that no longer exists, or a refusal.
+- On a phone, pressing Play before the trial or a purchase no longer turns the screen sideways behind the offer.
+- Adding a source with only movies or series no longer says that no channel is ready.
+- On a phone, the end of a filtered channel list no longer stays behind the keyboard.
+- On a phone, the picture no longer lands too low when full screen turns it sideways.
+- "Back to live" shows on small phones and in landscape too, and no longer comes and goes after a short pause.
+- "Back to live" returns to where live was before the pause. It used to land a few seconds short, and further behind each time.
+- The time behind live no longer counts down and jumps back in full screen on a phone.
+- Posters and logos that failed to load come back once the provider answers again, without restarting the app.
 - The app no longer fails to start when a source lists the same channel, movie or series twice.
 - Pressing Tab in a source or channel field moves to the next field instead of its clear button, where the next letters could mute or change the channel.
 - Closing the player quickly while it opens full screen no longer leaves an empty player on screen.
@@ -139,23 +154,6 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - Double-clicking a channel that is slow to open still ends in full screen.
 - Fading edges and centered dialogs display correctly on TVs and phones with an older Android System WebView.
 - On TV, adding your first source keeps the focus on the form and its result, and closing a panel returns to where you were.
-
-### Fixed
-
-- On Android, the seven-day trial keeps its start date when you reopen the app. Version 0.27.0 could start a new trial each time.
-- On a phone, a reminder reaches you when Nightglass is closed or behind another app. Setting the first one asks for permission to notify you. On Android 12 and later it can come up to ten minutes early.
-- The Watch together card on a phone keeps a long code on one line, with Copy and Stop beside each other.
-- Opening Favorites or a list from Home or My library no longer keeps an old channel filter that hid everything in it. The filter also has a button to clear it.
-- A movie or channel that doesn't play says why when the cause is known: a format the device can't play, an address that no longer exists, or a refusal.
-- On a phone, pressing Play before the trial or a purchase no longer turns the screen sideways behind the offer.
-- Adding a source with only movies or series no longer says that no channel is ready.
-- On a phone, the end of a filtered channel list no longer stays behind the keyboard.
-- On a phone, the picture no longer lands too low when full screen turns it sideways.
-- "Back to live" shows on small phones and in landscape too, and no longer comes and goes after a short pause. On an iPhone it also shows during the pause.
-- "Back to live" returns to where live was before the pause. It used to land a few seconds short, and further behind each time.
-- The time behind live no longer counts down and jumps back in full screen on a phone.
-- The mini player no longer turns black after an iPhone is turned sideways and back.
-- Posters and logos that failed to load come back once the provider answers again, without restarting the app.
 
 ## [0.27.0] - 2026-12-26
 
