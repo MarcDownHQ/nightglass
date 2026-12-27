@@ -37,7 +37,7 @@
   <div class="search">
     <input bind:value={query} onkeydown={toSearch} aria-label={t('Search by title')} placeholder={t('Search by title')} maxlength="200" autocomplete="off" spellcheck="false" />
     <button bind:this={submit} class="tv-pill round" aria-label={t('Search')} disabled={!query.trim() || onlineSubs.loading} onclick={search}>
-      <span class="icon">&#xE721;</span>
+      <span aria-hidden="true" class="icon">&#xE721;</span>
     </button>
   </div>
   {#if onlineSubs.loading}
