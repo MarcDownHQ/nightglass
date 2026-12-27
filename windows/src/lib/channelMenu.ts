@@ -27,7 +27,7 @@ export function openChannelMenu(e: MouseEvent, item: LiveItem, listId?: string) 
   const groupHidden = !!key && library.hiddenGroups.has(key);
   const lists = library.favoriteLists;
   const entries: MenuEntry[] = [
-    { label: t('Play'), icon: '', action: () => void (multiview.open ? multiview.assign(multiview.active, item) : store.tune(item)) },
+    { label: t('Play'), icon: '', action: () => void (multiview.open ? multiview.pick(item) : store.tune(item)) },
     {
       label: t('Show in the guide'),
       icon: '',
@@ -52,11 +52,11 @@ export function openChannelMenu(e: MouseEvent, item: LiveItem, listId?: string) 
   }
   entries.push({ heading: t('Favorites') });
   for (const list of lists) {
-    const inside = list.items.includes(item.id);
+    const inside = library.savedFeeds(list.id, item).length > 0;
     entries.push({
       label: t(inside ? 'Remove from {list}' : 'Add to {list}', { list: listLabel(list) }),
       icon: inside ? '' : '',
-      action: () => library.toggleFavorite(list.id, item.id),
+      action: () => library.toggleRow(list.id, item),
     });
   }
   entries.push({ label: t('New list…'), icon: '', action: () => void newList(item) });
@@ -91,7 +91,7 @@ export function openVariantMenu(e: MouseEvent, row: LiveItem) {
       label: `${v.channel.name} · ${v.source.name}`,
       checked: v.id === playing,
       action: () => {
-        if (multiview.open) void multiview.assign(multiview.active, { ...v, variants: row.variants });
+        if (multiview.open) void multiview.pick({ ...v, variants: row.variants });
         else store.chooseFeed(v, row.variants);
       },
     })),

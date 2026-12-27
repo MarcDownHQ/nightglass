@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodedHeight, tileGrid } from './tileLayout';
+import { COMPACT, decodedHeight, tileGrid } from './tileLayout';
 
 const wide = { width: 1500, height: 900 };
 const tall = { width: 800, height: 1300 };
@@ -64,6 +64,19 @@ describe('multi-view layout', () => {
       { column: '2', row: '2' },
       { column: '3', row: '2' },
     ]);
+  });
+
+  it('keeps every tile the same where the small ones could not hold a button', () => {
+    const low = { width: 280, height: 160 };
+    expect(tileGrid(4, 'main', low)).toEqual(tileGrid(4, 'equal', low));
+    expect(tileGrid(4, 'main', { width: 290, height: 330 }).rows).toBe('minmax(0, 3fr) minmax(0, 1fr)');
+  });
+
+  it('would rather have small pictures than tiles too narrow for a name and a button', () => {
+    for (const height of [155, 124, 117, 100]) {
+      expect(tileGrid(4, 'main', { width: 276, height }, COMPACT).columns, String(height)).toBe('repeat(2, minmax(0, 1fr))');
+      expect(tileGrid(4, 'equal', { width: 276, height }, COMPACT).columns, String(height)).toBe('repeat(2, minmax(0, 1fr))');
+    }
   });
 });
 
