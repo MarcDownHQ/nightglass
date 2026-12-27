@@ -191,6 +191,23 @@ impl<K> Default for Urls<K> {
     }
 }
 
+#[derive(Default)]
+pub struct Retirement(Vec<Weak<Session>>);
+
+impl Retirement {
+    pub fn drained(&self) -> bool {
+        self.0.iter().all(|session| session.strong_count() == 0)
+    }
+
+    pub async fn wait(&self) -> bool {
+        for _ in 0..100 {
+            if self.drained() { return true; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        self.drained()
+    }
+}
+
 impl RelayServer {
     pub fn new(http: Http) -> Self {
         RelayServer(Arc::new(Inner { http, port: OnceCell::new(), served: Mutex::default(), keeping: Arc::default(), repair: Mutex::default() }))
@@ -275,23 +292,21 @@ impl RelayServer {
     /// Retire the local URL and wait for in-flight playlist and segment requests
     /// before another device is allowed to open the provider stream.
     pub async fn retire(&self, player: &str) -> bool {
-        let Some(port) = self.0.port.get() else { return true };
+        self.revoke(player).wait().await
+    }
+
+    /// Keep a receipt so a later handoff can check requests that outlived the first wait.
+    pub fn revoke(&self, player: &str) -> Retirement {
+        let Some(port) = self.0.port.get() else { return Retirement::default() };
         let prefix = format!("http://127.0.0.1:{port}/");
         // An mpv EDL can contain several separately registered audio and video URLs.
-        let sessions: Vec<_> = {
-            let mut served = lock(&self.0.served);
-            player.split(&prefix).skip(1).filter_map(|part| {
-                match served.remove(part.split_once('/')?.0)? {
-                    Served::Relayed(session) => Some(session),
-                    _ => None,
-                }
-            }).collect()
-        };
-        for _ in 0..100 {
-            if sessions.iter().all(|s| Arc::strong_count(s) == 1) { return true; }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        false
+        let mut served = lock(&self.0.served);
+        Retirement(player.split(&prefix).skip(1).filter_map(|part| {
+            match served.remove(part.split_once('/')?.0)? {
+                Served::Relayed(session) => Some(Arc::downgrade(&session)),
+                _ => None,
+            }
+        }).collect())
     }
 
     fn served(&self, token: &str) -> Option<Served> {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { programmeMenu } from './programmeMenu';
+  import { cast } from './cast.svelte';
   import { nearby } from './nearby.svelte';
   import { t } from './i18n.svelte';
   import { library } from './library.svelte';
@@ -53,6 +54,11 @@
         {#if np.now?.desc}<p class="desc">{np.now.desc}</p>{/if}
       </div>
       <div class="actions">
+        {#if cast.item}
+          <button class="chip" class:on={!!cast.active} title={cast.active ? t('Casting to {name}', { name: cast.active }) : t('Cast to a TV')} onclick={() => cast.active ? cast.close() : cast.open()}>
+            {cast.active ? t('Stop casting') : t('Cast…')}
+          </button>
+        {/if}
     {#if nearby.movable && !player.error}<button class="chip" aria-label={t('Move playback')} onclick={() => nearby.open('move')}>{t('Move to…')}</button>{/if}
         {#if !isViaHost(item)}
         <button class="chip" class:fav={favorite} aria-pressed={favorite} onclick={ontogglefavorite}>

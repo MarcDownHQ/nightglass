@@ -180,6 +180,23 @@ NIGHTGLASS_PAYWALL=off sh scripts/android.sh build aarch64
 
 Published releases refuse this option. See [paid builds](../brain/architecture/distribution.md#paid-builds).
 
+## Cast to a Bubo TV on Linux
+
+1. Install Bubo’s `bubo-nightglass` helper on your PATH or in `~/.local/bin`. See
+   `nightglass/README.md` and `nightglass/build.sh` in the Bubo repository.
+2. Pair the TV using the Bubo browser extension or `bubo-nightglass pair HOST:PORT` with
+   the address shown by the receiver. Bubo manages these pairings separately from Nearby devices.
+3. In the Linux desktop interface, play a live channel. Choose **Cast…** under the preview
+   or in the full player, then select the TV. Playback continues on the computer. Your
+   provider may count a second connection.
+4. Choose **Stop casting** to keep watching locally. Changing channels, stopping playback,
+   switching interfaces or quitting Nightglass also ends the cast.
+
+Only clear HTTP or HTTPS channels without separate tracks can be cast. A provider can refuse
+sharing. Protected channels and streams received from a Watch together host are excluded.
+Nightglass fetches the stream with your provider headers. The helper reads it through a
+temporary address on this computer. If the TV list is empty, check pairing and choose **Retry**.
+
 ## Move playback between devices
 
 1. On both devices, open **Settings → Nearby devices** and select **Find nearby devices**.
