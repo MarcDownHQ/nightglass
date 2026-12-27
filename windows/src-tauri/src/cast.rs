@@ -4,7 +4,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nightglass_core::{Channel, Config, Playback, Provider, RelayServer, Sharing, Source, lock, poolable};
+use nightglass_core::{Channel, Config, Playback, Provider, RelayServer, Retirement, Sharing, Source, lock, poolable};
 use serde::{Deserialize, Serialize};
 use tauri::{State, ipc};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -97,7 +97,7 @@ struct Session {
 #[derive(Default)]
 pub struct Cast {
     session: Mutex<Option<Session>>,
-    running: tokio::sync::Mutex<()>,
+    running: tokio::sync::Mutex<Retirement>,
 }
 
 impl Cast {
@@ -108,9 +108,9 @@ impl Cast {
         }
     }
 
-    pub async fn shutdown(&self) {
+    pub async fn shutdown(&self) -> bool {
         self.stop(None);
-        drop(self.running.lock().await);
+        self.running.lock().await.drained()
     }
 
     fn with<T>(&self, id: &str, action: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
@@ -153,7 +153,10 @@ impl Cast {
     }
 
     async fn run(&self, id: &str, tv: &str, relay: &RelayServer, start: impl FnOnce() -> Result<Child>, ready: impl FnOnce() -> Result<()>) -> Result<()> {
-        let _running = self.running.lock().await;
+        let mut previous = self.running.lock().await;
+        if !previous.drained() {
+            return Err("draining");
+        }
         let (input, cancelled) = self.with(id, |s| {
             if !s.paired.iter().any(|paired| paired == tv) {
                 return Err("helper");
@@ -162,7 +165,7 @@ impl Cast {
             s.paired.clear();
             Ok((input, s.stop.subscribe()))
         })?;
-        let result = relay_to_tv(input, relay, start, ready, cancelled).await;
+        let result = relay_to_tv(input, relay, &mut previous, start, ready, cancelled).await;
         self.stop(Some(id));
         result
     }
@@ -187,7 +190,7 @@ pub async fn cast_run(cast: State<'_, Cast>, relay: State<'_, RelayServer>, id: 
     cast.run(&id, &tv, &relay, || helper(&["cast", &tv]), || ready.send(()).map_err(|_| "stopped")).await
 }
 
-async fn relay_to_tv(input: Input, relay: &RelayServer, start: impl FnOnce() -> Result<Child>, ready: impl FnOnce() -> Result<()>, mut cancelled: watch::Receiver<()>) -> Result<()> {
+async fn relay_to_tv(input: Input, relay: &RelayServer, retirement: &mut Retirement, start: impl FnOnce() -> Result<Child>, ready: impl FnOnce() -> Result<()>, mut cancelled: watch::Receiver<()>) -> Result<()> {
     access::require_playback().map_err(|_| "blocked")?;
     let local = relay.relay(input.provider, input.config, input.playback, Sharing::Off).await.map_err(|_| "resolve")?;
     let result = async {
@@ -206,7 +209,8 @@ async fn relay_to_tv(input: Input, relay: &RelayServer, start: impl FnOnce() -> 
         }
         result
     }.await;
-    relay.retire(local.url.as_str()).await;
+    *retirement = relay.revoke(local.url.as_str());
+    retirement.wait().await;
     result
 }
 

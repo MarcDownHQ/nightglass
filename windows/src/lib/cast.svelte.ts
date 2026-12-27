@@ -13,6 +13,7 @@ interface Tv {
 function failure(error: unknown) {
   switch (error) {
     case 'missing': return t('Install bubo-nightglass on this computer to cast to a TV.');
+    case 'draining': return t('The previous stream is still closing. Try again in a moment.');
     case 'blocked': return t('This channel can’t be cast. It may be protected or restricted by the provider.');
     case 'timeout': return t('Casting timed out. Check that the TV is available.');
     case 'helper': return t('Could not communicate with bubo-nightglass.');
@@ -40,6 +41,11 @@ class Cast {
 
   get dialog() {
     return !!this.session && !this.active;
+  }
+
+  watch() {
+    $effect(() => this.check());
+    $effect(() => () => this.close());
   }
 
   check() {

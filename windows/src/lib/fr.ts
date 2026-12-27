@@ -904,6 +904,7 @@ export const FR: Record<string, string> = {
   'Recordings': 'Enregistrements',
   'Remove from Continue Watching': 'Retirer de Reprendre la lecture',
   'Recently added': 'Ajouts récents',
+  'The previous stream is still closing. Try again in a moment.': 'La fermeture du flux précédent est en cours. Réessayez dans un instant.',
   'Cast…': 'Diffuser…',
   'Stop casting': 'Arrêter la diffusion',
   'Cast to a TV': 'Diffuser sur un téléviseur',

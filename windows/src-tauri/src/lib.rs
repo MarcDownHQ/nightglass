@@ -115,7 +115,9 @@ async fn stop_for_move(
     #[cfg(desktop)]
     {
         #[cfg(target_os = "linux")]
-        app.state::<cast::Cast>().shutdown().await;
+        if !app.state::<cast::Cast>().shutdown().await {
+            return Err("Cast stream still active".into());
+        }
         // Closing mpv's decoded pipe does not confirm that its provider worker has exited.
         if url.contains("nightglass-cdm://") { return Err("Cannot verify decoded stream shutdown".into()); }
         tauri::async_runtime::spawn_blocking(move || app.state::<Mpv>().stop_for_move()).await.map_err(|e| e.to_string())??;
@@ -1082,7 +1084,7 @@ pub fn run() {
         .run(|_app, _event| {
             #[cfg(target_os = "linux")]
             if matches!(_event, tauri::RunEvent::Exit) {
-                tauri::async_runtime::block_on(_app.state::<cast::Cast>().shutdown());
+                let _ = tauri::async_runtime::block_on(_app.state::<cast::Cast>().shutdown());
             }
         });
 }

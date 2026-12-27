@@ -1,11 +1,9 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
   import { cast } from './cast.svelte';
   import { t } from './i18n.svelte';
   import Modal from './Modal.svelte';
 
-  $effect(() => cast.check());
-  onDestroy(() => cast.close());
+  cast.watch();
 </script>
 
 {#if cast.dialog}
