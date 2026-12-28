@@ -6,6 +6,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Fixed
 
+- On Android, starting or changing a video no longer goes over the limit of an account with one connection, nor asks again and again when the provider refuses it.
 - Xtream accounts limited to one connection load their catalog, guide and series pages one request at a time, so opening a series right after launch no longer sends a burst the provider may refuse. The first load can take longer.
 - When a provider refuses access, Nightglass waits an hour before refreshing that source by itself instead of asking again every ten minutes. **Refresh** in Sources still asks at once.
 

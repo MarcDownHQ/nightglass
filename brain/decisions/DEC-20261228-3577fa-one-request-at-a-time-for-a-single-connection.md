@@ -16,6 +16,6 @@
 
 **Tests** `windows/core/src/xtream.rs#an_account_with_one_connection_is_asked_one_thing_at_a_time` `windows/core/src/xtream.rs#a_series_page_asks_once_even_when_refused` `windows/core/src/xtream.rs#a_series_opened_during_the_guide_goes_first` `windows/src/lib/catalogRefresh.test.ts`
 
-**Evidence** The viewer's report and the code. No log of the refusals was available, and the fix was not tried on the viewer's account.
+**Evidence** The viewer's report and the code. The viewer's TV log later showed refusals over an hour after launch, so this burst is not their direct cause. The [player rule](DEC-20261228-7ce445-android-video-holds-one-connection-and-asks-gently.md) covers the likelier one.
 
 **Revisit** If refusals go on with one connection: the stream being played is not counted here, so a refresh can still overlap it.
