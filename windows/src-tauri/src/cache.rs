@@ -25,7 +25,7 @@ fn path(app: &AppHandle, kind: &str, id: &str) -> Result<PathBuf, String> {
 
 pub fn read<T: DeserializeOwned>(app: &AppHandle, kind: &str, id: &str) -> Option<T> {
     let sealed = std::fs::read(path(app, kind, id).ok()?).ok()?;
-    let json = protect(&sealed, false).ok()?;
+    let json = protect(sealed, false).ok()?;
     serde_json::from_slice(&json).ok()
 }
 
@@ -46,7 +46,8 @@ impl Refresh {
         Self { id, cancelled }
     }
 
-    fn commit(&mut self, publish: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    /// Runs `publish` unless a newer refresh began or the source was removed.
+    pub fn commit(&mut self, publish: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
         let _pending = PENDING.lock().unwrap();
         if matches!(self.cancelled.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
             publish()?;
@@ -56,7 +57,7 @@ impl Refresh {
 
     pub fn write<T: Serialize>(&mut self, app: &AppHandle, kind: &str, value: &T) -> Result<(), String> {
         let path = path(app, kind, &self.id)?;
-        let sealed = protect(&serde_json::to_vec(value).map_err(|e| e.to_string())?, true)?;
+        let sealed = protect(serde_json::to_vec(value).map_err(|e| e.to_string())?, true)?;
         let dir = path.parent().expect("cache dir");
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
