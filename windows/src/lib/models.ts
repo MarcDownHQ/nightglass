@@ -123,6 +123,25 @@ export interface Catalog {
   account?: Account | null;
   /** Guide entries sent with the catalog, matched to channels by `epgId`. */
   programmes?: Programme[];
+  /** On Android the backend keeps the films and series: `movies` and `series` are some of them, and these are the
+   * categories with how many titles each has. */
+  titles?: Record<'movies' | 'series', TitleGroup[]>;
+}
+
+export type TitleGroup = [name: string | null, count: number];
+
+/** What to look for among the titles the backend keeps. */
+export interface TitleQuery {
+  text?: string;
+  /** The exact name. */
+  name?: string;
+  group?: string;
+  /** Ratings looked up online, by `store.titleKey`. */
+  scores?: Record<string, number>;
+  order?: 'source' | 'high' | 'low';
+  minimum?: number;
+  offset?: number;
+  limit?: number;
 }
 
 /** An IPTV subscription as the server describes it (Xtream). Times are Unix seconds. */

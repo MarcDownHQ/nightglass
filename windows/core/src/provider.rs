@@ -14,7 +14,7 @@ use crate::{Catalog, Channel, Episode, Info, IptvError, LicenseRequest, Media, M
 /// A source's settings, keyed by `Field::key`. Fields left empty are absent.
 pub type Config = BTreeMap<String, String>;
 
-/// Set by the app, not the add form: "true" or "false" turns the small catalog (known platforms, US/FR/ES) on or off.
+/// Set by the app, not the add form: "true" or "false" turns the small channel list (French, known US and Spanish) on or off.
 /// Absent, it is on on Android and off elsewhere; only Xtream filters.
 pub const REDUCED: &str = "nightglass.reduced";
 

@@ -29,6 +29,8 @@ provider fields. Older sources use their ID alone. The store requests deletion o
 only after the encrypted save succeeds. Even when deletion fails, the new configuration reads from
 a different key.
 
+A catalogue can reach 100 MB, so [encryption](../../windows/src-tauri/src/sources.rs) works in place instead of copying it. On Android
+the last catalogue also stays in memory for [titles by page](../features/sources.md#where-movies-and-series-are-kept).
 A missing or unreadable cache entry is a miss. `store.init` restores the available snapshots, then starts
 refreshes in the background. The store tracks the current catalogue and guide requests separately per
 source so that a late response cannot replace a newer request's result. Check those guards when

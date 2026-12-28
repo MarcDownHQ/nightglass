@@ -1,11 +1,11 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { plural, t } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import { categoryLabel } from '../lib/lineup';
-  import type { MovieItem, SeriesItem } from '../lib/models';
   import { store } from '../lib/store.svelte';
-  import { rated, type RatingOrder } from '../lib/ratings.svelte';
+  import { about, ALL, MINE, TitleList, type TitleItem as Title } from '../lib/titleList.svelte';
   import RatingControls from '../lib/RatingControls.svelte';
   import VirtualList from '../lib/VirtualList.svelte';
   import { locked } from '../lib/widevine.svelte';
@@ -17,27 +17,18 @@
   /** The films or the series: genres on a line, posters three across, more on a wide screen. Only the rows in view are built. */
   let { kind }: { kind: 'movies' | 'series' } = $props();
 
-  type Title = MovieItem | SeriesItem;
   const GAP = 10;
-  const ALL = 'all';
-  const MINE = 'mine';
 
-  const items = $derived<Title[]>(kind === 'movies' ? store.movies : store.series);
-  const about = (i: Title) => ('movie' in i ? i.movie : i.series);
-  let category = $state(ALL);
+  const titles = new TitleList(() => kind);
+  $effect(() => titles.watch());
   let width = $state(0);
 
-  const groups = $derived([...new Set(items.flatMap((i) => about(i).group ?? []))]);
-  const mine = $derived(items.filter((i) => library.myList.has(i.id)));
   const chips = $derived([
     { id: ALL, label: t('All') },
-    ...(mine.length ? [{ id: MINE, label: t('My list'), glyph: '', tint: 'var(--accent)' }] : []),
-    ...groups.map((g) => ({ id: `cat:${g}`, label: categoryLabel(g) })),
+    ...(titles.mine.length ? [{ id: MINE, label: t('My list'), glyph: '', tint: 'var(--accent)' }] : []),
+    ...titles.groups.map(([g]) => ({ id: `cat:${g}`, label: categoryLabel(g) })),
   ]);
-  let order = $state<RatingOrder>('source');
-  let minimum = $state(0);
-  const selected = $derived(category === ALL ? items : category === MINE ? mine : items.filter((i) => `cat:${about(i).group}` === category));
-  const shown = $derived(rated(selected, about, order, minimum));
+  const shown = $derived(titles.shown);
   const short = new MediaQuery('(orientation: landscape) and (max-height: 560px)');
   const columns = $derived(short.current ? Math.ceil((width - 32 + GAP) / (100 + GAP)) : Math.max(3, Math.floor((width - 32 + GAP) / (150 + GAP))));
   const card = $derived(Math.max(60, Math.floor((width - 32 - GAP * (columns - 1)) / columns)));
@@ -46,7 +37,7 @@
   const rows = $derived(Array.from({ length: Math.ceil(shown.length / columns) }, (_, r) => ({ r, cells: shown.slice(r * columns, (r + 1) * columns) })));
 
   $effect(() => {
-    if (!chips.some((c) => c.id === category)) category = ALL;
+    if (!chips.some((c) => c.id === titles.category)) titles.category = ALL;
   });
 
   function open(i: Title) {
@@ -75,10 +66,10 @@
 
 <PhoneTopBar
   title={kind === 'movies' ? t('Movies') : t('Series')}
-  detail={items.length ? plural(shown.length, '{n} title', '{n} titles') : store.filling ? t('Loading…') : undefined}
+  detail={titles.total ? plural(titles.count, '{n} title', '{n} titles') : store.filling ? t('Loading…') : undefined}
 />
 
-{#if !items.length}
+{#if !titles.total}
   <p class="ph-note">
     {store.filling
       ? t('Loading your sources…')
@@ -88,17 +79,17 @@
   </p>
 {:else}
   <div class="narrow">
-  <PhoneChips label={t('Categories')} entries={chips} selected={category} onpick={(id) => (category = id)} />
-  <RatingControls bind:order bind:minimum items={selected} info={about} />
+  <PhoneChips label={t('Categories')} entries={chips} selected={titles.category} onpick={(id) => (titles.category = id)} />
+  <RatingControls bind:order={titles.order} bind:minimum={titles.minimum} items={titles.selected} info={about} />
   </div>
   <div class="grid" bind:clientWidth={width}>
     {#if !shown.length}
-      <p class="ph-note">{t('Nothing matches.')}</p>
+      <p class="ph-note">{titles.busy ? t('Loading…') : t('Nothing matches.')}</p>
     {:else if width}
-      {#key [category, order, minimum].join(':')}
+      {#key [titles.category, titles.order, titles.minimum].join(':')}
         <VirtualList items={rows} {rowHeight} key={(row) => String(row.r)}>
           {#snippet row(line)}
-            <div class="line">
+            <div class="line" {@attach () => untrack(() => titles.near(line.r * columns))}>
               {#each line.cells as i (i.id)}
                 {@const s = status(i)}
                 <div class="cell" style:width="{card}px">

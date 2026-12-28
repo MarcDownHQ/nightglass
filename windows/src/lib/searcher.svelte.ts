@@ -24,12 +24,18 @@ const NO_GUIDE: Record<string, Programme[]> = {};
 
 function inputs(scope: SearchScope) {
   const live = scope === 'all' || scope === 'live';
+  const movies = scope === 'all' || scope === 'movies';
+  const series = scope === 'all' || scope === 'series';
+  const { paged } = store;
   return [
     live ? store.channels : EMPTY,
     live ? store.lineup : EMPTY,
-    scope === 'all' || scope === 'movies' ? store.movies : EMPTY,
-    scope === 'all' || scope === 'series' ? store.series : EMPTY,
+    movies && !paged ? store.movies : EMPTY,
+    series && !paged ? store.series : EMPTY,
     live ? store.guide : NO_GUIDE,
+    // The backend searches the titles it keeps: these change when its answer would.
+    movies && paged ? store.titleGroups.movies : null,
+    series && paged ? store.titleGroups.series : null,
   ] as const;
 }
 type Inputs = ReturnType<typeof inputs>;
@@ -221,13 +227,22 @@ export class Searcher {
 
   private async search(q: string, kinds: Kind[], id: number, from: Inputs) {
     const stale = () => this.closed || id !== this.run;
+    // As typed: the backend folds it as it folded the names.
+    const text = this.query.trim();
     const ix = await this.getIndex(from);
     if (!ix || stale()) return;
     const limit = (k: Kind) => (pages(kinds, k) * PAGE || LIMITS[k]);
     const live = await find(ix.live, q, limit('Live'), stale);
     const tv = live && (await find(ix.tv, q, Infinity, stale, ({ item, p }) => available(item, p, store.now)));
-    const movies = tv && (await find(ix.movies, q, limit('Movie'), stale));
-    const series = movies && (await find(ix.series, q, limit('Series'), stale));
+    const kept = [ix.from[5], ix.from[6]].some(Boolean)
+      ? await Promise.all([
+          ix.from[5] && store.titles('movies', { text, limit: limit('Movie') }),
+          ix.from[6] && store.titles('series', { text, limit: limit('Series') }),
+        ])
+      : null;
+    if (stale()) return;
+    const movies = tv && ((kept?.[0] as Found<MovieItem> | null) ?? (await find(ix.movies, q, limit('Movie'), stale)));
+    const series = movies && ((kept?.[1] as Found<SeriesItem> | null) ?? (await find(ix.series, q, limit('Series'), stale)));
     if (!live || !tv || !movies || !series) return;
     this.results = { q, live, tv: tv.list, kinds, movies, series };
     this.busy = false;

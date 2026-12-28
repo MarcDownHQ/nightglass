@@ -24,8 +24,7 @@ vi.mock('./store.svelte', () => ({
   store: {
     sources: [],
     channelsFrom: vi.fn(),
-    moviesFrom: vi.fn(),
-    seriesFrom: vi.fn(),
+    named: vi.fn(),
     loading: new Set(),
     progress: {},
     errors: {},
@@ -139,7 +138,7 @@ describe('Nearby playback', () => {
   it('resolves artwork from the receiver without requesting playback', async () => {
     const { resolveOffer } = await import('./nearby.svelte');
     const movie = { source: item.source, movie: { id: 'm', name: 'Movie', poster: 'https://local.test/movie.jpg' } } as MovieItem;
-    vi.mocked(store.moviesFrom).mockReturnValue([movie]);
+    vi.mocked(store.named).mockResolvedValue([movie] as never);
     const preview = (await offerFor({ kind: 'movie', item: movie }))!;
     expect(JSON.stringify(preview)).not.toContain('local.test');
     const resolved = await resolveOffer(preview);
@@ -153,8 +152,7 @@ describe('Nearby playback', () => {
     const series = { source: item.source, series: { id: 's', name: 'Series' } } as SeriesItem;
     const episode = { id: 'e', title: 'Episode' } as Episode;
     const programme = { start: 123, end: 789, title: 'Replay' } as Programme;
-    vi.mocked(store.moviesFrom).mockReturnValue([movie]);
-    vi.mocked(store.seriesFrom).mockReturnValue([series]);
+    vi.mocked(store.named).mockImplementation((async (kind: string) => (kind === 'movies' ? [movie] : [series])) as never);
     vi.mocked(store.episodes).mockResolvedValue([episode]);
     vi.mocked(store.programmes).mockReturnValue([programme]);
     vi.mocked(store.canReplay).mockReturnValue(true);

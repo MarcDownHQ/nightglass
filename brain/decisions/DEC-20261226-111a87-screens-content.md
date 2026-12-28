@@ -15,7 +15,7 @@
 - Search shows each program once per channel, at its nearest airing. Show all lists every airing.
 - A fallback feed keeps the name, number and guide of its row, and its favorite.
 - Without a program, the channel's name is the title and the line above does not repeat it.
-- If the small catalog leaves nothing, Home and Sources say so and offer the whole catalog. The setting stays on by default.
+- If the small channel list leaves no channel, Home, Live and Sources offer every channel. The setting stays on by default.
 - Lists that are still loading say Loading instead of counting zero.
 - A stream that stopped shows no Live or playing mark. It offers no pause, seek, track, Record or Sync control until a retry or another choice. Stopping a recording stays possible.
 - A channel refused while another one plays leaves that one alone, with its controls and marks. A message names the refused channel, and zapping goes on from it until something plays, the channel already playing included. Its message leaves with it.
@@ -36,4 +36,4 @@
 
 **Evidence** Recordings of every screen on desktop, phone and TV, and of the Android builds in emulators, reviewed by the agent and by a second model.
 
-**Revisit** Revisit if panels start to use one ID for different titles, or if the small catalog changes its filter.
+**Revisit** Revisit if panels start to use one ID for different titles, or if the small channel list changes its filter.

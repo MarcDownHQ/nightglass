@@ -27,7 +27,7 @@ pub fn file(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn load(path: &Path) -> Result<Vec<Source>, String> {
     let Ok(sealed) = std::fs::read(path) else { return Ok(Vec::new()) };
     key_ready()?;
-    let error = match protect(&sealed, false).map(|json| serde_json::from_slice(&json)) {
+    let error = match protect(sealed, false).map(|json| serde_json::from_slice(&json)) {
         Ok(Ok(sources)) => return Ok(sources),
         Ok(Err(e)) => e.to_string(),
         Err(e) => e,
@@ -50,7 +50,7 @@ use keychain::ready as key_ready;
 
 pub fn save(path: &Path, sources: &[Source]) -> Result<(), String> {
     let json = serde_json::to_vec(sources).map_err(|e| e.to_string())?;
-    let sealed = protect(&json, true)?;
+    let sealed = protect(json, true)?;
     std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
     // Write then rename, so a crash never leaves half a file.
     let tmp = path.with_extension("tmp");
@@ -60,7 +60,7 @@ pub fn save(path: &Path, sources: &[Source]) -> Result<(), String> {
 
 /// Encrypts (or decrypts) `data` so that only the current user can read it.
 #[cfg(windows)]
-pub fn protect(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
+pub fn protect(data: Vec<u8>, encrypt: bool) -> Result<Vec<u8>, String> {
     let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
     let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
     let null = std::ptr::null();
@@ -327,23 +327,26 @@ mod keychain {
     }
 
     /// Encrypts (or decrypts) `data` so that only the current user can read it: a random nonce, then the sealed data.
-    pub fn protect(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
+    /// In place: a catalogue runs to 100 MB, and a television has no room for copies.
+    pub fn protect(mut data: Vec<u8>, encrypt: bool) -> Result<Vec<u8>, String> {
         let key = key()?;
         if encrypt {
             let mut nonce = [0; NONCE_LEN];
             SystemRandom::new().fill(&mut nonce).map_err(|_| "No randomness".to_string())?;
-            let mut out = data.to_vec();
-            key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut out).map_err(|_| "Encryption failed".to_string())?;
-            return Ok([&nonce[..], &out].concat());
+            data.splice(0..0, nonce);
+            let tag = key.seal_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut data[NONCE_LEN..]).map_err(|_| "Encryption failed".to_string())?;
+            data.extend_from_slice(tag.as_ref());
+            return Ok(data);
         }
         if data.len() < NONCE_LEN {
             return Err("Truncated data".into());
         }
-        let (nonce, sealed) = data.split_at(NONCE_LEN);
+        let (nonce, sealed) = data.split_at_mut(NONCE_LEN);
         let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| "Bad nonce".to_string())?;
-        let mut buf = sealed.to_vec();
-        let plain = key.open_in_place(nonce, Aad::empty(), &mut buf).map_err(|_| "Decryption failed".to_string())?;
-        Ok(plain.to_vec())
+        let plain = key.open_in_place(nonce, Aad::empty(), sealed).map_err(|_| "Decryption failed".to_string())?.len();
+        data.truncate(NONCE_LEN + plain);
+        data.drain(..NONCE_LEN);
+        Ok(data)
     }
 
     #[cfg(test)]

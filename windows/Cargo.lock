@@ -4431,6 +4431,7 @@ dependencies = [
  "tauri-utils",
  "tempfile",
  "tokio",
+ "unicode-normalization",
  "url",
  "uuid",
  "windows-sys 0.61.2",

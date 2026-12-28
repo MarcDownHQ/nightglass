@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Map, Value};
@@ -13,13 +13,13 @@ pub struct XtreamClient {
     pub server: Url,
     pub username: String,
     pub password: String,
-    /// The small catalog (see `KNOWN`): on by default on Android, off elsewhere; the app's setting overrides it.
+    /// Fewer live channels (see `KNOWN`): on by default on Android, off elsewhere; the app's setting overrides it.
     pub reduced: bool,
     http: Http,
 }
 
-/// Android keeps a small catalog: the streaming platforms and sports people know in France, plus UFC. A category is kept when
-/// its name holds one of these (case ignored); French live TV (`FR|`) is kept whole.
+/// Android keeps fewer live channels: French ones (`FR|`) whole, and of the US and Spain those of the platforms and sports
+/// people know in France. A category is known when its name holds one of these (case ignored).
 const KNOWN: [&str; 21] = [
     "NETFLIX", "AMAZON", "PRIME", "DISNEY", "APPLE", "CANAL", "HBO", "MAX", "PARAMOUNT", "CRUNCHYROLL", "DAZN", "UFC", "WWE", "MARVEL", "OCS",
     "SALTO", "TF1", "M6", "ARTE", "BEIN", "FRANCE",
@@ -38,33 +38,6 @@ fn keep_live_category(name: &str) -> bool {
 
 fn is_arabic(c: char) -> bool {
     matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
-}
-
-/// Movie and series categories are named by language ("FR - COMÉDIE", "EN - UFC", "IN - …") or by platform ("NETFLIX MOVIES"):
-/// keep the known platforms and sports, in English, French or Spanish; drop other languages, Asia and Arabic.
-fn keep_vod_category(name: &str) -> bool {
-    if name.chars().any(is_arabic) {
-        return false;
-    }
-    let upper = name.to_uppercase();
-    if !is_known(name) || ["ASIA", "MENA", "ARAB", "TURK", "INDIA", "HINDI", "KOREA"].iter().any(|w| upper.contains(w)) {
-        return false;
-    }
-    language_ok(name)
-}
-
-/// A name starting with a language code ("DE - Film", "IT| Serie") is kept only for English, French and Spanish.
-fn language_ok(name: &str) -> bool {
-    let rest = name.trim_start_matches(|c: char| !c.is_alphabetic());
-    let code: String = rest.chars().take_while(char::is_ascii_alphabetic).collect();
-    let after = &rest[code.len()..];
-    let coded = (2..=4).contains(&code.len()) && (after.starts_with(" - ") || after.starts_with('|') || after.starts_with(" |") || after.starts_with(" :"));
-    !coded || ["EN", "US", "FR", "ES"].contains(&code.to_uppercase().as_str())
-}
-
-/// Titles are filtered like categories: no Arabic script, no other language's prefix.
-fn keep_title(name: &str) -> bool {
-    !name.chars().any(is_arabic) && language_ok(name)
 }
 
 fn imdb_id(row: &Map<String, Value>) -> Option<String> {
@@ -148,7 +121,8 @@ impl XtreamClient {
         Ok(objects(self.get(Some(action), &[]).await?))
     }
 
-    async fn categories(&self, action: &str) -> Result<HashMap<String, String>> {
+    /// In the order of the panel.
+    async fn categories(&self, action: &str) -> Result<Vec<(String, String)>> {
         Ok(self
             .list(action)
             .await?
@@ -228,7 +202,8 @@ impl XtreamClient {
 
     async fn live_catalog(&self) -> Result<Catalog> {
         let account = self.account().await?;
-        let (mut lc, mut live) = tokio::try_join!(self.categories("get_live_categories"), self.list("get_live_streams"))?;
+        let (lc, mut live) = tokio::try_join!(self.categories("get_live_categories"), self.list("get_live_streams"))?;
+        let mut lc: HashMap<_, _> = lc.into_iter().collect();
         if self.reduced {
             lc.retain(|_, name| keep_live_category(name));
             live.retain(|s| {
@@ -263,11 +238,9 @@ impl XtreamClient {
             report(CatalogProgress { live: Some(catalog.clone()), service: "Xtream".into(), completed: 0, total: 0, movies: 0, series: 0 });
         }
 
-        let (mut vc, mut sc) = tokio::try_join!(self.categories("get_vod_categories"), self.categories("get_series_categories"))?;
-        if self.reduced {
-            vc.retain(|_, name| keep_vod_category(name));
-            sc.retain(|_, name| keep_vod_category(name));
-        }
+        let (vc, sc) = tokio::try_join!(self.categories("get_vod_categories"), self.categories("get_series_categories"))?;
+        let names = |list: &[(String, String)]| list.iter().cloned().collect::<HashMap<_, _>>();
+        let (vod_names, series_names) = (names(&vc), names(&sc));
 
         #[derive(Clone, Copy)]
         enum Section { Movies, Series }
@@ -275,7 +248,8 @@ impl XtreamClient {
         let mut jobs = Vec::new();
         for (section, categories) in [(Section::Movies, &vc), (Section::Series, &sc)] {
             if by_category {
-                jobs.extend(categories.keys().cloned().map(|id| (section, Some(id))));
+                let mut seen = HashSet::new();
+                jobs.extend(categories.iter().filter(|(id, _)| seen.insert(id)).map(|(id, _)| (section, Some(id.clone()))));
             } else {
                 jobs.push((section, None));
             }
@@ -296,27 +270,32 @@ impl XtreamClient {
                 Section::Series => "get_series",
             };
             let rows = match &id {
-                Some(id) => self.get(Some(action), &[("category_id", id)]).await.map(objects),
+                Some(id) => {
+                    let extra = [("category_id", id.as_str())];
+                    match self.get(Some(action), &extra).await {
+                        Err(IptvError::Network(_)) => self.get(Some(action), &extra).await,
+                        answer => answer,
+                    }
+                    .map(objects)
+                }
                 None => self.list(action).await,
             };
             (section, id, rows)
-        }).buffer_unordered(6).enumerate();
+        }).buffered(6).enumerate();
 
         let mut last_error = None;
         let mut succeeded = false;
+        let mut unreachable = 0;
         while let Some((index, (section, id, rows))) = batches.next().await {
             let categories = match section {
-                Section::Movies => &vc,
-                Section::Series => &sc,
+                Section::Movies => &vod_names,
+                Section::Series => &series_names,
             };
             let category = id.as_ref().and_then(|id| categories.get(id));
             match rows {
                 Ok(rows) => {
                     succeeded = true;
                     for row in rows {
-                        if self.reduced && !str(row.get("name")).is_some_and(|n| keep_title(&n)) {
-                            continue;
-                        }
                         let name = category.cloned().or_else(|| str(row.get("category_id")).and_then(|id| categories.get(&id).cloned()));
                         match section {
                             Section::Movies => catalog.movies.extend(self.movie(&row, name)),
@@ -324,7 +303,15 @@ impl XtreamClient {
                         }
                     }
                 }
-                Err(error) if by_category => last_error = Some(error),
+                Err(error) if by_category => {
+                    // One category out of reach is its own problem. Two mean the connection is lost, and a partial
+                    // catalogue would replace the complete one kept from last time.
+                    unreachable += usize::from(matches!(error, IptvError::Network(_)));
+                    if unreachable > 1 {
+                        return Err(error);
+                    }
+                    last_error = Some(error);
+                }
                 Err(error) => return Err(error),
             }
             progress(&catalog, index + 1);
@@ -460,12 +447,12 @@ mod tests {
     }
 
     #[test]
-    fn vod_categories_keep_known_platforms_and_ufc() {
-        for kept in ["NETFLIX MOVIES ⁴ᴷ", "AMAZON KIDS", "DISNEY+ MOVIES", "APPLE+ MOVIES", "EN - UFC", "EN - WWE", "SOCCER UFC", "FR - CANAL+ SÉRIES"] {
-            assert!(keep_vod_category(kept), "{kept}");
+    fn a_small_list_keeps_french_and_known_channels() {
+        for kept in ["FR| NEWS", "US| HBO MAX", "ES| DAZN"] {
+            assert!(keep_live_category(kept), "{kept}");
         }
-        for dropped in ["EN - COMEDY", "TOP MOVIES", "UNIVERSAL", "IN - NEW RELEASE", "DE - AMAZON PRIME PRODUKTION", "NL - AMAZON PRIME", "مسلسلات عربية", "ASIA MOVIES (MULTI-SUBS)", "NETFLIX ASIA", "DISCOVERY+ SERIES MENA"] {
-            assert!(!keep_vod_category(dropped), "{dropped}");
+        for dropped in ["DK| DENMARK", "US| NEWS", "AR| BEIN", "FR| قنوات"] {
+            assert!(!keep_live_category(dropped), "{dropped}");
         }
     }
 
@@ -517,16 +504,6 @@ mod tests {
         assert_eq!((old.imdb_id.as_deref(), old.year), (None, None));
         let stored = serde_json::to_value(old).unwrap();
         assert!(stored.get("imdbId").is_none() && stored.get("year").is_none());
-    }
-
-    #[test]
-    fn titles_in_other_languages_are_dropped() {
-        for kept in ["Dune", "FR - Le Parrain", "EN - The Godfather", "ES| El Padrino", "Spider-Man: No Way Home"] {
-            assert!(keep_title(kept), "{kept}");
-        }
-        for dropped in ["DE - Marvel Zombies", "IT - Il Padrino", "NL| De Peetvader", "TR - Film", "مسلسل"] {
-            assert!(!keep_title(dropped), "{dropped}");
-        }
     }
 
     #[tokio::test]
@@ -585,10 +562,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn small_catalog_reports_each_kept_category_and_tolerates_one_failure() {
+    async fn a_small_list_of_channels_keeps_every_title_and_tolerates_one_failed_category() {
         let s = server(1).await;
         for (action, body) in [
-            ("get_live_categories", r#"[{"category_id":"1","category_name":"FR| NEWS"}]"#),
+            ("get_live_categories", r#"[{"category_id":"7","category_name":"DK| NEWS"}]"#),
             ("get_vod_categories", r#"[{"category_id":"2","category_name":"NETFLIX"},{"category_id":"3","category_name":"FR - CANAL+"},{"category_id":"4","category_name":"DE - DISNEY"}]"#),
             ("get_series_categories", r#"[{"category_id":"5","category_name":"HBO"}]"#),
         ] {
@@ -596,7 +573,8 @@ mod tests {
                 .with_priority(1).mount(&s).await;
         }
         for (action, id, response) in [
-            ("get_vod_streams", "2", ResponseTemplate::new(200).set_body_string(r#"[{"name":"Movie","stream_id":1},{"name":"DE - Film","stream_id":2}]"#)),
+            ("get_vod_streams", "2", ResponseTemplate::new(200).set_body_string(r#"[{"name":"Movie","stream_id":1},{"name":"NF - Our House","stream_id":2}]"#)),
+            ("get_vod_streams", "4", ResponseTemplate::new(200).set_body_string(r#"[{"name":"DE - Film","stream_id":3}]"#)),
             ("get_vod_streams", "3", ResponseTemplate::new(502)),
             ("get_series", "5", ResponseTemplate::new(200).set_body_string(r#"[{"name":"Show","series_id":1}]"#)),
         ] {
@@ -607,14 +585,16 @@ mod tests {
         c.reduced = true;
         let updates = std::sync::Mutex::new(Vec::new());
         let catalog = c.load_catalog(true, Some(&|update| updates.lock().unwrap().push(update))).await.unwrap();
-        assert_eq!(catalog.channels.len(), 1);
-        assert_eq!(catalog.movies[0].group.as_deref(), Some("NETFLIX"));
+        assert!(catalog.channels.is_empty());
+        let mut names: Vec<_> = catalog.movies.iter().map(|m| (m.name.as_str(), m.group.as_deref())).collect();
+        names.sort_unstable();
+        assert_eq!(names, [("DE - Film", Some("DE - DISNEY")), ("Movie", Some("NETFLIX")), ("NF - Our House", Some("NETFLIX"))]);
         assert_eq!(catalog.series[0].group.as_deref(), Some("HBO"));
         let updates = updates.into_inner().unwrap();
         assert!(updates[0].live.is_some());
-        assert!(updates[1..].iter().all(|u| u.live.is_none() && u.total == 3));
-        assert_eq!(updates[1..].iter().map(|u| u.completed).collect::<Vec<_>>(), [0, 1, 2, 3]);
-        assert_eq!((updates[4].movies, updates[4].series), (1, 1));
+        assert!(updates[1..].iter().all(|u| u.live.is_none() && u.total == 4));
+        assert_eq!(updates[1..].iter().map(|u| u.completed).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+        assert_eq!((updates[5].movies, updates[5].series), (3, 1));
     }
 
     #[tokio::test]
@@ -630,6 +610,34 @@ mod tests {
         let catalog = client(&s, "p").load_catalog(true, None).await.unwrap();
         assert_eq!(catalog.channels.len(), 1);
         assert!(catalog.movies.is_empty());
+    }
+
+    #[tokio::test]
+    async fn categories_keep_the_panels_order_and_a_lost_connection_is_an_error() {
+        let ids = 1..=9;
+        let list = ids.clone().map(|id| format!(r#"{{"category_id":"{id}","category_name":"C{id}"}}"#)).collect::<Vec<_>>().join(",");
+        for lost in 0..=2 {
+            let s = server(1).await;
+            Mock::given(query_param("action", "get_vod_categories"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(format!("[{list}]"))).with_priority(1).mount(&s).await;
+            for id in ids.clone() {
+                let answer = if id <= lost {
+                    ResponseTemplate::new(302).insert_header("location", "http://127.0.0.1:1/")
+                } else {
+                    // The first ones answer last.
+                    ResponseTemplate::new(200).set_delay(std::time::Duration::from_millis(90 - 10 * id)).set_body_string(format!(r#"[{{"name":"M{id}","stream_id":{id}}}]"#))
+                };
+                Mock::given(query_param("action", "get_vod_streams")).and(query_param("category_id", id.to_string()))
+                    .respond_with(answer).with_priority(1).mount(&s).await;
+            }
+            let result = client(&s, "p").load_catalog(true, None).await;
+            if lost == 2 {
+                assert!(matches!(result, Err(IptvError::Network(_))));
+            } else {
+                let names: Vec<_> = result.unwrap().movies.into_iter().map(|m| m.name).collect();
+                assert_eq!(names, (lost + 1..=9).map(|id| format!("M{id}")).collect::<Vec<_>>());
+            }
+        }
     }
 
     #[tokio::test]
