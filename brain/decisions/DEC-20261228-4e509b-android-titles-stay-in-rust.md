@@ -12,7 +12,7 @@
 
 **Why** The filter dropped titles by category name and took the prefix "NF -" of Netflix titles for a language. The interface could not take the full list: the 32-bit WebView of a Google TV Streamer crashed on a 97 MB catalogue in November. The panel API Nightglass uses has no search by name, so the device still downloads everything once.
 
-**Where** `windows/src-tauri/src/titles.rs#titles` `windows/src-tauri/src/titles.rs#paged` `windows/src-tauri/src/cache.rs` `windows/src-tauri/src/sources.rs#protect` `windows/src/lib/store.svelte.ts#meetAgain` `windows/src/lib/titleList.svelte.ts#TitleList` `windows/src/lib/searcher.svelte.ts#inputs` `windows/src/tv/TvBrowse.svelte` `windows/src/phone/PhoneBrowse.svelte` `windows/core/src/xtream.rs#KNOWN` `windows/core/src/provider.rs#REDUCED` `windows/src/lib/FilteredOut.svelte` `windows/src/lib/SourcesView.svelte` `windows/src/phone/PhoneSources.svelte` `windows/src/lib/library.svelte.ts#titlesOf` `windows/src/lib/models.ts#TitleQuery` `windows/src/lib/nearby.svelte.ts` `windows/src-tauri/src/lib.rs#catalog_cached` `windows/src-tauri/src/nearby.rs` `windows/src-tauri/Cargo.toml` `windows/Cargo.lock`
+**Where** `windows/src-tauri/src/titles.rs#titles` `windows/src-tauri/src/titles.rs#paged` `windows/src-tauri/src/cache.rs` `windows/src-tauri/src/sources.rs#protect` `windows/src/lib/store.svelte.ts#meetAgain` `windows/src/lib/titleList.svelte.ts#TitleList` `windows/src/lib/searcher.svelte.ts#inputs` `windows/src/tv/TvBrowse.svelte` `windows/src/phone/PhoneBrowse.svelte` `windows/src/phone/PhoneHome.svelte` `windows/core/src/xtream.rs#KNOWN` `windows/core/src/provider.rs#REDUCED` `windows/src/lib/FilteredOut.svelte` `windows/src/lib/SourcesView.svelte` `windows/src/phone/PhoneSources.svelte` `windows/src/lib/library.svelte.ts#titlesOf` `windows/src/lib/models.ts#TitleQuery` `windows/src/lib/nearby.svelte.ts` `windows/src-tauri/src/lib.rs#catalog_cached` `windows/src-tauri/src/nearby.rs` `windows/src-tauri/Cargo.toml` `windows/Cargo.lock`
 
 **Tests** Unit tests in `windows/src-tauri/src/titles.rs` and `windows/core/src/xtream.rs`, `windows/src/lib/titles.svelte.test.ts`, `windows/src/lib/nearby.test.ts`, `windows/src/lib/reducedCatalog.test.ts` and `windows/scripts/check-tv-titles.py`.
 
@@ -22,6 +22,6 @@
 
 **Alternatives** Fixing the filter, which stays arbitrary. Sending the whole catalogue in parts, which still leaves hundreds of thousands of titles in the WebView. Asking the provider for each category when it opens, which gives no search.
 
-**Consequences** Screens on Android must not take `store.movies` and `store.series` for the whole list: use `TitleList`, `store.titles` or `store.named`. A refresh downloads every category. Online ratings are looked up among the first 200 titles of a category.
+**Consequences** Screens on Android must not take `store.movies` and `store.series` for the whole list: use `TitleList`, `store.titles` or `store.named`. A refresh downloads every category, and fails if two of them cannot be reached, so that a lost connection never replaces a complete catalogue. Online ratings are looked up among the first 200 titles of a category.
 
 **Supersedes** DEC-20261219-52da75
