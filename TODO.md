@@ -37,6 +37,9 @@ The following issues remain for HLS.
 
 ## Sources
 
+- [ ] **Every live channel on Android.** Movies and series stay in Rust there and reach the interface by pages. Live
+  channels and the guide still cross whole, so the small channel list stays on by default and Search on a TV misses
+  the channels and programs it hides. Keep both in `windows/src-tauri/src/titles.rs`, then remove the setting.
 - [ ] **Addresses used as identifiers.** In an M3U playlist a channel's ID is its stream address
   (`windows/core/src/m3u.rs`), and a plugin may use a media address as the ID of a movie or episode.
   Favorites, recent channels, reminders and saved positions keep these IDs in the WebView preferences,
