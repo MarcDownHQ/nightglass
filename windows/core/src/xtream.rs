@@ -322,8 +322,10 @@ impl XtreamClient {
                 }
                 Err(error) if by_category => {
                     // One category out of reach is its own problem. Two mean the connection is lost, and a partial
-                    // catalogue would replace the complete one kept from last time.
-                    unreachable += usize::from(matches!(error, IptvError::Network(_)));
+                    // catalogue would replace the complete one kept from last time. With one connection, neither is
+                    // a provider that refuses asked for all the others.
+                    let refused = !self.lane().parallel() && matches!(error, IptvError::Http(401 | 403 | 429 | 458 | 509));
+                    unreachable += usize::from(refused || matches!(error, IptvError::Network(_)));
                     if unreachable > 1 {
                         return Err(error);
                     }
@@ -656,6 +658,23 @@ mod tests {
                 let names: Vec<_> = result.unwrap().movies.into_iter().map(|m| m.name).collect();
                 assert_eq!(names, (lost + 1..=9).map(|id| format!("M{id}")).collect::<Vec<_>>());
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn stops_asking_for_categories_once_an_account_with_one_connection_is_refused() {
+        for (max, asked) in [(1, 2), (3, 4)] {
+            let s = server(1).await;
+            Mock::given(query_param_is_missing("action"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(format!(r#"{{"user_info":{{"auth":1,"max_connections":{max}}}}}"#)))
+                .with_priority(1).mount(&s).await;
+            let list = (1..=4).map(|id| format!(r#"{{"category_id":"{id}","category_name":"C{id}"}}"#)).collect::<Vec<_>>().join(",");
+            Mock::given(query_param("action", "get_vod_categories"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(format!("[{list}]"))).with_priority(1).mount(&s).await;
+            Mock::given(query_param("action", "get_vod_streams"))
+                .respond_with(ResponseTemplate::new(403)).with_priority(1).expect(asked).mount(&s).await;
+            let result = client(&s, "p").load_catalog(true, None).await;
+            assert_eq!(result, Err(IptvError::Http(403)));
         }
     }
 
