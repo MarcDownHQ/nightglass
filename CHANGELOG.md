@@ -11,6 +11,12 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - On Android phones and TVs, Movies, Series and Search now cover everything your source offers, as on a computer. Posters load as you scroll. Refreshing a large source downloads more than before and takes longer.
 - On Android, the **Small catalog** setting in Sources is now **Small channel list**. It only applies to live channels. Turn it off to list every channel.
 
+### Fixed
+
+- On Android, starting or changing a video no longer goes over the limit of an account with one connection, nor asks again and again when the provider refuses it.
+- Xtream accounts limited to one connection load their catalog, guide and series pages one request at a time, so opening a series right after launch no longer sends a burst the provider may refuse. The first load can take longer.
+- When a provider refuses access, Nightglass waits an hour before refreshing that source by itself instead of asking again every ten minutes. **Refresh** in Sources still asks at once.
+
 ## [0.28.1] - 2026-12-27
 
 ### Added

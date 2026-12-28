@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.media.MediaDrm
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -36,6 +37,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -226,6 +228,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     private var audioLanguage: String? = null
     private var textLanguage: String? = null
     private var sidecars: ProviderTracks? = null
+    private var connections: Connections? = null
     private var lastState = Player.STATE_IDLE
     private var lastSeekable: Boolean? = null
     private var lastPaused: Boolean? = null
@@ -587,12 +590,18 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             val headers = HashMap(args.headers ?: emptyMap())
             val agent = headers.remove("User-Agent")?.takeIf { it.isNotBlank() && it != "libmpv" } ?: "Nightglass"
             headers.remove("Referer")?.takeIf { it.isNotBlank() }?.let { headers["Referer"] = it }
-            val http = DefaultHttpDataSource.Factory()
-                .setUserAgent(agent)
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(20_000)
-                .setReadTimeoutMs(20_000)
-                .setDefaultRequestProperties(headers)
+            // One file or one endless stream: segments keep Media3's own retries.
+            val whole = args.licenseUrl == null && Util.inferContentType(Uri.parse(args.url)) == C.CONTENT_TYPE_OTHER
+            val held = Connections(connections).also { connections = it }
+            val http = held.over(
+                DefaultHttpDataSource.Factory()
+                    .setUserAgent(agent)
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(20_000)
+                    .setReadTimeoutMs(20_000)
+                    .setDefaultRequestProperties(headers),
+                patient = whole,
+            )
             val extractors = TsExtractors()
             val item = MediaItem.Builder().setUri(args.url).setMediaId(mediaId)
             args.licenseUrl?.let { license ->
@@ -608,6 +617,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 )
             }
             val factory = DefaultMediaSourceFactory(activity, extractors).setDataSourceFactory(http)
+            if (whole) factory.setLoadErrorHandlingPolicy(StopWhenRefused())
             val primary = item.build()
             val tracks = args.tracks.filter { it.isHttp() }
             fun mediaSource(): MediaSource {
