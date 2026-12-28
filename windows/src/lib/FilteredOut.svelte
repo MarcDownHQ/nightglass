@@ -6,8 +6,8 @@
 </script>
 
 <div>
-  <p class={note}>{t('Nothing to show: the small catalog only keeps known platforms and sports, in English, French and Spanish.')}</p>
-  <button class={button} onclick={() => store.setReduced(false)}>{t('Show the whole catalog')}</button>
+  <p class={note}>{t('No channels to show: the small channel list only keeps French ones, and known ones from the US and Spain.')}</p>
+  <button class={button} onclick={() => store.setReduced(false)}>{t('Show every channel')}</button>
 </div>
 
 <style>

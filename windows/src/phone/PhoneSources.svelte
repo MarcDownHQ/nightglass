@@ -74,7 +74,7 @@
           {#if cat}<p>{t('Previously loaded content remains available.')}</p>{/if}
         {:else}
           <p class="counts">{store.contents(s.id)}</p>
-          {#if store.emptied(s.id)}<button class="ph-btn whole" onclick={() => store.setReduced(false)}>{t('Show the whole catalog')}</button>{/if}
+          {#if store.emptied(s.id)}<button class="ph-btn whole" onclick={() => store.setReduced(false)}>{t('Show every channel')}</button>{/if}
         {/if}
         {#if cat?.account}
           {@const a = cat.account}
@@ -97,8 +97,8 @@
 
   <label class="ph-setting">
     <span>
-      <b>{t('Small catalog')}</b>
-      <small>{t('Known platforms and sports, in English, French and Spanish. Off: the whole catalog.')}</small>
+      <b>{t('Small channel list')}</b>
+      <small>{t('French channels, and known ones from the US and Spain. Off: every channel.')}</small>
     </span>
     <input type="checkbox" role="switch" checked={store.reduced} onchange={(e) => store.setReduced(e.currentTarget.checked)} />
   </label>
