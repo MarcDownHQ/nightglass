@@ -343,6 +343,12 @@ class Library {
     this.save();
   }
 
+  /** The films and series of a source kept in My list or started, by their ID in the source. */
+  titlesOf(source: string): string[] {
+    const ids = [...this.myList, ...Object.values(this.progress).map(({ resume }) => (resume.kind === 'movie' ? resume.id : resume.series))];
+    return ids.flatMap((id) => (id.startsWith(source) ? [id.slice(source.length)] : []));
+  }
+
   /** Unfinished films and episodes, most recent first; one episode per series. */
   get continuing(): [string, Progress][] {
     const seen = new Set<string>();

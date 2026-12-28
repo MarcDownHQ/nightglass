@@ -61,11 +61,11 @@ export async function resolveOffer(o: Offer): Promise<{ media: Media; start: (po
     const programme = store.programmes(row.channel).find((p) => p.start === o.start);
     if (programme && store.canReplay(row, programme)) return { media: { kind: 'replay', item: row, programme }, start: position => store.playReplay(row, programme, position) };
   } else if (o.kind === 'movie') {
-    const row = await match(o, store.moviesFrom(sources), (r) => r.movie);
+    const row = await match(o, await store.named('movies', o.name, sources), (r) => r.movie);
     if (row && !locked(row.movie) && !unavailable(row.source.id) && (!row.movie.availableUntil || row.movie.availableUntil > store.now))
       return { media: { kind: 'movie', item: row }, start: position => store.playMovie(row, false, position) };
   } else {
-    const row = await match(o, store.seriesFrom(sources), (r) => r.series);
+    const row = await match(o, await store.named('series', o.name, sources), (r) => r.series);
     if (!row || unavailable(row.source.id)) return;
     const episodes = await store.episodes(row);
     for (const e of episodes) {
