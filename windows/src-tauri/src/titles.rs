@@ -52,9 +52,9 @@ macro_rules! title {
 title!(Movie);
 title!(Series);
 
-/// Case and accents don't matter: "ete" finds "Été", as `fold` in the page.
+/// Case and accents don't matter: "ete" finds "Été". The whole text at once, for the sigma that ends a Greek word.
 fn fold(s: &str) -> String {
-    s.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).collect()
+    s.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase()
 }
 
 /// A source's catalogue, and its names folded for the search.
@@ -311,6 +311,14 @@ mod tests {
         assert_eq!(ask(&all, serde_json::json!({ "name": "Dune" })), (1, vec!["0c".into()]));
         assert_eq!(ask(&all, serde_json::json!({ "text": "ETE" })), (1, vec!["0b".into()]));
         assert_eq!(ask(&all, serde_json::json!({ "text": "our house", "skip": ["NETFLIX"] })), (1, vec!["2a".into()]));
+    }
+
+    #[test]
+    fn finds_a_name_typed_in_full_in_any_script() {
+        let all = vec![(0, "one".into(), held(vec![movie("a", "Ο ΝΟΜΟΣ", "GR", None, 0), movie("b", "スーパーマン", "JP", None, 0), movie("c", "WALL·E", "EN", None, 0)]))];
+        for (text, id) in [("νομος", "0a"), ("スーパーマン", "0b"), ("wall·e", "0c")] {
+            assert_eq!(ask(&all, serde_json::json!({ "text": text })), (1, vec![id.into()]));
+        }
     }
 
     #[test]

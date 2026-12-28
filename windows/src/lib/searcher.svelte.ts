@@ -227,6 +227,8 @@ export class Searcher {
 
   private async search(q: string, kinds: Kind[], id: number, from: Inputs) {
     const stale = () => this.closed || id !== this.run;
+    // As typed: the backend folds it as it folded the names.
+    const text = this.query.trim();
     const ix = await this.getIndex(from);
     if (!ix || stale()) return;
     const limit = (k: Kind) => (pages(kinds, k) * PAGE || LIMITS[k]);
@@ -234,8 +236,8 @@ export class Searcher {
     const tv = live && (await find(ix.tv, q, Infinity, stale, ({ item, p }) => available(item, p, store.now)));
     const kept = [ix.from[5], ix.from[6]].some(Boolean)
       ? await Promise.all([
-          ix.from[5] && store.titles('movies', { text: q, limit: limit('Movie') }),
-          ix.from[6] && store.titles('series', { text: q, limit: limit('Series') }),
+          ix.from[5] && store.titles('movies', { text, limit: limit('Movie') }),
+          ix.from[6] && store.titles('series', { text, limit: limit('Series') }),
         ])
       : null;
     if (stale()) return;

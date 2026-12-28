@@ -29,7 +29,7 @@
   const page = (x: Item): TvPage => ('movie' in x ? { kind: 'movie', item: x } : { kind: 'series', item: x });
 
   let browsing = $state.raw<{ source: Item[]; rows: Item[] } | null>(null);
-  const shown = $derived(!store.paged && browsing?.source === titles.selected ? browsing.rows : titles.shown);
+  const shown = $derived((!store.paged || titles.category === MINE) && browsing?.source === titles.selected ? browsing.rows : titles.shown);
   const card = $derived(Math.max(60, Math.floor((width - 16 - GAP * (COLUMNS - 1)) / COLUMNS)));
   const rowHeight = $derived(Math.round(card * 1.5 + 6 + 20 + 18));
   const rows = $derived(Array.from({ length: Math.ceil(shown.length / COLUMNS) }, (_, r) => ({ r, cells: shown.slice(r * COLUMNS, (r + 1) * COLUMNS) })));

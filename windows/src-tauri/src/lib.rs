@@ -510,6 +510,8 @@ fn keep_catalog(app: AppHandle, mut refresh: cache::Refresh, write: impl FnOnce(
 #[tauri::command]
 async fn catalog_cached(app: AppHandle, titles: State<'_, Titles>, id: String) -> Result<Option<Shown>, String> {
     let key = id.clone();
+    // A source removed during the read must not come back.
+    let mut restore = cache::Refresh::start(id.clone(), "restore");
     let read = move || {
         let catalog: Catalog = cache::read(&app, "catalog", &id)?;
         if !titles::paged() {
@@ -520,7 +522,10 @@ async fn catalog_cached(app: AppHandle, titles: State<'_, Titles>, id: String) -
     };
     let Some((shown, held)) = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())? else { return Ok(None) };
     if let Some(held) = held {
-        titles.restore(key, held.clone());
+        restore.commit(|| {
+            titles.restore(key, held.clone());
+            Ok(())
+        })?;
         tauri::async_runtime::spawn_blocking(move || held.fold_names());
     }
     Ok(Some(shown))
