@@ -85,7 +85,7 @@
                 {#if cat}<small>{t('Previously loaded content remains available.')}</small>{/if}
               {:else}
                 <small>{store.contents(s.id)}</small>
-                {#if store.emptied(s.id)}<button class="whole" onclick={() => store.setReduced(false)}>{t('Show the whole catalog')}</button>{/if}
+                {#if store.emptied(s.id)}<button class="whole" onclick={() => store.setReduced(false)}>{t('Show every channel')}</button>{/if}
               {/if}
               {#if cat?.account}
                 {@const soon = cat.account.expires && cat.account.expires * 1000 - Date.now() < 14 * 86_400_000}
@@ -109,7 +109,7 @@
     {#if ANDROID}
       <label class="reduced">
         <input type="checkbox" checked={store.reduced} onchange={(e) => store.setReduced(e.currentTarget.checked)} />
-        <span>{t('Small catalog')}<small>{t('Known platforms and sports, in English, French and Spanish. Off: the whole catalog.')}</small></span>
+        <span>{t('Small channel list')}<small>{t('French channels, and known ones from the US and Spain. Off: every channel.')}</small></span>
       </label>
     {/if}
     <div class="transfer">

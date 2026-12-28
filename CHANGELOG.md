@@ -4,6 +4,11 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Changed
+
+- On Android phones and TVs, Movies, Series and Search now cover everything your source offers, as on a computer. Posters load as you scroll. Refreshing a large source downloads more than before and takes longer.
+- On Android, the **Small catalog** setting in Sources is now **Small channel list**. It only applies to live channels. Turn it off to list every channel.
+
 ### Fixed
 
 - On Android, starting or changing a video no longer goes over the limit of an account with one connection, nor asks again and again when the provider refuses it.

@@ -19,9 +19,12 @@ import {
   type Programme,
   type Prompt,
   type ProviderInfo,
+  type Movie,
   type Series,
   type SeriesItem,
   type Source,
+  type TitleGroup,
+  type TitleQuery,
 } from './models';
 import { options } from './options.svelte';
 import { dial, nav } from './nav.svelte';
@@ -65,6 +68,11 @@ function noSetup(p: ProviderInfo) {
     (p.presets.length === 0 || (p.presets.length === 1 && !Object.keys(p.presets[0].config).length));
 }
 
+/** The titles asked for again with a new catalogue, and the ones it still has. */
+type Met = { [K in 'movies' | 'series']: { ids: Set<string>; list: Catalog[K] } };
+
+const countOf = (catalog: Catalog, kind: 'movies' | 'series') => catalog.titles?.[kind].reduce((sum, [, n]) => sum + n, 0) ?? catalog[kind].length;
+
 class Store {
   providers = $state.raw<ProviderInfo[]>([]);
   sources = $state.raw<Source[]>([]);
@@ -83,10 +91,10 @@ class Store {
   guide = $state.raw<Record<string, Programme[]>>({});
   /** Source the screens show; null means every source. */
   activeSource = $state<string | null>(prefs.get('activeSource'));
-  /** Android TV: the small catalog (known platforms; US, FR and ES only). On unless turned off in Sources. */
+  /** Android: fewer live channels (French, known US and Spanish ones). On unless turned off in Sources. */
   reduced = $state(prefs.get('reducedCatalog') !== '0');
 
-  /** What the backend is told: nothing off Android, where it keeps the whole catalog. */
+  /** What the backend is told: nothing off Android, where it keeps every channel. */
   get reducedArg(): boolean | undefined {
     return ANDROID ? this.reduced : undefined;
   }
@@ -210,23 +218,114 @@ class Store {
 
   moviesFrom(sources: Source[]) {
     return sources.flatMap((source) =>
-      (this.catalogs[source.id]?.movies ?? [])
+      this.entries(source.id, 'movies')
         .filter((m) => !this.locking || !library.isLocked(m.group && categoryKey(m.group)))
         .map((movie): MovieItem => ({ id: source.id + movie.id, source, movie })),
     );
   }
 
   series = $derived(this.seriesFrom(this.visibleSources));
+  /** No channel is left, and the small list may be why. */
   filteredOut = $derived(
-    ANDROID && this.reduced && !this.filling && !this.lineup.length && !this.movies.length && !this.series.length && this.visibleSources.some((s) => s.provider === 'xtream' && !this.errors[s.id]),
+    ANDROID && this.reduced && !this.filling && !this.lineup.length && this.visibleSources.some((s) => s.provider === 'xtream' && !this.errors[s.id]),
   );
 
   seriesFrom(sources: Source[]) {
     return sources.flatMap((source) =>
-      (this.catalogs[source.id]?.series ?? [])
+      this.entries(source.id, 'series')
         .filter((s) => !this.locking || !library.isLocked(s.group && categoryKey(s.group)))
         .map((series): SeriesItem => ({ id: source.id + series.id, source, series })),
     );
+  }
+
+  /**
+   * The films and series met so far of the sources whose titles the backend keeps, besides the first ones their
+   * catalogue came with: what was browsed, found or kept in the library. Apart from `catalogs`, or each page would
+   * build the channels again.
+   */
+  private met = $state.raw<Record<string, { movies: Movie[]; series: Series[] }>>({});
+
+  private entries<K extends 'channels' | 'movies' | 'series'>(id: string, kind: K): Catalog[K][number][] {
+    const listed: Catalog[K][number][] = this.catalogs[id]?.[kind] ?? [];
+    const met: Catalog[K][number][] | undefined = kind === 'channels' ? undefined : this.met[id]?.[kind as 'movies' | 'series'];
+    return met?.length ? [...listed, ...met] : listed;
+  }
+
+  /** The backend keeps the films and series: `movies` and `series` are the ones met so far, `titles` finds the others. */
+  paged = $derived(this.visibleSources.some((s) => this.catalogs[s.id]?.titles));
+
+  /** The categories of the titles the backend keeps, without the locked ones. */
+  titleGroups = $derived({ movies: this.groupsOf('movies'), series: this.groupsOf('series') });
+
+  private groupsOf(kind: 'movies' | 'series'): TitleGroup[] {
+    const counts = new Map<string | null, number>();
+    for (const { id } of this.visibleSources) {
+      for (const [group, n] of this.catalogs[id]?.titles?.[kind] ?? []) if (!this.barred({ group })) counts.set(group, (counts.get(group) ?? 0) + n);
+    }
+    return [...counts];
+  }
+
+  /** Names a title to the backend. */
+  titleKey(item: MovieItem | SeriesItem) {
+    return sourceCacheKey(item.source) + ('movie' in item ? item.movie : item.series).id;
+  }
+
+  /** What the backend finds among the titles it keeps for `sources`, and how many there are in all. */
+  async titles(kind: 'movies' | 'series', query: TitleQuery, sources = this.visibleSources): Promise<{ list: (MovieItem | SeriesItem)[]; count: number }> {
+    const skip = sources.flatMap(({ id }) => (this.catalogs[id]?.titles?.[kind] ?? []).flatMap(([group]) => (group && this.barred({ group }) ? [group] : [])));
+    try {
+      const { count, list } = await invoke<{ count: number; list: [number, Movie | Series][] }>('titles', { sources: sources.map(sourceCacheKey), kind, query: { ...query, skip } });
+      const found = list.filter(([i]) => this.sources.includes(sources[i]));
+      this.meet(kind, found.map(([i, title]) => [sources[i].id, title]));
+      return {
+        count,
+        list: found.map(([i, title]) => {
+          const source = sources[i];
+          const id = source.id + title.id;
+          return kind === 'movies' ? { id, source, movie: title as Movie } : { id, source, series: title as Series };
+        }),
+      };
+    } catch (e) {
+      console.error(`titles: ${e}`);
+      return { list: [], count: 0 };
+    }
+  }
+
+  /** The films or series of `sources` with this very name, those not met yet included. */
+  named(kind: 'movies', name: string, sources: Source[]): Promise<MovieItem[]>;
+  named(kind: 'series', name: string, sources: Source[]): Promise<SeriesItem[]>;
+  async named(kind: 'movies' | 'series', name: string, sources: Source[]): Promise<(MovieItem | SeriesItem)[]> {
+    if (sources.some((s) => this.catalogs[s.id]?.titles)) return (await this.titles(kind, { name }, sources)).list;
+    return kind === 'movies' ? this.moviesFrom(sources) : this.seriesFrom(sources);
+  }
+
+  private meet(kind: 'movies' | 'series', titles: [string, Movie | Series][]) {
+    const met = { ...this.met };
+    let grown = false;
+    for (const id of new Set(titles.map(([id]) => id))) {
+      const known = new Set(this.entries(id, kind).map((e) => e.id));
+      const added = titles.flatMap(([source, title]) => (source === id && !known.has(title.id) ? [title] : []));
+      if (!added.length) continue;
+      grown = true;
+      const before = met[id] ?? { movies: [], series: [] };
+      met[id] = { ...before, [kind]: [...before[kind], ...added] };
+    }
+    if (grown) this.met = met;
+  }
+
+  /** The titles met of `source` and those of the library, as the backend has them now that `catalog` came. */
+  private async meetAgain(source: Source, catalog: Catalog) {
+    const again = async <K extends 'movies' | 'series'>(kind: K) => {
+      const listed = new Set(catalog[kind].map((e) => e.id));
+      const ids = new Set([...this.entries(source.id, kind).map((e) => e.id), ...library.titlesOf(source.id)]);
+      const asked = [...ids].filter((id) => !listed.has(id));
+      if (!asked.length) return { ids, list: [] };
+      const { list } = await invoke<{ list: [number, Catalog[K][number]][] }>('titles', { sources: [sourceCacheKey(source)], kind, query: { ids: asked } });
+      return { ids, list: list.map(([, title]) => title) };
+    };
+    if (!catalog.titles) return;
+    const [movies, series] = await Promise.all([again('movies'), again('series')]);
+    return { movies, series };
   }
 
   /** On the minute and the half: what starts then is on for every label and every key at once. */
@@ -271,9 +370,10 @@ class Store {
         invoke<Catalog | null>('catalog_cached', { id: sourceCacheKey(source) }),
         invoke<Record<string, Programme[]> | null>('guide_cached', { id: sourceCacheKey(source) }),
       ]);
+      const met = catalog ? await this.meetAgain(source, catalog) : undefined;
       if (!this.sources.includes(source)) return;
       if (catalog && !this.catalogs[source.id]) {
-        this.keep(source.id, catalog);
+        this.keep(source.id, catalog, met);
         this.mergeProgrammes(source.id, catalog);
       }
       if (guide) this.mergeGuide(source.id, guide);
@@ -312,8 +412,7 @@ class Store {
     const source = this.sources.find((s) => s.id === item.source.id);
     if (!source) return false;
     const [kind, kept] = 'channel' in item ? (['channels', item.channel] as const) : 'movie' in item ? (['movies', item.movie] as const) : (['series', item.series] as const);
-    const catalog = this.catalogs[source.id];
-    const entry = catalog?.[kind]?.find((e) => e.id === kept.id);
+    const entry = this.entries(source.id, kind).find((e) => e.id === kept.id);
     if (this.barred(entry ?? kept)) return false;
     return !!entry || this.loading.has(source.id);
   }
@@ -327,7 +426,7 @@ class Store {
       const source = this.sources.find((s) => s.id === from.id);
       if (!source) throw new Withdrawn(t('This source was removed.'));
       const catalog = this.catalogs[from.id];
-      const entry = (catalog?.[kind] as Catalog[K][number][] | undefined)?.find((e) => e.id === kept.id);
+      const entry = this.entries(from.id, kind).find((e) => e.id === kept.id);
       if (this.barred(entry ?? kept)) throw new Withdrawn(t('This category is locked. Unlock it to watch.'));
       return { source, catalog, entry };
     };
@@ -377,17 +476,17 @@ class Store {
     delete this.errors[id];
     delete this.refusedUntil[id];
     let guideAfter: Catalog | undefined;
-    const accept = (catalog: Catalog, partial = false) => {
+    const accept = (catalog: Catalog, met?: Met, partial = false) => {
       if (!current() || (pending && !pending.active())) return false;
       delete this.prompts[id];
       // One connection: the guide waits for the rest of the catalogue.
       if (partial && catalog.account?.maxConnections === 1) guideAfter = catalog;
       if (pending) {
-        this.add(source, catalog, !guideAfter);
+        this.add(source, catalog, met, !guideAfter);
         pending.resolve(catalog);
         pending = undefined;
       } else {
-        this.setCatalog(source, catalog, !guideAfter);
+        this.setCatalog(source, catalog, met, !guideAfter);
       }
       return true;
     };
@@ -397,15 +496,17 @@ class Store {
         if (!current() || (pending && !pending.active())) return;
         if (live) {
           const previous = this.catalogs[id];
-          if (!accept(previous ? { ...live, movies: previous.movies, series: previous.series } : live, true)) return;
+          if (!accept(previous ? { ...live, movies: previous.movies, series: previous.series, titles: previous.titles } : live, undefined, true)) return;
         }
         this.progress[id] = status;
       };
       const catalog = await invoke<Catalog>('catalog', { source, reduced: this.reducedArg, progress });
       if (!current()) return;
+      const met = await this.meetAgain(source, catalog);
+      if (!current()) return;
       if (this.progress[id] && !pending) {
-        this.keep(id, catalog);
-      } else if (!accept(catalog)) return;
+        this.keep(id, catalog, met);
+      } else if (!accept(catalog, met)) return;
       this.refreshed[id] = Date.now();
       artwork.retry();
     } catch (e) {
@@ -435,14 +536,22 @@ class Store {
   }
 
   /** Panels list a title once per category it is in: only the first keeps its id. */
-  private keep(id: string, catalog: Catalog) {
+  private keep(id: string, catalog: Catalog, met?: Met) {
     const { channels, movies, series } = catalog;
+    if (met) {
+      // What was met since they were asked for stays as it came.
+      const since = <T extends { id: string }>(before: T[] | undefined, { ids, list }: { ids: Set<string>; list: T[] }, listed: T[]) => {
+        const known = new Set(listed.map((e) => e.id));
+        return [...list, ...(before ?? []).filter((e) => !ids.has(e.id) && !known.has(e.id))];
+      };
+      this.met = { ...this.met, [id]: { movies: since(this.met[id]?.movies, met.movies, movies), series: since(this.met[id]?.series, met.series, series) } };
+    }
     this.catalogs = { ...this.catalogs, [id]: { ...catalog, channels: distinct(channels), movies: distinct(movies), series: distinct(series) } };
   }
 
-  private setCatalog(source: Source, catalog: Catalog, guide = true) {
+  private setCatalog(source: Source, catalog: Catalog, met?: Met, guide = true) {
     this.guides.delete(source.id);
-    this.keep(source.id, catalog);
+    this.keep(source.id, catalog, met);
     this.mergeProgrammes(source.id, catalog);
     if (guide && catalog.epgUrl) void this.loadGuide(source, catalog.epgUrl, catalog.channels);
   }
@@ -502,20 +611,24 @@ class Store {
     this.guide = merged;
   }
 
-  addedMessage(id: string, catalog: Catalog) {
-    if (!catalog.channels.length && (catalog.movies.length || catalog.series.length)) {
-      return t('Added · {movies} movies, {series} series', { movies: catalog.movies.length, series: catalog.series.length });
-    }
-    if (this.progress[id]) return plural(catalog.channels.length, '{n} channel ready', '{n} channels ready');
-    return t('Added · {channels} channels, {movies} movies, {series} series', {
-      channels: catalog.channels.length, movies: catalog.movies.length, series: catalog.series.length,
-    });
+  private forgetCatalog(id: string) {
+    const { [id]: _, ...catalogs } = this.catalogs;
+    const { [id]: __, ...met } = this.met;
+    this.catalogs = catalogs;
+    this.met = met;
   }
 
-  private add(source: Source, catalog: Catalog, guide = true) {
+  addedMessage(id: string, catalog: Catalog) {
+    const [movies, series] = [countOf(catalog, 'movies'), countOf(catalog, 'series')];
+    if (!catalog.channels.length && (movies || series)) return t('Added · {movies} movies, {series} series', { movies, series });
+    if (this.progress[id]) return plural(catalog.channels.length, '{n} channel ready', '{n} channels ready');
+    return t('Added · {channels} channels, {movies} movies, {series} series', { channels: catalog.channels.length, movies, series });
+  }
+
+  private add(source: Source, catalog: Catalog, met?: Met, guide = true) {
     this.sources = [...this.sources, source];
     void this.save();
-    this.setCatalog(source, catalog, guide);
+    this.setCatalog(source, catalog, met, guide);
   }
 
   /** A source whose plugin first waits for the user: its catalog comes once the prompt is answered. */
@@ -578,8 +691,7 @@ class Store {
         if (changed) {
           playPrompt.cancelFrom(id);
           this.forgetGuide(id);
-          const { [id]: _, ...rest } = this.catalogs;
-          this.catalogs = rest;
+          this.forgetCatalog(id);
           void invoke('cache_drop', { id: sourceCacheKey(original) }).catch(() => {});
         }
         void this.refresh(updated);
@@ -599,8 +711,7 @@ class Store {
     delete this.progress[source.id];
     delete this.errors[source.id];
     this.sources = this.sources.filter((s) => s.id !== source.id);
-    const { [source.id]: _, ...rest } = this.catalogs;
-    this.catalogs = rest;
+    this.forgetCatalog(source.id);
     delete this.prompts[source.id];
     playPrompt.cancelFrom(source.id);
     if (nav.openSeries?.source.id === source.id) nav.openSeries = null;
@@ -1040,20 +1151,18 @@ class Store {
     return this.lineup.find((row) => row.id === item.id || row.variants?.some((v) => v.id === item.id)) ?? item;
   }
 
+  /** The source has no channel here, and the small list may be why. */
   emptied(id: string): boolean {
     const cat = this.catalogs[id];
     const xtream = this.sources.some((s) => s.id === id && s.provider === 'xtream');
-    return ANDROID && this.reduced && xtream && !!cat && !this.loading.has(id) && !this.errors[id] && !cat.channels.length && !cat.movies.length && !cat.series.length;
+    return ANDROID && this.reduced && xtream && !!cat && !this.loading.has(id) && !this.errors[id] && !cat.channels.length;
   }
 
   contents(id: string): string {
-    if (this.emptied(id)) return t('The small catalog hides everything in this source.');
     const cat = this.catalogs[id];
-    const parts = [
-      cat?.movies.length && plural(cat.movies.length, '{n} movie', '{n} movies'),
-      cat?.series.length && plural(cat.series.length, '{n} series', '{n} series'),
-    ].filter(Boolean);
-    if (cat?.channels.length || !parts.length) parts.unshift(plural(cat?.channels.length ?? 0, '{n} channel', '{n} channels'));
+    const [movies, series] = cat ? [countOf(cat, 'movies'), countOf(cat, 'series')] : [0, 0];
+    const parts = [movies && plural(movies, '{n} movie', '{n} movies'), series && plural(series, '{n} series', '{n} series')].filter(Boolean);
+    if (cat?.channels.length || !parts.length || this.emptied(id)) parts.unshift(plural(cat?.channels.length ?? 0, '{n} channel', '{n} channels'));
     return parts.join(' · ');
   }
 

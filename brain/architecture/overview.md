@@ -29,7 +29,7 @@ and simulated channels. It runs independently of the app.
 3. For example, `catalog` gets the provider from the registry, loads the catalogue and writes its
    [cache](storage.md). The UI can render a channel before the service issues the short-lived URL used
    for [playback](../features/playback.md). A progress message may carry live channels while movies
-   and series are still loading. The store keeps the earlier on-demand lists until the final catalogue
+   and series are still loading. On Android they [stay in Rust](../features/sources.md#where-movies-and-series-are-kept). The store keeps the earlier on-demand lists until the final catalogue
    arrives and discards results from superseded requests. The UI and native app pair the stable
    source ID with an optional cache revision when reading or writing a changed account.
    Movie and series records accept optional IMDb IDs and release years. Existing cache entries

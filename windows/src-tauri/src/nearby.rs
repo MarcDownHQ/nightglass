@@ -54,7 +54,7 @@ impl Devices {
     fn open(path: PathBuf) -> Result<Self, String> {
         let identity = match std::fs::read(&path) {
             Ok(raw) => {
-                serde_json::from_slice(&crate::sources::protect(&raw, false)?).map_err(err)?
+                serde_json::from_slice(&crate::sources::protect(raw, false)?).map_err(err)?
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Identity {
                 key: SecretKey::generate().to_bytes(),
@@ -73,7 +73,7 @@ impl Devices {
 
     fn save(&self) -> Result<(), String> {
         let bytes =
-            crate::sources::protect(&serde_json::to_vec(&self.identity).map_err(err)?, true)?;
+            crate::sources::protect(serde_json::to_vec(&self.identity).map_err(err)?, true)?;
         let tmp = self.path.with_extension("nearby.tmp");
         std::fs::write(&tmp, bytes).map_err(err)?;
         std::fs::rename(tmp, &self.path).map_err(err)

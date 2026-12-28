@@ -30,6 +30,8 @@
   const saved = $derived(feed.saved.slice(0, 20));
   const films = $derived(store.movies.slice(0, 12));
   const shows = $derived(store.series.slice(0, 12));
+  const hasFilms = $derived(store.movies.length || store.titleGroups.movies.length);
+  const hasShows = $derived(store.series.length || store.titleGroups.series.length);
   const failed = $derived(store.sources.filter((s) => store.errors[s.id] && !store.loading.has(s.id)));
   const waiting = $derived(store.sources.filter((s) => store.prompts[s.id]));
 
@@ -49,10 +51,10 @@
   {/if}
   {#if !libraryOnly}
     <div class="near"><ContinueHere /></div>
-    {#if store.movies.length || store.series.length}
+    {#if hasFilms || hasShows}
       <div class="browse">
-        {#if store.movies.length}<button onclick={() => (nav.section = 'movies')}>{t('Movies')}<span aria-hidden="true" class="icon">&#xE76C;</span></button>{/if}
-        {#if store.series.length}<button onclick={() => (nav.section = 'series')}>{t('Series')}<span aria-hidden="true" class="icon">&#xE76C;</span></button>{/if}
+        {#if hasFilms}<button onclick={() => (nav.section = 'movies')}>{t('Movies')}<span aria-hidden="true" class="icon">&#xE76C;</span></button>{/if}
+        {#if hasShows}<button onclick={() => (nav.section = 'series')}>{t('Series')}<span aria-hidden="true" class="icon">&#xE76C;</span></button>{/if}
       </div>
     {/if}
   {#each failed as s (s.id)}

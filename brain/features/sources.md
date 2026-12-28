@@ -61,15 +61,16 @@ and release years. With **IMDb ratings** enabled, the app checks visible posters
 through Cinemeta. Without an ID it requires one matching name, media type and, when available,
 release year. Ambiguous results leave the source score in place. A title chosen for [subtitles](playback.md) does not override this rule. Matches stay in memory.
 
-Rating controls apply to the current category or My list. A minimum score excludes unknown ratings.
+Rating controls apply to the current category or My list. On Android the lookups cover the first 200 titles of a category. A minimum score excludes unknown ratings.
 Otherwise they sort last in either direction. A rating filter or sort can check up to 40 distinct
 unresolved IMDb matches at a time, including titles with provider scores. On TV while these lookups
 are active, press OK to switch category so you can move up to the controls without losing the genre. The TV grid keeps its order while the remote is on a poster.
 
 ## Why a channel appears or disappears
 
-- The active source limits which catalogues contribute channels. On Android the reduced Xtream catalogue
-  is on by default to limit memory use on small devices. Check that setting before looking for a UI filter.
+- The active source limits which catalogues contribute channels. On Android the small Xtream channel
+  list is on by default to limit memory use on small devices. Check that setting before looking for a UI filter.
+  It never removes movies or series.
 - A live item combines the source and channel IDs. A channel with no assigned number gets its one-based
   position within its own source. A favourites list supplies its own order and numbers.
 - The store removes hidden channels and hidden or locked groups from normal browsing. `lineup.ts` handles
@@ -77,8 +78,21 @@ are active, press OK to switch category so you can move up to the controls witho
   streams. A viewer can choose one, or the player can fall back to another when a feed fails.
 - A catalogue that lists one ID twice, as panels do for a title in two categories, [keeps the first entry](../../windows/src/lib/store.svelte.ts).
   Two rows with one ID stop the interface from starting. The episodes of a series follow the same rule.
-- If the reduced catalogue leaves nothing, Home and Sources say so and [offer the whole one](../../windows/src/lib/FilteredOut.svelte).
-  The [reduced catalogue tests](../../windows/src/lib/reducedCatalog.test.ts) cover one source and all of them.
+- If the small list leaves no channel, Home, Live and Sources [offer every channel](../../windows/src/lib/FilteredOut.svelte).
+  The [small list tests](../../windows/src/lib/reducedCatalog.test.ts) cover one source and all of them.
+
+## Where movies and series are kept
+
+On computers and iOS the store holds every title. On Android [Rust keeps them](../../windows/src-tauri/src/titles.rs), as the
+WebView of a television cannot. The catalogue then carries `titles`, the categories with their counts, and only some
+movies and series: the first ones and the latest added. `store.movies` and `store.series` are the titles met so far, so do not
+count or search them. Browse with [`TitleList`](../../windows/src/lib/titleList.svelte.ts), which loads pages as the
+screen scrolls, and look up others with `store.titles` or `store.named`. After a refresh the store asks again for the titles met,
+My list and unfinished playback, so an open page closes only if its title left the source.
+Xtream titles come by category there, in the panel's order. One category that fails is left out. If two cannot be reached
+the refresh [fails](../../windows/core/src/xtream.rs) and the last complete catalogue stays. Set `NG_TITLES=1` with a debug build on a
+computer to try the TV interface this way. See the [decision](../decisions/DEC-20261228-4e509b-android-titles-stay-in-rust.md),
+the [store tests](../../windows/src/lib/titles.svelte.test.ts) and the [screen check](../../windows/scripts/check-tv-titles.py).
 
 ## Why a programme is missing
 

@@ -9,7 +9,7 @@ vi.mock('./platform', () => ({ ANDROID: true, IOS: false, MOBILE: true }));
 
 import { store } from './store.svelte';
 
-it('says the small catalog may have emptied an Xtream source, not another kind or one that failed', () => {
+it('says the small list may have hidden the channels of an Xtream source, not of another kind or one that failed', () => {
   const none = { channels: [], movies: [], series: [] } as unknown as Catalog;
   const source = (provider: string) => [{ id: 's', name: 'Test', provider, config: {} }];
   store.loadingSources = false;
@@ -26,17 +26,19 @@ it('says the small catalog may have emptied an Xtream source, not another kind o
   expect(store.filteredOut).toBe(false);
 });
 
-it('names the small catalog for each source it emptied', () => {
-  const none = { channels: [], movies: [], series: [] } as unknown as Catalog;
+it('counts no channel but every title of a source whose channels the small list hides', () => {
+  const none = { channels: [], movies: [], series: [], titles: { movies: [['EN', 3], ['NETFLIX', 2]], series: [] } } as unknown as Catalog;
   store.sources = [{ id: 'other', name: 'Test', provider: 'xtream', config: {} }];
   store.catalogs = { other: none };
   store.reduced = true;
-  expect(store.contents('other')).toBe('The small catalog hides everything in this source.');
+  expect(store.emptied('other')).toBe(true);
+  expect(store.filteredOut).toBe(true);
+  expect(store.contents('other')).toBe('0 channels · 5 movies');
   store.loading.add('other');
   expect(store.emptied('other')).toBe(false);
   store.loading.clear();
   store.setReduced(false);
-  expect(store.contents('other')).toBe('0 channels');
+  expect(store.contents('other')).toBe('5 movies');
 });
 
 it('keeps one of the titles and channels a source lists twice', async () => {

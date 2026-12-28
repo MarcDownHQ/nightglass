@@ -25,6 +25,7 @@ mod sources;
 mod sync;
 #[cfg(desktop)]
 mod tiles;
+mod titles;
 #[cfg(desktop)]
 mod widevine;
 
@@ -42,6 +43,7 @@ use tauri::{AppHandle, Manager, State};
 #[cfg(desktop)]
 use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use url::Url;
+use titles::{Held, Shown, Titles};
 #[cfg(desktop)]
 use widevine::Widevine;
 #[cfg(mobile)]
@@ -460,11 +462,11 @@ impl From<IptvError> for Failure {
     }
 }
 
-// shortcut: whole catalogs cross the IPC bridge as JSON; page them from Rust if a provider's tens of thousands of entries get slow.
+// shortcut: off Android, whole catalogs cross the IPC bridge as JSON; page them as in titles.rs if a provider's tens of thousands of entries get slow.
 #[tauri::command]
-/// `reduced` turns the small catalog (known platforms, US/FR/ES) on or off; only Xtream filters, and it is on by
-/// default on Android.
-async fn catalog(app: AppHandle, registry: State<'_, Registry>, source: Source, reduced: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Catalog, Failure> {
+/// `reduced` turns the small channel list (French, known US and Spanish ones) on or off; only Xtream filters, and it
+/// is on by default on Android.
+async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_, Titles>, source: Source, reduced: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Shown, Failure> {
     let mut refresh = cache::Refresh::start(source.cache_key(), "catalog");
     let mut config = source.config.clone();
     if let Some(on) = reduced {
@@ -478,19 +480,55 @@ async fn catalog(app: AppHandle, registry: State<'_, Registry>, source: Source, 
         result = provider.catalog_with_progress(&config, &report) => result?,
         _ = &mut refresh.cancelled => return Err(Failure::Message("Catalog refresh cancelled".into())),
     };
+    if titles::paged() {
+        let held = Arc::new(Held::new(catalog));
+        refresh.commit(|| {
+            titles.set(source.cache_key(), held.clone());
+            Ok(())
+        })?;
+        let shown = held.shown();
+        keep_catalog(app, refresh, move |refresh, app| {
+            held.fold_names();
+            refresh.write(app, "catalog", held.catalog())
+        });
+        return Ok(shown);
+    }
     let copy = catalog.clone();
+    keep_catalog(app, refresh, move |refresh, app| refresh.write(app, "catalog", &copy));
+    Ok(catalog.into())
+}
+
+fn keep_catalog(app: AppHandle, mut refresh: cache::Refresh, write: impl FnOnce(&mut cache::Refresh, &AppHandle) -> Result<(), String> + Send + 'static) {
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(e) = refresh.write(&app, "catalog", &copy) {
+        if let Err(e) = write(&mut refresh, &app) {
             log::warn!("catalog cache: {e}");
         }
     });
-    Ok(catalog)
 }
 
 /// The catalog the source returned last time, if any.
 #[tauri::command]
-async fn catalog_cached(app: AppHandle, id: String) -> Result<Option<Catalog>, String> {
-    tauri::async_runtime::spawn_blocking(move || cache::read(&app, "catalog", &id)).await.map_err(|e| e.to_string())
+async fn catalog_cached(app: AppHandle, titles: State<'_, Titles>, id: String) -> Result<Option<Shown>, String> {
+    let key = id.clone();
+    // A source removed during the read must not come back.
+    let mut restore = cache::Refresh::start(id.clone(), "restore");
+    let read = move || {
+        let catalog: Catalog = cache::read(&app, "catalog", &id)?;
+        if !titles::paged() {
+            return Some((catalog.into(), None));
+        }
+        let held = Held::new(catalog);
+        Some((held.shown(), Some(Arc::new(held))))
+    };
+    let Some((shown, held)) = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())? else { return Ok(None) };
+    if let Some(held) = held {
+        restore.commit(|| {
+            titles.restore(key, held.clone());
+            Ok(())
+        })?;
+        tauri::async_runtime::spawn_blocking(move || held.fold_names());
+    }
+    Ok(Some(shown))
 }
 
 /// The guide the source returned last time, without the programmes that have ended.
@@ -510,8 +548,9 @@ async fn guide_cached(app: AppHandle, id: String) -> Result<Option<Guide>, Strin
 }
 
 #[tauri::command]
-fn cache_drop(app: AppHandle, id: String) {
+fn cache_drop(app: AppHandle, titles: State<'_, Titles>, id: String) {
     cache::drop(&app, &id);
+    titles.drop(&id);
 }
 
 fn unix_now() -> i64 {
@@ -950,6 +989,7 @@ pub fn run() {
     builder
         .manage(nearby::Nearby::default())
         .manage(settings::Pending::default())
+        .manage(Titles::default())
         .manage(plugin_transfer::Transfers::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -1017,6 +1057,7 @@ pub fn run() {
             sources_save,
             catalog,
             catalog_cached,
+            titles::titles,
             guide_cached,
             cache_drop,
             stream_url,
