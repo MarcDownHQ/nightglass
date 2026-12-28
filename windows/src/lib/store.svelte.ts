@@ -254,12 +254,14 @@ class Store {
 
   /** Unix ms of each source's last successful load. */
   private refreshed: Record<string, number> = {};
+  /** Unix ms before which a source that refused is not asked again by itself: insisting can keep an account blocked. */
+  private refusedUntil: Record<string, number> = {};
 
   refreshStale() {
     if (!options.refreshHours) return;
     const due = Date.now() - options.refreshHours * 3_600_000;
     for (const s of this.sources) {
-      if (!this.loading.has(s.id) && (this.refreshed[s.id] ?? 0) < due) void this.refresh(s);
+      if (!this.loading.has(s.id) && (this.refreshed[s.id] ?? 0) < due && (this.refusedUntil[s.id] ?? 0) <= Date.now()) void this.refresh(s);
     }
   }
 
@@ -373,15 +375,19 @@ class Store {
     this.loading.add(id);
     delete this.progress[id];
     delete this.errors[id];
-    const accept = (catalog: Catalog) => {
+    delete this.refusedUntil[id];
+    let guideAfter: Catalog | undefined;
+    const accept = (catalog: Catalog, partial = false) => {
       if (!current() || (pending && !pending.active())) return false;
       delete this.prompts[id];
+      // One connection: the guide waits for the rest of the catalogue.
+      if (partial && catalog.account?.maxConnections === 1) guideAfter = catalog;
       if (pending) {
-        this.add(source, catalog);
+        this.add(source, catalog, !guideAfter);
         pending.resolve(catalog);
         pending = undefined;
       } else {
-        this.setCatalog(source, catalog);
+        this.setCatalog(source, catalog, !guideAfter);
       }
       return true;
     };
@@ -391,7 +397,7 @@ class Store {
         if (!current() || (pending && !pending.active())) return;
         if (live) {
           const previous = this.catalogs[id];
-          if (!accept(previous ? { ...live, movies: previous.movies, series: previous.series } : live)) return;
+          if (!accept(previous ? { ...live, movies: previous.movies, series: previous.series } : live, true)) return;
         }
         this.progress[id] = status;
       };
@@ -414,6 +420,7 @@ class Store {
       else if (!prompt) {
         delete this.prompts[id];
         this.errors[id] = String(e);
+        if (/\b(401|403|429|458|509)\b/.test(String(e))) this.refusedUntil[id] = Date.now() + 3_600_000;
       }
     } finally {
       if (pending && current() && !pending.active() && !this.sources.some((s) => s.id === id)) void invoke('cache_drop', { id: sourceCacheKey(source) });
@@ -422,6 +429,7 @@ class Store {
         this.refreshes.delete(id);
         this.loading.delete(id);
         delete this.progress[id];
+        if (guideAfter?.epgUrl && !this.refusedUntil[id] && this.sources.includes(source)) void this.loadGuide(source, guideAfter.epgUrl, guideAfter.channels);
       }
     }
   }
@@ -432,11 +440,11 @@ class Store {
     this.catalogs = { ...this.catalogs, [id]: { ...catalog, channels: distinct(channels), movies: distinct(movies), series: distinct(series) } };
   }
 
-  private setCatalog(source: Source, catalog: Catalog) {
+  private setCatalog(source: Source, catalog: Catalog, guide = true) {
     this.guides.delete(source.id);
     this.keep(source.id, catalog);
     this.mergeProgrammes(source.id, catalog);
-    if (catalog.epgUrl) void this.loadGuide(source, catalog.epgUrl, catalog.channels);
+    if (guide && catalog.epgUrl) void this.loadGuide(source, catalog.epgUrl, catalog.channels);
   }
 
   private mergeProgrammes(id: string, catalog: Catalog) {
@@ -504,10 +512,10 @@ class Store {
     });
   }
 
-  private add(source: Source, catalog: Catalog) {
+  private add(source: Source, catalog: Catalog, guide = true) {
     this.sources = [...this.sources, source];
     void this.save();
-    this.setCatalog(source, catalog);
+    this.setCatalog(source, catalog, guide);
   }
 
   /** A source whose plugin first waits for the user: its catalog comes once the prompt is answered. */
