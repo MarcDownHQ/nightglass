@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-28
+
 ### Changed
 
 - On Android phones and TVs, Movies, Series and Search now cover everything your source offers, as on a computer. Posters load as you scroll. Refreshing a large source downloads more than before and takes longer.
