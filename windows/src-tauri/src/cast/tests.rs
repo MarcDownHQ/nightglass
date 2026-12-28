@@ -1,7 +1,6 @@
 use super::*;
 use nightglass_core::{BoxFuture, Catalog, Drm, Http, KeySystem, Manifest, ProviderInfo, Track};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use tokio::sync::oneshot;
 use url::Url;
 
@@ -72,8 +71,10 @@ async fn respects_protection_provider_veto_and_resolved_stream_policy() {
 
 fn script(dir: &Path, body: &str) -> std::path::PathBuf {
     let path = dir.join(HELPER);
-    fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    let source = path.with_extension("source");
+    fs::write(&source, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
+    // Written here, it could still be open in a process another test is starting, and Linux would refuse to run it.
+    assert!(std::process::Command::new("install").args(["-m", "700"]).arg(&source).arg(&path).status().unwrap().success());
     path
 }
 
