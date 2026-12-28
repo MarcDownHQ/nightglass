@@ -224,6 +224,49 @@ describe('installing and loading a provider', () => {
     expect(store.progress.s).toBeUndefined();
   });
 
+  it('asks a single-connection account for its guide only once its titles are in', async () => {
+    const account = (maxConnections: number) => ({ ...catalog(), epgUrl: 'test:guide', account: { maxConnections } }) as unknown as Catalog;
+    const guides = () => invoke.mock.calls.filter(([cmd]) => cmd === 'guide').length;
+    store.sources = [source];
+    for (const [max, early] of [[1, 0], [2, 1]]) {
+      invoke.mockClear();
+      const load = delayed();
+      const refreshing = store.refresh(source);
+      load.send({ ...event, live: account(max) });
+      expect(guides()).toBe(early);
+      load.finish(account(max));
+      await refreshing;
+      expect(guides()).toBe(1);
+    }
+  });
+
+  it('leaves a source that refused alone for an hour, unless asked by hand', async () => {
+    vi.useFakeTimers();
+    try {
+      store.sources = [source];
+      const asked = () => invoke.mock.calls.filter(([cmd]) => cmd === 'catalog').length;
+      let answer = 'The server answered 403.';
+      invoke.mockImplementation(async (cmd) => {
+        if (cmd === 'catalog') throw answer;
+        return null;
+      });
+      vi.setSystemTime(Date.now() + 86_400_000);
+      await store.refresh(source);
+      store.refreshStale();
+      expect(asked()).toBe(1);
+      vi.setSystemTime(Date.now() + 3_600_000);
+      answer = 'connection failed';
+      store.refreshStale();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asked()).toBe(2);
+      store.refreshStale();
+      expect(asked()).toBe(3);
+      await vi.advanceTimersByTimeAsync(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not replace cached titles during refresh or revive a removed source', async () => {
     const load = delayed();
     store.sources = [source];

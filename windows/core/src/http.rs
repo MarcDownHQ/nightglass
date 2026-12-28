@@ -1,10 +1,12 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::{MutexGuard, Notify, OnceCell};
 use url::Url;
 
 use crate::{IptvError, Result};
@@ -18,6 +20,56 @@ const REDIRECTS: usize = 10;
 pub struct Http {
     client: reqwest::Client,
     browsers: Arc<Mutex<HashMap<Browser, wreq::Client>>>,
+    lanes: Arc<Mutex<HashMap<String, Arc<Lane>>>>,
+}
+
+/// What an Xtream account is being asked for. Until it says it allows several connections, one thing at a time.
+#[derive(Default)]
+pub(crate) struct Lane {
+    parallel: AtomicBool,
+    turn: tokio::sync::Mutex<()>,
+    /// Told of each request, for the guide's long download to give up its turn.
+    wanted: Notify,
+    /// The series being asked for: its page wants the episodes and the plot, which come in one answer.
+    asking: Mutex<Option<(Url, Arc<Answer>)>>,
+}
+
+type Answer = OnceCell<Result<Value>>;
+
+impl Lane {
+    pub(crate) fn parallel(&self) -> bool {
+        self.parallel.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_parallel(&self, on: bool) {
+        self.parallel.store(on, Ordering::Relaxed);
+    }
+
+    /// Held while a request runs; none for an account that allows several.
+    pub(crate) async fn enter(&self) -> Option<MutexGuard<'_, ()>> {
+        if self.parallel() {
+            return None;
+        }
+        self.wanted.notify_waiters();
+        Some(self.turn.lock().await)
+    }
+
+    /// `ask`, or the answer of the same request when it is already on its way.
+    pub(crate) async fn shared(&self, url: Url, ask: impl Future<Output = Result<Value>>) -> Result<Value> {
+        let cell = {
+            let mut asking = self.asking.lock().unwrap_or_else(|e| e.into_inner());
+            match &*asking {
+                Some((same, cell)) if *same == url => cell.clone(),
+                _ => asking.insert((url, Arc::default())).1.clone(),
+            }
+        };
+        let answer = cell.get_or_init(|| ask).await.clone();
+        let mut asking = self.asking.lock().unwrap_or_else(|e| e.into_inner());
+        if asking.as_ref().is_some_and(|(_, current)| Arc::ptr_eq(current, &cell)) {
+            *asking = None;
+        }
+        answer
+    }
 }
 
 /// A desktop browser whose TLS and HTTP/2 handshake a request presents, for servers that turn other clients away.
@@ -80,7 +132,14 @@ impl Http {
             .read_timeout(READ_TIMEOUT)
             .build()
             .expect("HTTP client");
-        Http { client, browsers: Default::default() }
+        Http { client, browsers: Default::default(), lanes: Default::default() }
+    }
+
+    /// The lane of the Xtream account `url` signs in to, none for any other address.
+    pub(crate) fn lane(&self, url: &Url) -> Option<Arc<Lane>> {
+        let (_, user) = url.query_pairs().find(|(k, _)| k == "username")?;
+        let key = format!("{} {user}", url.origin().ascii_serialization());
+        Some(self.lanes.lock().unwrap_or_else(|e| e.into_inner()).entry(key).or_default().clone())
     }
 
     /// A playlist or guide: a local file (`file:` URL) or a download.
@@ -99,6 +158,25 @@ impl Http {
             let path = url.to_file_path().map_err(|_| IptvError::File(url.to_string()))?;
             return Ok(OnDisk { path, temporary: false });
         }
+        let Some(lane) = self.lane(url) else { return self.download(url).await };
+        loop {
+            // Listening before its turn comes: a request made meanwhile goes first.
+            let wanted = lane.wanted.notified();
+            tokio::pin!(wanted);
+            wanted.as_mut().enable();
+            let _turn = if lane.parallel() { None } else { Some(lane.turn.lock().await) };
+            if lane.parallel() {
+                return self.download(url).await;
+            }
+            tokio::select! {
+                biased;
+                _ = wanted => {}
+                file = self.download(url) => return file,
+            }
+        }
+    }
+
+    async fn download(&self, url: &Url) -> Result<OnDisk> {
         use std::io::Write;
         static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

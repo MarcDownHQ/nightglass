@@ -353,12 +353,14 @@ class Store {
 
   /** Unix ms of each source's last successful load. */
   private refreshed: Record<string, number> = {};
+  /** Unix ms before which a source that refused is not asked again by itself: insisting can keep an account blocked. */
+  private refusedUntil: Record<string, number> = {};
 
   refreshStale() {
     if (!options.refreshHours) return;
     const due = Date.now() - options.refreshHours * 3_600_000;
     for (const s of this.sources) {
-      if (!this.loading.has(s.id) && (this.refreshed[s.id] ?? 0) < due) void this.refresh(s);
+      if (!this.loading.has(s.id) && (this.refreshed[s.id] ?? 0) < due && (this.refusedUntil[s.id] ?? 0) <= Date.now()) void this.refresh(s);
     }
   }
 
@@ -472,15 +474,19 @@ class Store {
     this.loading.add(id);
     delete this.progress[id];
     delete this.errors[id];
-    const accept = (catalog: Catalog, met?: Met) => {
+    delete this.refusedUntil[id];
+    let guideAfter: Catalog | undefined;
+    const accept = (catalog: Catalog, met?: Met, partial = false) => {
       if (!current() || (pending && !pending.active())) return false;
       delete this.prompts[id];
+      // One connection: the guide waits for the rest of the catalogue.
+      if (partial && catalog.account?.maxConnections === 1) guideAfter = catalog;
       if (pending) {
-        this.add(source, catalog, met);
+        this.add(source, catalog, met, !guideAfter);
         pending.resolve(catalog);
         pending = undefined;
       } else {
-        this.setCatalog(source, catalog, met);
+        this.setCatalog(source, catalog, met, !guideAfter);
       }
       return true;
     };
@@ -490,7 +496,7 @@ class Store {
         if (!current() || (pending && !pending.active())) return;
         if (live) {
           const previous = this.catalogs[id];
-          if (!accept(previous ? { ...live, movies: previous.movies, series: previous.series, titles: previous.titles } : live)) return;
+          if (!accept(previous ? { ...live, movies: previous.movies, series: previous.series, titles: previous.titles } : live, undefined, true)) return;
         }
         this.progress[id] = status;
       };
@@ -515,6 +521,7 @@ class Store {
       else if (!prompt) {
         delete this.prompts[id];
         this.errors[id] = String(e);
+        if (/\b(401|403|429|458|509)\b/.test(String(e))) this.refusedUntil[id] = Date.now() + 3_600_000;
       }
     } finally {
       if (pending && current() && !pending.active() && !this.sources.some((s) => s.id === id)) void invoke('cache_drop', { id: sourceCacheKey(source) });
@@ -523,6 +530,7 @@ class Store {
         this.refreshes.delete(id);
         this.loading.delete(id);
         delete this.progress[id];
+        if (guideAfter?.epgUrl && !this.refusedUntil[id] && this.sources.includes(source)) void this.loadGuide(source, guideAfter.epgUrl, guideAfter.channels);
       }
     }
   }
@@ -541,11 +549,11 @@ class Store {
     this.catalogs = { ...this.catalogs, [id]: { ...catalog, channels: distinct(channels), movies: distinct(movies), series: distinct(series) } };
   }
 
-  private setCatalog(source: Source, catalog: Catalog, met?: Met) {
+  private setCatalog(source: Source, catalog: Catalog, met?: Met, guide = true) {
     this.guides.delete(source.id);
     this.keep(source.id, catalog, met);
     this.mergeProgrammes(source.id, catalog);
-    if (catalog.epgUrl) void this.loadGuide(source, catalog.epgUrl, catalog.channels);
+    if (guide && catalog.epgUrl) void this.loadGuide(source, catalog.epgUrl, catalog.channels);
   }
 
   private mergeProgrammes(id: string, catalog: Catalog) {
@@ -617,10 +625,10 @@ class Store {
     return t('Added · {channels} channels, {movies} movies, {series} series', { channels: catalog.channels.length, movies, series });
   }
 
-  private add(source: Source, catalog: Catalog, met?: Met) {
+  private add(source: Source, catalog: Catalog, met?: Met, guide = true) {
     this.sources = [...this.sources, source];
     void this.save();
-    this.setCatalog(source, catalog, met);
+    this.setCatalog(source, catalog, met, guide);
   }
 
   /** A source whose plugin first waits for the user: its catalog comes once the prompt is answered. */

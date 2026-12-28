@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Map, Value};
 use url::Url;
 
-use crate::http::{double, int, objects, str, url};
+use crate::http::{Lane, double, int, objects, str, url};
 use crate::xmltv::{civil_from_days, days_from_civil};
 use crate::{Account, Catalog, CatalogProgress, Channel, Episode, Http, Info, IptvError, Movie, Result, Series};
 
@@ -102,7 +103,7 @@ impl XtreamClient {
         u
     }
 
-    async fn get(&self, action: Option<&str>, extra: &[(&str, &str)]) -> Result<Value> {
+    fn api(&self, action: Option<&str>, extra: &[(&str, &str)]) -> Url {
         let mut u = self.with_credentials("player_api.php");
         {
             let mut q = u.query_pairs_mut();
@@ -113,7 +114,22 @@ impl XtreamClient {
                 q.append_pair(k, v);
             }
         }
-        self.http.json(u, &[]).await
+        u
+    }
+
+    fn lane(&self) -> Arc<Lane> {
+        self.http.lane(&self.with_credentials("player_api.php")).expect("the address has a username")
+    }
+
+    async fn get(&self, action: Option<&str>, extra: &[(&str, &str)]) -> Result<Value> {
+        let lane = self.lane();
+        let _turn = lane.enter().await;
+        self.http.json(self.api(action, extra), &[]).await
+    }
+
+    async fn series_page(&self, series: &Series) -> Result<Value> {
+        let (action, id) = (Some("get_series_info"), [("series_id", series.id.as_str())]);
+        self.lane().shared(self.api(action, &id), self.get(action, &id)).await
     }
 
     /// Empty sections come back as `[]`, `{}` or `null` depending on the panel.
@@ -147,6 +163,7 @@ impl XtreamClient {
             return Err(IptvError::AuthFailed);
         }
         let field = |name: &str| info.and_then(|u| u.get(name));
+        self.lane().set_parallel(int(field("max_connections")) != Some(1));
         Ok(Account {
             status: str(field("status")),
             // "0", "" or null: never expires.
@@ -281,7 +298,7 @@ impl XtreamClient {
                 None => self.list(action).await,
             };
             (section, id, rows)
-        }).buffered(6).enumerate();
+        }).buffered(if self.lane().parallel() { 6 } else { 1 }).enumerate();
 
         let mut last_error = None;
         let mut succeeded = false;
@@ -305,8 +322,10 @@ impl XtreamClient {
                 }
                 Err(error) if by_category => {
                     // One category out of reach is its own problem. Two mean the connection is lost, and a partial
-                    // catalogue would replace the complete one kept from last time.
-                    unreachable += usize::from(matches!(error, IptvError::Network(_)));
+                    // catalogue would replace the complete one kept from last time. With one connection, neither is
+                    // a provider that refuses asked for all the others.
+                    let refused = !self.lane().parallel() && matches!(error, IptvError::Http(401 | 403 | 429 | 458 | 509));
+                    unreachable += usize::from(refused || matches!(error, IptvError::Network(_)));
                     if unreachable > 1 {
                         return Err(error);
                     }
@@ -350,12 +369,12 @@ impl XtreamClient {
 
     /// The `info` block of `get_series_info`.
     pub async fn series_info(&self, series: &Series) -> Result<Info> {
-        let root = self.get(Some("get_series_info"), &[("series_id", &series.id)]).await?;
+        let root = self.series_page(series).await?;
         Ok(parse_info(root.get("info")))
     }
 
     pub async fn episodes(&self, series: &Series) -> Result<Vec<Episode>> {
-        let info = self.get(Some("get_series_info"), &[("series_id", &series.id)]).await?;
+        let info = self.series_page(series).await?;
         // `episodes` is a map keyed by season number on most panels, a list of lists on a few.
         let seasons: Vec<Value> = match info.get("episodes") {
             Some(Value::Object(by_season)) => {
@@ -405,6 +424,8 @@ fn offset(server_clock: i64, now: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use wiremock::matchers::{path, query_param, query_param_is_missing};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -641,6 +662,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stops_asking_for_categories_once_an_account_with_one_connection_is_refused() {
+        for (max, asked) in [(1, 2), (3, 4)] {
+            let s = server(1).await;
+            Mock::given(query_param_is_missing("action"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(format!(r#"{{"user_info":{{"auth":1,"max_connections":{max}}}}}"#)))
+                .with_priority(1).mount(&s).await;
+            let list = (1..=4).map(|id| format!(r#"{{"category_id":"{id}","category_name":"C{id}"}}"#)).collect::<Vec<_>>().join(",");
+            Mock::given(query_param("action", "get_vod_categories"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(format!("[{list}]"))).with_priority(1).mount(&s).await;
+            Mock::given(query_param("action", "get_vod_streams"))
+                .respond_with(ResponseTemplate::new(403)).with_priority(1).expect(asked).mount(&s).await;
+            let result = client(&s, "p").load_catalog(true, None).await;
+            assert_eq!(result, Err(IptvError::Http(403)));
+        }
+    }
+
+    #[tokio::test]
     async fn returns_an_error_after_live_when_all_vod_requests_fail() {
         let s = server(1).await;
         Mock::given(query_param("action", "get_vod_categories"))
@@ -667,11 +705,103 @@ mod tests {
         assert_eq!(result, Err(IptvError::AuthFailed));
     }
 
+    fn show() -> Series {
+        Series { added: None, imdb_id: None, year: None, id: "5".into(), name: "Show".into(), group: None, poster: None, rating: None, plot: None }
+    }
+
+    #[tokio::test]
+    async fn a_series_page_asks_once_even_when_refused() {
+        for status in [200, 403] {
+            let s = MockServer::start().await;
+            Mock::given(query_param("action", "get_series_info"))
+                .respond_with(ResponseTemplate::new(status).set_body_string(r#"{"info":{"plot":"A heist."}}"#).set_delay(Duration::from_millis(100)))
+                .expect(1).mount(&s).await;
+            let (http, show) = (Http::new(), show());
+            let page = || XtreamClient::new(Url::parse(&s.uri()).unwrap(), "u", "p", http.clone());
+            let (a, b) = (page(), page());
+            let (episodes, info) = tokio::join!(a.episodes(&show), b.series_info(&show));
+            if status == 200 {
+                assert_eq!((episodes, info.unwrap().plot.as_deref()), (Ok(vec![]), Some("A heist.")));
+            } else {
+                assert_eq!((episodes, info), (Err(IptvError::Http(403)), Err(IptvError::Http(403))));
+            }
+        }
+    }
+
+    /// Answers each connection after a moment and tells how many were open at once.
+    async fn panel(max: &'static str) -> (Url, Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let (open, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let seen = most.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let (open, seen) = (open.clone(), seen.clone());
+                tokio::spawn(async move {
+                    let mut buf = vec![0; 4096];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    seen.fetch_max(open.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    let body = if request.contains("_categories") {
+                        r#"[{"category_id":"1","category_name":"NETFLIX"},{"category_id":"2","category_name":"HBO"},{"category_id":"3","category_name":"CANAL"}]"#.to_string()
+                    } else if request.contains("action=") {
+                        "[]".into()
+                    } else {
+                        format!(r#"{{"user_info":{{"auth":1,"max_connections":{max}}}}}"#)
+                    };
+                    // The guide takes long enough to be interrupted; it ends when the app hangs up.
+                    let wait = if request.contains("xmltv.php") { 400 } else { 30 };
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_millis(wait)) => {}
+                        _ = socket.read(&mut buf) => {}
+                    }
+                    open.fetch_sub(1, Ordering::SeqCst);
+                    let _ = socket.write_all(format!("HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len()).as_bytes()).await;
+                });
+            }
+        });
+        (url, most)
+    }
+
+    #[tokio::test]
+    async fn an_account_with_one_connection_is_asked_one_thing_at_a_time() {
+        use std::sync::atomic::Ordering;
+        for (max, limited) in [("\"1\"", true), ("\"3\"", false), ("null", false)] {
+            let (url, most) = panel(max).await;
+            let http = Http::new();
+            let c = XtreamClient::new(url, "u", "p", http.clone());
+            let show = show();
+            let (catalog, episodes) = tokio::join!(c.load_catalog(true, None), c.episodes(&show));
+            assert_eq!((catalog.unwrap().account.unwrap().max_connections == Some(1), episodes), (limited, Ok(vec![])));
+            assert_eq!(most.load(Ordering::SeqCst) == 1, limited, "{max}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_series_opened_during_the_guide_goes_first() {
+        let (url, most) = panel("1").await;
+        let http = Http::new();
+        let c = XtreamClient::new(url, "u", "p", http.clone());
+        c.account().await.unwrap();
+        let guide = c.with_credentials("xmltv.php");
+        let started = std::time::Instant::now();
+        let show = show();
+        let (file, waited) = tokio::join!(http.to_disk(&guide), async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            c.episodes(&show).await.unwrap();
+            started.elapsed()
+        });
+        assert!(file.is_ok());
+        assert!(waited < Duration::from_millis(400), "{waited:?}");
+        assert_eq!(most.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
     #[tokio::test]
     async fn episodes_sorted_by_season() {
         let s = server(1).await;
-        let show = Series { added: None, imdb_id: None, year: None, id: "5".into(), name: "Show".into(), group: None, poster: None, rating: None, plot: None };
-        let eps = client(&s, "p").episodes(&show).await.unwrap();
+        let eps = client(&s, "p").episodes(&show()).await.unwrap();
         assert_eq!(eps.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["S1E1", "S2E1"]);
         assert_eq!(eps[0].stream.as_str(), format!("{}/series/u/p/901.mkv", s.uri()));
         assert_eq!(eps[0].plot.as_deref(), Some("Pilot"));
