@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Map, Value};
@@ -121,7 +121,8 @@ impl XtreamClient {
         Ok(objects(self.get(Some(action), &[]).await?))
     }
 
-    async fn categories(&self, action: &str) -> Result<HashMap<String, String>> {
+    /// In the order of the panel.
+    async fn categories(&self, action: &str) -> Result<Vec<(String, String)>> {
         Ok(self
             .list(action)
             .await?
@@ -201,7 +202,8 @@ impl XtreamClient {
 
     async fn live_catalog(&self) -> Result<Catalog> {
         let account = self.account().await?;
-        let (mut lc, mut live) = tokio::try_join!(self.categories("get_live_categories"), self.list("get_live_streams"))?;
+        let (lc, mut live) = tokio::try_join!(self.categories("get_live_categories"), self.list("get_live_streams"))?;
+        let mut lc: HashMap<_, _> = lc.into_iter().collect();
         if self.reduced {
             lc.retain(|_, name| keep_live_category(name));
             live.retain(|s| {
@@ -237,6 +239,8 @@ impl XtreamClient {
         }
 
         let (vc, sc) = tokio::try_join!(self.categories("get_vod_categories"), self.categories("get_series_categories"))?;
+        let names = |list: &[(String, String)]| list.iter().cloned().collect::<HashMap<_, _>>();
+        let (vod_names, series_names) = (names(&vc), names(&sc));
 
         #[derive(Clone, Copy)]
         enum Section { Movies, Series }
@@ -244,7 +248,8 @@ impl XtreamClient {
         let mut jobs = Vec::new();
         for (section, categories) in [(Section::Movies, &vc), (Section::Series, &sc)] {
             if by_category {
-                jobs.extend(categories.keys().cloned().map(|id| (section, Some(id))));
+                let mut seen = HashSet::new();
+                jobs.extend(categories.iter().filter(|(id, _)| seen.insert(id)).map(|(id, _)| (section, Some(id.clone()))));
             } else {
                 jobs.push((section, None));
             }
@@ -265,18 +270,26 @@ impl XtreamClient {
                 Section::Series => "get_series",
             };
             let rows = match &id {
-                Some(id) => self.get(Some(action), &[("category_id", id)]).await.map(objects),
+                Some(id) => {
+                    let extra = [("category_id", id.as_str())];
+                    match self.get(Some(action), &extra).await {
+                        Err(IptvError::Network(_)) => self.get(Some(action), &extra).await,
+                        answer => answer,
+                    }
+                    .map(objects)
+                }
                 None => self.list(action).await,
             };
             (section, id, rows)
-        }).buffer_unordered(6).enumerate();
+        }).buffered(6).enumerate();
 
         let mut last_error = None;
         let mut succeeded = false;
+        let mut unreachable = 0;
         while let Some((index, (section, id, rows))) = batches.next().await {
             let categories = match section {
-                Section::Movies => &vc,
-                Section::Series => &sc,
+                Section::Movies => &vod_names,
+                Section::Series => &series_names,
             };
             let category = id.as_ref().and_then(|id| categories.get(id));
             match rows {
@@ -290,7 +303,15 @@ impl XtreamClient {
                         }
                     }
                 }
-                Err(error) if by_category => last_error = Some(error),
+                Err(error) if by_category => {
+                    // One category out of reach is its own problem. Two mean the connection is lost, and a partial
+                    // catalogue would replace the complete one kept from last time.
+                    unreachable += usize::from(matches!(error, IptvError::Network(_)));
+                    if unreachable > 1 {
+                        return Err(error);
+                    }
+                    last_error = Some(error);
+                }
                 Err(error) => return Err(error),
             }
             progress(&catalog, index + 1);
@@ -589,6 +610,34 @@ mod tests {
         let catalog = client(&s, "p").load_catalog(true, None).await.unwrap();
         assert_eq!(catalog.channels.len(), 1);
         assert!(catalog.movies.is_empty());
+    }
+
+    #[tokio::test]
+    async fn categories_keep_the_panels_order_and_a_lost_connection_is_an_error() {
+        let ids = 1..=9;
+        let list = ids.clone().map(|id| format!(r#"{{"category_id":"{id}","category_name":"C{id}"}}"#)).collect::<Vec<_>>().join(",");
+        for lost in 0..=2 {
+            let s = server(1).await;
+            Mock::given(query_param("action", "get_vod_categories"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(format!("[{list}]"))).with_priority(1).mount(&s).await;
+            for id in ids.clone() {
+                let answer = if id <= lost {
+                    ResponseTemplate::new(302).insert_header("location", "http://127.0.0.1:1/")
+                } else {
+                    // The first ones answer last.
+                    ResponseTemplate::new(200).set_delay(std::time::Duration::from_millis(90 - 10 * id)).set_body_string(format!(r#"[{{"name":"M{id}","stream_id":{id}}}]"#))
+                };
+                Mock::given(query_param("action", "get_vod_streams")).and(query_param("category_id", id.to_string()))
+                    .respond_with(answer).with_priority(1).mount(&s).await;
+            }
+            let result = client(&s, "p").load_catalog(true, None).await;
+            if lost == 2 {
+                assert!(matches!(result, Err(IptvError::Network(_))));
+            } else {
+                let names: Vec<_> = result.unwrap().movies.into_iter().map(|m| m.name).collect();
+                assert_eq!(names, (lost + 1..=9).map(|id| format!("M{id}")).collect::<Vec<_>>());
+            }
+        }
     }
 
     #[tokio::test]
