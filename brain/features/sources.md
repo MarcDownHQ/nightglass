@@ -49,7 +49,8 @@ guide requests separately, cancels superseded catalogue loads and checks ownersh
 each encrypted file. Removal invalidates both requests and clears the guide channel index too.
 Xtream authenticates and requests live groups and channels first. The total is unknown while it
 fetches the on-demand categories. Android loads up to six categories concurrently. Desktop loads
-the two full lists. A failed on-demand request can leave live channels usable. Other providers
+the two full lists. An account that allows one connection is [asked one thing at a time](../decisions/DEC-20261228-3577fa-one-request-at-a-time-for-a-single-connection.md), and its guide
+starts after the whole catalogue. A source that refuses access is left alone by the automatic refresh for an hour. A failed on-demand request can leave live channels usable. Other providers
 return one catalogue. Live and catch-up addresses use transport streams, or HLS on
 [iOS](../decisions/DEC-20261224-c30f60-ios-streams-go-through-avplayer-and-the-relay.md).
 

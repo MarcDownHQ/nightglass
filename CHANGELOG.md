@@ -4,6 +4,11 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Fixed
+
+- Xtream accounts limited to one connection load their catalog, guide and series pages one request at a time, so opening a series right after launch no longer sends a burst the provider may refuse. The first load can take longer.
+- When a provider refuses access, Nightglass waits an hour before refreshing that source by itself instead of asking again every ten minutes. **Refresh** in Sources still asks at once.
+
 ## [0.28.1] - 2026-12-27
 
 ### Added
