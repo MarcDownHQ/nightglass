@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-29
+
 ### Changed
 
 - With an Xtream account limited to one connection, the catalog and guide no longer load while a video of that account plays. They wait for the video to stop, then go on. **Sources** says when they are waiting.
