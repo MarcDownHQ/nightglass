@@ -4,6 +4,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Fixed
+
+- Nightglass now closes its connection to an Xtream provider within two seconds of the last request. It could stay open, unused, for up to three minutes beside the video that started next. This is meant for accounts limited to one connection.
+
 ## [0.30.0] - 2026-12-29
 
 ### Changed
