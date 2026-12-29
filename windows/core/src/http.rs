@@ -6,7 +6,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::{MutexGuard, Notify, OnceCell};
+use tokio::sync::{MutexGuard, Notify, OnceCell, watch};
 use url::Url;
 
 use crate::{IptvError, Result};
@@ -14,13 +14,38 @@ use crate::{IptvError, Result};
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const REDIRECTS: usize = 10;
+/// How long a video waits for what its account is still being asked.
+const GIVE_WAY: Duration = Duration::from_secs(3);
+/// How long a provider may still count the connection of a video that stopped.
+const AFTER_VIDEO: Duration = Duration::from_secs(2);
+/// Log target of what is asked of an Xtream account: kinds of requests and outcomes, never an address.
+pub const ACCOUNT_LOG: &str = "nightglass::account";
 
 /// The HTTP client every source shares. Cheap to clone.
 #[derive(Clone)]
 pub struct Http {
     client: reqwest::Client,
     browsers: Arc<Mutex<HashMap<Browser, wreq::Client>>>,
-    lanes: Arc<Mutex<HashMap<String, Arc<Lane>>>>,
+    lanes: Arc<Mutex<HashMap<AccountKey, Arc<Lane>>>>,
+    /// What the player was last told to open, none once stopped, and how many times it was told.
+    playing: Arc<watch::Sender<(u64, Option<Url>)>>,
+}
+
+/// An Xtream account: its server's origin, and the part its streams' paths share, `/user/password/`.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct AccountKey(String, String);
+
+impl AccountKey {
+    fn of(url: &Url) -> Option<Self> {
+        let field = |name| url.query_pairs().find(|(k, v)| k == name && !v.is_empty()).map(|(_, v)| v);
+        let mut path = url.clone();
+        path.path_segments_mut().ok()?.clear().extend([field("username")?, field("password")?]).push("");
+        Some(AccountKey(url.origin().ascii_serialization(), path.path().into()))
+    }
+
+    fn streams(&self, url: &Url) -> bool {
+        url.origin().ascii_serialization() == self.0 && url.path().contains(&self.1)
+    }
 }
 
 /// What an Xtream account is being asked for. Until it says it allows several connections, one thing at a time.
@@ -43,6 +68,23 @@ impl Lane {
 
     pub(crate) fn set_parallel(&self, on: bool) {
         self.parallel.store(on, Ordering::Relaxed);
+    }
+
+    /// Until a moment after `account` stops playing. At once when it plays nothing or allows several connections.
+    async fn quiet(&self, account: &AccountKey, playing: &mut watch::Receiver<(u64, Option<Url>)>) {
+        let busy = |url: &Option<Url>| !self.parallel() && url.as_ref().is_some_and(|url| account.streams(url));
+        while busy(&playing.borrow_and_update().1) {
+            // The sender is in `Http`, which the caller borrows.
+            let _ = playing.wait_for(|(_, url)| !busy(url)).await;
+            tokio::time::sleep(AFTER_VIDEO).await;
+        }
+    }
+
+    /// Once `account` plays something it has no second connection for.
+    async fn cut(&self, account: &AccountKey, mut playing: watch::Receiver<(u64, Option<Url>)>) {
+        if playing.wait_for(|(_, url)| !self.parallel() && url.as_ref().is_some_and(|url| account.streams(url))).await.is_err() {
+            std::future::pending().await
+        }
     }
 
     /// Held while a request runs; none for an account that allows several.
@@ -69,6 +111,15 @@ impl Lane {
             *asking = None;
         }
         answer
+    }
+}
+
+/// Logs how a request to an Xtream account ended. The error's own text can hold its address.
+pub(crate) fn outcome<T>(what: &str, answer: &Result<T>) {
+    match answer {
+        Ok(_) => log::info!(target: ACCOUNT_LOG, "{what}: ok"),
+        Err(IptvError::Http(status)) => log::info!(target: ACCOUNT_LOG, "{what}: {status}"),
+        Err(_) => log::info!(target: ACCOUNT_LOG, "{what}: failed"),
     }
 }
 
@@ -132,14 +183,47 @@ impl Http {
             .read_timeout(READ_TIMEOUT)
             .build()
             .expect("HTTP client");
-        Http { client, browsers: Default::default(), lanes: Default::default() }
+        Http { client, browsers: Default::default(), lanes: Default::default(), playing: Arc::new(watch::channel((0, None)).0) }
     }
 
     /// The lane of the Xtream account `url` signs in to, none for any other address.
     pub(crate) fn lane(&self, url: &Url) -> Option<Arc<Lane>> {
-        let (_, user) = url.query_pairs().find(|(k, _)| k == "username")?;
-        let key = format!("{} {user}", url.origin().ascii_serialization());
-        Some(self.lanes.lock().unwrap_or_else(|e| e.into_inner()).entry(key).or_default().clone())
+        Some(self.lanes.lock().unwrap_or_else(|e| e.into_inner()).entry(AccountKey::of(url)?).or_default().clone())
+    }
+
+    /// Tells what the player is about to open, none when it stops. With one connection, the list or guide its account is
+    /// being asked for gives way first. False when the player was told something else meanwhile: `url` must not open.
+    pub async fn plays(&self, url: Option<Url>) -> bool {
+        let mut told = 0;
+        self.playing.send_modify(|playing| {
+            told = playing.0 + 1;
+            *playing = (told, url.clone());
+        });
+        let lane = url.and_then(|url| {
+            let lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+            lanes.iter().find(|(account, _)| account.streams(&url)).map(|(_, lane)| lane.clone())
+        });
+        if let Some(lane) = lane.filter(|lane| !lane.parallel()) {
+            let free = tokio::time::timeout(GIVE_WAY, lane.turn.lock()).await.is_ok();
+            log::info!(target: ACCOUNT_LOG, "video opens{}", if free { "" } else { ", with a request still running" });
+        }
+        self.playing.borrow().0 == told
+    }
+
+    /// `ask`, for what no one waits for: a list. With one connection it waits while a video of `account` plays, and is
+    /// asked again after one that cuts in.
+    pub(crate) async fn aside<F: Future>(&self, account: &Url, ask: impl Fn() -> F) -> F::Output {
+        let (Some(of), Some(lane)) = (AccountKey::of(account), self.lane(account)) else { return ask().await };
+        let mut playing = self.playing.subscribe();
+        loop {
+            lane.quiet(&of, &mut playing).await;
+            let _turn = lane.enter().await;
+            tokio::select! {
+                biased;
+                _ = lane.cut(&of, playing.clone()) => log::info!(target: ACCOUNT_LOG, "list waits for the video"),
+                answer = ask() => return answer,
+            }
+        }
     }
 
     /// A playlist or guide: a local file (`file:` URL) or a download.
@@ -158,8 +242,10 @@ impl Http {
             let path = url.to_file_path().map_err(|_| IptvError::File(url.to_string()))?;
             return Ok(OnDisk { path, temporary: false });
         }
-        let Some(lane) = self.lane(url) else { return self.download(url).await };
+        let (Some(of), Some(lane)) = (AccountKey::of(url), self.lane(url)) else { return self.download(url).await };
+        let mut playing = self.playing.subscribe();
         loop {
+            lane.quiet(&of, &mut playing).await;
             // Listening before its turn comes: a request made meanwhile goes first.
             let wanted = lane.wanted.notified();
             tokio::pin!(wanted);
@@ -171,7 +257,11 @@ impl Http {
             tokio::select! {
                 biased;
                 _ = wanted => {}
-                file = self.download(url) => return file,
+                _ = lane.cut(&of, playing.clone()) => log::info!(target: ACCOUNT_LOG, "guide waits for the video"),
+                file = self.download(url) => {
+                    outcome("guide", &file);
+                    return file;
+                }
             }
         }
     }

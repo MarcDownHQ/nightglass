@@ -4,6 +4,11 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Changed
+
+- With an Xtream account limited to one connection, the catalog and guide no longer load while a video of that account plays. They wait for the video to stop, then go on. **Sources** says when they are waiting.
+- With such an account, opening Nightglass no longer reloads a catalog and guide that are recent enough for the **Reload catalogs and guides** setting. **Refresh** in Sources still reloads them.
+
 ## [0.29.0] - 2026-12-28
 
 ### Changed

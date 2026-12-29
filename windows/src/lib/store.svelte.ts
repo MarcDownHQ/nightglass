@@ -346,7 +346,7 @@ class Store {
     this.loadingSources = false;
     // Last launch's catalogs and guides first, so the screens fill at once; then the network.
     await Promise.all(this.sources.map((s) => this.restore(s)));
-    for (const s of this.sources) void this.refresh(s);
+    for (const s of this.sources) if (!this.recent(s.id)) void this.refresh(s);
     // While the app stays open (a TV left on), catalogs and guides reload on their own.
     setInterval(() => this.refreshStale(), 10 * 60_000);
   }
@@ -355,6 +355,31 @@ class Store {
   private refreshed: Record<string, number> = {};
   /** Unix ms before which a source that refused is not asked again by itself: insisting can keep an account blocked. */
   private refusedUntil: Record<string, number> = {};
+
+  /** Whether the source's account allows one connection, as far as known. */
+  private single(id: string) {
+    return this.catalogs[id]?.account?.maxConnections === 1;
+  }
+
+  /** With one connection, a launch does not ask again for a list and guide still in date. */
+  private recent(id: string): boolean {
+    const at = prefs.json<Record<string, number>>('refreshed', {})[id] ?? 0;
+    const now = Date.now();
+    if (!this.single(id) || at > now || at <= now - options.refreshHours * 3_600_000) return false;
+    this.refreshed[id] = at;
+    return true;
+  }
+
+  /** The source of what plays. */
+  private get playingFrom(): string | undefined {
+    const playing = player.current;
+    return playing?.source ?? (playing?.item ?? playing?.media?.item)?.source.id;
+  }
+
+  /** Whether the source's only connection is taken by what plays: its list and guide load after. */
+  waits(id: string): boolean {
+    return this.single(id) && this.playingFrom === id;
+  }
 
   refreshStale() {
     if (!options.refreshHours) return;
@@ -530,7 +555,11 @@ class Store {
         this.refreshes.delete(id);
         this.loading.delete(id);
         delete this.progress[id];
-        if (guideAfter?.epgUrl && !this.refusedUntil[id] && this.sources.includes(source)) void this.loadGuide(source, guideAfter.epgUrl, guideAfter.channels);
+        if (guideAfter?.epgUrl && !this.refusedUntil[id] && this.sources.includes(source)) {
+          void this.loadGuide(source, guideAfter.epgUrl, guideAfter.channels).then((ok) => {
+            if (ok) prefs.setJson('refreshed', Object.fromEntries(this.sources.flatMap((s) => (this.refreshed[s.id] ? [[s.id, this.refreshed[s.id]]] : []))));
+          });
+        }
       }
     }
   }
@@ -569,18 +598,21 @@ class Store {
     if (catalog?.epgUrl) void this.loadGuide(source, catalog.epgUrl, catalog.channels);
   }
 
-  async loadGuide(source: Source, url: string, channels: Channel[]) {
-    if (this.editing.has(source)) return;
+  /** False when it could not be had. */
+  async loadGuide(source: Source, url: string, channels: Channel[]): Promise<boolean> {
+    if (this.editing.has(source)) return false;
     const ids = channels.map((c) => library.epgOverrides[source.id + c.id] ?? c.epgId);
     const keys = [...new Set(ids.flatMap((id) => (id ? [epgKey(id)] : [])))];
-    if (!keys.length) return;
+    if (!keys.length) return true;
     const request = Symbol();
     this.guides.set(source.id, request);
     try {
       const guide = await invoke<Record<string, Programme[]>>('guide', { url, keys, cache: sourceCacheKey(source) });
       if (this.guides.get(source.id) === request) this.mergeGuide(source.id, guide);
+      return true;
     } catch (e) {
       console.warn(`guide ${source.name}: ${e}`);
+      return false;
     }
   }
 
@@ -717,8 +749,7 @@ class Store {
     if (nav.openSeries?.source.id === source.id) nav.openSeries = null;
     if (this.activeSource === source.id) this.setActive(null);
     if (player.unopened?.item?.source.id === source.id) player.asking();
-    const playing = player.current;
-    if (playing && (playing.source ?? (playing.item ?? playing.media?.item)?.source.id) === source.id) player.stop(playPrompt.key !== null);
+    if (this.playingFrom === source.id) player.stop(playPrompt.key !== null);
     void invoke('cache_drop', { id: sourceCacheKey(source) });
     void this.save();
   }

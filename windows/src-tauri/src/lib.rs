@@ -109,7 +109,7 @@ pub struct Opened(Arc<std::sync::Mutex<HashMap<String, String>>>);
 
 #[tauri::command]
 async fn stop_for_move(
-    opened: State<'_, Opened>, relay: State<'_, RelayServer>, url: String,
+    opened: State<'_, Opened>, relay: State<'_, RelayServer>, http: State<'_, Http>, url: String,
     app: AppHandle,
 ) -> Result<(), String> {
     let matches = || opened.get(nightglass_sync::MAIN).as_ref() == Some(&url);
@@ -126,6 +126,7 @@ async fn stop_for_move(
     }
     #[cfg(mobile)]
     app.state::<mobile::Player>().stop_for_move(&relay).await?;
+    http.plays(None).await;
     if !relay.retire(&url).await || !matches() { return Err("Playback changed or still active".into()); }
     Ok(())
 }
@@ -146,9 +147,13 @@ impl Opened {
 }
 
 #[cfg(desktop)]
-#[tauri::command(async)]
+#[expect(clippy::too_many_arguments, reason = "each command passes its own few")]
+#[tauri::command]
 /// `options` are per-file mpv options, such as `start=93,sid=no`: they don't stick to the next file.
-fn mpv_play(_app: AppHandle, mpv: State<'_, Mpv>, relay: State<'_, RelayServer>, opened: State<'_, Opened>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
+async fn mpv_play(_app: AppHandle, mpv: State<'_, Mpv>, http: State<'_, Http>, relay: State<'_, RelayServer>, opened: State<'_, Opened>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
+    if !http.plays(Url::parse(&url).ok()).await {
+        return Ok(());
+    }
     #[cfg(target_os = "linux")]
     _app.state::<cast::Cast>().stop(None);
     opened.set(nightglass_sync::MAIN, &url);
@@ -161,10 +166,12 @@ fn mpv_play(_app: AppHandle, mpv: State<'_, Mpv>, relay: State<'_, RelayServer>,
 }
 
 #[cfg(desktop)]
-#[tauri::command(async)]
-fn mpv_command(_app: AppHandle, mpv: State<'_, Mpv>, args: Vec<String>) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
-    if args.first().is_some_and(|arg| arg == "stop") {
+#[tauri::command]
+async fn mpv_command(_app: AppHandle, mpv: State<'_, Mpv>, http: State<'_, Http>, args: Vec<String>) -> Result<(), String> {
+    let stops = args.first().is_some_and(|arg| arg == "stop");
+    if stops {
+        http.plays(None).await;
+        #[cfg(target_os = "linux")]
         _app.state::<cast::Cast>().stop(None);
     }
     mpv.command(&args.iter().map(String::as_str).collect::<Vec<_>>())
@@ -427,7 +434,9 @@ async fn providers(registry: State<'_, Registry>) -> Result<Vec<ProviderInfo>, S
 }
 
 #[tauri::command]
-fn sources_load(app: AppHandle) -> Result<Vec<Source>, String> {
+async fn sources_load(app: AppHandle, http: State<'_, Http>) -> Result<Vec<Source>, String> {
+    // The page has just loaded: what an earlier one played is over.
+    http.plays(None).await;
     sources::load(&sources::file(&app)?)
 }
 
@@ -996,6 +1005,13 @@ pub fn run() {
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
+            } else if cfg!(target_os = "android") {
+                // Only what an account was asked, in the system log: other messages can name a stream's address.
+                let log = tauri_plugin_log::Builder::default()
+                    .level(log::LevelFilter::Off)
+                    .level_for(nightglass_core::ACCOUNT_LOG, log::LevelFilter::Info)
+                    .targets([tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout)]);
+                app.handle().plugin(log.build())?;
             }
             #[cfg(desktop)]
             desktop_setup(app)?;

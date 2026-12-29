@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 #[cfg(target_os = "android")]
 use std::path::Path;
 
-use nightglass_core::{Config, Drm, Manifest, Provider, RelayServer};
+use nightglass_core::{Config, Drm, Http, Manifest, Provider, RelayServer};
 use serde_json::{Value, json};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
@@ -205,10 +205,14 @@ pub fn plugin() -> TauriPlugin<Wry> {
         .build()
 }
 
-#[tauri::command(async)]
-pub fn mpv_play(player: State<'_, Player>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>, drm: Option<NativeDrm>, tracks: Option<Vec<nightglass_core::Track>>) -> Result<(), String> {
+#[expect(clippy::too_many_arguments, reason = "each command passes its own few")]
+#[tauri::command]
+pub async fn mpv_play(player: State<'_, Player>, http: State<'_, Http>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>, drm: Option<NativeDrm>, tracks: Option<Vec<nightglass_core::Track>>) -> Result<(), String> {
     #[cfg(target_os = "ios")]
     crate::access::require_playback()?;
+    if !http.plays(url.parse().ok()).await {
+        return Ok(());
+    }
     opened.set(nightglass_sync::MAIN, &url);
     let tracks = tracks.unwrap_or_default();
     *nightglass_core::lock(&player.1) = tracks.iter().map(|track| track.url.clone()).collect();
@@ -219,8 +223,11 @@ pub fn mpv_play(player: State<'_, Player>, opened: State<'_, crate::Opened>, url
     }))
 }
 
-#[tauri::command(async)]
-pub fn mpv_command(player: State<'_, Player>, args: Vec<String>) -> Result<(), String> {
+#[tauri::command]
+pub async fn mpv_command(player: State<'_, Player>, http: State<'_, Http>, args: Vec<String>) -> Result<(), String> {
+    if args.first().is_some_and(|arg| arg == "stop") {
+        http.plays(None).await;
+    }
     player.call("command", json!({ "args": args }))
 }
 

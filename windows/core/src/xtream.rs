@@ -5,7 +5,7 @@ use futures_util::stream::{self, StreamExt};
 use serde_json::{Map, Value};
 use url::Url;
 
-use crate::http::{Lane, double, int, objects, str, url};
+use crate::http::{Lane, double, int, objects, outcome, str, url};
 use crate::xmltv::{civil_from_days, days_from_civil};
 use crate::{Account, Catalog, CatalogProgress, Channel, Episode, Http, Info, IptvError, Movie, Result, Series};
 
@@ -124,7 +124,18 @@ impl XtreamClient {
     async fn get(&self, action: Option<&str>, extra: &[(&str, &str)]) -> Result<Value> {
         let lane = self.lane();
         let _turn = lane.enter().await;
-        self.http.json(self.api(action, extra), &[]).await
+        self.ask(action, extra).await
+    }
+
+    /// For the catalogue: what plays from the account goes first.
+    async fn get_aside(&self, action: Option<&str>, extra: &[(&str, &str)]) -> Result<Value> {
+        self.http.aside(&self.with_credentials("player_api.php"), || self.ask(action, extra)).await
+    }
+
+    async fn ask(&self, action: Option<&str>, extra: &[(&str, &str)]) -> Result<Value> {
+        let answer = self.http.json(self.api(action, extra), &[]).await;
+        outcome(action.unwrap_or("account"), &answer);
+        answer
     }
 
     async fn series_page(&self, series: &Series) -> Result<Value> {
@@ -134,7 +145,7 @@ impl XtreamClient {
 
     /// Empty sections come back as `[]`, `{}` or `null` depending on the panel.
     async fn list(&self, action: &str) -> Result<Vec<serde_json::Map<String, Value>>> {
-        Ok(objects(self.get(Some(action), &[]).await?))
+        Ok(objects(self.get_aside(Some(action), &[]).await?))
     }
 
     /// In the order of the panel.
@@ -157,7 +168,7 @@ impl XtreamClient {
 
     /// Checks the credentials and reads the subscription: status, expiry, connections.
     pub async fn account(&self) -> Result<Account> {
-        let root = self.get(None, &[]).await?;
+        let root = self.get_aside(None, &[]).await?;
         let info = root.get("user_info");
         if int(info.and_then(|u| u.get("auth"))) != Some(1) {
             return Err(IptvError::AuthFailed);
@@ -289,8 +300,8 @@ impl XtreamClient {
             let rows = match &id {
                 Some(id) => {
                     let extra = [("category_id", id.as_str())];
-                    match self.get(Some(action), &extra).await {
-                        Err(IptvError::Network(_)) => self.get(Some(action), &extra).await,
+                    match self.get_aside(Some(action), &extra).await {
+                        Err(IptvError::Network(_)) => self.get_aside(Some(action), &extra).await,
                         answer => answer,
                     }
                     .map(objects)
@@ -796,6 +807,52 @@ mod tests {
         assert!(file.is_ok());
         assert!(waited < Duration::from_millis(400), "{waited:?}");
         assert_eq!(most.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn the_list_and_the_guide_wait_while_an_account_with_one_connection_plays() {
+        use std::sync::atomic::Ordering;
+        for (max, waits) in [("1", true), ("3", false)] {
+            let (url, most) = panel(max).await;
+            let http = Http::new();
+            let c = XtreamClient::new(url, "u", "p/#", http.clone());
+            c.account().await.unwrap();
+            let (guide, film) = (c.with_credentials("xmltv.php"), c.media("movie", "7", "mkv"));
+            let started = std::time::Instant::now();
+            let (catalog, file, ()) = tokio::join!(c.load_catalog(true, None), http.to_disk(&guide), async {
+                tokio::time::sleep(Duration::from_millis(45)).await;
+                assert!(http.plays(Some(film)).await);
+                most.store(0, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(700)).await;
+                assert_eq!(most.load(Ordering::SeqCst) == 0, waits, "{max}");
+                http.plays(None).await;
+            });
+            assert!(catalog.is_ok() && file.is_ok());
+            assert_eq!(started.elapsed() > Duration::from_millis(1100), waits);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_video_waits_for_a_request_on_its_way_and_yields_to_a_later_choice() {
+        let (url, most) = panel("1").await;
+        let http = Http::new();
+        let c = XtreamClient::new(url, "u", "p", http.clone());
+        c.account().await.unwrap();
+        let (film, show) = (c.media("movie", "7", "mkv"), show());
+        let (episodes, opened, ()) = tokio::join!(c.episodes(&show), async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let started = std::time::Instant::now();
+            (http.plays(Some(film)).await, started.elapsed() > Duration::from_millis(10))
+        }, async {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            http.plays(None).await;
+        });
+        assert!(episodes.is_ok());
+        assert_eq!(opened, (false, true));
+        assert_eq!(most.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // Another account's video holds nothing back.
+        assert!(http.plays(Some(Url::parse("http://other.test/movie/u/p/7.mkv").unwrap())).await);
+        tokio::time::timeout(Duration::from_secs(2), c.account()).await.unwrap().unwrap();
     }
 
     #[tokio::test]

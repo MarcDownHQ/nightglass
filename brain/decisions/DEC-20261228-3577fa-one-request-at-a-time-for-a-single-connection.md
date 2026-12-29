@@ -18,4 +18,4 @@
 
 **Evidence** The viewer's report and the code. The viewer's TV log later showed refusals over an hour after launch, so this burst is not their direct cause. The [player rule](DEC-20261228-7ce445-android-video-holds-one-connection-and-asks-gently.md) covers the likelier one.
 
-**Revisit** If refusals go on with one connection: the stream being played is not counted here, so a refresh can still overlap it.
+**Revisit** If refusals go on with one connection. The overlap with the video being played, first left out, is covered by [a later rule](DEC-20261229-2fefe4-a-playing-video-has-the-only-connection.md).

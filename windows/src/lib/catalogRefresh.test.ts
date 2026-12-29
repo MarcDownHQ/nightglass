@@ -9,6 +9,8 @@ vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({}) }));
 import { library } from './library.svelte';
 import { LiveTabs } from './liveTabs.svelte';
 import { Searcher } from './searcher.svelte';
+import { player } from './player.svelte';
+import { prefs } from './prefs';
 import { store } from './store.svelte';
 
 const source = { id: 's', name: 'Test', provider: 'p', config: {} };
@@ -237,6 +239,64 @@ describe('installing and loading a provider', () => {
       load.finish(account(max));
       await refreshing;
       expect(guides()).toBe(1);
+    }
+  });
+
+  it('asks a single-connection account again at launch only when its list or guide is out of date', async () => {
+    vi.useFakeTimers();
+    const single = { ...catalog(), epgUrl: 'test:guide', account: { maxConnections: 1 } } as unknown as Catalog;
+    const several = { ...single, account: { maxConnections: 2 } } as unknown as Catalog;
+    let [cached, guide]: [Catalog, () => unknown] = [single, () => ({})];
+    invoke.mockImplementation(async (cmd, args) => {
+      if (cmd === 'sources_load') return [source];
+      if (cmd === 'providers') return [];
+      if (cmd === 'catalog_cached') return cached;
+      if (cmd === 'guide') return guide();
+      if (cmd !== 'catalog') return null;
+      (args as { progress: { onmessage: (e: CatalogProgress) => void } }).progress.onmessage({ ...event, live: cached });
+      return cached;
+    });
+    const launch = async () => {
+      store.catalogs = {};
+      invoke.mockClear();
+      await store.init();
+      await vi.advanceTimersByTimeAsync(0);
+      return invoke.mock.calls.filter(([cmd]) => cmd === 'catalog').length;
+    };
+    const kept = new Map<string, string | null>();
+    const get = vi.spyOn(prefs, 'get').mockImplementation((key) => kept.get(key) ?? null);
+    const set = vi.spyOn(prefs, 'set').mockImplementation((key, value) => void kept.set(key, value));
+    try {
+      guide = () => Promise.reject('refused');
+      expect(await launch()).toBe(1);
+      guide = () => ({});
+      expect(await launch()).toBe(1);
+      expect(await launch()).toBe(0);
+      cached = several;
+      expect(await launch()).toBe(1);
+      cached = single;
+      vi.setSystemTime(Date.now() + 13 * 3_600_000);
+      expect(await launch()).toBe(1);
+      vi.setSystemTime(Date.now() - 86_400_000);
+      expect(await launch()).toBe(1);
+    } finally {
+      get.mockRestore();
+      set.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('tells that a list waits for the video of its single-connection account', () => {
+    const playing = { id: 'x', title: 'X', subtitle: '', url: 'test:x', live: false, source: 's' };
+    try {
+      player.current = playing;
+      expect(store.waits('s')).toBe(false);
+      store.catalogs = { s: { ...catalog(), account: { maxConnections: 1 } } as unknown as Catalog };
+      expect(store.waits('s')).toBe(true);
+      player.current = { ...playing, source: 'other' };
+      expect(store.waits('s')).toBe(false);
+    } finally {
+      player.current = null;
     }
   });
 
