@@ -791,6 +791,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_account_connection_is_used_again_then_closed_soon_after() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        // Keeps its one connection open, as a panel does, and counts the requests until the app hangs up.
+        let served = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let (mut buf, mut requests) = (vec![0; 4096], 0);
+            while socket.read(&mut buf).await.unwrap_or(0) > 0 {
+                requests += 1;
+                let body = r#"{"user_info":{"auth":1,"max_connections":"1"}}"#;
+                socket.write_all(format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+            }
+            requests
+        });
+        let c = XtreamClient::new(url, "u", "p", Http::new());
+        c.account().await.unwrap();
+        c.account().await.unwrap();
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), served).await.expect("still open").unwrap(), 2);
+    }
+
+    #[tokio::test]
     async fn a_series_opened_during_the_guide_goes_first() {
         let (url, most) = panel("1").await;
         let http = Http::new();

@@ -18,6 +18,9 @@ const REDIRECTS: usize = 10;
 const GIVE_WAY: Duration = Duration::from_secs(3);
 /// How long a provider may still count the connection of a video that stopped.
 const AFTER_VIDEO: Duration = Duration::from_secs(2);
+/// How long an idle connection to an Xtream account stays open for the next request, twice that at most. A provider may
+/// count it beside the video that starts next.
+const ACCOUNT_IDLE: Duration = Duration::from_secs(1);
 /// Log target of what is asked of an Xtream account: kinds of requests and outcomes, never an address.
 pub const ACCOUNT_LOG: &str = "nightglass::account";
 
@@ -25,6 +28,8 @@ pub const ACCOUNT_LOG: &str = "nightglass::account";
 #[derive(Clone)]
 pub struct Http {
     client: reqwest::Client,
+    /// For requests to Xtream accounts, which let go of their connection sooner.
+    account: reqwest::Client,
     browsers: Arc<Mutex<HashMap<Browser, wreq::Client>>>,
     lanes: Arc<Mutex<HashMap<AccountKey, Arc<Lane>>>>,
     /// What the player was last told to open, none once stopped, and how many times it was told.
@@ -177,13 +182,19 @@ impl Default for Http {
 
 impl Http {
     pub fn new() -> Self {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("Nightglass/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(CONNECT_TIMEOUT)
-            .read_timeout(READ_TIMEOUT)
-            .build()
-            .expect("HTTP client");
-        Http { client, browsers: Default::default(), lanes: Default::default(), playing: Arc::new(watch::channel((0, None)).0) }
+        let client = || {
+            reqwest::Client::builder()
+                .user_agent(concat!("Nightglass/", env!("CARGO_PKG_VERSION")))
+                .connect_timeout(CONNECT_TIMEOUT)
+                .read_timeout(READ_TIMEOUT)
+        };
+        let account = client().pool_idle_timeout(ACCOUNT_IDLE).build().expect("HTTP client");
+        let client = client().build().expect("HTTP client");
+        Http { client, account, browsers: Default::default(), lanes: Default::default(), playing: Arc::new(watch::channel((0, None)).0) }
+    }
+
+    fn get(&self, url: Url) -> reqwest::RequestBuilder {
+        if AccountKey::of(&url).is_some() { self.account.get(url) } else { self.client.get(url) }
     }
 
     /// The lane of the Xtream account `url` signs in to, none for any other address.
@@ -304,7 +315,7 @@ impl Http {
                 f(&buf[..n]);
             }
         }
-        let mut response = self.client.get(url.clone()).send().await.map_err(network)?;
+        let mut response = self.get(url.clone()).send().await.map_err(network)?;
         if !response.status().is_success() {
             return Err(IptvError::Http(response.status().as_u16()));
         }
@@ -385,7 +396,7 @@ impl Http {
     }
 
     pub(crate) async fn data(&self, url: Url, headers: &[(&str, &str)]) -> Result<Vec<u8>> {
-        let mut request = self.client.get(url);
+        let mut request = self.get(url);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
