@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-29
+
 ### Fixed
 
 - On Android, an Xtream account is now asked for its movies and series in two requests, as on a computer. It was asked once per category, hundreds of times for a large list, which a provider may take for abuse.
