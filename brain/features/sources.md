@@ -50,7 +50,7 @@ each encrypted file. Removal invalidates both requests and clears the guide chan
 Xtream authenticates and requests live groups and channels first. The total is unknown while it
 fetches the on-demand categories. Android loads up to six categories concurrently. Desktop loads
 the two full lists. An account that allows one connection is [asked one thing at a time](../decisions/DEC-20261228-3577fa-one-request-at-a-time-for-a-single-connection.md), and its guide
-starts after the whole catalogue. A source that refuses access is left alone by the automatic refresh for an hour. With one connection, the refresh stops at the second movie or series category refused. A failed on-demand request can leave live channels usable. Other providers
+starts after the whole catalogue. While a video of that account plays, its list and guide [wait](../decisions/DEC-20261229-2fefe4-a-playing-video-has-the-only-connection.md), and a launch does not reload them before they are out of date. A source that refuses access is left alone by the automatic refresh for an hour. With one connection, the refresh stops at the second movie or series category refused. A failed on-demand request can leave live channels usable. Other providers
 return one catalogue. Live and catch-up addresses use transport streams, or HLS on
 [iOS](../decisions/DEC-20261224-c30f60-ios-streams-go-through-avplayer-and-the-relay.md).
 
