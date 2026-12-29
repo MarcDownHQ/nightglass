@@ -277,7 +277,7 @@ impl Http {
         }
     }
 
-    async fn download(&self, url: &Url) -> Result<OnDisk> {
+    pub(crate) async fn download(&self, url: &Url) -> Result<OnDisk> {
         use std::io::Write;
         static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -465,7 +465,7 @@ fn header_list<'a, K: ToString + 'a, V: 'a>(headers: impl IntoIterator<Item = (&
     headers.into_iter().filter_map(|(k, v)| Some((k.to_string(), text(v)?.to_string()))).collect()
 }
 
-/// A file `Http::to_disk` made or found.
+/// A file `Http` made or found.
 pub struct OnDisk {
     pub path: std::path::PathBuf,
     temporary: bool,
@@ -547,12 +547,59 @@ pub(crate) fn objects(v: Value) -> Vec<serde_json::Map<String, Value>> {
     }
 }
 
+/// The same, one object at a time and never the whole list in memory.
+pub(crate) fn each_object(json: impl std::io::Read, f: impl FnMut(serde_json::Map<String, Value>)) -> serde_json::Result<()> {
+    struct Rows<F>(F);
+    impl<'de, F: FnMut(serde_json::Map<String, Value>)> serde::de::Visitor<'de> for Rows<F> {
+        type Value = ();
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a list")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(mut self, mut seq: A) -> std::result::Result<(), A::Error> {
+            while let Some(item) = seq.next_element()? {
+                if let Value::Object(row) = item {
+                    (self.0)(row);
+                }
+            }
+            Ok(())
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> std::result::Result<(), A::Error> {
+            while map.next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?.is_some() {}
+            Ok(())
+        }
+        fn visit_unit<E>(self) -> std::result::Result<(), E> {
+            Ok(())
+        }
+        fn visit_bool<E>(self, _: bool) -> std::result::Result<(), E> {
+            Ok(())
+        }
+    }
+    let mut json = serde_json::Deserializer::from_reader(json);
+    serde::Deserializer::deserialize_any(&mut json, Rows(f))?;
+    json.end()
+}
+
 #[cfg(test)]
 mod tests {
     use wiremock::matchers::{body_string, header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
+
+    #[test]
+    fn a_list_is_read_one_object_at_a_time() {
+        let read = |json: &str| {
+            let mut ids = Vec::new();
+            each_object(json.as_bytes(), |row| ids.extend(int(row.get("id")))).map(|()| ids).ok()
+        };
+        assert_eq!(read(r#" [{"id":1},null,{"id":"2"}] "#), Some(vec![1, 2]));
+        for empty in ["[]", r#"{"id":1}"#, "null", "false"] {
+            assert_eq!(read(empty), Some(vec![]), "{empty}");
+        }
+        for broken in ["", "<html>", r#"[{"id":1},{"id"#, "[] x"] {
+            assert_eq!(read(broken), None, "{broken}");
+        }
+    }
 
     #[tokio::test]
     async fn send_returns_any_status() {

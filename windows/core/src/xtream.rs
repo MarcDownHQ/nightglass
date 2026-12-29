@@ -1,15 +1,18 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use futures_util::stream::{self, StreamExt};
 use serde_json::{Map, Value};
 use url::Url;
 
-use crate::http::{Lane, double, int, objects, outcome, str, url};
+use crate::http::{Lane, double, each_object, int, objects, outcome, str, url};
 use crate::xmltv::{civil_from_days, days_from_civil};
 use crate::{Account, Catalog, CatalogProgress, Channel, Episode, Http, Info, IptvError, Movie, Result, Series};
 
+/// Makes a title of its row and category.
+type Read<T> = fn(&XtreamClient, &Map<String, Value>, Option<String>) -> Option<T>;
+
 /// Xtream Codes `player_api.php`.
+#[derive(Clone)]
 pub struct XtreamClient {
     pub server: Url,
     pub username: String,
@@ -148,6 +151,45 @@ impl XtreamClient {
         Ok(objects(self.get_aside(Some(action), &[]).await?))
     }
 
+    /// Every film or series, in one request: asked for each of its hundreds of categories, a provider may take the app for
+    /// an attack. The list is kept on disk and read title by title, as a television cannot hold it.
+    async fn titles<T: Send + 'static>(
+        &self,
+        action: &'static str,
+        categories: HashMap<String, String>,
+        read: Read<T>,
+    ) -> Result<Vec<T>> {
+        let url = self.api(Some(action), &[]);
+        let ask = || {
+            self.http.aside(&url, || async {
+                let file = self.http.download(&url).await;
+                outcome(action, &file);
+                file
+            })
+        };
+        let file = match ask().await {
+            Err(IptvError::Network(_)) => ask().await,
+            answer => answer,
+        }?;
+        let client = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let open = || std::fs::File::open(&file.path).map_err(|e| IptvError::File(e.to_string()));
+            let mut titles = Vec::new();
+            each_object(std::io::BufReader::new(open()?), |row| {
+                let group = str(row.get("category_id")).and_then(|id| categories.get(&id).cloned());
+                titles.extend(read(&client, &row, group));
+            })
+            .map_err(|_| {
+                let mut start = Vec::new();
+                let _ = open().map(|file| std::io::Read::read_to_end(&mut std::io::Read::take(file, 120), &mut start));
+                IptvError::BadResponse(String::from_utf8_lossy(&start).into_owned())
+            })?;
+            Ok(titles)
+        })
+        .await
+        .map_err(|e| IptvError::BadResponse(e.to_string()))?
+    }
+
     /// In the order of the panel.
     async fn categories(&self, action: &str) -> Result<Vec<(String, String)>> {
         Ok(self
@@ -260,6 +302,7 @@ impl XtreamClient {
         Ok(Catalog { channels, epg_url: Some(self.with_credentials("xmltv.php")), account: Some(account), ..Default::default() })
     }
 
+    /// `by_category`: titles in the order of the panel's categories, for a device that lists the categories as they come.
     async fn load_catalog(&self, by_category: bool, report: Option<&(dyn Fn(CatalogProgress) + Sync)>) -> Result<Catalog> {
         let mut catalog = self.live_catalog().await?;
         if let Some(report) = report {
@@ -267,88 +310,39 @@ impl XtreamClient {
         }
 
         let (vc, sc) = tokio::try_join!(self.categories("get_vod_categories"), self.categories("get_series_categories"))?;
-        let names = |list: &[(String, String)]| list.iter().cloned().collect::<HashMap<_, _>>();
-        let (vod_names, series_names) = (names(&vc), names(&sc));
-
-        #[derive(Clone, Copy)]
-        enum Section { Movies, Series }
-
-        let mut jobs = Vec::new();
-        for (section, categories) in [(Section::Movies, &vc), (Section::Series, &sc)] {
-            if by_category {
-                let mut seen = HashSet::new();
-                jobs.extend(categories.iter().filter(|(id, _)| seen.insert(id)).map(|(id, _)| (section, Some(id.clone()))));
-            } else {
-                jobs.push((section, None));
-            }
-        }
-        let total = jobs.len();
-        let progress = |catalog: &Catalog, completed| {
+        // Lists received, films and series.
+        let received = std::sync::Mutex::new((0, 0, 0));
+        let progress = |lists, films, shows| {
+            let mut received = received.lock().unwrap_or_else(|e| e.into_inner());
+            *received = (received.0 + lists, received.1 + films, received.2 + shows);
             if let Some(report) = report {
-                report(CatalogProgress {
-                    live: None, service: "Xtream".into(), completed, total,
-                    movies: catalog.movies.len(), series: catalog.series.len(),
-                });
+                let (completed, movies, series) = *received;
+                report(CatalogProgress { live: None, service: "Xtream".into(), completed, total: 2, movies, series });
             }
         };
-        progress(&catalog, 0);
-        let mut batches = stream::iter(jobs).map(|(section, id)| async move {
-            let action = match section {
-                Section::Movies => "get_vod_streams",
-                Section::Series => "get_series",
-            };
-            let rows = match &id {
-                Some(id) => {
-                    let extra = [("category_id", id.as_str())];
-                    match self.get_aside(Some(action), &extra).await {
-                        Err(IptvError::Network(_)) => self.get_aside(Some(action), &extra).await,
-                        answer => answer,
-                    }
-                    .map(objects)
-                }
-                None => self.list(action).await,
-            };
-            (section, id, rows)
-        }).buffered(if self.lane().parallel() { 6 } else { 1 }).enumerate();
-
-        let mut last_error = None;
-        let mut succeeded = false;
-        let mut unreachable = 0;
-        while let Some((index, (section, id, rows))) = batches.next().await {
-            let categories = match section {
-                Section::Movies => &vod_names,
-                Section::Series => &series_names,
-            };
-            let category = id.as_ref().and_then(|id| categories.get(id));
-            match rows {
-                Ok(rows) => {
-                    succeeded = true;
-                    for row in rows {
-                        let name = category.cloned().or_else(|| str(row.get("category_id")).and_then(|id| categories.get(&id).cloned()));
-                        match section {
-                            Section::Movies => catalog.movies.extend(self.movie(&row, name)),
-                            Section::Series => catalog.series.extend(self.show(&row, name)),
-                        }
-                    }
-                }
-                Err(error) if by_category => {
-                    // One category out of reach is its own problem. Two mean the connection is lost, and a partial
-                    // catalogue would replace the complete one kept from last time. With one connection, neither is
-                    // a provider that refuses asked for all the others.
-                    let refused = !self.lane().parallel() && matches!(error, IptvError::Http(401 | 403 | 429 | 458 | 509));
-                    unreachable += usize::from(refused || matches!(error, IptvError::Network(_)));
-                    if unreachable > 1 {
-                        return Err(error);
-                    }
-                    last_error = Some(error);
-                }
-                Err(error) => return Err(error),
+        progress(0, 0, 0);
+        let names = |list: &[(String, String)]| list.iter().cloned().collect::<HashMap<_, _>>();
+        // One after the other with one connection: a refused first list ends it before the second is asked for.
+        let (mut movies, mut series) = tokio::try_join!(
+            async {
+                let list = self.titles("get_vod_streams", names(&vc), Self::movie).await?;
+                progress(1, list.len(), 0);
+                Ok(list)
+            },
+            async {
+                let list = self.titles("get_series", names(&sc), Self::show).await?;
+                progress(1, 0, list.len());
+                Ok(list)
             }
-            progress(&catalog, index + 1);
+        )?;
+        if by_category {
+            let order = |list: &[(String, String)]| list.iter().enumerate().rev().map(|(i, (_, name))| (name.clone(), i)).collect::<HashMap<_, _>>();
+            let place = |order: &HashMap<String, usize>, group: &Option<String>| group.as_ref().and_then(|name| order.get(name).copied()).unwrap_or(usize::MAX);
+            let (films, shows) = (order(&vc), order(&sc));
+            movies.sort_by_key(|m| place(&films, &m.group));
+            series.sort_by_key(|s| place(&shows, &s.group));
         }
-        if let Some(error) = last_error && !succeeded {
-            return Err(error);
-        }
+        (catalog.movies, catalog.series) = (movies, series);
         Ok(catalog)
     }
 
@@ -593,118 +587,73 @@ mod tests {
         assert_eq!((last.completed, last.movies, last.series), (last.total, 1, 0));
     }
 
-    #[tokio::test]
-    async fn a_small_list_of_channels_keeps_every_title_and_tolerates_one_failed_category() {
+    /// Two categories of films and one of series, and what the two lists answer.
+    async fn lists(max: u32, films: ResponseTemplate, series: ResponseTemplate, asked: [u64; 2]) -> MockServer {
         let s = server(1).await;
+        Mock::given(query_param_is_missing("action"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(format!(r#"{{"user_info":{{"auth":1,"max_connections":{max}}}}}"#)))
+            .with_priority(1).mount(&s).await;
         for (action, body) in [
             ("get_live_categories", r#"[{"category_id":"7","category_name":"DK| NEWS"}]"#),
-            ("get_vod_categories", r#"[{"category_id":"2","category_name":"NETFLIX"},{"category_id":"3","category_name":"FR - CANAL+"},{"category_id":"4","category_name":"DE - DISNEY"}]"#),
+            ("get_vod_categories", r#"[{"category_id":"2","category_name":"NETFLIX"},{"category_id":"4","category_name":"DE - DISNEY"}]"#),
             ("get_series_categories", r#"[{"category_id":"5","category_name":"HBO"}]"#),
         ] {
             Mock::given(query_param("action", action)).respond_with(ResponseTemplate::new(200).set_body_string(body))
                 .with_priority(1).mount(&s).await;
         }
-        for (action, id, response) in [
-            ("get_vod_streams", "2", ResponseTemplate::new(200).set_body_string(r#"[{"name":"Movie","stream_id":1},{"name":"NF - Our House","stream_id":2}]"#)),
-            ("get_vod_streams", "4", ResponseTemplate::new(200).set_body_string(r#"[{"name":"DE - Film","stream_id":3}]"#)),
-            ("get_vod_streams", "3", ResponseTemplate::new(502)),
-            ("get_series", "5", ResponseTemplate::new(200).set_body_string(r#"[{"name":"Show","series_id":1}]"#)),
+        for (action, answer, asked) in [("get_vod_streams", films, asked[0]), ("get_series", series, asked[1])] {
+            Mock::given(query_param("action", action)).and(query_param_is_missing("category_id"))
+                .respond_with(answer).with_priority(1).expect(asked).mount(&s).await;
+        }
+        s
+    }
+
+    fn ok(body: &str) -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_string(body)
+    }
+
+    #[tokio::test]
+    async fn a_small_list_of_channels_keeps_every_title_each_list_asked_once() {
+        let films = r#"[{"name":"DE - Film","stream_id":3,"category_id":4},{"name":"Lost","stream_id":9,"category_id":"8"},
+            {"name":"Movie","stream_id":1,"category_id":"2"},{"name":"NF - Our House","stream_id":2,"category_id":"2"}]"#;
+        for (by_category, order) in [(true, ["Movie", "NF - Our House", "DE - Film", "Lost"]), (false, ["DE - Film", "Lost", "Movie", "NF - Our House"])] {
+            let s = lists(1, ok(films), ok(r#"[{"name":"Show","series_id":1,"category_id":"5"}]"#), [1, 1]).await;
+            let mut c = client(&s, "p");
+            c.reduced = true;
+            let updates = std::sync::Mutex::new(Vec::new());
+            let catalog = c.load_catalog(by_category, Some(&|update| updates.lock().unwrap().push(update))).await.unwrap();
+            assert!(catalog.channels.is_empty());
+            assert_eq!(catalog.movies.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), order);
+            let group = |name| catalog.movies.iter().find(|m| m.name == name).unwrap().group.as_deref();
+            assert_eq!((group("DE - Film"), group("Movie"), group("Lost")), (Some("DE - DISNEY"), Some("NETFLIX"), None));
+            assert_eq!(catalog.series[0].group.as_deref(), Some("HBO"));
+            let updates = updates.into_inner().unwrap();
+            assert!(updates[0].live.is_some());
+            assert!(updates[1..].iter().all(|u| u.live.is_none() && u.total == 2));
+            assert_eq!(updates[1..].iter().map(|u| u.completed).collect::<Vec<_>>(), [0, 1, 2]);
+            assert_eq!((updates[3].movies, updates[3].series), (4, 1));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_list_that_fails_is_an_error_after_live() {
+        let lost = || ResponseTemplate::new(302).insert_header("location", "http://127.0.0.1:1/");
+        for (films, series, asked, error) in [
+            (ResponseTemplate::new(503), ok("[]"), [1, 0], Some(503)),
+            (ok("[]"), ResponseTemplate::new(503), [1, 1], Some(503)),
+            // Refused: the other list is not asked for.
+            (ResponseTemplate::new(403), ok("[]"), [1, 0], Some(403)),
+            // A lost connection is tried once more.
+            (ok("[]"), lost(), [1, 2], None),
+            (ok("[]"), ok("<html>"), [1, 1], None),
         ] {
-            Mock::given(query_param("action", action)).and(query_param("category_id", id))
-                .respond_with(response).with_priority(1).expect(1).mount(&s).await;
-        }
-        let mut c = client(&s, "p");
-        c.reduced = true;
-        let updates = std::sync::Mutex::new(Vec::new());
-        let catalog = c.load_catalog(true, Some(&|update| updates.lock().unwrap().push(update))).await.unwrap();
-        assert!(catalog.channels.is_empty());
-        let mut names: Vec<_> = catalog.movies.iter().map(|m| (m.name.as_str(), m.group.as_deref())).collect();
-        names.sort_unstable();
-        assert_eq!(names, [("DE - Film", Some("DE - DISNEY")), ("Movie", Some("NETFLIX")), ("NF - Our House", Some("NETFLIX"))]);
-        assert_eq!(catalog.series[0].group.as_deref(), Some("HBO"));
-        let updates = updates.into_inner().unwrap();
-        assert!(updates[0].live.is_some());
-        assert!(updates[1..].iter().all(|u| u.live.is_none() && u.total == 4));
-        assert_eq!(updates[1..].iter().map(|u| u.completed).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
-        assert_eq!((updates[5].movies, updates[5].series), (3, 1));
-    }
-
-    #[tokio::test]
-    async fn keeps_live_when_one_category_is_empty_and_another_fails() {
-        let s = server(1).await;
-        Mock::given(query_param("action", "get_vod_categories"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"[{"category_id":"2","category_name":"NETFLIX"},{"category_id":"3","category_name":"HBO"}]"#))
-            .with_priority(1).mount(&s).await;
-        for (id, status) in [("2", 200), ("3", 503)] {
-            Mock::given(query_param("action", "get_vod_streams")).and(query_param("category_id", id))
-                .respond_with(ResponseTemplate::new(status).set_body_string("[]")).with_priority(1).expect(1).mount(&s).await;
-        }
-        let catalog = client(&s, "p").load_catalog(true, None).await.unwrap();
-        assert_eq!(catalog.channels.len(), 1);
-        assert!(catalog.movies.is_empty());
-    }
-
-    #[tokio::test]
-    async fn categories_keep_the_panels_order_and_a_lost_connection_is_an_error() {
-        let ids = 1..=9;
-        let list = ids.clone().map(|id| format!(r#"{{"category_id":"{id}","category_name":"C{id}"}}"#)).collect::<Vec<_>>().join(",");
-        for lost in 0..=2 {
-            let s = server(1).await;
-            Mock::given(query_param("action", "get_vod_categories"))
-                .respond_with(ResponseTemplate::new(200).set_body_string(format!("[{list}]"))).with_priority(1).mount(&s).await;
-            for id in ids.clone() {
-                let answer = if id <= lost {
-                    ResponseTemplate::new(302).insert_header("location", "http://127.0.0.1:1/")
-                } else {
-                    // The first ones answer last.
-                    ResponseTemplate::new(200).set_delay(std::time::Duration::from_millis(90 - 10 * id)).set_body_string(format!(r#"[{{"name":"M{id}","stream_id":{id}}}]"#))
-                };
-                Mock::given(query_param("action", "get_vod_streams")).and(query_param("category_id", id.to_string()))
-                    .respond_with(answer).with_priority(1).mount(&s).await;
-            }
-            let result = client(&s, "p").load_catalog(true, None).await;
-            if lost == 2 {
-                assert!(matches!(result, Err(IptvError::Network(_))));
-            } else {
-                let names: Vec<_> = result.unwrap().movies.into_iter().map(|m| m.name).collect();
-                assert_eq!(names, (lost + 1..=9).map(|id| format!("M{id}")).collect::<Vec<_>>());
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn stops_asking_for_categories_once_an_account_with_one_connection_is_refused() {
-        for (max, asked) in [(1, 2), (3, 4)] {
-            let s = server(1).await;
-            Mock::given(query_param_is_missing("action"))
-                .respond_with(ResponseTemplate::new(200).set_body_string(format!(r#"{{"user_info":{{"auth":1,"max_connections":{max}}}}}"#)))
-                .with_priority(1).mount(&s).await;
-            let list = (1..=4).map(|id| format!(r#"{{"category_id":"{id}","category_name":"C{id}"}}"#)).collect::<Vec<_>>().join(",");
-            Mock::given(query_param("action", "get_vod_categories"))
-                .respond_with(ResponseTemplate::new(200).set_body_string(format!("[{list}]"))).with_priority(1).mount(&s).await;
-            Mock::given(query_param("action", "get_vod_streams"))
-                .respond_with(ResponseTemplate::new(403)).with_priority(1).expect(asked).mount(&s).await;
-            let result = client(&s, "p").load_catalog(true, None).await;
-            assert_eq!(result, Err(IptvError::Http(403)));
-        }
-    }
-
-    #[tokio::test]
-    async fn returns_an_error_after_live_when_all_vod_requests_fail() {
-        let s = server(1).await;
-        Mock::given(query_param("action", "get_vod_categories"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"[{"category_id":"2","category_name":"NETFLIX"}]"#))
-            .with_priority(1).mount(&s).await;
-        Mock::given(query_param("action", "get_vod_streams"))
-            .respond_with(ResponseTemplate::new(503)).with_priority(1).mount(&s).await;
-        for by_category in [true, false] {
+            let s = lists(1, films, series, asked).await;
             let ready = std::sync::Mutex::new(false);
-            let result = client(&s, "p").load_catalog(by_category, Some(&|update| {
-                if update.live.is_some() {
-                    *ready.lock().unwrap() = true;
-                }
-            })).await;
-            assert_eq!(result, Err(IptvError::Http(503)));
+            let result = client(&s, "p").load_catalog(true, Some(&|update| *ready.lock().unwrap() |= update.live.is_some())).await;
+            match error {
+                Some(status) => assert_eq!(result, Err(IptvError::Http(status))),
+                None => assert!(matches!(&result, Err(IptvError::Network(_))) || result == Err(IptvError::BadResponse("<html>".into())), "{result:?}"),
+            }
             assert!(ready.into_inner().unwrap());
         }
     }
