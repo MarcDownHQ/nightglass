@@ -8,7 +8,9 @@
 </script>
 
 <div class="import" role="status">
-  {#if status}
+  {#if store.waits(id)}
+    <span>{t('The list loads once the video stops.')}</span>
+  {:else if status}
     {#if channels}<strong>{plural(channels, '{n} channel ready', '{n} channels ready')}</strong>{/if}
     <span>{t('Loading {name}…', { name: status.service })}</span>
     {#if status.total}

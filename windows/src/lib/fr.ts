@@ -140,6 +140,7 @@ export const FR: Record<string, string> = {
   Close: 'Fermer',
   'Close (Esc)': 'Fermer (Échap)',
   'Loading catalog…': 'Chargement du catalogue…',
+  'The list loads once the video stops.': 'La liste se chargera une fois la vidéo arrêtée.',
   'Replay catalogs loaded': 'Catalogues de replay chargés',
   '{n} channel ready': '{n} chaîne disponible',
   '{n} channels ready': '{n} chaînes disponibles',
