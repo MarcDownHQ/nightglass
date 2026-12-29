@@ -22,6 +22,6 @@
 
 **Alternatives** Fixing the filter, which stays arbitrary. Sending the whole catalogue in parts, which still leaves hundreds of thousands of titles in the WebView. Asking the provider for each category when it opens, which gives no search.
 
-**Consequences** Screens on Android must not take `store.movies` and `store.series` for the whole list: use `TitleList`, `store.titles` or `store.named`. A refresh downloads every category, and fails if two of them cannot be reached, so that a lost connection never replaces a complete catalogue. Online ratings are looked up among the first 200 titles of a category.
+**Consequences** Screens on Android must not take `store.movies` and `store.series` for the whole list: use `TitleList`, `store.titles` or `store.named`. A refresh downloads [both whole lists](DEC-20261229-b7c41e-whole-lists-not-one-request-per-category.md), and fails if either does, so that a lost connection never replaces a complete catalogue. Online ratings are looked up among the first 200 titles of a category.
 
 **Supersedes** DEC-20261219-52da75

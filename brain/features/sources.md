@@ -89,7 +89,8 @@ movies and series: the first ones and the latest added. `store.movies` and `stor
 count or search them. Browse with [`TitleList`](../../windows/src/lib/titleList.svelte.ts), which loads pages as the
 screen scrolls, and look up others with `store.titles` or `store.named`. After a refresh the store asks again for the titles met,
 My list and unfinished playback, so an open page closes only if its title left the source.
-Xtream titles come by category there, in the panel's order. One category that fails is left out. If two cannot be reached
+Every device asks an Xtream account for [two whole lists](../decisions/DEC-20261229-b7c41e-whole-lists-not-one-request-per-category.md), movies then series, kept in a
+temporary file and read title by title. Android then follows the order of the panel's categories. If either list fails,
 the refresh [fails](../../windows/core/src/xtream.rs) and the last complete catalogue stays. Set `NG_TITLES=1` with a debug build on a
 computer to try the TV interface this way. See the [decision](../decisions/DEC-20261228-4e509b-android-titles-stay-in-rust.md),
 the [store tests](../../windows/src/lib/titles.svelte.test.ts) and the [screen check](../../windows/scripts/check-tv-titles.py).
