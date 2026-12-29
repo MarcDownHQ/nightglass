@@ -6,6 +6,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Fixed
 
+- On Android, an Xtream account is now asked for its movies and series in two requests, as on a computer. It was asked once per category, hundreds of times for a large list, which a provider may take for abuse.
+- On Android, a paused video now closes its connection when you leave Nightglass, when the screen saver starts or when you turn the TV off. It opens again where you were when you press play. Before, it could open again by itself when the TV was turned on.
 - Nightglass now closes its connection to an Xtream provider within two seconds of the last request. It could stay open, unused, for up to three minutes beside the video that started next. This is meant for accounts limited to one connection.
 
 ## [0.30.0] - 2026-12-29

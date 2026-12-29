@@ -220,8 +220,11 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     // A provider lookup or a reconnect can finish after onStop.
+    private val inSight: Boolean
+        get() = (activity as ComponentActivity).lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
     private val canPlay: Boolean
-        get() = currentAllowed && (activity as ComponentActivity).lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        get() = currentAllowed && inSight
 
     private var volume = 100
     private var muted = false
@@ -311,14 +314,28 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** Out of sight (Home, another app, the screen off), nothing keeps playing: there is no notification to stop it from. */
+    /**
+     * Out of sight (Home, another app, the screen off), nothing keeps playing: there is no notification to stop it from.
+     * Its connection closes too: a provider may allow only one, and Media3 would open it again on its own when the TV wakes.
+     */
     override fun onStop(activity: AppCompatActivity) {
         foreground = false
         Reminders.inView = false
         Reminders(activity.applicationContext).tellDue()
         updateMulticast()
         view?.keepScreenOn = false
-        player?.playWhenReady = false
+        player?.let {
+            it.playWhenReady = false
+            if (it.playbackState == Player.STATE_READY || it.playbackState == Player.STATE_BUFFERING) it.stop()
+        }
+    }
+
+    /** Plays or moves again what `onStop` closed, where it was; live at its edge. Not what failed. */
+    private fun reopen(p: ExoPlayer, move: () -> Unit = {}) {
+        val closed = p.playbackState == Player.STATE_IDLE && p.mediaItemCount > 0 && p.playerError == null
+        if (closed && (p.isCurrentMediaItemLive || !p.isCurrentMediaItemSeekable)) p.seekToDefaultPosition()
+        move()
+        if (closed) p.prepare()
     }
 
     private var discovering = false
@@ -664,7 +681,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
             val start = options["start"]?.toDoubleOrNull()
             val source = mediaSource()
             if (start != null && start > 0) p.setMediaSource(source, (start * 1000).toLong()) else p.setMediaSource(source)
-            p.prepare()
+            // A reconnect that ends out of sight opens when it plays.
+            if (inSight) p.prepare()
             p.playWhenReady = canPlay
             lastSeekable = null
             lastPaused = null
@@ -712,13 +730,16 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 "stop" -> stopPlayback(p)
                 "cycle" -> if (args.getOrNull(1) == "pause" && p != null) {
                     p.playWhenReady = canPlay && !p.playWhenReady
+                    if (p.playWhenReady) reopen(p)
                     reportPause()
                 }
                 "seek" -> if (p != null && p.isCurrentMediaItemSeekable) {
                     val amount = (args.getOrNull(1)?.toDoubleOrNull() ?: 0.0) * 1000
                     val mode = args.getOrNull(2) ?: "relative"
-                    val target = if (mode.startsWith("absolute")) amount else p.currentPosition + amount
-                    p.seekTo(Math.max(0.0, target).toLong())
+                    reopen(p) {
+                        val target = if (mode.startsWith("absolute")) amount else p.currentPosition + amount
+                        p.seekTo(Math.max(0.0, target).toLong())
+                    }
                 }
             }
         }
@@ -730,7 +751,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         onMain(invoke) {
             val p = player ?: throw IllegalStateException("Nothing is playing.")
             val start = windowStartMs(p) ?: throw IllegalStateException("No absolute position in this stream.")
-            p.seekTo(Math.max(0L, ms - start))
+            reopen(p) { p.seekTo(Math.max(0L, ms - start)) }
         }
     }
 
@@ -756,6 +777,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 "pause" -> player?.let {
                     if (args.value != "yes" && !currentAllowed) accessChanged(true)
                     it.playWhenReady = canPlay && args.value != "yes"
+                    if (it.playWhenReady) reopen(it)
                     reportPause()
                 }
                 "vid", "aid", "sid" -> pickTrack(args.name, args.value)
