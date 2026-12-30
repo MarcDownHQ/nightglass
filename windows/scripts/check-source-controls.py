@@ -59,7 +59,7 @@ def check(browser, form, width, height):
         page.evaluate("document.fonts.ready")
         assert edit.text_content().strip() == chr(0xE70F)
         backup = page.locator(".transfer button")
-        expect(backup).to_have_count(2)
+        expect(backup).to_have_count(3)
         assert backup.evaluate_all("""buttons => buttons.every(b =>
             b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight)""")
         if form == "tv":

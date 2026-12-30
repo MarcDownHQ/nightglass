@@ -9,7 +9,7 @@
   import Plugins from './Plugins.svelte';
   import SignInPrompt from './SignInPrompt.svelte';
   import type { Account, Source } from './models';
-  import { waitLine } from './sourceStatus';
+  import { twinLine, updatedLine, waitLine } from './sourceStatus';
   import { store } from './store.svelte';
   import Tag from './Tag.svelte';
   import { errorText, friendly } from './errors';
@@ -65,15 +65,17 @@
 
 <div class="sources">
   <div class="library" class:tv={device.form === 'tv'} data-focus-group data-focus-wall="up down" data-focus-scroll="cards" use:fades>
-    <HudPanel caption={t('Sources')} trailing={String(store.sources.length)}>
+    <HudPanel caption={t('Sources')} trailing={String(store.saved.length)}>
       <div class="rows">
         {#if removeError}<p class="empty unreadable" role="alert">{removeError}</p>{/if}
         {#if store.sourcesError}
           <p class="empty unreadable" title={store.sourcesError}>{t('Saved sources could not be read; changes are not saved until the next launch.')}</p>
-        {:else if !store.sources.length}<p class="empty">{t('No source yet.')}</p>{/if}
+        {:else if !store.saved.length}<p class="empty">{t('No source yet.')}</p>{/if}
         {#each store.sources as s (s.id)}
           {@const kind = store.provider(s)?.name ?? s.provider}
           {@const cat = store.catalogs[s.id]}
+          {@const twin = store.twin(s)}
+          {@const updated = store.updated(s.id)}
           <div class="row" data-focus-row class:on={store.activeSource === s.id}>
             <div class="text">
               <span class="name"><button class="toggle" aria-pressed={store.activeSource === s.id} title={t('Click to show only this source')} onclick={() => toggle(s)}>{s.name}</button><Tag text={t(kind)} /></span>
@@ -89,7 +91,9 @@
               {:else}
                 <small>{store.contents(s.id)}</small>
                 {#if store.emptied(s.id)}<button class="whole" onclick={() => store.setReduced(false)}>{t('Show every channel')}</button>{/if}
+                {#if updated}<small>{updatedLine(updated)}</small>{/if}
               {/if}
+              {#if twin && !twin.disabled}<small class="twin">{twinLine(twin.name)}</small>{/if}
               {#if cat?.account}
                 {@const soon = cat.account.expires && cat.account.expires * 1000 - Date.now() < 14 * 86_400_000}
                 <small class="account" class:warn={soon || (cat.account.status && cat.account.status !== 'Active')}>{accountLine(cat.account)}</small>
@@ -97,9 +101,22 @@
               {/if}
             </div>
             <button class="icon" title={t('Refresh')} aria-label={t('Refresh')} onclick={() => void store.refresh(s)}>&#xE72C;</button>
+            {#if !store.sourcesError}
+              <button class="icon rest" title={t('Turn off')} aria-label={t('Turn off')} onclick={() => store.turnOff(s)}>&#xE769;</button>
+            {/if}
             {#if store.provider(s) && !store.sourcesError}
               <button class="icon edit" title={t('Edit source')} aria-label={t('Edit source')} onclick={() => editing = s}>&#xE70F;</button>
             {/if}
+            <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} onclick={() => void remove(s)}>&#xE74D;</button>
+          </div>
+        {/each}
+        {#each store.off as s (s.id)}
+          <div class="row resting" data-focus-row>
+            <div class="text">
+              <span class="name">{s.name}<Tag text={t(store.provider(s)?.name ?? s.provider)} /></span>
+              <small>{t('Turned off: the app asks nothing of it.')}</small>
+            </div>
+            <button class="icon rest" title={t('Turn on')} aria-label={t('Turn on')} onclick={() => void store.turnOn(s)}>&#xE768;</button>
             <button class="icon remove" title={t('Remove')} aria-label={t('Remove')} onclick={() => void remove(s)}>&#xE74D;</button>
           </div>
         {/each}
@@ -343,6 +360,9 @@
   }
   .row:has(button.edit) {
     gap: 4px;
+  }
+  .resting .text > * {
+    opacity: 0.6;
   }
   .row > button:hover {
     background: var(--hover);

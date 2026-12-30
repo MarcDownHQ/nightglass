@@ -50,7 +50,7 @@ export async function exportSettings() {
     checkSources();
     const path = await destination();
     if (!path) return;
-    const args = { path, sources: store.sources, prefs: pagePrefs() };
+    const args = { path, sources: store.saved, prefs: pagePrefs() };
     let counts = await invoke<Counts | { pluginError: string }>('settings_export', args);
     if ('pluginError' in counts) {
       const confirmed = await ask(t(counts.pluginError) + '\n\n' + t('Export sources and settings without plugins?'), {

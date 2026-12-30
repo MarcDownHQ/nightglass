@@ -281,10 +281,13 @@
   }
   .shared :global(.rows .row) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-columns: minmax(0, 1fr) auto auto auto auto;
     gap: 6px;
     padding: 12px 16px;
     border-radius: var(--r-m);
+  }
+  .shared :global(.rows .resting) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
   .shared :global(.rows .text) {
     display: contents;

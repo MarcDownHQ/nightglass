@@ -205,6 +205,8 @@ export interface Source {
   provider: string;
   /** Settings keyed by `Field.key`; empty fields are absent. */
   config: Record<string, string>;
+  /** Kept, and asked for nothing. */
+  disabled?: boolean;
 }
 
 /** A channel and the source it came from (Stalker needs the source to resolve its link). */

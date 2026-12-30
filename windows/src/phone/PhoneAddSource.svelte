@@ -1,5 +1,7 @@
 <script lang="ts">
   import SourceInput from '../lib/SourceInput.svelte';
+  import SourceOptions from '../lib/SourceOptions.svelte';
+  import { withOptions } from '../lib/sourceOptions';
   import { onDestroy } from 'svelte';
   import { sourceField } from '../lib/sourceField';
   import { errorText, friendly, promptOf } from '../lib/errors';
@@ -18,6 +20,7 @@
   /** What was typed, per provider and field. */
   let typed = $state<Record<string, Record<string, string>>>({});
   let error = $state<string | null>(null);
+  let options = $state({ agent: '', liveOnly: false });
   let busy = $state(false);
   let disposed = false;
   onDestroy(() => (disposed = true));
@@ -42,7 +45,7 @@
       if (!raw.trim()) continue;
       config[f.key] = await sourceField(f, raw);
     }
-    return config;
+    return withOptions(p.id, config, options);
   }
 
   async function connect() {
@@ -102,6 +105,7 @@
       {#each provider.fields as f (provider.id + f.key)}
         <SourceInput field={f} value={value(provider, f)} change={v => set(f, v)} />
       {/each}
+      {#key provider.id}<SourceOptions provider={provider.id} bind:options />{/key}
       {#if provider.presets.length}
         <div class="presets">
           {#each provider.presets as p (p.label)}

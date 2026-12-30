@@ -1,5 +1,7 @@
 <script lang="ts">
   import SourceInput from './SourceInput.svelte';
+  import SourceOptions from './SourceOptions.svelte';
+  import { withOptions } from './sourceOptions';
   import { onDestroy } from 'svelte';
   import { device } from './device.svelte';
   import { t } from './i18n.svelte';
@@ -17,6 +19,7 @@
   let typed = $state<Record<string, Record<string, string>>>({});
   let message = $state<{ text: string; error: boolean; id?: string } | null>(null);
   const emptied = $derived(!!message?.id && store.emptied(message.id));
+  let options = $state({ agent: '', liveOnly: false });
   let busy = $state(false);
   let generation = 0;
   onDestroy(() => { generation++; });
@@ -52,7 +55,7 @@
       if (!raw.trim()) continue;
       config[f.key] = await sourceField(f, raw);
     }
-    return config;
+    return withOptions(p.id, config, options);
   }
 
   async function connect() {
@@ -74,6 +77,7 @@
       message = { text: store.addedMessage(source.id, catalog), error: false, id: source.id };
       name = '';
       typed[p.id] = {};
+      options = { agent: '', liveOnly: false };
     } catch (e) {
       if (!active()) return;
       const prompt = promptOf(e);
@@ -82,6 +86,7 @@
         message = { text: t('Added · waiting for you: see the list of sources'), error: false };
         name = '';
         typed[p.id] = {};
+        options = { agent: '', liveOnly: false };
       } else message = { text: friendly(errorText(e)), error: true };
     } finally {
       if (active()) busy = false;
@@ -106,6 +111,7 @@
       {#each provider.fields as f (provider.id + f.key)}
         <SourceInput field={f} value={value(provider, f)} change={v => set(f, v)} />
       {/each}
+      {#key provider.id}<SourceOptions provider={provider.id} bind:options />{/key}
       {#each provider.presets as p (p.label)}
         <button type="button" class="preset" onclick={() => preset(p)}>{t(p.label)}</button>
       {/each}

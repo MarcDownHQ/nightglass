@@ -7,6 +7,10 @@ const time = (ms: number) => {
   return at.toLocaleString(dateLocale(), { weekday: today ? undefined : 'short', hour: '2-digit', minute: '2-digit' });
 };
 
+/** What an account saved twice costs, and when the list last came. */
+export const twinLine = (name: string) => t('Same account as {name}. Keep one of them on: two ask the provider twice.', { name });
+export const updatedLine = (at: number) => t('Updated {time}', { time: time(at) });
+
 /** Why a source that failed is left alone, and until when. */
 export function waitLine(failure: Failure): string {
   if (suspended(failure)) return t('Nightglass doesn’t insist, as that can get your connection blocked. Refresh to try again.');

@@ -7,7 +7,7 @@
   import Plugins from '../lib/Plugins.svelte';
   import SignInPrompt from '../lib/SignInPrompt.svelte';
   import { exportReport } from '../lib/settings';
-  import { waitLine } from '../lib/sourceStatus';
+  import { twinLine, updatedLine, waitLine } from '../lib/sourceStatus';
   import { store } from '../lib/store.svelte';
   import PhonePage from './PhonePage.svelte';
   import { phone } from './state.svelte';
@@ -40,7 +40,19 @@
         ...(store.sources.length > 1
           ? [{ label: only ? t('Show every source') : t('Show only this source'), icon: only ? '' : '', action: () => store.setActive(only ? null : s.id) }]
           : []),
+        ...(store.sourcesError ? [] : [{ label: t('Turn off'), icon: '\uE769', action: () => store.turnOff(s) }]),
         { label: t('Remove this source'), icon: '', action: () => confirm(s) },
+      ],
+    };
+  }
+
+  function resting(s: Source) {
+    phone.sheet = {
+      title: s.name,
+      subtitle: t(store.provider(s)?.name ?? s.provider),
+      entries: [
+        { label: t('Turn on'), icon: '\uE768', action: () => void store.turnOn(s) },
+        { label: t('Remove this source'), icon: '\uE74D', action: () => confirm(s) },
       ],
     };
   }
@@ -61,6 +73,8 @@
 
   {#each store.sources as s (s.id)}
     {@const cat = store.catalogs[s.id]}
+    {@const twin = store.twin(s)}
+    {@const updated = store.updated(s.id)}
     <div class="source" class:only={store.activeSource === s.id}>
       <div class="text">
         <h2>{s.name}</h2>
@@ -79,7 +93,9 @@
         {:else}
           <p class="counts">{store.contents(s.id)}</p>
           {#if store.emptied(s.id)}<button class="ph-btn whole" onclick={() => store.setReduced(false)}>{t('Show every channel')}</button>{/if}
+          {#if updated}<p>{updatedLine(updated)}</p>{/if}
         {/if}
+        {#if twin && !twin.disabled}<p>{twinLine(twin.name)}</p>{/if}
         {#if cat?.account}
           {@const a = cat.account}
           <p class="account" class:warn={ending(a)}>
@@ -91,9 +107,18 @@
       </div>
       <button class="ph-icon" aria-label={t('More')} onclick={() => more(s)}>&#xE712;</button>
     </div>
-  {:else}
-    <p class="ph-note">{t('No source yet.')}</p>
   {/each}
+  {#each store.off as s (s.id)}
+    <div class="source resting">
+      <div class="text">
+        <h2>{s.name}</h2>
+        <p class="kind">{t(store.provider(s)?.name ?? s.provider)}</p>
+        <p>{t('Turned off: the app asks nothing of it.')}</p>
+      </div>
+      <button class="ph-icon" aria-label={t('More')} onclick={() => resting(s)}>&#xE712;</button>
+    </div>
+  {/each}
+  {#if !store.saved.length}<p class="ph-note">{t('No source yet.')}</p>{/if}
 
   <div class="add">
     <button class="ph-btn primary" onclick={() => phone.open({ kind: 'add-source' })}><span aria-hidden="true" class="icon">&#xE710;</span>{t('Add a source')}</button>
@@ -125,6 +150,7 @@
     line-height: 1.4;
     color: var(--live);
   }
+  .resting .text { opacity: 0.6; }
   .source {
     display: flex;
     align-items: flex-start;
