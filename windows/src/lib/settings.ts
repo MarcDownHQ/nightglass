@@ -7,6 +7,7 @@ import { store } from './store.svelte';
 
 const filename = 'nightglass-settings.json';
 const filters = () => [{ name: t('Nightglass settings'), extensions: ['json'] }];
+const reportName = 'nightglass-connection-report.txt';
 const localOnly = new Set(['nearby', 'movedAway', 'imdbRatings', 'onlineSubtitles']);
 type Inbox = { dir?: string; picker: boolean; savePicker: boolean; settingsFile: boolean };
 type Preview = { id: string; sources: number; plugins: string[] };
@@ -61,6 +62,21 @@ export async function exportSettings() {
     player.notify(t('Backup saved · {sources} source(s) · {plugins} plugin(s)', counts), 4500);
   } catch (e) {
     player.notify(t('Export failed: {error}', { error: t(String(e)) }), 5000);
+  }
+}
+
+/** The last requests made to providers, without addresses or names: what to send when one of them refuses the viewer. */
+export async function exportReport() {
+  try {
+    const inbox = ANDROID ? await invoke<Inbox>('plugin_inbox') : null;
+    const fallback = inbox && !inbox.savePicker;
+    if (fallback && !inbox.dir) throw Error(t('No file picker or app download folder is available.'));
+    const path = fallback ? `${inbox.dir}/${reportName}` : await save({ defaultPath: reportName, filters: [{ name: t('Connection report'), extensions: ['txt'] }] });
+    if (!path) return;
+    await invoke('connection_report', { path });
+    player.notify(fallback ? t('Connection report saved to {path}', { path }) : t('Connection report saved'), 4500);
+  } catch (e) {
+    player.notify(t('Export failed: {error}', { error: t(e instanceof Error ? e.message : String(e)) }), 5000);
   }
 }
 

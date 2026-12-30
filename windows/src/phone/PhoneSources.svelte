@@ -6,6 +6,7 @@
   import CatalogProgress from '../lib/CatalogProgress.svelte';
   import Plugins from '../lib/Plugins.svelte';
   import SignInPrompt from '../lib/SignInPrompt.svelte';
+  import { exportReport } from '../lib/settings';
   import { waitLine } from '../lib/sourceStatus';
   import { store } from '../lib/store.svelte';
   import PhonePage from './PhonePage.svelte';
@@ -96,6 +97,7 @@
 
   <div class="add">
     <button class="ph-btn primary" onclick={() => phone.open({ kind: 'add-source' })}><span aria-hidden="true" class="icon">&#xE710;</span>{t('Add a source')}</button>
+    {#if store.sources.length}<button class="ph-btn" onclick={exportReport}>{t('Connection report…')}</button>{/if}
   </div>
 
   <label class="ph-setting">

@@ -14,7 +14,7 @@
   import Tag from './Tag.svelte';
   import { errorText, friendly } from './errors';
   import { fades } from './fades';
-  import { exportSettings, importSettings } from './settings';
+  import { exportReport, exportSettings, importSettings } from './settings';
 
   /** "Expires 12 Dec 2026 · 1/2 connections": what the provider says about the subscription. */
   function accountLine(a: Account): string {
@@ -120,6 +120,9 @@
         ><span aria-hidden="true" class="icon">&#xEDE1;</span> {t('Export settings…')}</button
       >
       <button onclick={importSettings} title={t('From a file exported on this computer or another')}><span aria-hidden="true" class="icon">&#xE8B5;</span> {t('Import settings…')}</button>
+      <button onclick={exportReport} title={t('The latest requests to your providers and how they ended, without any address, account or title')}
+        ><span aria-hidden="true" class="icon">&#xE81C;</span> {t('Connection report…')}</button
+      >
     </div>
     {#if device.form !== 'tv'}<Plugins bind:this={plugins} />{/if}
   </div>

@@ -122,8 +122,9 @@ impl Player {
         }
         let inbox = self.plugin_inbox()?;
         let dir = Path::new(inbox["dir"].as_str().ok_or(INVALID)?);
-        let file = dir.join("nightglass-settings.json");
-        if !dir.is_absolute() || file.as_os_str() != path || file.is_symlink() {
+        let known = ["nightglass-settings.json", "nightglass-connection-report.txt"].map(|name| dir.join(name));
+        let file = known.into_iter().find(|file| file.as_os_str() == path).ok_or(INVALID)?;
+        if !dir.is_absolute() || file.is_symlink() {
             return Err(INVALID.into());
         }
         Ok(FilePath::Path(file))
@@ -182,12 +183,12 @@ impl Player {
 #[cfg(target_os = "ios")]
 tauri::ios_plugin_binding!(init_nightglass_player);
 
-pub fn plugin() -> TauriPlugin<Wry> {
 /// The status a video was refused with, as Media3 words it: `Response code: 403`.
 fn refused(event: &Value) -> Option<u16> {
     event["error"].as_str()?.split_once("Response code: ")?.1.get(..3)?.parse().ok()
 }
 
+pub fn plugin() -> TauriPlugin<Wry> {
     Builder::new("player")
         .setup(|app, api| {
             #[cfg(target_os = "ios")]
@@ -199,11 +200,11 @@ fn refused(event: &Value) -> Option<u16> {
                 if let InvokeResponseBody::Json(json) = body
                     && let Ok(payload) = serde_json::from_str::<Value>(&json)
                 {
-                    let _ = emitter.emit("mpv", payload);
                     let url = emitter.try_state::<crate::Opened>().and_then(|opened| opened.get(nightglass_sync::MAIN)?.parse().ok());
                     if let (Some(status), Some(url), Some(http)) = (refused(&payload), url, emitter.try_state::<Http>()) {
                         http.video_refused(&url, status);
                     }
+                    let _ = emitter.emit("mpv", payload);
                 }
                 Ok(())
             });

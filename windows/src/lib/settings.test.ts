@@ -16,7 +16,7 @@ vi.mock('./i18n.svelte', async (importOriginal) => ({
 import { i18n } from './i18n.svelte';
 import { player } from './player.svelte';
 import { store } from './store.svelte';
-import { exportSettings, importSettings } from './settings';
+import { exportReport, exportSettings, importSettings } from './settings';
 
 const source = { id: 'test', name: 'Panel', provider: 'xtream', config: {} };
 const fallback = '/inbox/nightglass-settings.json';
@@ -81,6 +81,18 @@ describe('settings backups', () => {
     mocks.save.mockResolvedValue('content://documents/123');
     await exportSettings();
     expect(mocks.invoke).toHaveBeenCalledWith('settings_export', { path: 'content://documents/123', sources: [source], prefs: { language: 'fr' } });
+  });
+
+  it('saves a connection report where the viewer chooses, or in the app folder of a TV without a picker', async () => {
+    mocks.save.mockResolvedValueOnce('/report.txt').mockResolvedValueOnce(null);
+    await exportReport();
+    await exportReport();
+    expect(mocks.invoke.mock.calls).toEqual([['connection_report', { path: '/report.txt' }]]);
+    mocks.android = true;
+    mocks.invoke.mockResolvedValueOnce(inbox);
+    await exportReport();
+    expect(mocks.invoke).toHaveBeenLastCalledWith('connection_report', { path: '/inbox/nightglass-connection-report.txt' });
+    expect(mocks.notify).toHaveBeenLastCalledWith(expect.stringContaining('/inbox/'), expect.any(Number));
   });
 
   it('never writes after cancellation or an unreadable source store', async () => {

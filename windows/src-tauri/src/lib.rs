@@ -1056,6 +1056,7 @@ pub fn run() {
             desktop_setup(app)?;
             let http = Http::new();
             let app_data = app.path().app_data_dir()?;
+            http.journal().keep(app_data.join("requests.log"));
             app.manage(load_plugins(app_data.join("plugins"), app_data.join("plugin-data"), &http));
             let relay = RelayServer::new(http.clone());
             let opened = Opened::default();
@@ -1136,6 +1137,7 @@ pub fn run() {
             record_path,
             recordings,
             settings::settings_export,
+            settings::connection_report,
             settings::settings_import,
             settings::settings_finish,
             tiles::tile_play,

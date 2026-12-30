@@ -95,6 +95,17 @@ pub(super) async fn settings_export(
     Ok(counts)
 }
 
+/// The last requests made to providers, for a viewer one of them refuses: see `Journal`.
+#[tauri::command]
+pub(super) async fn connection_report(_app: AppHandle, http: State<'_, nightglass_core::Http>, path: String) -> Result<(), String> {
+    let report = http.journal().report(&format!("{} on {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
+    #[cfg(target_os = "android")]
+    _app.state::<crate::mobile::Player>().settings_export(&_app, &path, report.as_bytes())?;
+    #[cfg(not(target_os = "android"))]
+    write_file(&path, report.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[derive(Default)]
 pub(super) struct Pending(Mutex<Option<(Uuid, Backup)>>);
 
