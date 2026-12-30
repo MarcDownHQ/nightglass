@@ -398,7 +398,9 @@ class Store {
   /** The network is back: what was out of reach is worth asking for again. */
   online() {
     if (!this.ready) return;
-    for (const [key, { kind }] of Object.entries(this.failures)) if (kind === 'network') this.note(key, null);
+    const back = Object.keys(this.failures).filter((key) => this.failures[key].kind === 'network');
+    for (const key of back) this.note(key, null);
+    this.renew(this.sources.filter((s) => back.includes(s.id)));
     this.refreshStale();
   }
 
@@ -635,11 +637,11 @@ class Store {
         return;
       }
       const prompt = promptOf(e);
+      this.note(id, prompt ? null : e);
       if (prompt && this.sources.some((s) => s.id === id)) this.prompts[id] = prompt;
       else if (!prompt) {
         delete this.prompts[id];
         this.errors[id] = errorText(e);
-        this.note(id, e);
       }
     } finally {
       if (pending && current() && !pending.active() && !this.sources.some((s) => s.id === id)) void invoke('cache_drop', { id: sourceCacheKey(source) });

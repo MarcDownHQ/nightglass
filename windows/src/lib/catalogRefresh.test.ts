@@ -433,6 +433,63 @@ describe('installing and loading a provider', () => {
     }
   });
 
+  it('asks again when the network is back, even for a list still fresh or never reloaded by itself', async () => {
+    vi.useFakeTimers();
+    const hours = options.refreshHours;
+    try {
+      store.sources = [source];
+      invoke.mockImplementation(async (cmd) => (cmd === 'catalog' ? catalog() : null));
+      await store.refresh(source);
+      for (const every of [hours, 0]) {
+        options.refreshHours = every;
+        invoke.mockImplementation(async (cmd) => {
+          if (cmd === 'catalog') throw { message: 'Connection failed: dns', provider: { kind: 'network' } };
+          return null;
+        });
+        await store.refresh(source);
+        expect(store.errors.s).toContain('Connection failed');
+        invoke.mockClear();
+        invoke.mockImplementation(async (cmd) => (cmd === 'catalog' ? catalog() : null));
+        (store as unknown as { ready: boolean }).ready = true;
+        store.online();
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(invoke.mock.calls.filter(([cmd]) => cmd === 'catalog')).toHaveLength(1);
+        expect(store.errors.s).toBeUndefined();
+      }
+    } finally {
+      options.refreshHours = hours;
+      store.remove(source);
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves a plugin that waits for its viewer alone once an earlier wait is over', async () => {
+    vi.useFakeTimers();
+    try {
+      store.sources = [source];
+      let answer: unknown = { message: 'The server answered 503.', provider: { kind: 'server', status: 503 } };
+      invoke.mockImplementation(async (cmd) => {
+        if (cmd === 'catalog') throw answer;
+        return null;
+      });
+      await store.refresh(source);
+      answer = { prompt: { message: 'Open the page' } };
+      const due = async () => {
+        vi.setSystemTime(Date.now() + 3_600_000);
+        invoke.mockClear();
+        store.retryDue();
+        await vi.advanceTimersByTimeAsync(5_000);
+        return invoke.mock.calls.filter(([cmd]) => cmd === 'catalog').length;
+      };
+      expect(await due()).toBe(1);
+      expect(store.prompts.s).toBeTruthy();
+      expect(await due()).toBe(0);
+    } finally {
+      store.remove(source);
+      vi.useRealTimers();
+    }
+  });
+
   it('asks for an imported source whatever was held against it here', async () => {
     store.sources = [source];
     invoke.mockImplementation(async (cmd) => {
