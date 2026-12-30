@@ -1201,12 +1201,14 @@ class Store {
   fallingBack: string | null = null;
 
   /** When a feed fails, the next one of the same channel, saying so. */
-  private fallback(item: LiveItem): (() => void) | undefined {
+  private fallback(item: LiveItem): Playable['fallback'] {
     const variants = item.variants;
     if (!variants || variants.length < 2) return undefined;
     const others = variants.slice(variants.findIndex((v) => v.id === item.id) + 1);
     if (!others.length) return undefined;
-    return () => {
+    return (error) => {
+      // Its other feeds are on the account that was just refused.
+      if (refusal(error) && item.source.config.username) return false;
       // A late failure from the previous feed must not overtake a new selection.
       if (playPrompt.key !== null || this.onFallback?.(item)) return true;
       const next = others.find((v) => this.has(v));

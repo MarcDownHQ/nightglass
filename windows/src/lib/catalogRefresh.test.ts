@@ -327,7 +327,10 @@ describe('installing and loading a provider', () => {
     }
   });
 
-  it('never asks a source that refused again by itself, even at the next launch', async () => {
+  it.each([
+    ['The server answered 403.', '403'],
+    ['The server refused the credentials.', '401'],
+  ])('never asks a source that refused again by itself, even at the next launch: %s', async (answer, status) => {
     vi.useFakeTimers();
     const kept = new Map<string, string | null>();
     const get = vi.spyOn(prefs, 'get').mockImplementation((key) => kept.get(key) ?? null);
@@ -337,7 +340,7 @@ describe('installing and loading a provider', () => {
       if (cmd === 'sources_load') return [source];
       if (cmd === 'providers') return [];
       if (cmd !== 'catalog') return null;
-      if (refuse) throw 'The server answered 403.';
+      if (refuse) throw answer;
       return catalog();
     });
     const asked = async (work: () => unknown) => {
@@ -354,7 +357,7 @@ describe('installing and loading a provider', () => {
       expect(await asked(launch)).toBe(1);
       vi.setSystemTime(Date.now() + 5 * 86_400_000);
       expect(await asked(launch)).toBe(0);
-      expect(store.errors.s).toContain('403');
+      expect(store.errors.s).toContain(status);
       expect(store.refused('s')).toBe(true);
       const film = { id: 'f' } as Catalog['movies'][number];
       expect(await asked(() => store.movieInfo({ id: 'sf', source, movie: film } as never).catch(() => {}))).toBe(0);

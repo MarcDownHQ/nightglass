@@ -94,10 +94,13 @@ internal class Connections(private var previous: Connections?, private val patie
 
 private val REFUSED = setOf(401, 403, 429, 458, 509)
 
-/** Media3 asks again three times in three seconds. A refusal had its second chance above, if it deserved one. */
+/**
+ * Media3 asks again three times in three seconds. A refusal had its second chance above, if it deserved one. Panels also
+ * answer a wrong account with a 404.
+ */
 internal class StopWhenRefused : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(info: LoadErrorInfo): Long {
-        val refused = (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode in REFUSED
-        return if (refused) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+        val code = (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+        return if (code in REFUSED || code == 404) C.TIME_UNSET else super.getRetryDelayMsFor(info)
     }
 }

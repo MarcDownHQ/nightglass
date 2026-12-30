@@ -42,7 +42,7 @@ export interface Playable {
   /** Films and episodes: the position as it plays, then once more at the end or on stop. */
   onprogress?: (time: number, duration: number, final: boolean) => void;
   /** Live TV: another feed of the same channel, tried when this one fails. */
-  fallback?: () => void | boolean;
+  fallback?: (error?: string | null) => void | boolean;
   /** Live TV: the same channel as its source gives it now, for the app's own attempts. */
   fresh?: () => Promise<Playable>;
   /** Asks for its address again, for a retry; a film goes on from `from`. */
@@ -534,7 +534,7 @@ class Player {
     this.cancelReconnect();
     this.ended = true;
     this.broke = error;
-    if (!p.transferred && p.fallback && p.fallback() !== false) return;
+    if (!p.transferred && p.fallback && p.fallback(error) !== false) return;
     this.fail(error);
   }
 
