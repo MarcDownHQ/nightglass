@@ -7,9 +7,12 @@
   let shown = $state<string | null>(null);
   const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180;
 
+  // Derived: the effect must not run again for each other picture that fails.
+  const wanted = $derived(artwork.shows(src) ? src : null);
+
   $effect(() => {
-    const next = src;
-    if (!artwork.shows(next)) {
+    const next = wanted;
+    if (!next) {
       shown = null;
       return;
     }

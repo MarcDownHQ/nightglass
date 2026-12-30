@@ -407,6 +407,7 @@ class Store {
   }
 
   private outdate(id: string) {
+    this.guides.delete(id);
     for (const key of [id, guideOf(id)]) delete this.refreshed[key];
     this.keepDates();
   }

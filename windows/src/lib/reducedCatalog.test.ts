@@ -46,6 +46,36 @@ it('asks for the other list at once, however fresh the one shown, unless the pro
   store.remove(panel);
 });
 
+it('asks again for a list and a guide of the other choice that are still on their way', async () => {
+  const panel = { id: 'slow', name: 'Test', provider: 'xtream', config: {} };
+  const channel = (id: string) => ({ id, name: id, epgId: id, stream: `test:${id}` });
+  const lists = { true: ['small'], false: ['small', 'big'] };
+  const guides: string[][] = [];
+  const answers: (() => void)[] = [];
+  invoke.mockImplementation(async (command, args) => {
+    if (command === 'catalog') return { channels: lists[`${(args as { reduced: boolean }).reduced}`].map(channel), movies: [], series: [], epgUrl: 'http://test.invalid/guide' };
+    if (command !== 'guide') return null;
+    guides.push((args as { keys: string[] }).keys);
+    return new Promise((resolve) => answers.push(() => resolve({})));
+  });
+  store.reduced = true;
+  store.sources = [panel];
+  await store.refresh(panel);
+  await vi.waitFor(() => expect(guides).toEqual([['small']]));
+  store.setReduced(false);
+  answers[0]();
+  await vi.waitFor(() => expect(guides).toEqual([['small'], ['small', 'big']]));
+  answers[1]();
+
+  await store.refresh(panel);
+  invoke.mockClear();
+  void store.refresh(panel);
+  store.setReduced(true);
+  await vi.waitFor(() => expect(store.catalogs.slow.channels).toHaveLength(1));
+  expect(invoke.mock.calls.filter(([command]) => command === 'catalog')).toHaveLength(2);
+  store.remove(panel);
+});
+
 it('counts no channel but every title of a source whose channels the small list hides', () => {
   const none = { channels: [], movies: [], series: [], titles: { movies: [['EN', 3], ['NETFLIX', 2]], series: [] } } as unknown as Catalog;
   store.sources = [{ id: 'other', name: 'Test', provider: 'xtream', config: {} }];
