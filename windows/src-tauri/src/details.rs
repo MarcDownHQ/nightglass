@@ -95,8 +95,13 @@ impl Details {
     }
 
     /// The viewer asked for everything again.
-    pub fn forget(&self, app: AppHandle, key: String) {
-        self.keep(app, key, |kept| kept.0.clear());
+    pub fn forget(&self, app: AppHandle, source: &Source) {
+        if source.provider != "xtream" {
+            return;
+        }
+        let key = source.cache_key();
+        self.open().insert(key.clone(), Kept::default());
+        self.keep(app, key, |_| {});
     }
 
     /// The source is gone: an answer still on its way is not kept.

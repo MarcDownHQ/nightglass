@@ -115,6 +115,11 @@ class Store {
   setReduced(on: boolean) {
     this.reduced = on;
     prefs.set('reducedCatalog', on ? null : '0');
+    // The kept lists and guides hold the channels of the other choice.
+    for (const source of this.sources.filter((s) => s.provider === 'xtream')) {
+      this.outdate(source.id);
+      if (this.loading.has(source.id)) void this.refresh(source, true);
+    }
     this.renew(this.sources);
   }
   /** Unix seconds, ticking every 30 s for progress lines and now/next. */
@@ -401,13 +406,15 @@ class Store {
     if (this.catalogs[id]?.epgUrl && this.stale(guide) && !held(this.failures[guide]) && !this.guides.has(id)) return 'guide';
   }
 
+  private outdate(id: string) {
+    for (const key of [id, guideOf(id)]) delete this.refreshed[key];
+    this.keepDates();
+  }
+
   /** What is known of the requests for `id` is no longer true: it is another account. */
   private restart(id: string) {
-    for (const key of [id, guideOf(id)]) {
-      delete this.refreshed[key];
-      this.note(key, null);
-    }
-    this.keepDates();
+    this.outdate(id);
+    for (const key of [id, guideOf(id)]) this.note(key, null);
   }
   /** What sources and guides (`guideOf`) last failed with. Kept between launches: insisting can get a viewer's address blocked. */
   private failures = $state<Record<string, Failure>>({});
@@ -542,20 +549,23 @@ class Store {
     const dates = options.refreshHours ? prefs.json<Record<string, number>>('refreshed', {}) : {};
     for (const key of [id, guideOf(id)]) delete this.refreshed[key];
     try {
-      const [catalog, guide] = await Promise.all([
-        invoke<Catalog | null>('catalog_cached', { id: sourceCacheKey(source) }),
+      const [catalog, guide, written] = await Promise.all([
+        invoke<Catalog | null>('catalog_cached', { source }),
         invoke<Record<string, Programme[]> | null>('guide_cached', { id: sourceCacheKey(source) }),
+        invoke<[number | null, number | null] | null>('cached_at', { id: sourceCacheKey(source) }),
       ]);
+      // An answer is written after its date: the app can have been closed in between.
+      const [listed, guided] = [dates[id], dates[guideOf(id)]].map((date, i) => Math.min(date || 0, written?.[i] || 0));
       const met = catalog ? await this.meetAgain(source, catalog) : undefined;
       if (!this.sources.includes(source)) return;
       if (catalog && !this.catalogs[source.id]) {
         this.keep(source.id, catalog, met);
         this.mergeProgrammes(source.id, catalog);
-        if (keeps(source) && dates[id]) this.refreshed[id] = dates[id];
+        if (keeps(source) && listed) this.refreshed[id] = listed;
       }
       if (guide) {
         this.mergeGuide(source.id, guide);
-        if (catalog?.epgUrl && !onDisk(catalog.epgUrl) && dates[guideOf(id)]) this.refreshed[guideOf(id)] = dates[guideOf(id)];
+        if (catalog?.epgUrl && !onDisk(catalog.epgUrl) && guided) this.refreshed[guideOf(id)] = guided;
       }
     } catch (e) {
       console.warn(`cache ${source.name}: ${e}`);
@@ -689,6 +699,7 @@ class Store {
         this.keep(id, catalog, met);
       } else if (!accept(catalog, met)) return;
       this.came(id);
+      if (!automatic) this.infos.delete(source);
       artwork.retry();
     } catch (e) {
       if (!current()) return;
@@ -768,7 +779,8 @@ class Store {
       }
     } catch (e) {
       console.warn(`guide ${source.name}: ${errorText(e)}`);
-      if (this.guides.get(source.id) === request) this.note(key, e);
+      // Without a wait, a full disk would have the guide downloaded again every ten minutes.
+      if (this.guides.get(source.id) === request) this.note(key, troubleOf(e) ? e : { message: errorText(e), provider: { kind: 'server' } });
     } finally {
       if (this.guides.get(source.id) === request) this.guides.delete(source.id);
     }

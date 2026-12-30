@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -54,6 +54,8 @@ pub struct Http {
     /// Pictures missing on a provider's server, which space the next pictures and nothing else.
     missing: Arc<Refusals>,
     pictures: Arc<Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>>,
+    /// The servers of the sources that have no account.
+    homes: Arc<Mutex<HashSet<String>>>,
     journal: Arc<Journal>,
 }
 
@@ -369,7 +371,7 @@ impl Http {
         };
         let account = client().pool_idle_timeout(ACCOUNT_IDLE).build().expect("HTTP client");
         let client = client().build().expect("HTTP client");
-        Http { client, account, browsers: Default::default(), lanes: Default::default(), playing: Arc::new(watch::channel(Playing::default()).0), doors: Default::default(), refusals: Default::default(), missing: Default::default(), pictures: Default::default(), journal: Default::default() }
+        Http { client, account, browsers: Default::default(), lanes: Default::default(), playing: Arc::new(watch::channel(Playing::default()).0), doors: Default::default(), refusals: Default::default(), missing: Default::default(), pictures: Default::default(), homes: Default::default(), journal: Default::default() }
     }
 
     fn get(&self, url: Url) -> reqwest::RequestBuilder {
@@ -551,24 +553,13 @@ impl Http {
         let path = std::env::temp_dir().join(format!("nightglass-{}-{n}.download", std::process::id()));
         let disk = OnDisk { path, temporary: true };
         let mut file = std::io::BufWriter::new(std::fs::File::create(&disk.path).map_err(|e| IptvError::File(e.to_string()))?);
-        let mut failed = None;
-        self.each_chunk(url, |chunk| {
-            if failed.is_none()
-                && let Err(e) = file.write_all(chunk)
-            {
-                failed = Some(e);
-            }
-        })
-        .await?;
-        if let Some(e) = failed {
-            return Err(IptvError::File(e.to_string()));
-        }
+        self.each_chunk(url, |chunk| file.write_all(chunk).map_err(|e| IptvError::File(e.to_string()))).await?;
         file.flush().map_err(|e| IptvError::File(e.to_string()))?;
         Ok(disk)
     }
 
     /// A playlist read piece by piece as it arrives (or from disk), without holding the whole file.
-    pub async fn each_chunk(&self, url: &Url, mut f: impl FnMut(&[u8])) -> Result<()> {
+    pub async fn each_chunk(&self, url: &Url, mut f: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
         if url.scheme() == "file" {
             use std::io::Read;
             let path = url.to_file_path().map_err(|_| IptvError::File(url.to_string()))?;
@@ -579,7 +570,7 @@ impl Http {
                 if n == 0 {
                     return Ok(());
                 }
-                f(&buf[..n]);
+                f(&buf[..n])?;
             }
         }
         let mut asked = self.ask(url).await;
@@ -588,7 +579,7 @@ impl Http {
         asked.accepted();
         while let Some(chunk) = response.chunk().await.map_err(|e| asked.lost(e))? {
             asked.bytes += chunk.len() as u64;
-            f(&chunk);
+            f(&chunk)?;
         }
         asked.done();
         Ok(())
@@ -689,16 +680,17 @@ impl Http {
         Ok(body)
     }
 
-    /// A picture of `limit` bytes at most. Its server is asked for few at a time, and a provider's own server for the next one
-    /// only a while after one was missing: a list of channels can hold hundreds of dead logos.
+    /// A picture of `limit` bytes at most. Its server is asked for few at a time. A provider's own server is asked for one at
+    /// a time, and only a while after one was missing: a list of channels can hold hundreds of dead logos.
     pub async fn picture(&self, url: &Url, limit: usize) -> Result<Vec<u8>> {
         if !matches!(url.scheme(), "http" | "https") {
             return Err(IptvError::Network(format!("{} addresses can't be fetched", url.scheme())));
         }
         let host = url.host_str().unwrap_or_default().to_owned();
         let gate = self.pictures.lock().unwrap_or_else(|e| e.into_inner()).entry(host).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(PICTURES))).clone();
-        let _place = gate.acquire_owned().await;
-        if !self.provides(url) {
+        let provider = self.provides(url);
+        let _place = gate.acquire_many_owned(if provider { PICTURES as u32 } else { 1 }).await;
+        if !provider {
             return match self.picture_from(self.client.get(url.clone()), limit).await {
                 // Servers of logos that sort visitors by their browser.
                 Err(IptvError::Http(403 | 503)) => {
@@ -716,19 +708,21 @@ impl Http {
                 answer => answer,
             };
         }
+        self.refusals.calm(url, NO_PICTURES).await;
         let _turn = self.missing.turn(url).await;
-        if self.refusals.recently(url, NO_PICTURES) {
-            return Err(IptvError::Network("pictures wait after a refusal".into()));
-        }
         let sent = tokio::time::Instant::now();
         let answer = self.picture_from(self.client.get(url.clone()), limit).await;
         match &answer {
             Ok(_) => self.missing.accepted(url, sent),
             Err(IptvError::Http(status) | IptvError::Later { status, .. }) => {
-                if matches!(status, 404 | 410) {
-                    self.missing.refused(url);
-                } else if refuses(*status) {
-                    self.refusals.refused(url);
+                match status {
+                    404 | 410 => self.missing.refused(url),
+                    403 => {
+                        self.missing.refused(url);
+                        self.refusals.refused_picture(url);
+                    }
+                    _ if refuses(*status) => self.refusals.refused(url),
+                    _ => {}
                 }
                 self.journal.note(url, Entry { what: "picture".into(), auto: true, outcome: status.to_string(), ms: sent.elapsed().as_millis() as u64, ..Default::default() });
             }
@@ -749,8 +743,18 @@ impl Http {
         Ok(data)
     }
 
-    /// Whether the server of `url` is that of an account known here, whatever the port.
+    /// `url` is the address of a source.
+    pub(crate) fn home(&self, url: &Url) {
+        if let Some(host) = url.host_str() {
+            self.homes.lock().unwrap_or_else(|e| e.into_inner()).insert(host.into());
+        }
+    }
+
+    /// Whether the server of `url` is that of a source known here, whatever the port.
     fn provides(&self, url: &Url) -> bool {
+        if url.host_str().is_some_and(|host| self.homes.lock().unwrap_or_else(|e| e.into_inner()).contains(host)) {
+            return true;
+        }
         let lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
         lanes.keys().any(|AccountKey(origin, _)| Url::parse(origin).is_ok_and(|origin| origin.host_str() == url.host_str()))
     }
@@ -965,6 +969,21 @@ mod tests {
         for broken in ["", "<html>", r#"[{"id":1},{"id"#, "[] x"] {
             assert_eq!(read(broken), None, "{broken}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_download_that_cannot_be_kept_stops() {
+        let path = std::env::temp_dir().join(format!("nightglass-chunks-{}", std::process::id()));
+        std::fs::write(&path, vec![0; 1 << 18]).unwrap();
+        let mut chunks = 0;
+        let url = Url::from_file_path(&path).unwrap();
+        let read = Http::new().each_chunk(&url, |_| {
+            chunks += 1;
+            Err(IptvError::File("no space left".into()))
+        }).await;
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(read, Err(IptvError::File("no space left".into())));
+        assert_eq!(chunks, 1);
     }
 
     #[tokio::test]

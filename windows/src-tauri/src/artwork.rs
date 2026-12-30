@@ -113,7 +113,7 @@ impl Artwork {
     }
 
     async fn get(&self, url: &Url) -> Option<Arc<Picture>> {
-        let name: String = Sha256::digest(url.as_str()).iter().map(|byte| format!("{byte:02x}")).collect();
+        let name = name(url);
         let cell = lock(&self.asking).entry(name.clone()).or_default().clone();
         let picture = cell.get_or_init(|| self.find(url, &name)).await.clone();
         let mut asking = lock(&self.asking);
@@ -144,20 +144,30 @@ impl Artwork {
             }
         };
         let picture = Arc::new(picture);
-        self.keep(path, picture.clone());
+        self.keep(path, picture.clone()).await;
         Some(picture)
     }
 
-    fn keep(&self, path: PathBuf, picture: Arc<Picture>) {
+    async fn keep(&self, path: PathBuf, picture: Arc<Picture>) {
         let look = self.written.fetch_add(1, Ordering::Relaxed).is_multiple_of(LOOK);
         let dir = self.dir.clone();
-        tauri::async_runtime::spawn_blocking(move || {
+        let work = tauri::async_runtime::spawn_blocking(move || {
             let written = write(&dir, &path, &picture);
             if let Err(e) = written.and_then(|()| if look { trim(&dir, KEPT) } else { Ok(()) }) {
                 log::warn!("artwork cache: {e}");
             }
         });
+        let _ = work.await;
     }
+
+    /// Whether the picture at `url` can be had again without asking its server.
+    fn keeps(&self, url: &Url) -> bool {
+        std::fs::metadata(self.dir.join(name(url))).and_then(|about| about.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age < DAY))
+    }
+}
+
+fn name(url: &Url) -> String {
+    Sha256::digest(url.as_str()).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn read(path: &Path) -> Option<(Picture, Duration)> {
@@ -220,15 +230,15 @@ pub fn serve(ctx: UriSchemeContext<'_, Wry>, request: Request<Vec<u8>>, responde
     let app: AppHandle = ctx.app_handle().clone();
     let Some((text, url)) = address(request.uri().path()) else { return responder.respond(answer(StatusCode::BAD_REQUEST, None)) };
     tauri::async_runtime::spawn(async move {
-        let asking = app.clone();
-        let mut work = tauri::async_runtime::spawn(async move { asking.try_state::<Artwork>()?.get(&url).await });
+        let (asking, asked) = (app.clone(), url.clone());
+        let mut work = tauri::async_runtime::spawn(async move { asking.try_state::<Artwork>()?.get(&asked).await });
         match tokio::time::timeout(PATIENCE, &mut work).await {
             Ok(Ok(Some(picture))) => responder.respond(answer(StatusCode::OK, Some(&picture))),
             Ok(_) => responder.respond(answer(StatusCode::NOT_FOUND, None)),
             Err(_) => {
                 responder.respond(answer(StatusCode::GATEWAY_TIMEOUT, None));
                 // The page showed something else in its place.
-                if let Ok(Some(_)) = work.await {
+                if let Ok(Some(_)) = work.await && app.state::<Artwork>().keeps(&url) {
                     let _ = app.emit("artwork", text);
                 }
             }
@@ -303,11 +313,7 @@ mod tests {
             assert!(first.get(&at(name)).await.is_none(), "{name}");
         }
         assert!(first.get(&down).await.is_none());
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while std::fs::read_dir(dir.path().join("artwork")).map_or(0, |files| files.filter(|file| file.as_ref().is_ok_and(|file| !file.file_name().to_string_lossy().starts_with('.'))).count()) < 3 {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        }).await.unwrap();
+        assert!(first.keeps(&logo) && first.keeps(&at("gone")) && !first.keeps(&down), "written before anyone can ask again");
 
         let next = Artwork::new(Http::new(), dir.path().join("artwork"));
         assert_eq!(next.get(&logo).await.unwrap().data, PNG);

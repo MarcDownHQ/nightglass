@@ -249,11 +249,13 @@ describe('installing and loading a provider', () => {
     const listed = { ...catalog(), epgUrl: 'http://test.invalid/guide' };
     const panel = { ...source, provider: 'xtream' };
     let [asking, cached, guide]: [Source, Catalog | null, () => unknown] = [panel, listed, () => ({})];
+    let written = [Infinity, Infinity];
     invoke.mockImplementation(async (cmd) => {
       if (cmd === 'sources_load') return [asking];
       if (cmd === 'providers') return [];
       if (cmd === 'catalog_cached') return cached;
       if (cmd === 'guide_cached') return {};
+      if (cmd === 'cached_at') return written;
       if (cmd === 'guide') return guide();
       return cmd === 'catalog' ? listed : null;
     });
@@ -283,6 +285,9 @@ describe('installing and loading a provider', () => {
       expect(await launch()).toEqual(both);
       vi.setSystemTime(Date.now() - 86_400_000);
       expect(await launch()).toEqual(both);
+      written = [Date.now() - 86_400_000, Infinity];
+      expect(await launch(), 'the last list was never written').toEqual(['catalog']);
+      written = [Infinity, Infinity];
       asking = { ...panel, config: { url: 'file:///list.m3u' } };
       expect(await launch()).toEqual(['catalog']);
       asking = source;
@@ -296,6 +301,46 @@ describe('installing and loading a provider', () => {
       set.mockRestore();
       vi.useRealTimers();
     }
+  });
+
+  it('waits before it downloads again a guide that could not be kept', async () => {
+    vi.useFakeTimers();
+    invoke.mockImplementation(async (cmd) => {
+      if (cmd === 'catalog') return { ...catalog(), epgUrl: 'http://test.invalid/guide' };
+      if (cmd === 'guide') throw "Can't read the file: no space left";
+      return null;
+    });
+    const guides = () => invoke.mock.calls.filter(([cmd]) => cmd === 'guide').length;
+    store.sources = [source];
+    try {
+      await store.refresh(source);
+      await vi.advanceTimersByTimeAsync(5_000);
+      store.refreshStale();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(guides()).toBe(1);
+      vi.setSystemTime(Date.now() + 3_600_000);
+      store.refreshStale();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(guides()).toBe(2);
+    } finally {
+      store.remove(source);
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks again what a title is about once the viewer refreshed its source', async () => {
+    const film = { source, movie: { id: 'm', name: 'Film' }, id: 'sm' } as unknown as Parameters<typeof store.movieInfo>[0];
+    invoke.mockImplementation(async (cmd) => (cmd === 'catalog' ? { ...catalog(), movies: [film.movie] } : cmd === 'movie_info' ? {} : null));
+    const infos = () => invoke.mock.calls.filter(([cmd]) => cmd === 'movie_info').length;
+    store.sources = [source];
+    await store.refresh(source);
+    await store.movieInfo(film);
+    await store.refresh(source, true);
+    await store.movieInfo(film);
+    expect(infos()).toBe(1);
+    await store.refresh(source);
+    await store.movieInfo(film);
+    expect(infos()).toBe(2);
   });
 
   it('asks again for a guide that failed without its list', async () => {

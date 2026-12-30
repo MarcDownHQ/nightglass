@@ -99,7 +99,7 @@ the [store tests](../../windows/src/lib/titles.svelte.test.ts) and the [screen c
 The catalogue can include programmes directly. For XMLTV the store asks for the channels' EPG IDs,
 substituting any manual matches. Both sides lowercase the ID before the first `@`. Rust downloads the
 file to disk and parses it off the async runtime, including gzip input. The guide command keeps three
-days of history and 24 hours ahead. It also caches the channel list used for manual matching.
+days of history and 48 hours ahead. It also caches the channel list used for manual matching.
 
 The store merges incoming programmes into the existing guide by normalized ID. Earlier starts win
 when entries overlap by more than a minute. Check the ID, time window and overlap rule before changing

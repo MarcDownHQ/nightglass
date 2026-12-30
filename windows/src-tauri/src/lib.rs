@@ -110,6 +110,8 @@ pub struct MainWindow(pub isize);
 
 /// How far back the guide keeps programmes: the replay window of most Xtream servers.
 const PAST: i64 = 3 * 86_400;
+/// A guide a day old still has a day to show.
+const AHEAD: i64 = 2 * 86_400;
 
 // mpv commands run off the main thread (`async`): on macOS and Linux, mpv's video output waits on the main thread, which would deadlock.
 /// The address each of this app's players opened last, by view id (`nightglass_sync::MAIN`, `tile(i)`).
@@ -547,6 +549,7 @@ async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_
         config.insert(nightglass_core::REDUCED.into(), on.to_string());
     }
     let provider = registry.get(&source.provider).await?;
+    provider.recall(&config, None);
     let report = |update| {
         let _ = progress.send(update);
     };
@@ -556,7 +559,7 @@ async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_
         _ = &mut refresh.cancelled => return Err(Failure::Message("Catalog refresh cancelled".into())),
     };
     if automatic != Some(true) {
-        details.forget(app.clone(), source.cache_key());
+        details.forget(app.clone(), &source);
     }
     if titles::paged() {
         let held = Arc::new(Held::new(catalog));
@@ -586,12 +589,20 @@ fn keep_catalog(app: AppHandle, mut refresh: cache::Refresh, write: impl FnOnce(
 
 /// The catalog the source returned last time, if any.
 #[tauri::command]
-async fn catalog_cached(app: AppHandle, titles: State<'_, Titles>, id: String) -> Result<Option<Shown>, String> {
+async fn catalog_cached(app: AppHandle, registry: State<'_, Registry>, titles: State<'_, Titles>, source: Source) -> Result<Option<Shown>, String> {
+    let id = source.cache_key();
     let key = id.clone();
+    let provider = registry.get(&source.provider).await.ok();
+    if let Some(provider) = &provider {
+        provider.recall(&source.config, None);
+    }
     // A source removed during the read must not come back.
     let mut restore = cache::Refresh::start(id.clone(), "restore");
     let read = move || {
         let catalog: Catalog = cache::read(&app, "catalog", &id)?;
+        if let Some(provider) = provider {
+            provider.recall(&source.config, catalog.account.as_ref());
+        }
         if !titles::paged() {
             return Some((catalog.into(), None));
         }
@@ -607,6 +618,12 @@ async fn catalog_cached(app: AppHandle, titles: State<'_, Titles>, id: String) -
         tauri::async_runtime::spawn_blocking(move || held.fold_names());
     }
     Ok(Some(shown))
+}
+
+/// Unix ms at which the list and the guide kept under `id` were written. A date the page has can be of one that never was.
+#[tauri::command]
+fn cached_at(app: AppHandle, id: String) -> [Option<i64>; 2] {
+    ["catalog", "guide"].map(|kind| cache::written(&app, kind, &id))
 }
 
 /// The guide the source returned last time, without the programmes that have ended.
@@ -766,7 +783,7 @@ fn open_url(url: Url) -> Result<(), String> {
     open_link(url)
 }
 
-/// Programmes from 3 days ago (for replay) to 24 h ahead, grouped by `xmltv::epg_key` and sorted. Only `keys` are kept when given.
+/// Programmes from 3 days ago (for replay) to 2 days ahead, grouped by `xmltv::epg_key` and sorted. Only `keys` are kept when given.
 /// `cache` is the source cache key to keep the guide under for the next launch.
 #[tauri::command]
 async fn guide(app: AppHandle, http: State<'_, Http>, url: Url, keys: Vec<String>, cache: Option<String>) -> Result<Guide, Failure> {
@@ -784,7 +801,7 @@ async fn guide(app: AppHandle, http: State<'_, Http>, url: Url, keys: Vec<String
         let now = unix_now();
         let wanted: HashSet<String> = keys.into_iter().collect();
         let mut out: Guide = HashMap::new();
-        let programmes = xmltv::parse_file(&file.path, now - PAST..=now + 86_400, None).map_err(|e| e.to_string())?;
+        let programmes = xmltv::parse_file(&file.path, now - PAST..=now + AHEAD, None).map_err(|e| e.to_string())?;
         for p in programmes {
             let key = xmltv::epg_key(&p.channel);
             if wanted.is_empty() || wanted.contains(&key) {
@@ -1165,6 +1182,7 @@ pub fn run() {
             catalog_cached,
             titles::titles,
             guide_cached,
+            cached_at,
             cache_drop,
             stream_url,
             #[cfg(target_os = "linux")]

@@ -26,6 +26,26 @@ it('says the small list may have hidden the channels of an Xtream source, not of
   expect(store.filteredOut).toBe(false);
 });
 
+it('asks for the other list at once, however fresh the one shown, unless the provider refused', async () => {
+  const listed = { channels: [], movies: [], series: [] };
+  invoke.mockImplementation(async (command) => (command === 'catalog' ? listed : null));
+  const panel = { id: 'panel', name: 'Test', provider: 'xtream', config: {} };
+  const asked = () => invoke.mock.calls.filter(([command]) => command === 'catalog').map(([, args]) => (args as { reduced: boolean }).reduced);
+  store.sources = [panel];
+  await store.refresh(panel);
+  invoke.mockClear();
+  store.setReduced(true);
+  await vi.waitFor(() => expect(asked()).toEqual([true]));
+  await vi.waitFor(() => expect(store.loading.size).toBe(0));
+  invoke.mockImplementation(async () => { throw { message: 'The server answered 403.', provider: { kind: 'refused', status: 403 } }; });
+  await store.refresh(panel);
+  invoke.mockClear();
+  store.setReduced(false);
+  await Promise.resolve();
+  expect(asked()).toEqual([]);
+  store.remove(panel);
+});
+
 it('counts no channel but every title of a source whose channels the small list hides', () => {
   const none = { channels: [], movies: [], series: [], titles: { movies: [['EN', 3], ['NETFLIX', 2]], series: [] } } as unknown as Catalog;
   store.sources = [{ id: 'other', name: 'Test', provider: 'xtream', config: {} }];

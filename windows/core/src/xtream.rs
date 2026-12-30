@@ -230,13 +230,25 @@ impl XtreamClient {
         Ok(field("active_cons").zip(field("max_connections").filter(|&max| max > 0)).map(|(active, max)| Connections { active, max }))
     }
 
+    /// Not said: as good as one, since a second connection may get the viewer blocked. 0 is no limit.
+    fn allows(&self, connections: Option<i64>) {
+        self.lane().set_parallel(connections.is_some_and(|max| max != 1));
+    }
+
+    /// The account is known here from now on, as it last described itself.
+    pub fn recall(&self, account: Option<&Account>) {
+        self.lane();
+        if let Some(account) = account {
+            self.allows(account.max_connections);
+        }
+    }
+
     /// Checks the credentials and reads the subscription: status, expiry, connections.
     pub async fn account(&self) -> Result<Account> {
         let root = self.get_aside(None, &[]).await?;
         let info = root.get("user_info");
         let field = |name: &str| info.and_then(|u| u.get(name));
-        // Not said: as good as one, since a second connection may get the viewer blocked. 0 is no limit.
-        self.lane().set_parallel(int(field("max_connections")).is_some_and(|max| max != 1));
+        self.allows(int(field("max_connections")));
         Ok(Account {
             status: str(field("status")),
             // "0", "" or null: never expires.
@@ -1017,9 +1029,33 @@ mod tests {
         assert!(started.elapsed() >= SPACING * 2 - Duration::from_millis(10));
         assert!(picture("logo", 100).await.is_ok());
         c.http.video_refused(&c.media("live", "1", "ts"), 403);
-        assert!(matches!(picture("logo", 100).await, Err(IptvError::Network(_))), "after a refusal, nothing but what matters");
+        assert!(tokio::time::timeout(SPACING, picture("logo", 100)).await.is_err(), "after a refusal, nothing but what matters");
+        c.account().await.unwrap();
+        assert!(tokio::time::timeout(SPACING * 2, picture("logo", 100)).await.unwrap().is_ok(), "the account is accepted again");
         let report = c.http.journal().report("");
         assert!(report.contains("picture") && !report.contains("gone"), "{report}");
+    }
+
+    #[tokio::test]
+    async fn a_source_kept_from_an_earlier_launch_is_known_before_it_is_asked_for_anything() {
+        use crate::refusals::SPACING;
+        let s = MockServer::start().await;
+        for name in ["/a.png", "/b.png", "/c.png"] {
+            Mock::given(path(name)).respond_with(ResponseTemplate::new(403)).expect(1).mount(&s).await;
+        }
+        let c = client(&s, "p");
+        let several = |max_connections| Account { status: None, expires: None, max_connections, active_connections: None, trial: false, message: None };
+        c.recall(Some(&several(Some(3))));
+        assert!(c.lane().parallel());
+        c.recall(None);
+        assert!(c.lane().parallel(), "nothing new about the account");
+        c.recall(Some(&several(None)));
+        assert!(!c.lane().parallel());
+        let started = std::time::Instant::now();
+        let picture = async |name: &str| c.http.picture(&Url::parse(&format!("{}/{name}.png", s.uri())).unwrap(), 10).await;
+        let (a, b, c) = tokio::join!(picture("a"), picture("b"), picture("c"));
+        assert!(a.is_err() && b.is_err() && c.is_err());
+        assert!(started.elapsed() >= SPACING * 2 - Duration::from_millis(10), "each a while after the last one was refused, once");
     }
 
     #[tokio::test]

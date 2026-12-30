@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::provider::{BoxFuture, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, REDUCED};
-use crate::{Catalog, CatalogProgress, Channel, Connections, Episode, Http, Info, M3uSource, Movie, Playback, Result, Series, StalkerClient, XtreamClient};
+use crate::{Account, Catalog, CatalogProgress, Channel, Connections, Episode, Http, Info, M3uSource, Movie, Playback, Result, Series, StalkerClient, XtreamClient};
 
 impl Providers {
     pub fn builtin(http: &Http) -> Self {
@@ -55,6 +55,12 @@ impl Provider for M3u {
 
     fn catalog<'a>(&'a self, config: &'a Config) -> BoxFuture<'a, Result<Catalog>> {
         Box::pin(async move { M3uSource::new(config.url("url")?, config.optional_url("epg")?, self.http.clone()).catalog().await })
+    }
+
+    fn recall(&self, config: &Config, _account: Option<&Account>) {
+        if let Ok(url) = config.url("url") {
+            self.http.home(&url);
+        }
     }
 }
 
@@ -117,6 +123,12 @@ impl Provider for Xtream {
         Box::pin(async move { self.client(config)?.series_info(series).await })
     }
 
+    fn recall(&self, config: &Config, account: Option<&Account>) {
+        if let Ok(client) = self.client(config) {
+            client.recall(account);
+        }
+    }
+
     fn connections<'a>(&'a self, config: &'a Config) -> BoxFuture<'a, Result<Option<Connections>>> {
         Box::pin(async move { self.client(config)?.connections().await })
     }
@@ -153,6 +165,12 @@ impl Provider for Stalker {
 
     fn catalog<'a>(&'a self, config: &'a Config) -> BoxFuture<'a, Result<Catalog>> {
         Box::pin(async move { self.client(config)?.catalog().await })
+    }
+
+    fn recall(&self, config: &Config, _account: Option<&Account>) {
+        if let Ok(portal) = config.url("portal") {
+            self.http.home(&portal);
+        }
     }
 
     fn stream_url<'a>(&'a self, config: &'a Config, channel: &'a Channel) -> BoxFuture<'a, Result<Playback>> {
