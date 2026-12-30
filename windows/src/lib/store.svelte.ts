@@ -446,9 +446,25 @@ class Store {
     }
   }
 
-  /** Whether the source's account allows one connection, as far as known. */
+  /** Whether the source's account allows one connection, or does not say how many. */
   private single(id: string) {
-    return this.catalogs[id]?.account?.maxConnections === 1;
+    const account = this.catalogs[id]?.account;
+    return !!account && (account.maxConnections ?? 1) === 1;
+  }
+
+  /** How many streams the source's account says it allows at once; none when it does not say or sets no limit. */
+  limit(id: string): number | undefined {
+    return this.catalogs[id]?.account?.maxConnections || undefined;
+  }
+
+  /** Whether an account that turned a stream away has a connection left. Asked again once: a provider can be slow to count one out. */
+  private async free(source: Source): Promise<boolean> {
+    for (const wait of [0, 5_000]) {
+      await pause(wait);
+      const used = await invoke<{ active: number; max: number } | null>('connections', { source: this.sources.find((s) => s.id === source.id) ?? source });
+      if (!used || used.active < used.max) return true;
+    }
+    return false;
   }
 
   /** With one connection, a launch does not ask again for a list and guide still in date. */
@@ -598,7 +614,7 @@ class Store {
       if (!current() || (pending && !pending.active())) return false;
       delete this.prompts[id];
       // One connection: the guide waits for the rest of the catalogue.
-      if (partial && catalog.account?.maxConnections === 1) guideAfter = catalog;
+      if (partial && catalog.account && (catalog.account.maxConnections ?? 1) === 1) guideAfter = catalog;
       if (pending) {
         this.add(source, catalog, met, !guideAfter);
         pending.resolve(catalog);
@@ -956,6 +972,7 @@ class Store {
       item,
       fallback: this.fallback(item),
       fresh: () => this.playable(item),
+      free: () => this.free(item.source),
       reopen: this.retry(item, {}),
       shared,
     };

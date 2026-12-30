@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { t } from './i18n.svelte';
 import { errorText, promptOf, troubleOf, Withdrawn } from './errors';
 import { library } from './library.svelte';
 import { prefs } from './prefs';
@@ -162,6 +163,7 @@ class MultiView {
       this.loads[i]++;
       clearTimeout(this.retryTimers[i]);
     }
+    player.lingers(this.tiles[this.active].item?.source.id);
     this.tiles = [empty(), empty(), empty(), empty()];
     this.slots = [0, 1, 2, 3];
     this.rects = [null, null, null, null];
@@ -240,14 +242,17 @@ class MultiView {
   private started = [false, false, false, false];
   /** Each tile's attempts since it last played. */
   private retunes = [0, 0, 0, 0];
+  /** The viewer asked again for a channel beyond what the account allows: it may allow more than it says. */
+  private insisted = [false, false, false, false];
   private retryTimers: (ReturnType<typeof setTimeout> | undefined)[] = [undefined, undefined, undefined, undefined];
 
-  private async load(index: number, item: LiveItem, again = false) {
+  private async load(index: number, item: LiveItem, again = false, insisted = false) {
     this.loads[index]++;
     clearTimeout(this.retryTimers[index]);
     if (!again) {
       this.started[index] = false;
       this.retunes[index] = 0;
+      this.insisted[index] = insisted;
     }
     // The channel before this one must not go on under its name, heard or holding its connection.
     if (!again && this.tiles[index].item) void this.silence(index).catch((e) => console.warn('tile_close', e));
@@ -263,6 +268,12 @@ class MultiView {
     const item = this.tiles[index].item;
     if (!asked || !item || !this.pending.delete(index)) return;
     const load = this.loads[index];
+    const others = this.tiles.filter((t, i) => i !== index && t.item?.source.id === item.source.id && !t.error).length;
+    const limit = store.limit(item.source.id);
+    if (limit && others >= limit && !this.insisted[index]) {
+      this.retunes[index] = Infinity;
+      return this.failed(index, limit === 1 ? t('This account allows one stream at a time.') : t('This account allows {n} streams at a time.', { n: limit }));
+    }
     try {
       await this.starting.get(index)?.catch(() => {});
       if (load !== this.loads[index]) return;
@@ -289,7 +300,8 @@ class MultiView {
     const options = [`sid=${initialSid(prefs)}`, prefs.lang ? `slang=${prefs.lang}` : ''].filter(Boolean).join(',');
     this.sent[index] = load;
     let muted = this.silent(index);
-    await this.tell(index, () => {
+    await this.tell(index, async () => {
+      if ((await invoke<boolean>('tile_opens', { index, url: p.url })) === false || load !== this.loads[index]) return;
       muted = this.silent(index);
       return invoke<void>('tile_play', { index, load: { url: p.url, headers: p.headers ?? {}, options, volume: library.outputVolume }, rect, muted });
     });
@@ -332,7 +344,7 @@ class MultiView {
   /** A tile whose stream gave up: the same channel, from a fresh series of attempts. */
   retry(index: number) {
     const item = this.tiles[index]?.item;
-    if (item) void this.load(index, $state.snapshot(item) as LiveItem);
+    if (item) void this.load(index, $state.snapshot(item) as LiveItem, false, true);
   }
 
   async clear(index: number) {

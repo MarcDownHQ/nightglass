@@ -10,6 +10,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ isFullscreen }) }));
 
 import { dial } from './nav.svelte';
+import { friendly } from './errors';
 import { player } from './player.svelte';
 
 const receive = listen.mock.calls.find(([name]) => name === 'mpv')![1];
@@ -60,18 +61,61 @@ describe('A live stream that freezes', () => {
     expect(player.reconnecting).toBe(0);
   });
 
-  it('does not insist when a stream that dropped is refused', () => {
+  it('does not insist when a stream that dropped is refused', async () => {
     player.play(channel());
     picture();
     ended('error', 'reset');
     vi.advanceTimersByTime(1_000);
     ended('error', 'Response code: 403');
     expect(player.reconnecting).toBe(2);
-    vi.advanceTimersByTime(2_000);
+    await vi.advanceTimersByTimeAsync(4_000);
     ended('error', 'Response code: 403');
     expect(player.error).toBe('Response code: 403');
     vi.advanceTimersByTime(120_000);
     expect(opened()).toBe(3);
+  });
+
+  describe('refused right after another stream of its source', () => {
+    const from = (id: string, more = {}) => ({ ...channel(), id, source: 's', ...more });
+    const zapped = (more = {}) => {
+      player.play(from('one'));
+      picture();
+      player.play(from('two', more));
+      ended('error', 'loading failed (HTTP 403)');
+    };
+
+    it('waits for the connection to be free, then opens', async () => {
+      const free = vi.fn(async () => true);
+      zapped({ free });
+      expect(player.awaited).toContain('free the connection');
+      expect(player.error).toBeNull();
+      await vi.advanceTimersByTimeAsync(3_900);
+      expect([free.mock.calls.length, opened()]).toEqual([0, 2]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect([free.mock.calls.length, opened()]).toEqual([1, 3]);
+      ended('error', 'loading failed (HTTP 403)');
+      expect(player.error).toBe('loading failed (HTTP 403)');
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(opened()).toBe(3);
+    });
+
+    it('says that every connection is taken rather than ask again', async () => {
+      zapped({ free: async () => false });
+      await vi.advanceTimersByTimeAsync(4_100);
+      expect(player.failed && friendly(player.failed)).toContain('Every connection of this account is in use');
+      expect(opened()).toBe(2);
+    });
+
+    it('is forgotten when something else is chosen, and does not wait long after', async () => {
+      const free = vi.fn(async () => true);
+      zapped({ free });
+      player.play(from('three'));
+      expect(player.freeing).toBe(false);
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect([free.mock.calls.length, opened()]).toEqual([0, 3]);
+      ended('error', 'loading failed (HTTP 403)');
+      expect(player.error).toBe('loading failed (HTTP 403)');
+    });
   });
 
   it('gives every attempt back to a stream that played steadily', () => {

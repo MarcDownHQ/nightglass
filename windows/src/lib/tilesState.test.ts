@@ -150,9 +150,32 @@ describe('Live and Multi-view', () => {
       expect(multiview.tiles[0].reconnecting).toBe(0);
       resolve(original);
       await assigning;
-      expect(commands()).toEqual(['tile_close', 'tile_play']);
+      expect(commands()).toEqual(['tile_close', 'tile_opens', 'tile_play']);
       said(0, 'playback-restart');
       expect(multiview.playing(0)).toBe(true);
+    });
+
+    it('plays nothing when the tile was told something else while its account was let go of', async () => {
+      invoke.mockImplementation(async (name: string) => (name === 'tile_opens' ? false : undefined));
+      await multiview.assign(0, store.lineup[1]);
+      expect(commands()).toEqual(['tile_close', 'tile_opens']);
+    });
+
+    it('opens no more channels than the account allows, unless asked again', async () => {
+      store.catalogs = { s: { ...store.catalogs.s, account: { maxConnections: 1 } } as unknown as Catalog };
+      await multiview.clear(2);
+      multiview.place(1, rect);
+      await multiview.assign(1, store.lineup[1]);
+      expect(commands()).not.toContain('tile_play');
+      expect(multiview.tiles[1]).toMatchObject({ loading: false, reconnecting: 0, error: 'This account allows one stream at a time.' });
+      multiview.retry(1);
+      await vi.waitFor(() => expect(commands()).toContain('tile_play'));
+      multiview.tiles[0].error = 'gone';
+      invoke.mockClear();
+      await multiview.assign(1, store.lineup[0]);
+      expect(commands()).toContain('tile_play');
+      multiview.tiles[0].error = null;
+      await multiview.clear(1);
     });
   });
 

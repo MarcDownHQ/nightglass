@@ -1809,7 +1809,7 @@ describe('A grid', () => {
 
     status({});
     await settled();
-    expect(told()).toEqual(['tile_play 0 test:one:shared']);
+    expect(plays()).toEqual(['tile_play 0 test:one:shared']);
     expect(multiview.tiles[0].shared).toBe(true);
   });
 

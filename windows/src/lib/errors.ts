@@ -15,6 +15,7 @@ const RULES: [RegExp, string][] = [
   [/^invalid (url|path)/i, 'This address isn’t valid: it starts with http:// or https://, or it is the path of a file.'],
   [/account is not active/i, 'This subscription is not active any more: it may have expired. Check with your provider.'],
   [/identifiants refus|refused the credentials|auth.*fail|invalid credentials/i, 'The provider refused the username or password.'],
+  [/all connections in use/, 'Every connection of this account is in use: stop another screen, then try again.'],
   [/\b(401|403|458|509)\b|forbidden|too many connections|max.?connections/i, 'The provider refused access: the account may have expired, or too many devices are watching at once.'],
   [/\b404\b|not found/i, 'The server has nothing at this address: the link may have changed.'],
   [/\b5\d\d\b|bad gateway|service unavailable/i, 'The provider’s server is failing. Try again in a moment.'],
