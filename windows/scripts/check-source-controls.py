@@ -36,14 +36,6 @@ def paste(page, address):
     }""", address)
 
 
-def shows(board, value, prefix=None):
-    expect(board.locator(".value input")).to_have_value(value)
-    if prefix:
-        expect(board.locator(".value span")).to_have_text(prefix)
-    else:
-        expect(board.locator(".value span")).to_have_count(0)
-
-
 def check(browser, form, width, height):
     page = browser.new_page(viewport=dict(width=width, height=height), locale="fr-FR",
                             reduced_motion="reduce", user_agent="Linux" if form == "desktop" else "Android")
@@ -63,21 +55,20 @@ def check(browser, form, width, height):
         assert backup.evaluate_all("""buttons => buttons.every(b =>
             b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight)""")
         if form == "tv":
-            fresh = page.locator(".side input[data-protocol]")
+            fresh = page.locator(".side .protocol + input")
             expect(fresh).to_have_value("")
-            expect(fresh).to_have_attribute("data-protocol", "https://")
             toggle = page.locator(".side .protocol")
+            expect(toggle).to_have_text("https://")
             toggle.focus()
             page.keyboard.press("Enter")
             expect(fresh).to_have_value("")
-            expect(fresh).to_have_attribute("data-protocol", "http://")
+            expect(toggle).to_have_text("http://")
             page.keyboard.press("ArrowRight")
             expect(fresh).to_be_focused()
             page.keyboard.press("Enter")
             page.keyboard.type("https://example.test:9000/")
             expect(fresh).to_have_value("example.test:9000/")
             expect(toggle).to_have_text("https://")
-            page.keyboard.press("Escape")
         edit.click()
     dialog = page.locator('[role="dialog"]').filter(has=page.locator("fieldset"))
     buttons = dialog.locator("footer button")
@@ -87,8 +78,7 @@ def check(browser, form, width, height):
     password = dialog.locator("input").last
     expect(password).to_have_value("")
     if form == "tv":
-        board = page.locator("[data-tv-keyboard]")
-        server = dialog.locator('input[inputmode=url]')
+        server = dialog.locator(".protocol + input")
         protocol = dialog.locator(".protocol")
         expect(protocol).to_have_text("https://")
         expect(server).to_have_value("example.test/")
@@ -104,86 +94,46 @@ def check(browser, form, width, height):
         paste(page, "HTTPS://http://example.test:8080/path")
         expect(protocol).to_have_text("https://")
         expect(server).to_have_value("example.test:8080/path")
+        # OK opens the keyboard with its row of digits; Done closes it and sends nothing.
+        expect(server).not_to_be_editable()
         page.keyboard.press("Enter")
-        entry = board.locator("input")
-        expect(entry).to_be_focused()
-        expect(entry).to_be_editable()
-        page.evaluate("window.__ngInsets({typing:true, keyboard:300, top:0, right:0, bottom:0, left:0})")
-        expect(board.locator(".keys")).to_be_hidden()
-        expect(entry).to_be_in_viewport(ratio=1)
-        assert entry.bounding_box()["y"] + entry.bounding_box()["height"] < 240
-        page.evaluate("window.__ngInsets({typing:false, keyboard:0, top:0, right:0, bottom:0, left:0})")
-        expect(entry).not_to_be_editable()
-        board.locator("[data-focus-default]").focus()
-        shows(board, "example.test:8080/path", "https://")
-        expect(board.get_by_role("button", name="https://")).to_have_count(0)
-        for direction, text in [("Left", "p"), ("Right", "q"), ("Up", "1"), ("Up", None), ("Up", "Tout effacer"),
-                                ("Up", "abc"), ("Left", "Terminé"), ("Right", "abc"), ("Down", "Tout effacer")]:
-            page.keyboard.press("Arrow" + direction)
-            if text:
-                expect(board.locator("button:focus")).to_have_text(text)
-            else:
-                expect(board.locator("input")).to_be_focused()
+        expect(server).to_be_editable()
+        expect(server).to_have_attribute("type", "text")
+        expect(server).to_have_attribute("enterkeyhint", "done")
+        page.keyboard.press("End")
+        page.keyboard.type("/7")
         page.keyboard.press("Enter")
+        expect(server).to_be_focused()
+        expect(server).not_to_be_editable()
+        expect(server).to_have_value("example.test:8080/path/7")
+        # Right reaches the button that clears it.
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("Enter")
+        expect(server).to_be_focused()
         expect(server).to_have_value("")
         expect(buttons.last).to_be_disabled()
         paste(page, "https://   ")
         expect(server).to_have_value("")
-        expect(buttons.last).to_be_disabled()
-        paste(page, "http://https://example.test:8080/")
-        shows(board, "example.test:8080/", "http://")
-        expect(server).to_have_value("example.test:8080/")
+        paste(page, "http://https://example.test/live")
+        expect(server).to_have_value("example.test/live")
         expect(protocol).to_have_text("http://")
-        page.keyboard.press("Enter")
-        page.keyboard.type("example.test/live")
-        expect(server).to_have_value("example.test/live")
-        shows(board, "example.test/live", "http://")
-        page.keyboard.press("ArrowDown")
-        entry = board.locator("input")
-        expect(entry).to_be_focused()
-        expect(entry).not_to_be_editable()
-        page.keyboard.press("Enter")
-        expect(entry).to_be_editable()
-        for _ in range(4):
-            page.keyboard.press("ArrowLeft")
-        page.keyboard.type("on/")
-        expect(server).to_have_value("example.test/on/live")
-        page.keyboard.press("ArrowDown")
-        key = board.locator("button:focus").text_content()
-        assert key.isdigit(), key
-        page.keyboard.press("Enter")
-        expect(server).to_have_value(f"example.test/on/{key}live")
-        page.keyboard.type("0")
-        expect(server).to_have_value(f"example.test/on/{key}0live")
-        for _ in range(5):
-            page.keyboard.press("Backspace")
-        expect(server).to_have_value("example.test/live")
-        page.keyboard.press("Escape")
-        expect(server).to_be_focused()
         page.keyboard.press("ArrowLeft")
         page.keyboard.press("Enter")
         expect(protocol).to_have_text("https://")
-        page.keyboard.press("ArrowRight")
-        expect(server).to_be_focused()
-        for _ in range(2):
-            page.keyboard.press("ArrowDown")
-        expect(password).to_be_focused()
+        password.focus()
         page.keyboard.press("Enter")
-        expect(board.get_by_role("button", name="https://")).to_have_count(0)
-        expect(entry).to_be_focused()
-        expect(entry).to_have_attribute("type", "password")
-        expect(entry).to_be_editable()
-        expect(board.locator(".keys")).to_be_visible()
-        board.locator("[data-focus-default]").focus()
-        for key in ["Enter", "ArrowUp", "ArrowUp"]:
-            page.keyboard.press(key)
-        expect(board.locator("input")).to_have_attribute("type", "password")
-        for key in ["ArrowUp", "ArrowRight", "Enter"]:
-            page.keyboard.press(key)
-        shows(board, "q")
-        expect(board.locator("input")).to_have_attribute("type", "text")
         expect(password).to_have_attribute("type", "password")
-        for key in ["ArrowLeft", "Enter", "Escape"]:
+        # A floating keyboard covers the lower half: the page moves up to show the field.
+        page.evaluate("window.__ngInsets({typing:true, keyboard:0, top:0, right:0, bottom:0, left:0})")
+        page.wait_for_function("document.activeElement.getBoundingClientRect().bottom <= 282")
+        expect(password).to_be_in_viewport(ratio=1)
+        page.evaluate("window.__ngInsets({typing:false, keyboard:0, top:0, right:0, bottom:0, left:0})")
+        page.wait_for_function("!document.body.style.translate")
+        page.keyboard.type("q")
+        for key in ["Enter", "ArrowRight", "Enter"]:
+            page.keyboard.press(key)
+        expect(password).to_have_attribute("type", "text")
+        for key in ["ArrowRight", "ArrowRight", "Enter"]:
             page.keyboard.press(key)
     else:
         expect(dialog.locator(".protocol")).to_have_count(0)
@@ -208,7 +158,7 @@ def check(browser, form, width, height):
     assert page.evaluate("window.kept")
     if form == "tv":
         assert page.evaluate("window.savedAddress") == "https://example.test/live"
-        fresh = page.locator(".side input[data-protocol]")
+        fresh = page.locator(".side .protocol + input")
         fresh.focus()
         expect(fresh).to_be_focused()
         paste(page, "http://example.test:8080")
@@ -216,7 +166,7 @@ def check(browser, form, width, height):
         page.locator(".side form input").nth(2).focus()
         page.keyboard.press("Enter")
         page.keyboard.type("example")
-        page.keyboard.press("Escape")
+        page.keyboard.press("Enter")
         page.locator(".side form input").last.evaluate("""el => {
             el.value = crypto.randomUUID();
             el.dispatchEvent(new Event('input', {bubbles:true}));
@@ -224,7 +174,7 @@ def check(browser, form, width, height):
         expect(page.locator(".side .connect")).to_be_enabled()
         page.locator(".side .connect").click()
         expect(fresh).to_have_value("")
-        expect(fresh).to_have_attribute("data-protocol", "https://")
+        expect(page.locator(".side .protocol")).to_have_text("https://")
         assert page.evaluate("window.savedAddress") == "http://example.test:8080"
     page.close()
     print(form, "passed")
@@ -235,20 +185,12 @@ def check_protected_fields(browser):
     page.route("**/*", serve)
     page.add_init_script(SETUP + """
     localStorage.interface = '"tv"';
-    replies.providers[0].fields.push({key:'playlist',kind:'location',label:'Playlist',required:false});
     replies.sources_load[0].config.server = 'https://example.test/?q=' + crypto.randomUUID();
     """)
     page.goto("https://app.invalid/")
-    mixed = page.locator('.side input[inputmode=url]:not([data-protocol])')
-    mixed.focus()
-    page.keyboard.press("Enter")
-    board = page.locator("[data-tv-keyboard]")
-    expect(board.get_by_text("https://", exact=True)).to_be_visible()
-    expect(board.get_by_text("http://", exact=True)).to_be_visible()
-    page.keyboard.press("Escape")
     page.get_by_role("button", name="Modifier la source").click()
     dialog = page.locator('[role="dialog"]').filter(has=page.locator("fieldset"))
-    server = dialog.locator("input[data-protocol]")
+    server = dialog.locator(".protocol + input")
     expect(server).to_have_value("")
     expect(server).to_have_attribute("type", "password")
     dialog.locator(".protocol").click()
@@ -256,10 +198,10 @@ def check_protected_fields(browser):
     server.focus()
     page.keyboard.press("Enter")
     paste(page, "https://example.test/")
-    expect(board.locator(".value input")).to_have_attribute("type", "password")
+    expect(server).to_have_attribute("type", "password")
     expect(server).to_have_value("example.test/")
     page.close()
-    print("TV mixed and protected fields passed")
+    print("TV protected fields passed")
 
 
 with TTFont(next((DIST / "assets").glob("ng-icons-*.woff2"))) as font:

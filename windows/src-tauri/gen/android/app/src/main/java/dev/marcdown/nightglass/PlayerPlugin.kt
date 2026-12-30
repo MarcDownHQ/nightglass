@@ -265,6 +265,11 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         store?.refresh()
         // Android WebView does not reliably forward the remote's dedicated CC key.
         webView.setOnKeyListener { _, key, event ->
+            // Its keyboard closed, an editable field keeps OK to itself and opens nothing.
+            if (key == KeyEvent.KEYCODE_DPAD_CENTER && typing() && !keyboardShown()) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) showKeyboard(0)
+                return@setOnKeyListener true
+            }
             if (view?.isShown != true) return@setOnKeyListener false
             val button = when (key) {
                 KeyEvent.KEYCODE_CAPTIONS -> "ClosedCaptionToggle"
@@ -1024,10 +1029,17 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         onMain(invoke) { showKeyboard(20) }
     }
 
+    private val keyboard get() = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+
+    /** An editable field of the page is connected to the keyboard, shown or not. */
+    private fun typing() = webView?.let { keyboard.isActive(it) } == true && keyboard.isAcceptingText
+
+    private fun keyboardShown() =
+        ViewCompat.getRootWindowInsets(activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+
     private fun showKeyboard(tries: Int) {
         val page = webView ?: return
-        val keyboard = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        if (keyboard.isActive(page) && keyboard.isAcceptingText) keyboard.showSoftInput(page, 0)
+        if (typing()) keyboard.showSoftInput(page, 0)
         else if (tries > 0) main.postDelayed({ showKeyboard(tries - 1) }, 50)
     }
 
