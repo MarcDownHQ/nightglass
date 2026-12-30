@@ -36,8 +36,8 @@ impl Server {
         self.mood.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Until `SPACING` after the last refusal and the last request, as long as it is `wanted`. False when it accepts again.
-    async fn spaced(&self, wanted: impl Fn() -> bool) -> bool {
+    /// Until `SPACING` after the last refusal and the last request. False when it accepts again.
+    async fn spaced(&self) -> bool {
         loop {
             let at = {
                 let mut mood = self.mood();
@@ -50,9 +50,6 @@ impl Server {
                 at
             };
             tokio::time::sleep_until(at).await;
-            if !wanted() {
-                return true;
-            }
         }
     }
 }
@@ -72,14 +69,13 @@ impl Refusals {
         let server = self.find(url)?;
         server.mood().refused?;
         let turn = server.turn.clone().lock_owned().await;
-        server.spaced(|| true).await.then_some(turn)
+        server.spaced().await.then_some(turn)
     }
 
-    /// For a video, which waits for no answer to another request: only until none follows a refusal too closely. Returns
-    /// early once it is not `wanted` any more.
-    pub async fn spaced(&self, url: &Url, wanted: impl Fn() -> bool) {
+    /// For a video, which waits for no answer to another request: only until none follows a refusal too closely.
+    pub async fn spaced(&self, url: &Url) {
         if let Some(server) = self.find(url) {
-            server.spaced(wanted).await;
+            server.spaced().await;
         }
     }
 
@@ -154,16 +150,20 @@ mod tests {
         refusals.refused(&panel);
         let _unanswered = refusals.turn(&panel).await;
         let started = Instant::now();
-        let video = |wanted: bool| {
+        let video = || {
             let (refusals, panel) = (&refusals, &panel);
             async move {
-                refusals.spaced(panel, || wanted).await;
+                refusals.spaced(panel).await;
                 started.elapsed()
             }
         };
-        let mut times = tokio::time::timeout(SPACING * 5, async { <[Duration; 3]>::from(tokio::join!(video(true), video(true), video(false))) }).await.unwrap();
-        assert!(times[2] < SPACING * 2, "one no longer wanted takes no turn");
-        times[..2].sort();
+        let given_up = tokio::time::timeout(SPACING / 2, video());
+        let mut times = tokio::time::timeout(SPACING * 5, async {
+            let (first, second, given_up) = tokio::join!(video(), video(), given_up);
+            assert!(given_up.is_err(), "one no longer wanted takes no turn");
+            [first, second]
+        }).await.unwrap();
+        times.sort();
         assert!(times[0] >= SPACING - Duration::from_millis(5) && times[1] >= SPACING * 2 - Duration::from_millis(5), "{times:?}");
     }
 
@@ -173,11 +173,11 @@ mod tests {
         refusals.refused(&panel);
         refusals.opened(&panel);
         let started = Instant::now();
-        refusals.spaced(&panel, || true).await;
+        refusals.spaced(&panel).await;
         assert!(started.elapsed() >= SPACING - Duration::from_millis(5));
         refusals.opened(&panel);
         let started = Instant::now();
-        refusals.spaced(&panel, || true).await;
+        refusals.spaced(&panel).await;
         assert!(started.elapsed() < SPACING / 2);
     }
 

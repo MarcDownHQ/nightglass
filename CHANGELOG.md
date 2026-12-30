@@ -12,6 +12,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 - When a provider fails, Nightglass waits longer after each attempt and as long as the server asks, and Sources says when it tries next. After a wrong password, a refusal or an expired subscription it waits for you to press **Refresh**.
 - Sources sign in one after another when the app starts, and nothing is asked of a server for three seconds after it refused something.
+- With a subscription that allows one connection, changing channel quickly opens the last one only, and closes the one before it first. If the provider still counts the previous channel, Nightglass waits for it and tries again, or says that every connection is in use.
+- Multi-view opens no more channels of a subscription than it allows and says so. **Retry** on the tile tries anyway.
 
 ### Fixed
 

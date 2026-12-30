@@ -46,6 +46,7 @@ removes cached access. A failed query preserves it. See [distribution](../archit
    once the provider answers.
 4. Desktop uses libmpv. Android's Kotlin plugin drives Media3 and emits compatible player events.
    There the next video [waits for the previous one to disconnect](../decisions/DEC-20261228-7ce445-android-video-holds-one-connection-and-asks-gently.md), and one refused just after that is asked for once more. A live stream refused after a drop [gets one more attempt](../decisions/DEC-20261230-70a0b6-a-provider-that-refuses-is-asked-less-and-less.md).
+   Tiles, the main player and a television [share what an account allows](../decisions/DEC-20261230-7a2566-one-account-never-opens-more-streams-than-it-allows.md): the player stops before the next video of a one-connection account, and a refusal just after is checked with the account before another try.
    Out of sight, a video [closes its connection](../decisions/DEC-20261229-2fefe4-a-playing-video-has-the-only-connection.md) and opens again where it was once played or moved.
    Raw transport streams go through [their own extractors](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/TsExtractors.kt),
    which detect picture boundaries only when the stream does not mark them.

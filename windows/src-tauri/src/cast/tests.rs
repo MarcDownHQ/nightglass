@@ -173,7 +173,7 @@ async fn cancellation_interrupts_resolution_and_an_unresponsive_sender() {
     let path = paired(&cast, dir.path(), "printf 'ready\\n'; exec sleep 60").await;
     let (result, ()) = tokio::join!(
         cast.prepare("now", std::future::pending()),
-        async { tokio::task::yield_now().await; cast.stop(None) }
+        async { tokio::task::yield_now().await; cast.stop(None); }
     );
     assert_eq!(result, Err("stopped"));
     assert_eq!(cast.prepare("now", input()).await, Err("stopped"));

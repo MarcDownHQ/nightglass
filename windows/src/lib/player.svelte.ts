@@ -47,6 +47,8 @@ export interface Playable {
   fresh?: () => Promise<Playable>;
   /** Asks for its address again, for a retry; a film goes on from `from`. */
   reopen?: (from?: number, automatic?: boolean) => Promise<void>;
+  /** Whether the account has a connection left, asked once the provider turned this away. Absent when nothing can tell. */
+  free?: () => Promise<boolean>;
   /** Asked for but never opened: how a retry asks for it again. */
   again?: () => Promise<unknown>;
   /** The next episode, offered in the HUD and played when this one ends. */
@@ -67,12 +69,20 @@ const win = getCurrentWindow();
 
 /** A live stream stuck buffering this long is as good as dropped. */
 const STALL = 20_000;
+/** How long a provider may go on counting the connection of a stream that stopped. */
+const LINGERS = 10_000;
+/** Before asking again for a stream refused meanwhile: refusals less than two seconds apart get an address blocked. */
+const FREEING = 4_000;
 /** A live stream that played this long without buffering is steady again: its next drop gets every attempt. */
 const STEADY = 10_000;
 
 export interface MoveSettings {
   audio?: string;
   subtitles?: string;
+}
+
+function sourceOf(p: Playable | null) {
+  return p?.source ?? (p?.item ?? p?.media?.item)?.source.id;
 }
 
 function trackLanguage(lang:unknown) {
@@ -285,6 +295,7 @@ class Player {
     this.cancelReconnect();
     this.report(true);
     void this.stopRecording();
+    if (this.started) this.lingers(sourceOf(this.current));
     if (p.live) prefs.set('movedAway', null);
     this.current = p;
     this.retunes = 0;
@@ -350,6 +361,44 @@ class Player {
     });
   }
 
+  /** The source of the last stream that stopped, whose connection the provider may still count. */
+  private left: { source?: string; at: number } = { at: -Infinity };
+  /** Refused, most likely because of the stream before it: waiting for its connection to be free. */
+  freeing = $state(false);
+
+  /** A stream of `source` just stopped, here or in multi-view. */
+  lingers(source: string | undefined) {
+    this.left = { source, at: Date.now() };
+  }
+
+  /** Refused right after another stream of its source: asked for once more, when the account says a connection is free. */
+  private waitFree(p: Playable, error: string | null): boolean {
+    const { source, at } = this.left;
+    if (this.started || this.reconnecting || p.transferred || !source || source !== sourceOf(p) || Date.now() - at > LINGERS || !refusal(error)) return false;
+    this.left = { at: -Infinity };
+    this.cancelTimers();
+    this.freeing = this.loading = true;
+    this.retryTimer = setTimeout(() => {
+      void this.free(p).then((why) => {
+        if (this.current !== p || !this.freeing) return;
+        this.freeing = false;
+        if (!why) this.load(p);
+        else if (p.live) this.dropped(p, why, false);
+        else this.fail(why);
+      });
+    }, FREEING);
+    return true;
+  }
+
+  /** Why asking for `p` again is pointless, null when it may open. */
+  private async free(p: Playable): Promise<string | null> {
+    try {
+      return (await p.free?.()) === false ? 'HTTP 458: all connections in use' : null;
+    } catch (e) {
+      return errorText(e);
+    }
+  }
+
   /** Tells the film or episode where it is; `final` when it stops being played. */
   private report(final: boolean) {
     const p = this.current;
@@ -396,6 +445,7 @@ class Player {
     this.report(true);
     void this.stopRecording();
     void invoke('mpv_command', { args: ['stop'] });
+    if (this.started) this.lingers(sourceOf(this.current));
     this.current = null;
     this.unopened = null;
     this.loading = false;
@@ -471,11 +521,12 @@ class Player {
    * A live stream that played and dropped (or stalled) is tuned again after 1, 2, 4… up to 30 s, for
    * about two and a half minutes; offline, it waits for the network to come back. False when it gave up.
    */
-  private reconnect(p: Playable): boolean {
+  private reconnect(p: Playable, refused = false): boolean {
     if (p.transferred) return false;
     const delays = [1, 2, 4, 8, 15, 30, 30, 30];
     if (this.retunes >= delays.length) return false;
-    const delay = delays[this.retunes++];
+    const delay = refused ? FREEING / 1000 : delays[this.retunes];
+    this.retunes++;
     if (!this.reconnecting) this.sake = this.onRetry?.() ?? null;
     this.reconnecting = this.retunes;
     this.loading = true;
@@ -483,7 +534,7 @@ class Player {
     this.cancelTimers();
     const go = () => {
       this.onOnline = null;
-      if (this.current === p) void this.reload(p);
+      if (this.current === p) void this.reload(p, refused);
     };
     if (!navigator.onLine) {
       this.onOnline = go;
@@ -496,10 +547,15 @@ class Player {
   private sake: ReturnType<NonNullable<Player['onRetry']>> = null;
 
   /** The next attempt at `p`, at the address its source gives now. */
-  private async reload(p: Playable) {
-    if (!p.fresh) return this.load(p);
+  private async reload(p: Playable, refused = false) {
     const attempt = this.retunes;
     const waiting = () => this.current === p && this.retunes === attempt && this.reconnecting > 0;
+    if (refused) {
+      const why = await this.free(p);
+      if (!waiting()) return;
+      if (why) return this.dropped(p, why, false);
+    }
+    if (!p.fresh) return this.load(p);
     this.watchStall(p);
     try {
       const { url, headers, drm, tracks, shared } = await p.fresh();
@@ -530,7 +586,8 @@ class Player {
   /** A live stream dropped, or stuck for `STALL`: tune again, then try another feed, then give up. */
   private dropped(p: Playable, error: string | null, retry: boolean) {
     // Refused after a drop: one more try, as the server may still count the connection just lost.
-    if (retry && !((refusal(error) || troubleOf(error)?.kind === 'missing') && this.retunes > 1) && this.reconnect(p)) return;
+    const refused = refusal(error);
+    if (retry && !((refused || troubleOf(error)?.kind === 'missing') && this.retunes > 1) && this.reconnect(p, refused)) return;
     this.cancelReconnect();
     this.ended = true;
     this.broke = error;
@@ -619,6 +676,7 @@ class Player {
 
   /** What to say while there is no picture yet. */
   get awaited(): string {
+    if (this.freeing) return t('Waiting for your provider to free the connection…');
     return this.reconnecting ? t('Signal lost: reconnecting (attempt {n})…', { n: this.reconnecting }) : t('Loading {name}…', { name: displayName(playPrompt.waiting ?? this.current?.title ?? '') });
   }
 
@@ -710,6 +768,7 @@ class Player {
 
   private cancelReconnect() {
     this.cancelTimers();
+    this.freeing = false;
     this.reconnecting = 0;
   }
 
@@ -963,6 +1022,7 @@ class Player {
       case 'end-file': {
         const p = this.current;
         if (!p || (e.reason !== 'eof' && e.reason !== 'error')) break;
+        if (this.waitFree(p, e.error)) break;
         // A live stream never ends on its own: the server dropped it.
         if (p.live) this.dropped(p, e.error, this.started || this.reconnecting > 0);
         else if (e.reason === 'error') {

@@ -67,6 +67,16 @@ describe('Bubo Cast', () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
+  it.each([1, null])('does not cast from an account whose only connection plays here (%s)', async (maxConnections) => {
+    store.catalogs = { local: { ...catalog, account: { maxConnections } } as typeof catalog };
+    invoke.mockResolvedValueOnce([tv]);
+    await cast.open();
+    await cast.start(cast.tvs![0]);
+    expect(calls('cast_prepare')).toHaveLength(0);
+    expect(cast.error).toContain('one stream at a time');
+    expect(cast.connecting).toBe('');
+  });
+
   it('ignores a closed picker and an unlisted TV', async () => {
     const first = deferred<typeof tv[]>();
     invoke.mockReturnValueOnce(first.promise);

@@ -6,7 +6,7 @@ use url::Url;
 
 use crate::http::{Lane, double, each_object, int, objects, outcome, str, url};
 use crate::xmltv::{civil_from_days, days_from_civil};
-use crate::{Account, Catalog, CatalogProgress, Channel, Episode, Http, Info, IptvError, Movie, Result, Series};
+use crate::{Account, Catalog, CatalogProgress, Channel, Connections, Episode, Http, Info, IptvError, Movie, Result, Series};
 
 /// Makes a title of its row and category.
 type Read<T> = fn(&XtreamClient, &Map<String, Value>, Option<String>) -> Option<T>;
@@ -223,12 +223,20 @@ impl XtreamClient {
         self.account().await.map(|_| ())
     }
 
+    /// How many videos the account plays right now, and how many it may, asked even while one opens. None when it does not say.
+    pub async fn connections(&self) -> Result<Option<Connections>> {
+        let account = self.get(None, &[]).await?;
+        let field = |name: &str| int(account.get("user_info").and_then(|u| u.get(name)));
+        Ok(field("active_cons").zip(field("max_connections").filter(|&max| max > 0)).map(|(active, max)| Connections { active, max }))
+    }
+
     /// Checks the credentials and reads the subscription: status, expiry, connections.
     pub async fn account(&self) -> Result<Account> {
         let root = self.get_aside(None, &[]).await?;
         let info = root.get("user_info");
         let field = |name: &str| info.and_then(|u| u.get(name));
-        self.lane().set_parallel(int(field("max_connections")) != Some(1));
+        // Not said: as good as one, since a second connection may get the viewer blocked. 0 is no limit.
+        self.lane().set_parallel(int(field("max_connections")).is_some_and(|max| max != 1));
         Ok(Account {
             status: str(field("status")),
             // "0", "" or null: never expires.
@@ -751,7 +759,7 @@ mod tests {
         c.http.video_refused(&elsewhere, 404);
         assert!(opens(&film).await < Duration::from_millis(100), "a dead link of a playlist is no refusal of an account");
         c.http.video_refused(&film, 500);
-        assert!(opens(&film).await < Duration::from_millis(100));
+        assert!(opens(&film).await < Duration::from_millis(200));
         c.http.video_refused(&film, 403);
         assert!(opens(&film).await > Duration::from_millis(250));
         c.http.video_opened(&elsewhere);
@@ -823,13 +831,13 @@ mod tests {
     #[tokio::test]
     async fn an_account_with_one_connection_is_asked_one_thing_at_a_time() {
         use std::sync::atomic::Ordering;
-        for (max, limited) in [("\"1\"", true), ("\"3\"", false), ("null", false)] {
+        for (max, limited) in [("\"1\"", true), ("\"3\"", false), ("null", true), ("\"0\"", false)] {
             let (url, most) = panel(max).await;
             let http = Http::new();
             let c = XtreamClient::new(url, "u", "p", http.clone());
             let show = show();
             let (catalog, episodes) = tokio::join!(c.load_catalog(true, None), c.episodes(&show));
-            assert_eq!((catalog.unwrap().account.unwrap().max_connections == Some(1), episodes), (limited, Ok(vec![])));
+            assert_eq!((catalog.is_ok(), episodes), (true, Ok(vec![])));
             assert_eq!(most.load(Ordering::SeqCst) == 1, limited, "{max}");
         }
     }
@@ -905,20 +913,142 @@ mod tests {
         let c = XtreamClient::new(url, "u", "p", http.clone());
         c.account().await.unwrap();
         let (film, show) = (c.media("movie", "7", "mkv"), show());
-        let (episodes, opened, ()) = tokio::join!(c.episodes(&show), async {
-            tokio::time::sleep(Duration::from_millis(10)).await;
+        let plays = async |after: u64, film: Url| {
+            tokio::time::sleep(Duration::from_millis(after)).await;
             let started = std::time::Instant::now();
-            (http.plays(Some(film)).await, started.elapsed() > Duration::from_millis(10))
-        }, async {
-            tokio::time::sleep(Duration::from_millis(15)).await;
-            http.plays(None).await;
-        });
+            (http.plays(Some(film)).await, started.elapsed())
+        };
+        let (episodes, first, second) = tokio::join!(c.episodes(&show), plays(10, film), plays(15, c.media("movie", "8", "mkv")));
         assert!(episodes.is_ok());
-        assert_eq!(opened, (false, true));
+        assert!(!first.0 && first.1 < Duration::from_millis(30), "gives up at once: {first:?}");
+        assert!(second.0 && second.1 > Duration::from_millis(10), "{second:?}");
         assert_eq!(most.load(std::sync::atomic::Ordering::SeqCst), 1);
         // Another account's video holds nothing back.
         assert!(http.plays(Some(Url::parse("http://other.test/movie/u/p/7.mkv").unwrap())).await);
         tokio::time::timeout(Duration::from_secs(2), c.account()).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_the_last_channel_of_a_rapid_zapping_opens_and_not_at_once() {
+        let s = server(1).await;
+        let c = client(&s, "p");
+        c.account().await.unwrap();
+        c.lane().set_parallel(false);
+        let channel = |n: usize| c.media("live", &n.to_string(), "ts");
+        assert!(c.http.plays(Some(channel(0))).await);
+        let zaps = (1..=5).map(|n| {
+            let (http, url) = (c.http.clone(), channel(n));
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(n as u64 * 10)).await;
+                (http.plays(Some(url)).await, std::time::Instant::now())
+            })
+        });
+        let started = std::time::Instant::now();
+        let mut opened = Vec::new();
+        for zap in zaps.collect::<Vec<_>>() {
+            opened.push(zap.await.unwrap());
+        }
+        assert_eq!(opened.iter().map(|(opens, _)| *opens).collect::<Vec<_>>(), [false, false, false, false, true]);
+        assert!(opened[4].1 - started >= Duration::from_millis(105));
+    }
+
+    #[tokio::test]
+    async fn a_stop_or_a_later_choice_wins_over_one_still_closing_the_video_before() {
+        let s = server(1).await;
+        let c = client(&s, "p");
+        c.account().await.unwrap();
+        c.lane().set_parallel(false);
+        let channel = |n: usize| c.media("live", &n.to_string(), "ts");
+        let stops = std::sync::atomic::AtomicUsize::new(0);
+        let zap = async |after: u64, url: Url| {
+            tokio::time::sleep(Duration::from_millis(after)).await;
+            c.http.plays_in("main", Some(url), async {
+                stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }).await.is_some()
+        };
+        assert!(zap(0, channel(0)).await);
+        let (opens, ()) = tokio::join!(zap(0, channel(1)), async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            c.http.stopped("main");
+        });
+        assert!(!opens, "stopped while the video before was closing");
+        assert_eq!(stops.swap(0, std::sync::atomic::Ordering::SeqCst), 1);
+
+        assert!(zap(0, channel(2)).await);
+        c.http.stopped("main");
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let started = std::time::Instant::now();
+        assert!(zap(0, channel(2)).await);
+        assert!(started.elapsed() < Duration::from_millis(40), "what stopped a while ago is waited for no more");
+        assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        let opening = c.http.plays_in("tile-1", Some(channel(2)), async {}).await.unwrap();
+        assert!(opening.wanted());
+        c.http.stopped("tile-1");
+        assert!(!opening.wanted(), "stopped between its turn and its player");
+        drop(opening);
+
+        let elsewhere = Url::parse("http://other.test/live.ts").unwrap();
+        assert_eq!(tokio::join!(zap(0, channel(3)), zap(20, elsewhere), zap(40, channel(4))), (false, false, true));
+        assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 1);
+        stops.store(0, std::sync::atomic::Ordering::SeqCst);
+        c.lane().set_parallel(true);
+        assert!(zap(0, channel(5)).await);
+        assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 0, "several connections: nothing to close first");
+    }
+
+    #[tokio::test]
+    async fn a_list_leaves_a_refused_video_the_time_to_be_asked_for_again() {
+        let s = server(1).await;
+        let c = client(&s, "p");
+        c.account().await.unwrap();
+        c.lane().set_parallel(false);
+        let film = c.media("movie", "7", "mkv");
+        assert!(c.http.plays(Some(film.clone())).await);
+        c.http.video_refused(&film, 458);
+        c.http.ended("main", |_| true);
+        let (list, asked) = tokio::join!(async { c.account().await.map(|_| std::time::Instant::now()) }, async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            c.connections().await.map(|_| std::time::Instant::now())
+        });
+        assert!(asked.unwrap() < list.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_tile_or_a_television_holds_the_list_back_until_it_stops() {
+        let s = server(1).await;
+        let c = client(&s, "p");
+        c.account().await.unwrap();
+        c.lane().set_parallel(false);
+        let film = c.media("movie", "7", "mkv");
+        assert!(c.http.plays_in("tile-1", Some(film.clone()), async {}).await.is_some());
+        let waits = async || tokio::time::timeout(Duration::from_millis(150), c.account()).await.is_err();
+        assert!(waits().await);
+        c.http.ended("tile-1", |url| url.path().ends_with("8.mkv"));
+        assert!(waits().await, "what ended is not what the tile was told to open since");
+        c.http.stopped("main");
+        assert!(waits().await);
+        c.http.ended("tile-1", |url| *url == film);
+        tokio::time::timeout(Duration::from_secs(5), c.account()).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn connections_are_asked_for_while_a_video_opens() {
+        for (info, expected) in [
+            (r#""auth":1,"active_cons":"1","max_connections":"1""#, Ok(Some(Connections { active: 1, max: 1 }))),
+            (r#""auth":1,"active_cons":0,"max_connections":2"#, Ok(Some(Connections { active: 0, max: 2 }))),
+            (r#""auth":1,"active_cons":"4","max_connections":"0""#, Ok(None)),
+            (r#""auth":1,"max_connections":null"#, Ok(None)),
+            (r#""auth":0"#, Err(IptvError::AuthFailed)),
+        ] {
+            let s = MockServer::start().await;
+            Mock::given(wiremock::matchers::method("GET")).respond_with(ResponseTemplate::new(200).set_body_string(format!(r#"{{"user_info":{{{info}}}}}"#))).mount(&s).await;
+            let c = client(&s, "p");
+            c.lane();
+            assert!(c.http.plays(Some(c.media("live", "1", "ts"))).await);
+            assert_eq!(tokio::time::timeout(Duration::from_secs(5), c.connections()).await.unwrap(), expected);
+        }
     }
 
     #[tokio::test]

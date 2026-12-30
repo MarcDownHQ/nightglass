@@ -446,9 +446,26 @@ class Store {
     }
   }
 
-  /** Whether the source's account allows one connection, as far as known. */
+  /** Whether the source's account allows one connection, or does not say how many. */
   private single(id: string) {
-    return this.catalogs[id]?.account?.maxConnections === 1;
+    const account = this.catalogs[id]?.account;
+    return !!account && (account.maxConnections ?? 1) === 1;
+  }
+
+  /** How many streams the source's account allows at once, one when it does not say; none without an account or a limit. */
+  limit(id: string): number | undefined {
+    const account = this.catalogs[id]?.account;
+    return (account && (account.maxConnections ?? 1)) || undefined;
+  }
+
+  /** Whether an account that turned a stream away has a connection left. Asked again once: a provider can be slow to count one out. */
+  async free(source: Source): Promise<boolean> {
+    for (const wait of [0, 5_000]) {
+      await pause(wait);
+      const used = await invoke<{ active: number; max: number } | null>('connections', { source: this.sources.find((s) => s.id === source.id) ?? source });
+      if (!used || used.active < used.max) return true;
+    }
+    return false;
   }
 
   /** With one connection, a launch does not ask again for a list and guide still in date. */
@@ -598,7 +615,7 @@ class Store {
       if (!current() || (pending && !pending.active())) return false;
       delete this.prompts[id];
       // One connection: the guide waits for the rest of the catalogue.
-      if (partial && catalog.account?.maxConnections === 1) guideAfter = catalog;
+      if (partial && catalog.account && (catalog.account.maxConnections ?? 1) === 1) guideAfter = catalog;
       if (pending) {
         this.add(source, catalog, met, !guideAfter);
         pending.resolve(catalog);
@@ -956,6 +973,7 @@ class Store {
       item,
       fallback: this.fallback(item),
       fresh: () => this.playable(item),
+      free: () => this.free(item.source),
       reopen: this.retry(item, {}),
       shared,
     };
@@ -979,6 +997,7 @@ class Store {
       player.play({
         ...asked,
         start: position ?? opening.from,
+        free: () => this.free(item.source),
         reopen: (from) => this.playReplay(item, p, undefined, { from, inPlace: true }),
         url,
         headers,
@@ -1115,6 +1134,7 @@ class Store {
       tracks: playback.tracks,
       live: false,
       start: position ?? opening.from ?? (fromStart ? 0 : library.startAt(id)),
+      free: () => this.free(source),
       reopen: (from) => this.playMovie(item, false, undefined, { from, inPlace: true }),
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
       chapters: playback.chapters,
@@ -1168,6 +1188,7 @@ class Store {
       tracks: playback.tracks,
       live: false,
       start: position ?? opening.from ?? (fromStart ? 0 : library.startAt(id)),
+      free: () => this.free(source),
       reopen: (from) => {
         this.listed = null;
         return this.playEpisode(item, saved, false, undefined, { from, inPlace: true });

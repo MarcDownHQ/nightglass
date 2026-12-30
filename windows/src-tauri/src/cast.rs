@@ -4,7 +4,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nightglass_core::{Channel, Config, Playback, Provider, RelayServer, Retirement, Sharing, Source, lock, poolable};
+use nightglass_core::{Channel, Config, Http, Playback, Provider, RelayServer, Retirement, Sharing, Source, lock, poolable};
 use serde::{Deserialize, Serialize};
 use tauri::{State, ipc};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -18,6 +18,8 @@ type Result<T> = std::result::Result<T, &'static str>;
 
 const HELPER: &str = "bubo-nightglass";
 const LIST_LIMIT: u64 = 64 * 1024;
+/// The television among the views `Http` knows.
+pub const VIEW: &str = "cast";
 const START: Duration = Duration::from_secs(15);
 
 #[derive(Deserialize, Serialize)]
@@ -101,11 +103,14 @@ pub struct Cast {
 }
 
 impl Cast {
-    pub fn stop(&self, id: Option<&str>) {
+    /// False when there was nothing to stop.
+    pub fn stop(&self, id: Option<&str>) -> bool {
         let mut slot = lock(&self.session);
-        if slot.as_ref().is_some_and(|s| id.is_none_or(|id| id == s.id)) {
+        let stops = slot.as_ref().is_some_and(|s| id.is_none_or(|id| id == s.id));
+        if stops {
             *slot = None;
         }
+        stops
     }
 
     pub async fn shutdown(&self) -> bool {
@@ -186,8 +191,14 @@ pub fn cast_stop(cast: State<'_, Cast>, id: String) {
 }
 
 #[tauri::command]
-pub async fn cast_run(cast: State<'_, Cast>, relay: State<'_, RelayServer>, id: String, tv: String, ready: ipc::Channel<()>) -> Result<()> {
-    cast.run(&id, &tv, &relay, || helper(&["cast", &tv]), || ready.send(()).map_err(|_| "stopped")).await
+pub async fn cast_run(cast: State<'_, Cast>, relay: State<'_, RelayServer>, http: State<'_, Http>, id: String, tv: String, ready: ipc::Channel<()>) -> Result<()> {
+    let upstream = cast.with(&id, |s| Ok(s.input.as_ref().map(|input| input.playback.url.clone())))?;
+    if http.plays_in(VIEW, upstream, async {}).await.is_none() {
+        return Err("stopped");
+    }
+    let result = cast.run(&id, &tv, &relay, || helper(&["cast", &tv]), || ready.send(()).map_err(|_| "stopped")).await;
+    http.stopped(VIEW);
+    result
 }
 
 async fn relay_to_tv(input: Input, relay: &RelayServer, retirement: &mut Retirement, start: impl FnOnce() -> Result<Child>, ready: impl FnOnce() -> Result<()>, mut cancelled: watch::Receiver<()>) -> Result<()> {

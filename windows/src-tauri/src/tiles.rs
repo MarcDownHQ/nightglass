@@ -6,6 +6,7 @@ use std::collections::hash_map::Entry;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use nightglass_core::{Http, RelayServer};
 use tauri::{AppHandle, Manager, State};
 
 use crate::mpv::{self, Mpv};
@@ -40,6 +41,28 @@ pub struct TileLoad {
     volume: f64,
 }
 
+/// Whether tile `index` can open `url` now that its account had time to see what stopped. False when the tile was given
+/// something else meanwhile.
+#[tauri::command]
+pub async fn tile_opens(app: AppHandle, http: State<'_, Http>, relay: State<'_, RelayServer>, index: usize, url: String) -> Result<bool, String> {
+    let stop = async move {
+        let stopped = tauri::async_runtime::spawn_blocking(move || {
+            let mpv = app.state::<Tiles>().0.lock().ok()?.get(&index)?.mpv.clone();
+            Some(mpv.stop_within(20))
+        });
+        if let Ok(Some(Err(e))) = stopped.await {
+            log::warn!("tile {index}: stopping before the next stream: {e}");
+        }
+    };
+    Ok(http.plays_in(&nightglass_sync::tile(index), relay.origin(&url), stop).await.is_some())
+}
+
+/// Tile `index` is about to close: a `tile_opens` on its way gives up at once.
+#[tauri::command]
+pub fn tile_leaves(http: State<'_, Http>, index: usize) {
+    http.stopped(&nightglass_sync::tile(index));
+}
+
 /// Plays `load` in tile `index`, made on first use, at `rect` (x, y, width, height in physical pixels).
 // Windows: on the main thread, which owns the tiles' windows. macOS and Linux: off it, where mpv's video output
 // (macOS) or the GL drawing (Linux) waits on it.
@@ -53,6 +76,15 @@ pub fn tile_play(
     rect: [i32; 4],
     muted: bool,
 ) -> Result<(), String> {
+    let (http, origin) = (app.state::<Http>(), app.state::<RelayServer>().origin(&load.url));
+    let played = play(&app, &tiles, index, load, rect, muted);
+    if played.is_err() {
+        http.ended(&nightglass_sync::tile(index), |told| Some(told) == origin.as_ref());
+    }
+    played
+}
+
+fn play(app: &AppHandle, tiles: &Tiles, index: usize, load: TileLoad, rect: [i32; 4], muted: bool) -> Result<(), String> {
     let TileLoad { url, headers, options, volume } = load;
     if index >= MAX {
         return Err(format!("Tile {index} out of range"));
@@ -78,7 +110,7 @@ pub fn tile_play(
     };
     mpv::move_host(tile.host, rect);
     tile.mpv.headers(&headers)?;
-    tile.mpv.set_clock(app.state::<nightglass_core::RelayServer>().new_load(&url));
+    tile.mpv.set_clock(app.state::<RelayServer>().new_load(&url));
     app.state::<crate::Opened>().set(&nightglass_sync::tile(index), &url);
     tile.mpv.set("volume", &volume.to_string())?;
     tile.mpv.set("mute", if muted { "yes" } else { "no" })?;
@@ -122,11 +154,11 @@ pub fn tile_set(tiles: State<'_, Tiles>, index: usize, name: String, value: Stri
 /// Stops a tile and frees its mpv instance and window; `None` closes them all.
 #[cfg_attr(windows, tauri::command)]
 #[cfg_attr(not(windows), tauri::command(async))]
-pub fn tile_close(tiles: State<'_, Tiles>, index: Option<usize>) -> Result<(), String> {
+pub fn tile_close(tiles: State<'_, Tiles>, http: State<'_, Http>, index: Option<usize>) -> Result<(), String> {
     let mut tiles = tiles.0.lock().map_err(|e| e.to_string())?;
     let indexes: Vec<usize> = match index {
         Some(i) => vec![i],
-        None => tiles.keys().copied().collect(),
+        None => (0..MAX).collect(),
     };
     for i in indexes {
         if let Some(tile) = tiles.remove(&i) {
@@ -134,6 +166,7 @@ pub fn tile_close(tiles: State<'_, Tiles>, index: Option<usize>) -> Result<(), S
             let _ = tile.mpv.command(&["quit"]);
             mpv::destroy_host(tile.host);
         }
+        http.stopped(&nightglass_sync::tile(i));
     }
     Ok(())
 }

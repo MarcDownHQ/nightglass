@@ -79,6 +79,10 @@ class Cast {
     if (!session || !item || this.connecting || this.active || !this.tvs?.includes(tv)) return;
     const wanted = () => this.session === session && session.generation === player.generation && this.item === item;
     if (!wanted()) return;
+    if (store.limit(item.source.id) === 1) {
+      this.error = t('This account allows one stream at a time, and it is playing here.');
+      return;
+    }
     const { id } = session;
     this.connecting = tv.name;
     try {

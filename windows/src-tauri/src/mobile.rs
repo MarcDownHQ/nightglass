@@ -201,14 +201,18 @@ pub fn plugin() -> TauriPlugin<Wry> {
                 if let InvokeResponseBody::Json(json) = body
                     && let Ok(payload) = serde_json::from_str::<Value>(&json)
                 {
-                    let url = || emitter.try_state::<crate::Opened>()?.get(nightglass_sync::MAIN)?.parse::<url::Url>().ok();
-                    let (status, opened) = (refused(&payload), payload["event"] == "playback-restart");
-                    if (status.is_some() || opened)
+                    let (ended, opened) = (payload["event"] == "end-file", payload["event"] == "playback-restart");
+                    let url = || emitter.try_state::<nightglass_core::RelayServer>()?.origin(&emitter.try_state::<crate::Opened>()?.get(nightglass_sync::MAIN)?);
+                    if (ended || opened)
                         && let Some((url, http)) = url().zip(emitter.try_state::<Http>())
                     {
-                        match status {
+                        if ended {
+                            http.ended(nightglass_sync::MAIN, |told| *told == url);
+                        }
+                        match refused(&payload) {
                             Some(status) => http.video_refused(&url, status),
-                            None => http.video_opened(&url),
+                            None if opened => http.video_opened(&url),
+                            None => {}
                         }
                     }
                     let _ = emitter.emit("mpv", payload);
@@ -224,26 +228,36 @@ pub fn plugin() -> TauriPlugin<Wry> {
 
 #[expect(clippy::too_many_arguments, reason = "each command passes its own few")]
 #[tauri::command]
-pub async fn mpv_play(player: State<'_, Player>, http: State<'_, Http>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>, drm: Option<NativeDrm>, tracks: Option<Vec<nightglass_core::Track>>) -> Result<(), String> {
+pub async fn mpv_play(player: State<'_, Player>, http: State<'_, Http>, relay: State<'_, nightglass_core::RelayServer>, opened: State<'_, crate::Opened>, url: String, headers: HashMap<String, String>, options: Option<String>, drm: Option<NativeDrm>, tracks: Option<Vec<nightglass_core::Track>>) -> Result<(), String> {
     #[cfg(target_os = "ios")]
     crate::access::require_playback()?;
-    if !http.plays(url.parse().ok()).await {
-        return Ok(());
-    }
+    let origin = relay.origin(&url);
+    let stop = async {
+        if let Err(e) = player.call("command", json!({ "args": ["stop"] })) {
+            log::warn!("player: stopping before the next stream: {e}");
+        }
+    };
+    let Some(opening) = http.plays_in(nightglass_sync::MAIN, origin.clone(), stop).await else { return Ok(()) };
     opened.set(nightglass_sync::MAIN, &url);
     let tracks = tracks.unwrap_or_default();
     *nightglass_core::lock(&player.1) = tracks.iter().map(|track| track.url.clone()).collect();
-    player.call("play", json!({
+    let played = player.call("play", json!({
         "url": url, "headers": headers, "options": options.unwrap_or_default(), "tracks": tracks,
         "licenseUrl": drm.as_ref().map(|d| &d.license),
         "manifest": drm.as_ref().map(|d| d.manifest),
-    }))
+    }));
+    if played.is_err() {
+        http.ended(nightglass_sync::MAIN, |told| Some(told) == origin.as_ref());
+    } else if !opening.wanted() {
+        player.call("command", json!({ "args": ["stop"] }))?;
+    }
+    played
 }
 
 #[tauri::command]
 pub async fn mpv_command(player: State<'_, Player>, http: State<'_, Http>, args: Vec<String>) -> Result<(), String> {
     if args.first().is_some_and(|arg| arg == "stop") {
-        http.plays(None).await;
+        http.stopped(nightglass_sync::MAIN);
     }
     player.call("command", json!({ "args": args }))
 }
