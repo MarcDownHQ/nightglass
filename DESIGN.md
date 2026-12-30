@@ -91,7 +91,7 @@ See [Move playback](windows/README.md#move-playback-between-devices) for pairing
 | Live | Three columns for searchable, pinnable categories, channels with favorite stars, and a preview with controls and Up next. A channel with nothing on yet but a later program in its guide is dimmed and shows when it starts. |
 | Guide | Program grid with replay where the source supports it. |
 | Movies / Series | Poster grid, My list, resume, seasons and episodes. |
-| Player | Full-frame video with channel, times, audio, subtitles and stream controls. Drag the buffer bar, return to live, browse channels, stop, minimize or record. Controls hide when the pointer is idle. |
+| Player | Full-frame video with channel, times, audio, subtitles and stream controls. Drag the buffer bar, return to live, browse channels, stop, minimize or record. Controls hide when the pointer is idle. Over the end credits, a card offers the next episode. |
 | Search (`Ctrl+K` or `⌘K`) | Channels, programs, movies and series with logos, numbers, categories, current programs and quality. |
 | Sources | Manage sources, add providers such as M3U, Xtream or Stalker, and import or export settings. |
 

@@ -4,6 +4,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- When an episode reaches its end credits, the player offers the next one. Press it to go on at once, or close it to watch the credits. On TV, OK plays it and Back closes it.
+
 ### Changed
 
 - On TV, every text field uses the system keyboard, with its digits always on top, and the Nightglass keyboard is gone. Search shows its results in two columns above it, and the keyboard's search key goes to the first one. In TV mode on a computer, type with a physical keyboard.
