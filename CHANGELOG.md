@@ -4,6 +4,15 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Changed
+
+- Nightglass no longer insists when a provider refuses access, as repeated refusals can get your home's connection blocked. A source that refused is not loaded again by itself, even after a restart: press **Refresh** in Sources, or edit its address.
+- The same account saved at several addresses is now loaded at one address after another, not at all of them together.
+
+### Fixed
+
+- On Android, a refused movie or episode is asked for a second time only when another video was just closed. On every device, a live channel that drops and is then refused stops after one more attempt.
+
 ## [0.30.1] - 2026-12-29
 
 ### Fixed
