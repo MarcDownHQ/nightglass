@@ -9,6 +9,7 @@
   import Plugins from './Plugins.svelte';
   import SignInPrompt from './SignInPrompt.svelte';
   import type { Account, Source } from './models';
+  import { waitLine } from './sourceStatus';
   import { store } from './store.svelte';
   import Tag from './Tag.svelte';
   import { errorText, friendly } from './errors';
@@ -82,7 +83,8 @@
                 <CatalogProgress id={s.id} />
               {:else if store.errors[s.id]}
                 <small class="error" title={store.errors[s.id]}>{friendly(store.errors[s.id])}</small>
-                {#if store.refused(s.id)}<small>{t('Nightglass doesn’t insist, as that can get your connection blocked. Refresh to try again.')}</small>{/if}
+                {@const waiting = store.waiting(s.id)}
+                {#if waiting}<small>{waitLine(waiting)}</small>{/if}
                 {#if cat}<small>{t('Previously loaded content remains available.')}</small>{/if}
               {:else}
                 <small>{store.contents(s.id)}</small>

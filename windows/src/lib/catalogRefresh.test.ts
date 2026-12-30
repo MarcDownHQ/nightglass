@@ -300,36 +300,66 @@ describe('installing and loading a provider', () => {
     }
   });
 
-  it('leaves a busy source alone for an hour, unless asked by hand', async () => {
+  it('waits longer after each failure, as long as the server asks, and not at all once asked by hand', async () => {
     vi.useFakeTimers();
     try {
       store.sources = [source];
-      const asked = () => invoke.mock.calls.filter(([cmd]) => cmd === 'catalog').length;
-      let answer = 'The server answered 429.';
+      let answer: unknown = { message: 'The server answered 429.', provider: { kind: 'busy', status: 429, retryAfter: 7_200 } };
       invoke.mockImplementation(async (cmd) => {
         if (cmd === 'catalog') throw answer;
         return null;
       });
+      const asked = async (hours: number) => {
+        vi.setSystemTime(Date.now() + hours * 3_600_000);
+        invoke.mockClear();
+        store.refreshStale();
+        await vi.advanceTimersByTimeAsync(5_000);
+        return invoke.mock.calls.filter(([cmd]) => cmd === 'catalog').length;
+      };
       vi.setSystemTime(Date.now() + 86_400_000);
       await store.refresh(source);
-      store.refreshStale();
-      expect(asked()).toBe(1);
-      vi.setSystemTime(Date.now() + 3_600_000);
-      answer = 'connection failed';
-      store.refreshStale();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(asked()).toBe(2);
-      store.refreshStale();
-      expect(asked()).toBe(3);
-      await vi.advanceTimersByTimeAsync(0);
+      expect(store.errors.s).toBe('The server answered 429.');
+      expect(await asked(1.9)).toBe(0);
+      answer = { message: 'Connection failed: dns', provider: { kind: 'network' } };
+      expect(await asked(0.2)).toBe(1);
+      expect(await asked(0.1)).toBe(0);
+      expect(store.refused('s')).toBe(false);
+      store.online();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await asked(1.3)).toBe(1);
+      await store.refresh(source);
+      expect(invoke.mock.calls.filter(([cmd]) => cmd === 'catalog')).toHaveLength(2);
     } finally {
+      store.remove(source);
       vi.useRealTimers();
+    }
+  });
+
+  it('asks for a guide that was refused again only when the viewer does', async () => {
+    invoke.mockImplementation(async (cmd) => {
+      if (cmd === 'guide') throw { message: 'The server answered 403.', provider: { kind: 'refused', status: 403 } };
+      return cmd === 'catalog' ? { ...catalog(), epgUrl: 'test:guide' } : null;
+    });
+    const guides = async (automatic: boolean) => {
+      invoke.mockClear();
+      await store.refresh(source, automatic);
+      return invoke.mock.calls.filter(([cmd]) => cmd === 'guide').length;
+    };
+    store.sources = [source];
+    try {
+      expect(await guides(true)).toBe(1);
+      expect(await guides(true)).toBe(0);
+      expect(store.refused('s')).toBe(false);
+      expect(await guides(false)).toBe(1);
+    } finally {
+      store.remove(source);
     }
   });
 
   it.each([
     ['The server answered 403.', '403'],
-    ['The server refused the credentials.', '401'],
+    ['The server refused the credentials.', 'credentials'],
+    [{ message: 'The account is not active: Expired.', provider: { kind: 'inactive' } }, 'not active'],
   ])('never asks a source that refused again by itself, even at the next launch: %s', async (answer, status) => {
     vi.useFakeTimers();
     const kept = new Map<string, string | null>();
@@ -373,7 +403,7 @@ describe('installing and loading a provider', () => {
     }
   });
 
-  it('asks one account at several addresses in turn, with a pause after a refusal', async () => {
+  it('signs in to one source at a time, with a pause after a refusal, and one account at several addresses last', async () => {
     vi.useFakeTimers();
     const at = (id: string, username: string) => ({ ...source, id, config: { username } });
     store.sources = [at('a', 'me'), at('b', 'me'), at('c', 'you')];
@@ -388,8 +418,10 @@ describe('installing and loading a provider', () => {
       store.refreshStale();
       store.refreshStale();
       await vi.advanceTimersByTimeAsync(2_900);
-      expect(asked).toEqual(['a', 'c']);
+      expect(asked).toEqual(['a']);
       await vi.advanceTimersByTimeAsync(200);
+      expect(asked).toEqual(['a', 'c']);
+      await vi.advanceTimersByTimeAsync(3_000);
       expect(asked).toEqual(['a', 'c', 'b']);
       await vi.advanceTimersByTimeAsync(5_000);
       store.refreshStale();

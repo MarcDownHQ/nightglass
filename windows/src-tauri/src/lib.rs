@@ -446,7 +446,8 @@ fn sources_save(app: AppHandle, sources: Vec<Source>) -> Result<(), String> {
 }
 
 /// A command's error as the page gets it: a message, `{ prompt }` when a plugin waits for the user, or
-/// `{ protected: "off" }` when an encrypted stream waits for protected content to be allowed.
+/// `{ protected: "off" }` when an encrypted stream waits for protected content to be allowed, or `{ message, provider }`
+/// when the provider itself said no or could not be reached.
 #[derive(serde::Serialize)]
 #[serde(untagged)]
 enum Failure {
@@ -454,6 +455,40 @@ enum Failure {
     ActionRequired { prompt: Box<Prompt> },
     #[cfg(desktop)]
     ProtectedOff { protected: &'static str },
+    Provider { message: String, provider: Trouble },
+}
+
+/// What went wrong with a provider, for the page to decide when it may be asked again (`Trouble` in `errors.ts`).
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Trouble {
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<u16>,
+    /// Seconds the server asks to wait.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_after: Option<u64>,
+}
+
+impl Trouble {
+    fn of(e: &IptvError) -> Option<Self> {
+        let (status, retry_after) = match *e {
+            IptvError::Http(status) => (Some(status), None),
+            IptvError::Later { status, seconds } => (Some(status), Some(seconds)),
+            _ => (None, None),
+        };
+        let kind = match (e, status) {
+            (_, Some(401 | 403 | 407)) => "refused",
+            (_, Some(429 | 458 | 509)) => "busy",
+            (_, Some(400..500)) => "missing",
+            (_, Some(_)) | (IptvError::BadResponse(_), _) => "server",
+            (IptvError::AuthFailed, _) => "credentials",
+            (IptvError::Inactive(_), _) => "inactive",
+            (IptvError::Network(_), _) => "network",
+            _ => return None,
+        };
+        Some(Trouble { kind, status, retry_after })
+    }
 }
 
 impl From<String> for Failure {
@@ -466,7 +501,10 @@ impl From<IptvError> for Failure {
     fn from(e: IptvError) -> Self {
         match e {
             IptvError::ActionRequired(prompt) => Failure::ActionRequired { prompt },
-            e => Failure::Message(e.to_string()),
+            e => match Trouble::of(&e) {
+                Some(provider) => Failure::Provider { message: e.to_string(), provider },
+                None => Failure::Message(e.to_string()),
+            },
         }
     }
 }
@@ -475,7 +513,7 @@ impl From<IptvError> for Failure {
 #[tauri::command]
 /// `reduced` turns the small channel list (French, known US and Spanish ones) on or off; only Xtream filters, and it
 /// is on by default on Android.
-async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_, Titles>, source: Source, reduced: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Shown, Failure> {
+async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_, Titles>, source: Source, reduced: Option<bool>, automatic: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Shown, Failure> {
     let mut refresh = cache::Refresh::start(source.cache_key(), "catalog");
     let mut config = source.config.clone();
     if let Some(on) = reduced {
@@ -485,8 +523,9 @@ async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_
     let report = |update| {
         let _ = progress.send(update);
     };
+    let asked = provider.catalog_with_progress(&config, &report);
     let catalog = tokio::select! {
-        result = provider.catalog_with_progress(&config, &report) => result?,
+        result = async { if automatic == Some(true) { nightglass_core::by_app(asked).await } else { asked.await } } => result?,
         _ = &mut refresh.cancelled => return Err(Failure::Message("Catalog refresh cancelled".into())),
     };
     if titles::paged() {
@@ -690,10 +729,10 @@ fn open_url(url: Url) -> Result<(), String> {
 /// Programmes from 3 days ago (for replay) to 24 h ahead, grouped by `xmltv::epg_key` and sorted. Only `keys` are kept when given.
 /// `cache` is the source cache key to keep the guide under for the next launch.
 #[tauri::command]
-async fn guide(app: AppHandle, http: State<'_, Http>, url: Url, keys: Vec<String>, cache: Option<String>) -> Result<Guide, String> {
+async fn guide(app: AppHandle, http: State<'_, Http>, url: Url, keys: Vec<String>, cache: Option<String>) -> Result<Guide, Failure> {
     let refresh = cache.map(|id| cache::Refresh::start(id, "guide"));
     // Guides run to hundreds of MB: written to disk as they download, then read from there.
-    let file = http.to_disk(&url).await.map_err(|e| e.to_string())?;
+    let file = nightglass_core::by_app(http.to_disk(&url)).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let now = unix_now();
         let wanted: HashSet<String> = keys.into_iter().collect();
@@ -1184,7 +1223,26 @@ mod tests {
         let prompt = Prompt { message: "Sign in".into(), url: None, code: Some("WDJB-MJHT".into()), retry_in: Some(5) };
         let json = serde_json::to_value(Failure::from(IptvError::ActionRequired(Box::new(prompt)))).unwrap();
         assert_eq!(json, serde_json::json!({"prompt": {"message": "Sign in", "url": null, "code": "WDJB-MJHT", "retryIn": 5}}));
-        assert_eq!(serde_json::to_value(Failure::from(IptvError::AuthFailed)).unwrap(), "The server refused the credentials.");
+        assert_eq!(serde_json::to_value(Failure::from(IptvError::Plugin("trap".into()))).unwrap(), "The plugin failed: trap");
+    }
+
+    #[test]
+    fn a_providers_trouble_reaches_the_page_with_its_kind() {
+        let kind = |e: IptvError| serde_json::to_value(Failure::from(e)).unwrap()["provider"]["kind"].as_str().map(String::from);
+        for (e, expected) in [
+            (IptvError::AuthFailed, "credentials"),
+            (IptvError::Inactive("Expired".into()), "inactive"),
+            (IptvError::Http(403), "refused"),
+            (IptvError::Http(404), "missing"),
+            (IptvError::Http(458), "busy"),
+            (IptvError::Http(502), "server"),
+            (IptvError::BadResponse("<html>".into()), "server"),
+            (IptvError::Network("dns".into()), "network"),
+        ] {
+            assert_eq!(kind(e.clone()).as_deref(), Some(expected), "{e}");
+        }
+        let busy = serde_json::to_value(Failure::from(IptvError::Later { status: 429, seconds: 90 })).unwrap();
+        assert_eq!(busy, serde_json::json!({"message": "The server answered 429.", "provider": {"kind": "busy", "status": 429, "retryAfter": 90}}));
     }
 
     #[test]

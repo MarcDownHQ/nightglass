@@ -183,6 +183,11 @@ impl Player {
 tauri::ios_plugin_binding!(init_nightglass_player);
 
 pub fn plugin() -> TauriPlugin<Wry> {
+/// The status a video was refused with, as Media3 words it: `Response code: 403`.
+fn refused(event: &Value) -> Option<u16> {
+    event["error"].as_str()?.split_once("Response code: ")?.1.get(..3)?.parse().ok()
+}
+
     Builder::new("player")
         .setup(|app, api| {
             #[cfg(target_os = "ios")]
@@ -195,6 +200,10 @@ pub fn plugin() -> TauriPlugin<Wry> {
                     && let Ok(payload) = serde_json::from_str::<Value>(&json)
                 {
                     let _ = emitter.emit("mpv", payload);
+                    let url = emitter.try_state::<crate::Opened>().and_then(|opened| opened.get(nightglass_sync::MAIN)?.parse().ok());
+                    if let (Some(status), Some(url), Some(http)) = (refused(&payload), url, emitter.try_state::<Http>()) {
+                        http.video_refused(&url, status);
+                    }
                 }
                 Ok(())
             });

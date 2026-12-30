@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { errorText, promptOf, Withdrawn } from './errors';
+import { errorText, promptOf, troubleOf, Withdrawn } from './errors';
 import { library } from './library.svelte';
 import { prefs } from './prefs';
 import type { LiveItem } from './models';
@@ -309,7 +309,8 @@ class MultiView {
   private failed(index: number, error: string) {
     const t = this.tiles[index];
     if (!t.item) return;
-    const delays = this.started[index] ? [1, 2, 4, 8, 15, 30, 30, 30] : [1, 2, 4];
+    // Turned away: one more try, as the server may still count the connection just lost.
+    const delays = troubleOf(error) ? [4] : this.started[index] ? [1, 2, 4, 8, 15, 30, 30, 30] : [1, 2, 4];
     t.loading = false;
     if (this.retunes[index] >= delays.length) {
       t.reconnecting = 0;
