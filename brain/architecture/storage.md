@@ -2,7 +2,7 @@
 
 | Data | Lifetime and location |
 | --- | --- |
-| Source configurations | App data, normally `sources.bin`. The entire list is encrypted and saved by writing a temporary file and renaming it. |
+| Source configurations | App data, normally `sources.bin`. The entire list is encrypted and saved by writing a temporary file and renaming it. A source that is [off](../decisions/DEC-20261230-9a79f3-a-source-can-be-off-live-only-and-give-another-name.md) stays in it and keeps its caches. |
 | Catalogue, guide and guide channel names | App cache, keyed by source ID and optional configuration revision. The same encryption protects cached stream URLs that can include credentials. |
 | Favourites, hidden groups, progress and settings | WebView local storage through `prefs`. Use stable IDs here and keep credentials out. An episode keeps its ID and labels, never its address: entries from before that rule are stripped at launch, and damaged ones ignored. An ID that is itself an address, as for an M3U channel, [is still kept](../../TODO.md#sources). |
 | Title details | App cache, `details-…`: what an Xtream panel said about the titles last opened, episodes and their addresses included. Encrypted, and deleted with the source's other files. |

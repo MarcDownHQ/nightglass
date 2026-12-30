@@ -37,6 +37,15 @@ metadata are tied to the source object. A failed sign-in leaves the updated
 account available for correction. [Tests](../../windows/src/lib/editSource.test.ts) cover failed saves,
 removal during validation and stale replies.
 
+## What a viewer can set per source
+
+A source can be [turned off](../decisions/DEC-20261230-9a79f3-a-source-can-be-off-live-only-and-give-another-name.md)
+without losing its settings, favorites or kept lists. The store keeps those that are on in `sources` and the others in
+`off`; whatever writes the list saves both. **More options** in the add and edit forms holds **Live TV only**, for Xtream,
+and the **User-Agent** the source is given. [The options](../../windows/src/lib/sourceOptions.ts) live in the source's
+configuration, and [the client](../../windows/core/src/http.rs) and the players read them from there. Sources shows when each
+list last came, and which sources are the same account. The [tests](../../windows/src/lib/sourceControls.test.ts) cover all of it.
+
 ## When live channels appear
 
 For Xtream or a [progressive plugin](../architecture/plugins.md), the first message on the catalogue command's

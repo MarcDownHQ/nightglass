@@ -7,6 +7,9 @@ What changed for people using Nightglass. A release's section becomes its notes 
 ### Added
 
 - **Connection report…** in Sources saves the latest requests to your providers and how they ended, to send when one refuses you. It holds no address, account or title.
+- A source can be turned off in Sources without deleting it. The app asks nothing of it, and its favorites and lists are there when you turn it on again.
+- **More options** of a source: **Live TV only**, for Xtream, leaves movies and series out and spares your provider requests. **User-Agent** is the name the app gives that provider, if they ask for one.
+- Sources says when each list was last updated, and when two sources are the same account.
 
 ### Changed
 
