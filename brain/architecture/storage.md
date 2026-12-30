@@ -6,6 +6,8 @@
 | Catalogue, guide and guide channel names | App cache, keyed by source ID and optional configuration revision. The same encryption protects cached stream URLs that can include credentials. |
 | Favourites, hidden groups, progress and settings | WebView local storage through `prefs`. Use stable IDs here and keep credentials out. An episode keeps its ID and labels, never its address: entries from before that rule are stripped at launch, and damaged ones ignored. An ID that is itself an address, as for an M3U channel, [is still kept](../../TODO.md#sources). |
 | Plugin keys | Separate space per provider ID, with optional expiry. Persistent entries go in the plugin's JSON file. Treat this storage as distinct from the encrypted source list. |
+| Request journal | App data, `requests.log`: the last 3,000 requests to providers, plain text. Servers appear as a digest salted per installation, with the kind of request and its outcome, never an address, account or title. The connection report is made from it. |
+| Provider refusals | WebView local storage, `refusals`: why each source and guide last failed and when it may be asked again, by source ID. |
 | Manual JSON export | Can include plaintext passwords. Never use a real export as a test fixture. |
 
 On Windows the app uses DPAPI. Other platforms use a data key with platform-specific storage.

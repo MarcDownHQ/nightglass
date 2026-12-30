@@ -241,6 +241,15 @@ pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+/// `Sun, 06 Nov 1994 08:49:37 GMT`, the date HTTP headers use, as Unix seconds.
+pub(crate) fn http_date(s: &str) -> Option<i64> {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let [day, month, year, time, "GMT"] = s.split_once(", ")?.1.split(' ').collect::<Vec<_>>()[..] else { return None };
+    let [h, m, s] = time.split(':').map(|n| n.parse::<i64>().ok()).collect::<Option<Vec<_>>>()?[..] else { return None };
+    let month = MONTHS.iter().position(|name| *name == month)? as i64 + 1;
+    Some(days_from_civil(year.parse().ok()?, month, day.parse().ok()?) * 86_400 + h * 3600 + m * 60 + s)
+}
+
 /// The civil date of a day count since 1970-01-01: the inverse of `days_from_civil`.
 pub(crate) fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let z = z + 719_468;
@@ -367,5 +376,13 @@ mod tests {
     fn keys_ignore_feed_and_case() {
         assert_eq!(epg_key("6ter.fr@SD"), "6ter.fr");
         assert_eq!(epg_key("TF1.fr"), "tf1.fr");
+    }
+
+    #[test]
+    fn reads_the_dates_of_http_headers() {
+        assert_eq!(http_date("Sun, 06 Nov 1994 08:49:37 GMT"), Some(784_111_777));
+        for other in ["", "tomorrow", "Sun, 06 Nov 1994", "Sun, 06 Foo 1994 08:49:37 GMT", "Sun, 06 Nov 1994 08:49 GMT"] {
+            assert_eq!(http_date(other), None, "{other}");
+        }
     }
 }

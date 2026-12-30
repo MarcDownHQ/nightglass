@@ -1,6 +1,6 @@
 import { MOBILE } from './platform';
 import { MAC, t } from './i18n.svelte';
-import { friendly, promptOf, refusal, Withdrawn } from './errors';
+import { errorText, friendly, promptOf, refusal, troubleOf, Withdrawn } from './errors';
 import { displayName } from './theme';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -515,7 +515,7 @@ class Player {
         if (!instead) return void p.reopen(undefined, true);
         if (instead !== true) void instead();
         if (playPrompt.key !== p.id) this.fail(t('The provider asks you to sign in again.'));
-      } else this.dropped(p, String(e), !(e instanceof Withdrawn));
+      } else this.dropped(p, errorText(e), !(e instanceof Withdrawn));
     }
   }
 
@@ -530,7 +530,7 @@ class Player {
   /** A live stream dropped, or stuck for `STALL`: tune again, then try another feed, then give up. */
   private dropped(p: Playable, error: string | null, retry: boolean) {
     // Refused after a drop: one more try, as the server may still count the connection just lost.
-    if (retry && !(refusal(error) && this.retunes > 1) && this.reconnect(p)) return;
+    if (retry && !((refusal(error) || troubleOf(error)?.kind === 'missing') && this.retunes > 1) && this.reconnect(p)) return;
     this.cancelReconnect();
     this.ended = true;
     this.broke = error;

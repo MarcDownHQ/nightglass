@@ -122,8 +122,9 @@ impl Player {
         }
         let inbox = self.plugin_inbox()?;
         let dir = Path::new(inbox["dir"].as_str().ok_or(INVALID)?);
-        let file = dir.join("nightglass-settings.json");
-        if !dir.is_absolute() || file.as_os_str() != path || file.is_symlink() {
+        let known = ["nightglass-settings.json", "nightglass-connection-report.txt"].map(|name| dir.join(name));
+        let file = known.into_iter().find(|file| file.as_os_str() == path).ok_or(INVALID)?;
+        if !dir.is_absolute() || file.is_symlink() {
             return Err(INVALID.into());
         }
         Ok(FilePath::Path(file))
@@ -182,6 +183,12 @@ impl Player {
 #[cfg(target_os = "ios")]
 tauri::ios_plugin_binding!(init_nightglass_player);
 
+/// The status a video was refused with: `Response code: 403` from Media3, `HTTP 403` from Player.swift.
+fn refused(event: &Value) -> Option<u16> {
+    let error = event["error"].as_str()?;
+    ["Response code: ", "HTTP "].iter().find_map(|before| error.split_once(before)?.1.get(..3)?.parse().ok())
+}
+
 pub fn plugin() -> TauriPlugin<Wry> {
     Builder::new("player")
         .setup(|app, api| {
@@ -194,6 +201,16 @@ pub fn plugin() -> TauriPlugin<Wry> {
                 if let InvokeResponseBody::Json(json) = body
                     && let Ok(payload) = serde_json::from_str::<Value>(&json)
                 {
+                    let url = || emitter.try_state::<crate::Opened>()?.get(nightglass_sync::MAIN)?.parse::<url::Url>().ok();
+                    let (status, opened) = (refused(&payload), payload["event"] == "playback-restart");
+                    if (status.is_some() || opened)
+                        && let Some((url, http)) = url().zip(emitter.try_state::<Http>())
+                    {
+                        match status {
+                            Some(status) => http.video_refused(&url, status),
+                            None => http.video_opened(&url),
+                        }
+                    }
                     let _ = emitter.emit("mpv", payload);
                 }
                 Ok(())

@@ -3,7 +3,7 @@
   import { onDestroy } from 'svelte';
   import { device } from './device.svelte';
   import { t } from './i18n.svelte';
-  import { friendly, promptOf } from './errors';
+  import { errorText, friendly, promptOf } from './errors';
   import { sourceField } from './sourceField';
   import HudPanel from './HudPanel.svelte';
   import type { Field, Preset, ProviderInfo, Source } from './models';
@@ -82,7 +82,7 @@
         message = { text: t('Added · waiting for you: see the list of sources'), error: false };
         name = '';
         typed[p.id] = {};
-      } else message = { text: friendly(String(e)), error: true };
+      } else message = { text: friendly(errorText(e)), error: true };
     } finally {
       if (active()) busy = false;
     }

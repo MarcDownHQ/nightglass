@@ -13,6 +13,7 @@ const RULES: [RegExp, string][] = [
   [/^no provider .* is installed/i, 'This source comes from a plugin that isn’t installed any more.'],
   [/^the plugin failed/i, 'The plugin of this source failed: try again, or update the plugin.'],
   [/^invalid (url|path)/i, 'This address isn’t valid: it starts with http:// or https://, or it is the path of a file.'],
+  [/account is not active/i, 'This subscription is not active any more: it may have expired. Check with your provider.'],
   [/identifiants refus|refused the credentials|auth.*fail|invalid credentials/i, 'The provider refused the username or password.'],
   [/\b(401|403|458|509)\b|forbidden|too many connections|max.?connections/i, 'The provider refused access: the account may have expired, or too many devices are watching at once.'],
   [/\b404\b|not found/i, 'The server has nothing at this address: the link may have changed.'],
@@ -33,11 +34,34 @@ export function friendly(raw: string): string {
   return known ? t(known) : message;
 }
 
-/** The status a provider refused with, if it did. Asking again at once can get the viewer's address blocked. */
-export function refusal(raw: unknown): number | null {
+/** What went wrong with a provider (`Trouble` in the backend). */
+export interface Trouble {
+  /**
+   * `credentials`: wrong username or password. `refused`: no access. `inactive`: the subscription is over. `missing`: nothing at
+   * this address. `busy`: too many requests or viewers. `server`: it fails or makes no sense. `network`: out of reach.
+   */
+  kind: 'credentials' | 'refused' | 'inactive' | 'missing' | 'busy' | 'server' | 'network';
+  status?: number;
+  /** Seconds the server asks to wait. */
+  retryAfter?: number;
+}
+
+/** What a command failed with, or what a native player or a plugin says, which is only text. */
+export function troubleOf(raw: unknown): Trouble | null {
+  if (typeof raw === 'object' && raw !== null && 'provider' in raw) return (raw as { provider: Trouble }).provider;
+  const text = String(raw);
   // Panels answer a wrong password with a 200 that says so.
-  if (/refused the credentials/.test(String(raw))) return 401;
-  return Number(/\b(401|403|429|458|509)\b/.exec(String(raw))?.[1]) || null;
+  if (/refused the credentials/.test(text)) return { kind: 'credentials' };
+  if (/account is not active/.test(text)) return { kind: 'inactive' };
+  const status = Number(/\b(401|403|404|429|458|509)\b/.exec(text)?.[1]);
+  if (status) return { kind: status === 404 ? 'missing' : status === 401 || status === 403 ? 'refused' : 'busy', status };
+  return null;
+}
+
+/** Whether a provider turned the viewer away. Asking again at once can get their address blocked. */
+export function refusal(raw: unknown): boolean {
+  const kind = troubleOf(raw)?.kind;
+  return kind === 'credentials' || kind === 'refused' || kind === 'inactive' || kind === 'busy';
 }
 
 /** Why something kept on screen cannot be opened any more: its source, its entry or a lock. Asking again changes nothing. */
@@ -68,5 +92,6 @@ export function protectedOff(e: unknown): boolean {
 export function errorText(e: unknown): string {
   if (protectedOff(e)) return t('This stream is protected: turn on protected content in Settings.');
   const prompt = promptOf(e);
-  return prompt ? promptLine(prompt) : String(e);
+  if (prompt) return promptLine(prompt);
+  return typeof e === 'object' && e !== null && 'provider' in e ? (e as unknown as { message: string }).message : String(e);
 }

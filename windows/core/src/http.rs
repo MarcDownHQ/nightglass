@@ -6,10 +6,12 @@ use std::time::Duration;
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::{MutexGuard, Notify, OnceCell, watch};
+use tokio::sync::{MutexGuard, Notify, OnceCell, OwnedMutexGuard, watch};
 use url::Url;
 
-use crate::{IptvError, Result};
+use crate::journal::{self, Entry, Journal};
+use crate::refusals::{Refusals, refuses};
+use crate::{IptvError, Result, xmltv};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
@@ -36,6 +38,93 @@ pub struct Http {
     lanes: Arc<Mutex<HashMap<AccountKey, Arc<Lane>>>>,
     /// What the player was last told to open, none once stopped, and how many times it was told.
     playing: Arc<watch::Sender<(u64, Option<Url>)>>,
+    refusals: Arc<Refusals>,
+    journal: Arc<Journal>,
+}
+
+tokio::task_local! {
+    static BY_APP: ();
+}
+
+/// Runs `work` as the app's own choice rather than the viewer's, for the journal.
+pub async fn by_app<F: Future>(work: F) -> F::Output {
+    BY_APP.scope((), work).await
+}
+
+fn chosen_by_app() -> bool {
+    BY_APP.try_with(|_| ()).is_ok()
+}
+
+/// One request to a provider, from its turn to its outcome.
+struct Asked<'a> {
+    http: &'a Http,
+    url: Url,
+    turn: Option<OwnedMutexGuard<()>>,
+    auto: bool,
+    started: tokio::time::Instant,
+    open: usize,
+    bytes: u64,
+    outcome: Option<String>,
+}
+
+impl Asked<'_> {
+    /// The server answered. Its mood is known before the body arrives, except for a sign-in: see `accepted`.
+    fn answered(&mut self, response: &reqwest::Response) -> Result<()> {
+        let status = response.status().as_u16();
+        if response.status().is_success() {
+            return Ok(());
+        }
+        if refuses(status) {
+            self.http.refusals.refused(&self.url);
+        }
+        self.turn = None;
+        self.outcome = Some(status.to_string());
+        let after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(retry_after);
+        Err(match after {
+            Some(seconds) => IptvError::Later { status, seconds },
+            None => IptvError::Http(status),
+        })
+    }
+
+    /// The answer is no refusal: whoever waits for the server can go on.
+    fn accepted(&mut self) {
+        self.http.refusals.accepted(&self.url, self.started);
+        self.turn = None;
+    }
+
+    fn lost(&mut self, e: reqwest::Error) -> IptvError {
+        self.outcome = Some("failed".into());
+        network(e)
+    }
+
+    fn done(&mut self) {
+        self.outcome = Some("ok".into());
+    }
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        let Http { journal, .. } = self.http;
+        journal.note(&self.url, Entry {
+            what: journal::kind(&self.url),
+            auto: self.auto,
+            outcome: self.outcome.take().unwrap_or_else(|| "stopped".into()),
+            ms: self.started.elapsed().as_millis() as u64,
+            bytes: self.bytes,
+            open: self.open,
+            ..Default::default()
+        });
+        journal.closes(&self.url);
+    }
+}
+
+/// `Retry-After` in seconds, given as such or as a date. A day at most.
+fn retry_after(value: &str) -> Option<u64> {
+    let seconds = value.trim().parse().ok().or_else(|| {
+        let date = xmltv::http_date(value.trim())?;
+        Some((date - journal::now_ms() / 1_000).max(0) as u64)
+    })?;
+    Some(seconds.min(86_400))
 }
 
 /// An Xtream account: its server's origin, and the part its streams' paths share, `/user/password/`.
@@ -125,7 +214,7 @@ impl Lane {
 pub(crate) fn outcome<T>(what: &str, answer: &Result<T>) {
     match answer {
         Ok(_) => log::info!(target: ACCOUNT_LOG, "{what}: ok"),
-        Err(IptvError::Http(status)) => log::info!(target: ACCOUNT_LOG, "{what}: {status}"),
+        Err(IptvError::Http(status) | IptvError::Later { status, .. }) => log::info!(target: ACCOUNT_LOG, "{what}: {status}"),
         Err(_) => log::info!(target: ACCOUNT_LOG, "{what}: failed"),
     }
 }
@@ -192,11 +281,41 @@ impl Http {
         };
         let account = client().pool_idle_timeout(ACCOUNT_IDLE).build().expect("HTTP client");
         let client = client().build().expect("HTTP client");
-        Http { client, account, browsers: Default::default(), lanes: Default::default(), playing: Arc::new(watch::channel((0, None)).0) }
+        Http { client, account, browsers: Default::default(), lanes: Default::default(), playing: Arc::new(watch::channel((0, None)).0), refusals: Default::default(), journal: Default::default() }
     }
 
     fn get(&self, url: Url) -> reqwest::RequestBuilder {
         if AccountKey::of(&url).is_some() { self.account.get(url) } else { self.client.get(url) }
+    }
+
+    pub fn journal(&self) -> &Journal {
+        &self.journal
+    }
+
+    /// A request to a provider, once its server can be asked.
+    async fn ask(&self, url: &Url) -> Asked<'_> {
+        let turn = self.refusals.turn(url).await;
+        Asked { http: self, url: url.clone(), turn, auto: chosen_by_app(), started: tokio::time::Instant::now(), open: self.journal.opens(url), bytes: 0, outcome: None }
+    }
+
+    /// The player could not open `url`, an address of an account known here: what comes next waits as after any refusal.
+    pub fn video_refused(&self, url: &Url, status: u16) {
+        if refuses(status) && self.streams(url) {
+            self.refusals.refused(url);
+            self.journal.note(url, Entry { what: "video".into(), outcome: status.to_string(), ..Default::default() });
+        }
+    }
+
+    /// The player opened `url`: the server of its account accepts again.
+    pub fn video_opened(&self, url: &Url) {
+        if self.streams(url) {
+            self.refusals.opened(url);
+        }
+    }
+
+    /// Whether `url` is a video of an account known here.
+    fn streams(&self, url: &Url) -> bool {
+        self.lanes.lock().unwrap_or_else(|e| e.into_inner()).keys().any(|account| account.streams(url))
     }
 
     /// The lane of the Xtream account `url` signs in to, none for any other address.
@@ -212,15 +331,23 @@ impl Http {
             told = playing.0 + 1;
             *playing = (told, url.clone());
         });
-        let lane = url.and_then(|url| {
+        let lane = url.as_ref().and_then(|url| {
             let lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
-            lanes.iter().find(|(account, _)| account.streams(&url)).map(|(_, lane)| lane.clone())
+            lanes.iter().find(|(account, _)| account.streams(url)).map(|(_, lane)| lane.clone())
         });
         if let Some(lane) = lane.filter(|lane| !lane.parallel()) {
             let free = tokio::time::timeout(GIVE_WAY, lane.turn.lock()).await.is_ok();
             log::info!(target: ACCOUNT_LOG, "video opens{}", if free { "" } else { ", with a request still running" });
         }
-        self.playing.borrow().0 == told
+        let current = || self.playing.borrow().0 == told;
+        if let Some(url) = &url {
+            self.refusals.spaced(url, current).await;
+        }
+        let opens = current();
+        if opens && let Some(url) = &url {
+            self.journal.note(url, Entry { what: "video".into(), outcome: "opens".into(), ..Default::default() });
+        }
+        opens
     }
 
     /// `ask`, for what no one waits for: a list. With one connection it waits while a video of `account` plays, and is
@@ -317,13 +444,15 @@ impl Http {
                 f(&buf[..n]);
             }
         }
-        let mut response = self.get(url.clone()).send().await.map_err(network)?;
-        if !response.status().is_success() {
-            return Err(IptvError::Http(response.status().as_u16()));
-        }
-        while let Some(chunk) = response.chunk().await.map_err(network)? {
+        let mut asked = self.ask(url).await;
+        let mut response = self.get(url.clone()).send().await.map_err(|e| asked.lost(e))?;
+        asked.answered(&response)?;
+        asked.accepted();
+        while let Some(chunk) = response.chunk().await.map_err(|e| asked.lost(e))? {
+            asked.bytes += chunk.len() as u64;
             f(&chunk);
         }
+        asked.done();
         Ok(())
     }
 
@@ -398,22 +527,45 @@ impl Http {
     }
 
     pub(crate) async fn data(&self, url: Url, headers: &[(&str, &str)]) -> Result<Vec<u8>> {
+        self.data_if(url, headers, |_| Ok(())).await
+    }
+
+    /// `data`, refused by its server when `judge` says so: a sign-in is answered with a 200 either way.
+    async fn data_if(&self, url: Url, headers: &[(&str, &str)], judge: impl FnOnce(&[u8]) -> Result<()>) -> Result<Vec<u8>> {
+        let mut asked = self.ask(&url).await;
         let mut request = self.get(url);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        let response = request.send().await.map_err(network)?;
-        if !response.status().is_success() {
-            return Err(IptvError::Http(response.status().as_u16()));
+        let response = request.send().await.map_err(|e| asked.lost(e))?;
+        asked.answered(&response)?;
+        let body = response.bytes().await.map_err(|e| asked.lost(e))?.to_vec();
+        asked.bytes = body.len() as u64;
+        if let Err(e) = judge(&body) {
+            self.refusals.refused(&asked.url);
+            asked.outcome = Some("refused".into());
+            return Err(e);
         }
-        Ok(response.bytes().await.map_err(network)?.to_vec())
+        asked.accepted();
+        asked.done();
+        Ok(body)
+    }
+
+    /// The answer of an account, which `judge` tells from a refusal.
+    pub(crate) async fn of_account(&self, url: Url, judge: impl Fn(&Value) -> Result<()>) -> Result<Value> {
+        // A refusal is short, and a list of channels long to read twice.
+        let refusal = |data: &[u8]| if data.len() > 1 << 16 { Ok(()) } else { serde_json::from_slice(data).map_or(Ok(()), |answer| judge(&answer)) };
+        let data = self.data_if(url, &[], refusal).await?;
+        parsed(&data)
     }
 
     pub(crate) async fn json(&self, url: Url, headers: &[(&str, &str)]) -> Result<Value> {
-        let data = self.data(url, headers).await?;
-        serde_json::from_slice(&data)
-            .map_err(|_| IptvError::BadResponse(String::from_utf8_lossy(&data[..data.len().min(120)]).into_owned()))
+        parsed(&self.data(url, headers).await?)
     }
+}
+
+fn parsed(data: &[u8]) -> Result<Value> {
+    serde_json::from_slice(data).map_err(|_| IptvError::BadResponse(String::from_utf8_lossy(&data[..data.len().min(120)]).into_owned()))
 }
 
 pub struct Response {

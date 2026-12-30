@@ -45,7 +45,7 @@ removes cached access. A failed query preserves it. See [distribution](../archit
    `Store.address`. It takes the source and the entry as they are now, waits for a missing list, and checks both and the parental lock again
    once the provider answers.
 4. Desktop uses libmpv. Android's Kotlin plugin drives Media3 and emits compatible player events.
-   There the next video [waits for the previous one to disconnect](../decisions/DEC-20261228-7ce445-android-video-holds-one-connection-and-asks-gently.md), and one refused just after that is asked for once more. A live stream refused after a drop [gets one more attempt](../decisions/DEC-20261230-00d1ba-a-refused-source-waits-for-the-viewer.md).
+   There the next video [waits for the previous one to disconnect](../decisions/DEC-20261228-7ce445-android-video-holds-one-connection-and-asks-gently.md), and one refused just after that is asked for once more. A live stream refused after a drop [gets one more attempt](../decisions/DEC-20261230-70a0b6-a-provider-that-refuses-is-asked-less-and-less.md).
    Out of sight, a video [closes its connection](../decisions/DEC-20261229-2fefe4-a-playing-video-has-the-only-connection.md) and opens again where it was once played or moved.
    Raw transport streams go through [their own extractors](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/TsExtractors.kt),
    which detect picture boundaries only when the stream does not mark them.

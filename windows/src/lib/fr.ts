@@ -356,6 +356,12 @@ export const FR: Record<string, string> = {
   '{n} series': '{n} séries',
   'Showing the copy from the last launch.': 'Copie du dernier lancement affichée.',
   'Export settings…': 'Exporter les réglages…',
+  'Connection report…': 'Rapport de connexion…',
+  'Connection report': 'Rapport de connexion',
+  'Connection report saved': 'Rapport de connexion enregistré',
+  'Connection report saved to {path}': 'Rapport de connexion enregistré dans {path}',
+  'The latest requests to your providers and how they ended, without any address, account or title':
+    'Les dernières requêtes vers vos fournisseurs et leur issue, sans adresse, compte ni titre',
   'Import settings…': 'Importer les réglages…',
   'Back up sources, plugins, favorites, lists, hidden categories and progress': 'Sauvegarder les sources, plugins, favoris, listes, catégories masquées et la progression',
   'From a file exported on this computer or another': 'Depuis un fichier exporté sur cet ordinateur ou un autre',
@@ -520,6 +526,8 @@ export const FR: Record<string, string> = {
   'The provider refused the username or password.': 'Le fournisseur a refusé l’identifiant ou le mot de passe.',
   'Nightglass doesn’t insist, as that can get your connection blocked. Refresh to try again.':
     'Nightglass n’insiste pas, car cela peut faire bloquer votre connexion. Actualisez pour réessayer.',
+  'Nightglass will try again by itself at {time}. Refresh to try now.': 'Nightglass réessaiera de lui-même à {time}. Actualisez pour réessayer maintenant.',
+  'This subscription is not active any more: it may have expired. Check with your provider.': 'Cet abonnement n’est plus actif : il a peut-être expiré. Voyez avec votre fournisseur.',
   'The provider refused access: the account may have expired, or too many devices are watching at once.':
     'Le fournisseur a refusé l’accès : le compte a peut-être expiré, ou trop d’appareils regardent en même temps.',
   'The server has nothing at this address: the link may have changed.':

@@ -2,7 +2,7 @@
   import SourceInput from '../lib/SourceInput.svelte';
   import { onDestroy } from 'svelte';
   import { sourceField } from '../lib/sourceField';
-  import { friendly, promptOf } from '../lib/errors';
+  import { errorText, friendly, promptOf } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
   import type { Field, Preset, ProviderInfo, Source } from '../lib/models';
   import { player } from '../lib/player.svelte';
@@ -71,7 +71,7 @@
         store.addWaiting(source, prompt);
         if (phone.pages.at(-2)?.kind === 'sources') phone.pop();
         else phone.replace({ kind: 'sources' });
-      } else error = friendly(String(e));
+      } else error = friendly(errorText(e));
     } finally {
       busy = false;
     }

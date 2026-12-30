@@ -394,6 +394,12 @@ pub struct Prompt {
 pub enum IptvError {
     #[error("The server answered {0}.")]
     Http(u16),
+    /// Refused or busy, with the time the server itself asks to wait.
+    #[error("The server answered {status}.")]
+    Later { status: u16, seconds: u64 },
+    /// Signed in, but the subscription is over: its status, as the provider gives it.
+    #[error("The account is not active: {0}.")]
+    Inactive(String),
     #[error("The server refused the credentials.")]
     AuthFailed,
     #[error("Unexpected answer: {0}.")]

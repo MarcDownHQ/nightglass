@@ -6,7 +6,7 @@ use std::path::Path;
 
 use libloading::Library;
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 #[cfg(target_os = "linux")]
 pub use crate::host_linux::*;
 #[cfg(target_os = "macos")]
@@ -413,11 +413,17 @@ impl Mpv {
         Err(unsafe { CStr::from_ptr((self.api.error_string)(code)) }.to_string_lossy().into_owned())
     }
 
+    fn address(&self) -> Option<url::Url> {
+        self.loaded.lock().unwrap_or_else(|e| e.into_inner()).get(1)?.parse().ok()
+    }
+
     /// Forwards mpv events to the webview as `event_name` events, until mpv shuts down. A tile's carry its index.
     pub fn pump(&self, app: &AppHandle, event_name: &str, tile: Option<usize>) {
         let mut last_time = f64::NEG_INFINITY;
         let mut last_cache = f64::NEG_INFINITY;
         let mut last_start = f64::NEG_INFINITY;
+        // Why the server turned the file down, which `end-file` leaves out. Only until it opens: a stream goes on after a lost segment.
+        let (mut opened, mut refused) = (false, None);
         loop {
             let event = unsafe { &*(self.api.wait_event)(self.handle, -1.0) };
             let payload = match event.event_id {
@@ -427,6 +433,11 @@ impl Mpv {
                     let text = unsafe { CStr::from_ptr(m.text) }.to_string_lossy();
                     let prefix = unsafe { CStr::from_ptr(m.prefix) }.to_string_lossy();
                     log::warn!("mpv [{prefix}] {}", text.trim_end());
+                    refused = http_status(&text).filter(|_| !opened).or(refused);
+                    continue;
+                }
+                6 => {
+                    (opened, refused) = (false, None);
                     continue;
                 }
                 7 => {
@@ -441,10 +452,22 @@ impl Mpv {
                         4 => "error",
                         _ => "other",
                     };
-                    let error = (end.reason == 4).then(|| unsafe { CStr::from_ptr((self.api.error_string)(end.error)) }.to_string_lossy().into_owned());
+                    let mut error = (end.reason == 4).then(|| unsafe { CStr::from_ptr((self.api.error_string)(end.error)) }.to_string_lossy().into_owned());
+                    if let (Some(error), Some(status)) = (&mut error, refused.take()) {
+                        error.push_str(&format!(" (HTTP {status})"));
+                        if let Some((url, http)) = self.address().zip(app.try_state::<nightglass_core::Http>()) {
+                            http.video_refused(&url, status);
+                        }
+                    }
                     json!({ "event": "end-file", "reason": reason, "error": error })
                 }
-                8 => json!({ "event": "file-loaded" }),
+                8 => {
+                    opened = true;
+                    if let Some((url, http)) = self.address().zip(app.try_state::<nightglass_core::Http>()) {
+                        http.video_opened(&url);
+                    }
+                    json!({ "event": "file-loaded" })
+                }
                 21 => json!({ "event": "playback-restart" }),
                 #[cfg(target_os = "linux")]
                 22 if event.reply_userdata == VID => {
@@ -622,6 +645,12 @@ pub fn resize_host(host: isize, width: u32, height: u32) {
     }
 }
 
+/// The status in what the player says of a request the server turned down: `HTTP error 403 Forbidden`.
+fn http_status(text: &str) -> Option<u16> {
+    let status = text.split_once("HTTP error ")?.1.get(..3)?.parse().ok()?;
+    (400..600).contains(&status).then_some(status)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -650,5 +679,14 @@ mod tests {
         assert_eq!(cache_start(&state), Some(90.0));
         assert_eq!(cache_start(&json!({ "seekable-ranges": [] })), None);
         assert_eq!(cache_start(&json!(null)), None);
+    }
+
+    #[test]
+    fn reads_the_status_a_server_refused_with() {
+        assert_eq!(http_status("https: HTTP error 403 Forbidden\n"), Some(403));
+        assert_eq!(http_status("http: HTTP error 458 "), Some(458));
+        for other in ["Failed to open http://panel.test/live/403/1.ts.", "HTTP error 4", "HTTP error none", ""] {
+            assert_eq!(http_status(other), None, "{other}");
+        }
     }
 }
