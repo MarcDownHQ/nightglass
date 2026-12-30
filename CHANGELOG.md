@@ -20,6 +20,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - Opening the app no longer downloads every list and guide again: only those older than the refresh interval, or that failed. A guide that failed is asked for alone, without the whole list.
 - Logos and posters, and the details of the titles you open, are kept on the device, encrypted. They show sooner and your provider is asked for less. **Refresh** asks for the details again.
 - Multi-view opens no more channels of a subscription than it allows and says so. **Retry** on the tile tries anyway.
+- Android lists every live channel from the first load, like a computer. The **Small channel list** setting is gone: it hid every channel of a provider that names its categories another way, and showing them loaded the whole source again. If your list is still short after the update, press **Refresh** in Sources.
 
 ### Fixed
 
