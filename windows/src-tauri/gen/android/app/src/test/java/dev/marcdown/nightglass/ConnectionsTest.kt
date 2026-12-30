@@ -13,9 +13,9 @@ class ConnectionsTest {
         val new = Connections(old, 10_000)
         val opened = CountDownLatch(1)
         thread { new.enter(); opened.countDown() }
-        old.leave()
+        old.leave(true)
         assertFalse(opened.await(100, TimeUnit.MILLISECONDS))
-        old.leave()
+        old.leave(true)
         assertTrue(opened.await(5, TimeUnit.SECONDS))
         new.enter()
     }
@@ -27,7 +27,7 @@ class ConnectionsTest {
         val opened = CountDownLatch(1)
         thread { new.enter(); opened.countDown() }
         assertFalse(opened.await(100, TimeUnit.MILLISECONDS))
-        old.leave()
+        old.leave(true)
         assertTrue(opened.await(5, TimeUnit.SECONDS))
     }
 
@@ -35,5 +35,18 @@ class ConnectionsTest {
     fun doesNotWaitForeverForAConnectionThatStays() {
         val old = Connections(null).apply { enter() }
         Connections(old, 50).enter()
+    }
+
+    @Test
+    fun onlyAnAcceptedConnectionJustClosedExcusesARefusal() {
+        val connections = Connections(null).apply { enter(); enter() }
+        connections.leave(true)
+        val closed = System.nanoTime()
+        assertTrue(Connections.justClosed(closed))
+        assertFalse(Connections.justClosed(closed + 11_000_000_000))
+        val before = System.nanoTime() + 10_000_000_000
+        Thread.sleep(5)
+        connections.leave(false)
+        assertFalse(Connections.justClosed(before))
     }
 }
