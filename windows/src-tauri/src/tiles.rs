@@ -54,7 +54,7 @@ pub async fn tile_opens(app: AppHandle, http: State<'_, Http>, relay: State<'_, 
             log::warn!("tile {index}: stopping before the next stream: {e}");
         }
     };
-    Ok(http.plays_in(&nightglass_sync::tile(index), relay.origin(&url), stop).await)
+    Ok(http.plays_in(&nightglass_sync::tile(index), relay.origin(&url), stop).await.is_some())
 }
 
 /// Tile `index` is about to close: a `tile_opens` on its way gives up at once.

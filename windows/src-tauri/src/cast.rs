@@ -193,7 +193,7 @@ pub fn cast_stop(cast: State<'_, Cast>, id: String) {
 #[tauri::command]
 pub async fn cast_run(cast: State<'_, Cast>, relay: State<'_, RelayServer>, http: State<'_, Http>, id: String, tv: String, ready: ipc::Channel<()>) -> Result<()> {
     let upstream = cast.with(&id, |s| Ok(s.input.as_ref().map(|input| input.playback.url.clone())))?;
-    if !http.plays_in(VIEW, upstream, async {}).await {
+    if http.plays_in(VIEW, upstream, async {}).await.is_none() {
         return Err("stopped");
     }
     let result = cast.run(&id, &tv, &relay, || helper(&["cast", &tv]), || ready.send(()).map_err(|_| "stopped")).await;

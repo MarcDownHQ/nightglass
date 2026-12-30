@@ -52,6 +52,22 @@ pub struct Http {
 
 type Door = Arc<tokio::sync::Mutex<Option<Url>>>;
 
+/// A video about to be given to a view's player. Nothing else is, and nothing of the view is stopped to make room, until
+/// this is dropped.
+pub struct Opening {
+    playing: Arc<watch::Sender<Playing>>,
+    view: String,
+    told: u64,
+    _door: OwnedMutexGuard<Option<Url>>,
+}
+
+impl Opening {
+    /// False once the view was told something else, a stop included: its player must not go on with the video.
+    pub fn wanted(&self) -> bool {
+        self.playing.borrow().last(&self.view) == Some(self.told)
+    }
+}
+
 /// What each view was last told to open: the main player, a tile of multi-view, a television.
 #[derive(Default)]
 struct Playing {
@@ -64,6 +80,10 @@ impl Playing {
         self.told += 1;
         let before = self.views.insert(view.into(), (self.told, url));
         (self.told, before.and_then(|(_, url)| url))
+    }
+
+    fn last(&self, view: &str) -> Option<u64> {
+        self.views.get(view).map(|(told, _)| *told)
     }
 
     fn urls(&self) -> impl Iterator<Item = &Url> {
@@ -363,7 +383,10 @@ impl Http {
     pub fn video_refused(&self, url: &Url, status: u16) {
         if refuses(status) && let Some(lane) = self.streaming(url) {
             self.refusals.refused(url);
-            lane.awaits_retry();
+            // A missing video is not asked for again.
+            if !matches!(status, 404 | 410) {
+                lane.awaits_retry();
+            }
             self.journal.note(url, Entry { what: "video".into(), outcome: status.to_string(), ..Default::default() });
         }
     }
@@ -386,31 +409,36 @@ impl Http {
         lanes.iter().find(|(account, _)| account.streams(url)).map(|(_, lane)| lane.clone())
     }
 
-    /// Tells what the main player is about to open. See `plays_in`.
+    /// Whether the main player opens `url`, none when it stops. See `plays_in`.
     pub async fn plays(&self, url: Option<Url>) -> bool {
-        self.plays_in(MAIN, url, async {}).await
+        self.plays_in(MAIN, url, async {}).await.is_some()
     }
 
-    /// Tells what `view` is about to open, none when it stops. With one connection, what the view still has open from the
+    /// Tells what `view` is about to open, none for an address known to be no account's. With one connection, what the view still has open from the
     /// same account is over first: `stop` ends it and the provider gets a moment to see it. Then the list or guide the
-    /// account is being asked for gives way. False as soon as the view is told something else: `url` must not open.
-    pub async fn plays_in(&self, view: &str, url: Option<Url>, stop: impl Future<Output = ()>) -> bool {
+    /// account is being asked for gives way. None as soon as the view is told something else: `url` must not open.
+    pub async fn plays_in(&self, view: &str, url: Option<Url>, stop: impl Future<Output = ()>) -> Option<Opening> {
         let mut told = 0;
         let mut before = None;
         self.playing.send_modify(|playing| (told, before) = playing.tell(view, url.clone()));
+        // What stopped by itself or by the viewer left its account then.
+        let replaces = before.is_some();
         if let Some(lane) = before.and_then(|url| self.streaming(&url)) {
             lane.leaves();
         }
-        let Some(url) = url else { return true };
-        let wanted = |playing: &Playing| playing.views.get(view).is_some_and(|(last, _)| *last == told);
         let door = self.doors.lock().unwrap_or_else(|e| e.into_inner()).entry(view.to_owned()).or_default().clone();
         // Held to the end: a stop meant for the video before this one must not reach the one after.
-        let mut held = door.lock().await;
-        if !wanted(&self.playing.borrow()) {
-            return false;
+        let mut held = door.lock_owned().await;
+        if self.playing.borrow().last(view) != Some(told) {
+            return None;
         }
+        let opening = |door| Some(Opening { playing: self.playing.clone(), view: view.to_owned(), told, _door: door });
+        let Some(url) = url else {
+            *held = None;
+            return opening(held);
+        };
         let lane = self.streaming(&url).filter(|lane| !lane.parallel());
-        if let Some(lane) = &lane && held.as_ref().and_then(|url| self.streaming(url)).is_some_and(|other| Arc::ptr_eq(lane, &other)) {
+        if replaces && let Some(lane) = &lane && held.as_ref().and_then(|url| self.streaming(url)).is_some_and(|other| Arc::ptr_eq(lane, &other)) {
             stop.await;
             *held = None;
             lane.leaves();
@@ -418,7 +446,7 @@ impl Http {
         let mut told_since = self.playing.subscribe();
         tokio::select! {
             biased;
-            () = async { let _ = told_since.wait_for(|playing| !wanted(playing)).await; } => return false,
+            () = async { let _ = told_since.wait_for(|playing| playing.last(view) != Some(told)).await; } => return None,
             () = async {
                 if let Some(lane) = &lane {
                     lane.handover().await;
@@ -430,7 +458,7 @@ impl Http {
         }
         self.journal.note(&url, Entry { what: "video".into(), outcome: "opens".into(), ..Default::default() });
         *held = Some(url);
-        true
+        opening(held)
     }
 
     /// `view` stopped, whatever it was told to open.

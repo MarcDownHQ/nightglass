@@ -169,9 +169,7 @@ async fn mpv_play(_app: AppHandle, mpv: State<'_, Mpv>, http: State<'_, Http>, r
             log::warn!("mpv: stopping before the next stream: {e}");
         }
     };
-    if !http.plays_in(nightglass_sync::MAIN, origin.clone(), stop).await {
-        return Ok(());
-    }
+    let Some(opening) = http.plays_in(nightglass_sync::MAIN, origin.clone(), stop).await else { return Ok(()) };
     opened.set(nightglass_sync::MAIN, &url);
     let options = mpv::with_decoded_options(&url, options.as_deref().unwrap_or(""), false);
     let options = options.as_str();
@@ -182,6 +180,8 @@ async fn mpv_play(_app: AppHandle, mpv: State<'_, Mpv>, http: State<'_, Http>, r
     });
     if loaded.is_err() {
         http.ended(nightglass_sync::MAIN, |told| Some(told) == origin.as_ref());
+    } else if !opening.wanted() {
+        mpv.command(&["stop"])?;
     }
     loaded
 }

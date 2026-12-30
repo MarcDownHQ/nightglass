@@ -237,9 +237,7 @@ pub async fn mpv_play(player: State<'_, Player>, http: State<'_, Http>, relay: S
             log::warn!("player: stopping before the next stream: {e}");
         }
     };
-    if !http.plays_in(nightglass_sync::MAIN, origin.clone(), stop).await {
-        return Ok(());
-    }
+    let Some(opening) = http.plays_in(nightglass_sync::MAIN, origin.clone(), stop).await else { return Ok(()) };
     opened.set(nightglass_sync::MAIN, &url);
     let tracks = tracks.unwrap_or_default();
     *nightglass_core::lock(&player.1) = tracks.iter().map(|track| track.url.clone()).collect();
@@ -250,6 +248,8 @@ pub async fn mpv_play(player: State<'_, Player>, http: State<'_, Http>, relay: S
     }));
     if played.is_err() {
         http.ended(nightglass_sync::MAIN, |told| Some(told) == origin.as_ref());
+    } else if !opening.wanted() {
+        player.call("command", json!({ "args": ["stop"] }))?;
     }
     played
 }

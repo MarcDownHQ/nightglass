@@ -965,7 +965,7 @@ mod tests {
             c.http.plays_in("main", Some(url), async {
                 stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 tokio::time::sleep(Duration::from_millis(100)).await;
-            }).await
+            }).await.is_some()
         };
         assert!(zap(0, channel(0)).await);
         let (opens, ()) = tokio::join!(zap(0, channel(1)), async {
@@ -976,6 +976,19 @@ mod tests {
         assert_eq!(stops.swap(0, std::sync::atomic::Ordering::SeqCst), 1);
 
         assert!(zap(0, channel(2)).await);
+        c.http.stopped("main");
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let started = std::time::Instant::now();
+        assert!(zap(0, channel(2)).await);
+        assert!(started.elapsed() < Duration::from_millis(40), "what stopped a while ago is waited for no more");
+        assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        let opening = c.http.plays_in("tile-1", Some(channel(2)), async {}).await.unwrap();
+        assert!(opening.wanted());
+        c.http.stopped("tile-1");
+        assert!(!opening.wanted(), "stopped between its turn and its player");
+        drop(opening);
+
         let elsewhere = Url::parse("http://other.test/live.ts").unwrap();
         assert_eq!(tokio::join!(zap(0, channel(3)), zap(20, elsewhere), zap(40, channel(4))), (false, false, true));
         assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -1009,7 +1022,7 @@ mod tests {
         c.account().await.unwrap();
         c.lane().set_parallel(false);
         let film = c.media("movie", "7", "mkv");
-        assert!(c.http.plays_in("tile-1", Some(film.clone()), async {}).await);
+        assert!(c.http.plays_in("tile-1", Some(film.clone()), async {}).await.is_some());
         let waits = async || tokio::time::timeout(Duration::from_millis(150), c.account()).await.is_err();
         assert!(waits().await);
         c.http.ended("tile-1", |url| url.path().ends_with("8.mkv"));
