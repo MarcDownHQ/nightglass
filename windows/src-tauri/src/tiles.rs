@@ -6,6 +6,7 @@ use std::collections::hash_map::Entry;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use nightglass_core::{Http, RelayServer};
 use tauri::{AppHandle, Manager, State};
 
 use crate::mpv::{self, Mpv};
@@ -38,6 +39,13 @@ pub struct TileLoad {
     headers: HashMap<String, String>,
     options: String,
     volume: f64,
+}
+
+/// Whether tile `index` can open `url` now that its account had time to see what stopped. False when the tile was given
+/// something else meanwhile.
+#[tauri::command]
+pub async fn tile_opens(http: State<'_, Http>, relay: State<'_, RelayServer>, index: usize, url: String) -> Result<bool, String> {
+    Ok(http.plays_in(&nightglass_sync::tile(index), relay.origin(&url)).await)
 }
 
 /// Plays `load` in tile `index`, made on first use, at `rect` (x, y, width, height in physical pixels).
@@ -78,7 +86,7 @@ pub fn tile_play(
     };
     mpv::move_host(tile.host, rect);
     tile.mpv.headers(&headers)?;
-    tile.mpv.set_clock(app.state::<nightglass_core::RelayServer>().new_load(&url));
+    tile.mpv.set_clock(app.state::<RelayServer>().new_load(&url));
     app.state::<crate::Opened>().set(&nightglass_sync::tile(index), &url);
     tile.mpv.set("volume", &volume.to_string())?;
     tile.mpv.set("mute", if muted { "yes" } else { "no" })?;
@@ -122,11 +130,11 @@ pub fn tile_set(tiles: State<'_, Tiles>, index: usize, name: String, value: Stri
 /// Stops a tile and frees its mpv instance and window; `None` closes them all.
 #[cfg_attr(windows, tauri::command)]
 #[cfg_attr(not(windows), tauri::command(async))]
-pub fn tile_close(tiles: State<'_, Tiles>, index: Option<usize>) -> Result<(), String> {
+pub fn tile_close(tiles: State<'_, Tiles>, http: State<'_, Http>, index: Option<usize>) -> Result<(), String> {
     let mut tiles = tiles.0.lock().map_err(|e| e.to_string())?;
     let indexes: Vec<usize> = match index {
         Some(i) => vec![i],
-        None => tiles.keys().copied().collect(),
+        None => (0..MAX).collect(),
     };
     for i in indexes {
         if let Some(tile) = tiles.remove(&i) {
@@ -134,6 +142,7 @@ pub fn tile_close(tiles: State<'_, Tiles>, index: Option<usize>) -> Result<(), S
             let _ = tile.mpv.command(&["quit"]);
             mpv::destroy_host(tile.host);
         }
+        http.stopped(&nightglass_sync::tile(i));
     }
     Ok(())
 }

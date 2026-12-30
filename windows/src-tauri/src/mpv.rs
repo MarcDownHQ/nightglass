@@ -320,15 +320,21 @@ impl Mpv {
 
     /// A successful stop command alone does not mean the demuxer has shut down.
     pub fn stop_for_move(&self) -> Result<(), String> {
+        self.stop_within(120)?;
+        // mpv keeps pause across files. Clear it only after the old stream has
+        // stopped so a later handoff back to this device starts playing.
+        self.set("pause", "no")
+    }
+
+    /// Stops and waits for the stream's connection to be closed, `tries` times 50 ms at most.
+    pub fn stop_within(&self, tries: usize) -> Result<(), String> {
         self.loaded.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.command(&["stop"])?;
-        for _ in 0..120 {
+        for _ in 0..tries {
             let mut idle: c_int = 0;
             self.check(unsafe { (self.api.get_property)(self.handle, c("idle-active").as_ptr(), FORMAT_FLAG, (&raw mut idle).cast()) })?;
             if idle != 0 {
-                // mpv keeps pause across files. Clear it only after the old stream has
-                // stopped so a later handoff back to this device starts playing.
-                return self.set("pause", "no");
+                return Ok(());
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
@@ -413,8 +419,8 @@ impl Mpv {
         Err(unsafe { CStr::from_ptr((self.api.error_string)(code)) }.to_string_lossy().into_owned())
     }
 
-    fn address(&self) -> Option<url::Url> {
-        self.loaded.lock().unwrap_or_else(|e| e.into_inner()).get(1)?.parse().ok()
+    fn address(&self, app: &AppHandle) -> Option<url::Url> {
+        app.try_state::<nightglass_core::RelayServer>()?.origin(self.loaded.lock().unwrap_or_else(|e| e.into_inner()).get(1)?)
     }
 
     /// Forwards mpv events to the webview as `event_name` events, until mpv shuts down. A tile's carry its index.
@@ -452,18 +458,23 @@ impl Mpv {
                         4 => "error",
                         _ => "other",
                     };
+                    let view = tile.map_or_else(|| nightglass_sync::MAIN.to_owned(), nightglass_sync::tile);
+                    let over = self.address(app).zip(app.try_state::<nightglass_core::Http>()).filter(|_| matches!(end.reason, 0 | 4));
+                    if let Some((url, http)) = &over {
+                        http.ended(&view, |told| told == url);
+                    }
                     let mut error = (end.reason == 4).then(|| unsafe { CStr::from_ptr((self.api.error_string)(end.error)) }.to_string_lossy().into_owned());
                     if let (Some(error), Some(status)) = (&mut error, refused.take()) {
                         error.push_str(&format!(" (HTTP {status})"));
-                        if let Some((url, http)) = self.address().zip(app.try_state::<nightglass_core::Http>()) {
-                            http.video_refused(&url, status);
+                        if let Some((url, http)) = &over {
+                            http.video_refused(url, status);
                         }
                     }
                     json!({ "event": "end-file", "reason": reason, "error": error })
                 }
                 8 => {
                     opened = true;
-                    if let Some((url, http)) = self.address().zip(app.try_state::<nightglass_core::Http>()) {
+                    if let Some((url, http)) = self.address(app).zip(app.try_state::<nightglass_core::Http>()) {
                         http.video_opened(&url);
                     }
                     json!({ "event": "file-loaded" })

@@ -57,6 +57,10 @@ mod tiles {
         Err("Multi-view is not available on this device.".into())
     }
     #[tauri::command]
+    pub fn tile_opens() -> bool {
+        true
+    }
+    #[tauri::command]
     pub fn tile_rect() -> Result<(), String> {
         Ok(())
     }
@@ -126,7 +130,7 @@ async fn stop_for_move(
     }
     #[cfg(mobile)]
     app.state::<mobile::Player>().stop_for_move(&relay).await?;
-    http.plays(None).await;
+    http.stopped(nightglass_sync::MAIN);
     if !relay.retire(&url).await || !matches() { return Err("Playback changed or still active".into()); }
     Ok(())
 }
@@ -151,11 +155,21 @@ impl Opened {
 #[tauri::command]
 /// `options` are per-file mpv options, such as `start=93,sid=no`: they don't stick to the next file.
 async fn mpv_play(_app: AppHandle, mpv: State<'_, Mpv>, http: State<'_, Http>, relay: State<'_, RelayServer>, opened: State<'_, Opened>, url: String, headers: HashMap<String, String>, options: Option<String>) -> Result<(), String> {
-    if !http.plays(Url::parse(&url).ok()).await {
+    #[cfg(target_os = "linux")]
+    if _app.state::<cast::Cast>().stop(None) {
+        http.stopped(cast::VIEW);
+    }
+    let origin = relay.origin(&url);
+    if origin.as_ref().is_some_and(|url| http.occupied(url)) {
+        let player = _app.clone();
+        let stopped = tauri::async_runtime::spawn_blocking(move || player.state::<Mpv>().stop_within(20)).await;
+        if let Ok(Err(e)) = stopped {
+            log::warn!("mpv: stopping before the next stream: {e}");
+        }
+    }
+    if !http.plays(origin).await {
         return Ok(());
     }
-    #[cfg(target_os = "linux")]
-    _app.state::<cast::Cast>().stop(None);
     opened.set(nightglass_sync::MAIN, &url);
     mpv.headers(&headers)?;
     mpv.set_clock(relay.new_load(&url));
@@ -170,9 +184,11 @@ async fn mpv_play(_app: AppHandle, mpv: State<'_, Mpv>, http: State<'_, Http>, r
 async fn mpv_command(_app: AppHandle, mpv: State<'_, Mpv>, http: State<'_, Http>, args: Vec<String>) -> Result<(), String> {
     let stops = args.first().is_some_and(|arg| arg == "stop");
     if stops {
-        http.plays(None).await;
+        http.stopped(nightglass_sync::MAIN);
         #[cfg(target_os = "linux")]
-        _app.state::<cast::Cast>().stop(None);
+        if _app.state::<cast::Cast>().stop(None) {
+            http.stopped(cast::VIEW);
+        }
     }
     mpv.command(&args.iter().map(String::as_str).collect::<Vec<_>>())
 }
@@ -436,7 +452,7 @@ async fn providers(registry: State<'_, Registry>) -> Result<Vec<ProviderInfo>, S
 #[tauri::command]
 async fn sources_load(app: AppHandle, http: State<'_, Http>) -> Result<Vec<Source>, String> {
     // The page has just loaded: what an earlier one played is over.
-    http.plays(None).await;
+    http.stopped(nightglass_sync::MAIN);
     sources::load(&sources::file(&app)?)
 }
 
@@ -698,6 +714,12 @@ async fn episode_url(registry: State<'_, Registry>, relay: State<'_, RelayServer
     let provider = registry.get(&source.provider).await?;
     let playback = provider.episode_url(&source.config, &series, &episode).await?;
     playable(&relay, &widevine, provider, source, &HashMap::new(), playback, None, Sharing::Off).await
+}
+
+/// Whether the account has a connection left for a video that was just turned away.
+#[tauri::command]
+async fn connections(registry: State<'_, Registry>, source: Source) -> Result<Option<nightglass_core::Connections>, Failure> {
+    Ok(nightglass_core::by_app(registry.get(&source.provider).await?.connections(&source.config)).await?)
 }
 
 /// A series' episodes, asked for when its page opens.
@@ -1127,6 +1149,7 @@ pub fn run() {
             cast::cast_stop,
             movie_url,
             episode_url,
+            connections,
             episodes,
             movie_info,
             series_info,
@@ -1140,6 +1163,7 @@ pub fn run() {
             settings::connection_report,
             settings::settings_import,
             settings::settings_finish,
+            tiles::tile_opens,
             tiles::tile_play,
             tiles::tile_rect,
             tiles::tile_mute,
