@@ -6,6 +6,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Changed
 
+- On Android TV and phones, subtitles are white with a black outline and no longer sit on a black background, as on a computer. If you turned captions on in Android's accessibility settings, the style you chose there still applies. Online subtitles lose their dark background on every device.
 - On TV, every text field uses the system keyboard, with its digits always on top, and the Nightglass keyboard is gone. Search shows its results in two columns above it, and the keyboard's search key goes to the first one. In TV mode on a computer, type with a physical keyboard.
 - On TV, source fields have their own buttons to show a password and to clear the field.
 

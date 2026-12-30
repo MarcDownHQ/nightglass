@@ -71,6 +71,11 @@ and recognizes subtitle files by extension or response type. Provider headers fo
 track origin and are omitted on redirects to other origins. When a separate track fails to load,
 Media3 retries at the same position without that track and keeps the remaining audio and captions. Desktop opens provider tracks together in an mpv EDL.
 
+Text subtitles are white with a black outline and no background. Those are mpv's defaults on desktop.
+Android sets the same style on Media3, unless captions are turned on in Android's accessibility settings,
+whose style then applies. The online caption overlay draws the same outline on every platform.
+See [the decision](../decisions/DEC-20261230-4065cb-subtitles-are-white-without-a-background.md).
+
 **Online subtitles** is a separate, device-local opt-in from [IMDb ratings](sources.md#how-movies-and-series-get-ratings).
 For a movie or numbered episode it resolves the IMDb ID and searches the OpenSubtitles add-on
 through Stremio. Lookup uses only a title or ID and, for series, season and episode numbers.

@@ -15,6 +15,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.view.accessibility.CaptioningManager
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -50,6 +51,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -101,6 +103,11 @@ class PlayArgs {
 }
 
 internal fun playbackAllowed(licensed: Boolean, mediaId: String?) = licensed || mediaId == SAMPLE_URL
+
+/** Subtitles as mpv draws them on desktop, or null to keep the style someone turned on in Android's caption settings. */
+internal fun subtitleStyle(chosenInAndroid: Boolean): CaptionStyleCompat? = if (chosenInAndroid) null else CaptionStyleCompat(
+    Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null,
+)
 
 @InvokeArg
 class CommandArgs {
@@ -310,6 +317,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 useController = false
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 setShutterBackgroundColor(Color.BLACK)
+                val captions = activity.getSystemService(Context.CAPTIONING_SERVICE) as? CaptioningManager
+                subtitleStyle(captions?.isEnabled == true)?.let { subtitleView?.setStyle(it) }
                 isFocusable = false
                 isFocusableInTouchMode = false
                 visibility = View.GONE
