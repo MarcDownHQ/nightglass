@@ -66,24 +66,21 @@ top, which the [dialog tests](../../windows/src/lib/dialogs.test.ts) cover. On T
 focus, and `data-focus-group` remembers the last control inside a row or column. Set a sensible
 `data-focus-default` for a new panel. Check that arrows can also leave it. Held OK opens a menu.
 The TV Back stack tries the last registered closer first. [Shared dialogs](../../windows/src/lib/Modal.svelte)
-handle Escape and the TV keys GoBack and BrowserBack. The on-screen
-[keyboard](../../windows/src/tv/TvKeyboard.svelte) takes precedence over the underlying dialog.
+handle Escape and the TV keys GoBack and BrowserBack.
 On a computer, `covered()` in [dialogs](../../windows/src/lib/dialogs.svelte.ts) keeps the keys of a page from acting under
 a window or a menu: check it in every new window-level key handler. The
 [desktop keys check](../../windows/scripts/check-desktop-keys.py) covers Search, Help, the category list, and a guide paged or shrunk.
-The [keyboard navigation action](../../windows/src/tv/wrapKeys.ts) wraps within each row and
-between top and bottom, retaining the column through wide keys. The [entry](../../windows/src/tv/TvEntry.svelte)
-above the keys is a real input. On Android, opening Search or editing a field focuses it and
-requests the system keyboard. The Nightglass grid appears on dismissal or after 1.8 seconds
-without a keyboard. OK on the entry tries again. A vertical arrow reaching the field restores the
-grid before focus moves. Search provides a Results button above the keys when matches exist.
-The [Search tests](../../windows/scripts/check-tv-search.py) cover docked, floating and unavailable
-keyboards, initial letter focus on computers, wrapping and moving to and from matches.
+On Android TV, [`edit`](../../windows/src/tv/focus.ts) opens the system keyboard for every text field.
+Gboard shows its row of digits for passwords only, so the field is made one for an instant and
+back. A focused field is read-only until OK, except in [Search](../../windows/src/tv/TvSearch.svelte),
+which opens the keyboard at once. It then stays editable while the keyboard is hidden or another
+window is in front, so late text still arrives. Done only closes the keyboard. Search moves to the
+first result. The [shell](../../windows/src/tv/TvShell.svelte) moves the page up when a floating
+keyboard would cover the field. The [Search tests](../../windows/scripts/check-tv-search.py) cover a
+word still being composed, a hidden keyboard, a window in front and TV mode on a computer.
 On a [provider server field](sources.md), OK switches the
-protocol and Right enters the address. The keyboard shows the selected prefix before the entry.
-Other URL inputs, including playlist locations, keep the HTTP and HTTPS keyboard shortcuts.
-Clear all empties the active field. Only protected source inputs offer Show on the keyboard.
-Closing the keyboard hides the preview. The [source controls check](../../windows/scripts/check-source-controls.py)
+protocol and Right enters the address. Show and Clear are at the right of a filled source field.
+The [source controls check](../../windows/scripts/check-source-controls.py)
 exercises the remote keys, phone and desktop fields and the bundled pencil icon.
 
 At Home on Android or in TV mode, [Back](../../windows/src/lib/device.svelte.ts) shows a
@@ -121,7 +118,7 @@ tile, and the [tile tests](../../windows/src/lib/tilesState.test.ts) cover the o
 both window resizing and a change of pixel ratio with the same logical dimensions. The
 [video surface](../../windows/src/lib/video.svelte.ts) uses physical pixels for native placement.
 
-On TV, Live, Movies and Series open the letter grid with a section filter. Live includes guide
+On TV, Live, Movies and Series open Search with a section filter. Live includes guide
 programs. Home and the side menu search the whole library. Back returns to the Search button.
 In Sources the remote reveals a whole card when it fits, then individual rows for taller lists.
 A remembered target must still be a focusable candidate in its group.

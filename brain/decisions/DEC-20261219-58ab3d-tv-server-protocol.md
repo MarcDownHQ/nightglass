@@ -4,7 +4,7 @@
 
 **Status** active
 
-**Who** The viewer approved a visible HTTP and HTTPS toggle before provider server addresses on TV. The implementation keeps the keyboard shortcuts for fields that accept file paths.
+**Who** The viewer approved a visible HTTP and HTTPS toggle before provider server addresses on TV.
 
 **When** 2026-12-19
 
@@ -12,7 +12,7 @@
 
 **Why** A two-choice control saves opening a menu or spelling punctuation with the remote. Selecting a protocol alone must leave a required address empty and a saved secret untouched.
 
-**Where** `windows/src/lib/SourceInput.svelte` `windows/src/lib/fr.ts` `windows/src/tv/serverAddress.ts#serverAddress` `windows/src/tv/TvKeyboard.svelte`
+**Where** `windows/src/lib/SourceInput.svelte` `windows/src/lib/fr.ts` `windows/src/tv/serverAddress.ts#serverAddress`
 
 **Tests** `windows/src/tv/serverAddress.test.ts` `windows/scripts/check-source-controls.py` `windows/src/lib/editSource.test.ts`
 
