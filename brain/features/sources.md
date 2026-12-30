@@ -77,6 +77,17 @@ Otherwise they sort last in either direction. A rating filter or sort can check 
 unresolved IMDb matches at a time, including titles with provider scores. On TV while these lookups
 are active, press OK to switch category so you can move up to the controls without losing the genre. The TV grid keeps its order while the remote is on a poster.
 
+## How movies and series are filtered
+
+[The core](../../windows/core/src/facets.rs) reads the genres, year and country of a title once, with the list. Panels seldom
+fill them, so it falls back on the category name for genres and on "(2021)" in the title for the year. The country is a prefix of the
+category or the title, among known codes, and [not where the film was made](../decisions/DEC-20261230-d4981e-movies-and-series-filter-by-genre-year-and-country.md). A catalogue cached by an
+older version has none of them until its next refresh.
+
+[`titleFilters.ts`](../../windows/src/lib/titleFilters.ts) filters where the store holds every title, and
+[`titles.rs`](../../windows/src-tauri/src/titles.rs) does on Android, where it also answers with the choices of the category. Keep the two alike.
+Ratings are looked up among the titles left by these filters. "Recently added" uses `updated` for a series, `added` otherwise.
+
 ## Why a channel appears or disappears
 
 - The active source limits which catalogues contribute channels. Every device lists
@@ -129,7 +140,7 @@ weekday when it is not today). Rows and TV cards are dimmed unless focused or pl
 - [Spacing after refusals](../../windows/core/src/refusals.rs), [when to ask again](../../windows/src/lib/providerRefusals.ts),
   [tests](../../windows/src/lib/providerRefusals.test.ts), [no code from other players](../decisions/DEC-20261230-81d42d-other-players-are-compared-never-copied.md)
 - [Matching](../../windows/src/lib/onlineTitles.ts), [ratings](../../windows/src/lib/ratings.svelte.ts),
-  [rating controls](../../windows/src/lib/RatingControls.svelte), [poster scores](../../windows/src/lib/RatingBadge.svelte)
+  [filter and rating controls](../../windows/src/lib/RatingControls.svelte), [filter tests](../../windows/src/lib/titleFilters.test.ts), [poster scores](../../windows/src/lib/RatingBadge.svelte)
 - [Provider](../../windows/core/src/provider.rs), [built-ins](../../windows/core/src/builtin.rs),
   [Xtream filters](../../windows/core/src/xtream.rs)
 - [Store](../../windows/src/lib/store.svelte.ts), [lineup](../../windows/src/lib/lineup.ts),

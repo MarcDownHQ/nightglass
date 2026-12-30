@@ -81,10 +81,15 @@ Use `Ctrl++` and `Ctrl+-` to adjust the interface size and `Ctrl+0` to reset it.
 to return to the posters. Click the category name above the posters to find a category when the
 sidebar is hidden. In Multi-view, small tiles group actions under **More**.
 
-### Movie and series ratings
+### Movie and series filters and ratings
 
-On all three interfaces, use **Playlist order** to cycle through highest rated, lowest rated and
-the original order. **All ratings** cycles through minimum scores from 5 to 9 out of 10.
+On all three interfaces, **All genres**, **All years** and **All countries** open a list to pick from.
+They add up, and each shows only if the category has several choices. The country is the prefix the
+provider gives a category or a title, such as `FR |`. Titles that do not say their genre, year or
+country are left out while that filter is on.
+
+Use **Playlist order** to cycle through recently added, highest rated, lowest rated and
+the original order. Series count as recent when the provider last changed them. **All ratings** cycles through minimum scores from 5 to 9 out of 10.
 A star on a poster shows the source score. **Settings → IMDb ratings** lets Nightglass send
 titles or IMDb IDs to Cinemeta. Matched scores are labeled IMDb. Unmatched titles keep their
 source scores. Lookups run as you browse. When sorting or filtering, use **Find more ratings**

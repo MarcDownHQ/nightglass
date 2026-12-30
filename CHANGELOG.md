@@ -4,6 +4,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- Movies and series can be filtered by genre, year and country, and sorted by **Recently added**, on computers, phones and TV. Filters add up with each other and with the minimum rating. They use what your provider says in its lists, its category names and its titles, so some titles may have no genre or year. The filters appear once your lists have been refreshed: press **Refresh** in Sources to have them at once.
+
 ### Changed
 
 - On Android TV and phones, subtitles are white with a black outline and no longer sit on a black background, as on a computer. If you turned captions on in Android's accessibility settings, the style you chose there still applies. Online subtitles lose their dark background on every device.
