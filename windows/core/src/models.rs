@@ -326,6 +326,13 @@ pub struct Account {
     pub message: Option<String>,
 }
 
+/// What an account's connections are used for: `max` is what the subscription allows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Connections {
+    pub active: i64,
+    pub max: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(from = "StoredSource")]
 pub struct Source {

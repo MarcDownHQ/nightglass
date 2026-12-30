@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::provider::{BoxFuture, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, REDUCED};
-use crate::{Catalog, CatalogProgress, Channel, Episode, Http, Info, M3uSource, Movie, Playback, Result, Series, StalkerClient, XtreamClient};
+use crate::{Catalog, CatalogProgress, Channel, Connections, Episode, Http, Info, M3uSource, Movie, Playback, Result, Series, StalkerClient, XtreamClient};
 
 impl Providers {
     pub fn builtin(http: &Http) -> Self {
@@ -115,6 +115,10 @@ impl Provider for Xtream {
 
     fn series_info<'a>(&'a self, config: &'a Config, series: &'a Series) -> BoxFuture<'a, Result<Info>> {
         Box::pin(async move { self.client(config)?.series_info(series).await })
+    }
+
+    fn connections<'a>(&'a self, config: &'a Config) -> BoxFuture<'a, Result<Option<Connections>>> {
+        Box::pin(async move { self.client(config)?.connections().await })
     }
 }
 

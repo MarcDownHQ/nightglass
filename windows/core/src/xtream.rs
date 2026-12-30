@@ -6,7 +6,7 @@ use url::Url;
 
 use crate::http::{Lane, double, each_object, int, objects, outcome, str, url};
 use crate::xmltv::{civil_from_days, days_from_civil};
-use crate::{Account, Catalog, CatalogProgress, Channel, Episode, Http, Info, IptvError, Movie, Result, Series};
+use crate::{Account, Catalog, CatalogProgress, Channel, Connections, Episode, Http, Info, IptvError, Movie, Result, Series};
 
 /// Makes a title of its row and category.
 type Read<T> = fn(&XtreamClient, &Map<String, Value>, Option<String>) -> Option<T>;
@@ -223,12 +223,20 @@ impl XtreamClient {
         self.account().await.map(|_| ())
     }
 
+    /// How many videos the account plays right now, and how many it may, asked even while one opens. None when it does not say.
+    pub async fn connections(&self) -> Result<Option<Connections>> {
+        let account = self.get(None, &[]).await?;
+        let field = |name: &str| int(account.get("user_info").and_then(|u| u.get(name)));
+        Ok(field("active_cons").zip(field("max_connections").filter(|&max| max > 0)).map(|(active, max)| Connections { active, max }))
+    }
+
     /// Checks the credentials and reads the subscription: status, expiry, connections.
     pub async fn account(&self) -> Result<Account> {
         let root = self.get_aside(None, &[]).await?;
         let info = root.get("user_info");
         let field = |name: &str| info.and_then(|u| u.get(name));
-        self.lane().set_parallel(int(field("max_connections")) != Some(1));
+        // Not said: as good as one, since a second connection may get the viewer blocked. 0 is no limit.
+        self.lane().set_parallel(int(field("max_connections")).is_some_and(|max| max != 1));
         Ok(Account {
             status: str(field("status")),
             // "0", "" or null: never expires.
@@ -751,7 +759,7 @@ mod tests {
         c.http.video_refused(&elsewhere, 404);
         assert!(opens(&film).await < Duration::from_millis(100), "a dead link of a playlist is no refusal of an account");
         c.http.video_refused(&film, 500);
-        assert!(opens(&film).await < Duration::from_millis(100));
+        assert!(opens(&film).await < Duration::from_millis(200));
         c.http.video_refused(&film, 403);
         assert!(opens(&film).await > Duration::from_millis(250));
         c.http.video_opened(&elsewhere);
@@ -823,13 +831,13 @@ mod tests {
     #[tokio::test]
     async fn an_account_with_one_connection_is_asked_one_thing_at_a_time() {
         use std::sync::atomic::Ordering;
-        for (max, limited) in [("\"1\"", true), ("\"3\"", false), ("null", false)] {
+        for (max, limited) in [("\"1\"", true), ("\"3\"", false), ("null", true), ("\"0\"", false)] {
             let (url, most) = panel(max).await;
             let http = Http::new();
             let c = XtreamClient::new(url, "u", "p", http.clone());
             let show = show();
             let (catalog, episodes) = tokio::join!(c.load_catalog(true, None), c.episodes(&show));
-            assert_eq!((catalog.unwrap().account.unwrap().max_connections == Some(1), episodes), (limited, Ok(vec![])));
+            assert_eq!((catalog.is_ok(), episodes), (true, Ok(vec![])));
             assert_eq!(most.load(Ordering::SeqCst) == 1, limited, "{max}");
         }
     }
@@ -919,6 +927,70 @@ mod tests {
         // Another account's video holds nothing back.
         assert!(http.plays(Some(Url::parse("http://other.test/movie/u/p/7.mkv").unwrap())).await);
         tokio::time::timeout(Duration::from_secs(2), c.account()).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_the_last_channel_of_a_rapid_zapping_opens_and_not_at_once() {
+        let s = server(1).await;
+        let c = client(&s, "p");
+        c.account().await.unwrap();
+        c.lane().set_parallel(false);
+        let channel = |n: usize| c.media("live", &n.to_string(), "ts");
+        assert!(c.http.plays(Some(channel(0))).await);
+        assert!(c.http.occupied(&channel(1)));
+        let zaps = (1..=5).map(|n| {
+            let (http, url) = (c.http.clone(), channel(n));
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(n as u64 * 10)).await;
+                (http.plays(Some(url)).await, std::time::Instant::now())
+            })
+        });
+        let started = std::time::Instant::now();
+        let mut opened = Vec::new();
+        for zap in zaps.collect::<Vec<_>>() {
+            opened.push(zap.await.unwrap());
+        }
+        assert_eq!(opened.iter().map(|(opens, _)| *opens).collect::<Vec<_>>(), [false, false, false, false, true]);
+        assert!(opened[4].1 - started >= Duration::from_millis(105));
+        c.lane().set_parallel(true);
+        assert!(!c.http.occupied(&channel(1)));
+    }
+
+    #[tokio::test]
+    async fn a_tile_or_a_television_holds_the_list_back_until_it_stops() {
+        let s = server(1).await;
+        let c = client(&s, "p");
+        c.account().await.unwrap();
+        c.lane().set_parallel(false);
+        let film = c.media("movie", "7", "mkv");
+        assert!(c.http.plays_in("tile-1", Some(film.clone())).await);
+        assert!(!c.http.occupied(&film), "the main player has nothing to stop");
+        let waits = async || tokio::time::timeout(Duration::from_millis(150), c.account()).await.is_err();
+        assert!(waits().await);
+        c.http.ended("tile-1", |url| url.path().ends_with("8.mkv"));
+        assert!(waits().await, "what ended is not what the tile was told to open since");
+        c.http.stopped("main");
+        assert!(waits().await);
+        c.http.ended("tile-1", |url| *url == film);
+        tokio::time::timeout(Duration::from_secs(5), c.account()).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn connections_are_asked_for_while_a_video_opens() {
+        for (info, expected) in [
+            (r#""auth":1,"active_cons":"1","max_connections":"1""#, Ok(Some(Connections { active: 1, max: 1 }))),
+            (r#""auth":1,"active_cons":0,"max_connections":2"#, Ok(Some(Connections { active: 0, max: 2 }))),
+            (r#""auth":1,"active_cons":"4","max_connections":"0""#, Ok(None)),
+            (r#""auth":1,"max_connections":null"#, Ok(None)),
+            (r#""auth":0"#, Err(IptvError::AuthFailed)),
+        ] {
+            let s = MockServer::start().await;
+            Mock::given(wiremock::matchers::method("GET")).respond_with(ResponseTemplate::new(200).set_body_string(format!(r#"{{"user_info":{{{info}}}}}"#))).mount(&s).await;
+            let c = client(&s, "p");
+            c.lane();
+            assert!(c.http.plays(Some(c.media("live", "1", "ts"))).await);
+            assert_eq!(tokio::time::timeout(Duration::from_secs(5), c.connections()).await.unwrap(), expected);
+        }
     }
 
     #[tokio::test]

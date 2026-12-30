@@ -289,6 +289,17 @@ impl RelayServer {
         player.split_once(&prefix)?.1.split('/').next()
     }
 
+    /// The address the provider is asked for when a player opens `player`: its own, or that of the stream relayed there.
+    pub fn origin(&self, player: &str) -> Option<Url> {
+        match self.token_of(player) {
+            None => Url::parse(player).ok(),
+            Some(token) => match self.served(token)? {
+                Served::Relayed(session) => lock(&session.urls).by_number.get(&MAIN).map(|(url, _)| url.clone()),
+                _ => None,
+            },
+        }
+    }
+
     /// Retire the local URL and wait for in-flight playlist and segment requests
     /// before another device is allowed to open the provider stream.
     pub async fn retire(&self, player: &str) -> bool {
@@ -941,7 +952,10 @@ mod tests {
         playback.headers = [("X-Key".into(), "k".into())].into();
         playback.relay = Some(Relay::default());
         playback.tracks = vec![Track { url: Url::parse(&format!("{}/fr.m4a", server.uri())).unwrap(), language: Some("fr".into()), title: Some("Français".into()) }];
+        let upstream = playback.url.clone();
         let relayed = relay_server.relay(provider(), Config::new(), playback, Sharing::Off).await.unwrap();
+        assert_eq!(relay_server.origin(&relayed.player_url()), Some(upstream.clone()));
+        assert_eq!(relay_server.origin(upstream.as_str()), Some(upstream));
         assert_eq!((relayed.relay, relayed.headers.len()), (None, 0));
         assert_eq!(get(relayed.url.as_str(), None).await.2, "video");
         let track = &relayed.tracks[0];
