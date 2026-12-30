@@ -34,7 +34,7 @@ import { errorText, promptOf, protectedOff, refusal, troubleOf, Withdrawn } from
 import { displayName } from './theme';
 import { playPrompt } from './playPrompt.svelte';
 import { isViaHost } from './sync';
-import { ANDROID, IOS } from './platform';
+import { IOS } from './platform';
 import { prefs } from './prefs';
 import { failed, held, restored, said, type Failure } from './providerRefusals';
 import { hiddenField, sameOrigin, sourceField } from './sourceField';
@@ -108,8 +108,6 @@ class Store {
   guide = $state.raw<Record<string, Programme[]>>({});
   /** Source the screens show; null means every source. */
   activeSource = $state<string | null>(prefs.get('activeSource'));
-  /** Android: fewer live channels (French, known US and Spanish ones). On unless turned off in Sources. */
-  reduced = $state(prefs.get('reducedCatalog') !== '0');
 
   /** Every source, on or off. */
   get saved(): Source[] {
@@ -121,21 +119,6 @@ class Store {
     this.off = sources.filter((s) => s.disabled);
   }
 
-  /** What the backend is told: nothing off Android, where it keeps every channel. */
-  get reducedArg(): boolean | undefined {
-    return ANDROID ? this.reduced : undefined;
-  }
-
-  setReduced(on: boolean) {
-    this.reduced = on;
-    prefs.set('reducedCatalog', on ? null : '0');
-    // The kept lists and guides hold the channels of the other choice.
-    for (const source of this.sources.filter((s) => s.provider === 'xtream')) {
-      this.outdate(source.id);
-      if (this.loading.has(source.id)) void this.refresh(source, true);
-    }
-    this.renew(this.sources);
-  }
   /** Unix seconds, ticking every 30 s for progress lines and now/next. */
   now = $state(Date.now() / 1000);
 
@@ -257,10 +240,6 @@ class Store {
   }
 
   series = $derived(this.seriesFrom(this.visibleSources));
-  /** No channel is left, and the small list may be why. */
-  filteredOut = $derived(
-    ANDROID && this.reduced && !this.filling && !this.lineup.length && this.visibleSources.some((s) => s.provider === 'xtream' && !this.errors[s.id]),
-  );
 
   seriesFrom(sources: Source[]) {
     return sources.flatMap((source) =>
@@ -427,15 +406,11 @@ class Store {
     if (this.catalogs[id]?.epgUrl && this.stale(guide) && !held(this.failures[guide]) && !this.guides.has(id)) return 'guide';
   }
 
-  private outdate(id: string) {
+  /** What is known of the requests for `id` is no longer true: it is another account. */
+  private restart(id: string) {
     this.guides.delete(id);
     for (const key of [id, guideOf(id)]) delete this.refreshed[key];
     this.keepDates();
-  }
-
-  /** What is known of the requests for `id` is no longer true: it is another account. */
-  private restart(id: string) {
-    this.outdate(id);
     for (const key of [id, guideOf(id)]) this.note(key, null);
   }
   /** What sources and guides (`guideOf`) last failed with. Kept between launches: insisting can get a viewer's address blocked. */
@@ -716,7 +691,7 @@ class Store {
         }
         this.progress[id] = status;
       };
-      const catalog = await invoke<Catalog>('catalog', { source, reduced: this.reducedArg, automatic, progress });
+      const catalog = await invoke<Catalog>('catalog', { source, automatic, progress });
       if (!current()) return;
       const met = await this.meetAgain(source, catalog);
       if (!current()) return;
@@ -1430,18 +1405,11 @@ class Store {
     return this.lineup.find((row) => row.id === item.id || row.variants?.some((v) => v.id === item.id)) ?? item;
   }
 
-  /** The source has no channel here, and the small list may be why. */
-  emptied(id: string): boolean {
-    const cat = this.catalogs[id];
-    const xtream = this.sources.some((s) => s.id === id && s.provider === 'xtream');
-    return ANDROID && this.reduced && xtream && !!cat && !this.loading.has(id) && !this.errors[id] && !cat.channels.length;
-  }
-
   contents(id: string): string {
     const cat = this.catalogs[id];
     const [movies, series] = cat ? [countOf(cat, 'movies'), countOf(cat, 'series')] : [0, 0];
     const parts = [movies && plural(movies, '{n} movie', '{n} movies'), series && plural(series, '{n} series', '{n} series')].filter(Boolean);
-    if (cat?.channels.length || !parts.length || this.emptied(id)) parts.unshift(plural(cat?.channels.length ?? 0, '{n} channel', '{n} channels'));
+    if (cat?.channels.length || !parts.length) parts.unshift(plural(cat?.channels.length ?? 0, '{n} channel', '{n} channels'));
     return parts.join(' · ');
   }
 

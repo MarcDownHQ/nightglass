@@ -92,7 +92,6 @@
           {#if cat}<p>{t('Previously loaded content remains available.')}</p>{/if}
         {:else}
           <p class="counts">{store.contents(s.id)}</p>
-          {#if store.emptied(s.id)}<button class="ph-btn whole" onclick={() => store.setReduced(false)}>{t('Show every channel')}</button>{/if}
         {/if}
         {#if updated && !store.loading.has(s.id)}<p>{updatedLine(updated)}</p>{/if}
         {#if twin && !twin.disabled}<p>{twinLine(twin.name)}</p>{/if}
@@ -124,14 +123,6 @@
     <button class="ph-btn primary" onclick={() => phone.open({ kind: 'add-source' })}><span aria-hidden="true" class="icon">&#xE710;</span>{t('Add a source')}</button>
     {#if store.sources.length}<button class="ph-btn" onclick={exportReport}>{t('Connection report…')}</button>{/if}
   </div>
-
-  <label class="ph-setting">
-    <span>
-      <b>{t('Small channel list')}</b>
-      <small>{t('French channels, and known ones from the US and Spain. Off: every channel.')}</small>
-    </span>
-    <input type="checkbox" role="switch" checked={store.reduced} onchange={(e) => store.setReduced(e.currentTarget.checked)} />
-  </label>
 
   <div class="plugins"><Plugins /></div>
 </PhonePage>
@@ -189,9 +180,6 @@
   .source .counts {
     margin-top: 10px;
     color: var(--soft);
-  }
-  .whole {
-    margin: 10px 0 6px;
   }
   .source .error {
     margin-top: 10px;

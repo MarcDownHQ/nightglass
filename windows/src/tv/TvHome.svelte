@@ -1,5 +1,4 @@
 <script lang="ts">
-  import FilteredOut from '../lib/FilteredOut.svelte';
   import type { Title } from '../lib/onlineTitles';
   import { ratings } from '../lib/ratings.svelte';
   import Highlights from '../lib/Highlights.svelte';
@@ -198,7 +197,6 @@
     {@render posterRow(t('My list'), saved)}
     {@render posterRow(t('Movies'), films, () => (nav.section = 'movies'), t('All movies'))}
     {@render posterRow(t('Series'), shows, () => (nav.section = 'series'), t('All series'))}
-    {#if store.filteredOut}<FilteredOut note="none" button="tv-pill" />{/if}
     {#if store.filling && !store.lineup.length && !films.length && !shows.length}<p class="none">{t('Loading your sources…')}</p>{/if}
   </div>
 </section>

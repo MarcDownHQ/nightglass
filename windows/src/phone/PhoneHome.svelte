@@ -1,5 +1,4 @@
 <script lang="ts">
-  import FilteredOut from '../lib/FilteredOut.svelte';
   import Highlights from '../lib/Highlights.svelte';
   let {libraryOnly=false}:{libraryOnly?:boolean}=$props();
   import ContinueHere from '../lib/ContinueHere.svelte';
@@ -228,7 +227,7 @@
     <button class="head" onclick={() => (nav.section = 'live')}><h2>{t('All channels')}</h2><span aria-hidden="true" class="icon">&#xE76C;</span></button>
   {/if}
   {#if !store.lineup.length && !store.movies.length && !store.series.length && !failed.length}
-    {#if store.filteredOut}<FilteredOut note="ph-note" button="ph-btn primary" />{:else}<p class="ph-note">{store.filling ? t('Loading your sources…') : t('Nothing to show yet. Your sources have no channel, movie or series.')}</p>{/if}
+    <p class="ph-note">{store.filling ? t('Loading your sources…') : t('Nothing to show yet. Your sources have no channel, movie or series.')}</p>
   {/if}
 </div>
 

@@ -79,9 +79,8 @@ are active, press OK to switch category so you can move up to the controls witho
 
 ## Why a channel appears or disappears
 
-- The active source limits which catalogues contribute channels. On Android the small Xtream channel
-  list is on by default to limit memory use on small devices. Check that setting before looking for a UI filter.
-  It never removes movies or series.
+- The active source limits which catalogues contribute channels. Every device lists
+  [every channel](../decisions/DEC-20261230-220ff4-android-lists-every-live-channel.md) the provider sends.
 - A live item combines the source and channel IDs. A channel with no assigned number gets its one-based
   position within its own source. A favourites list supplies its own order and numbers.
 - The store removes hidden channels and hidden or locked groups from normal browsing. `lineup.ts` handles
@@ -89,8 +88,6 @@ are active, press OK to switch category so you can move up to the controls witho
   streams. A viewer can choose one, or the player can fall back to another when a feed fails.
 - A catalogue that lists one ID twice, as panels do for a title in two categories, [keeps the first entry](../../windows/src/lib/store.svelte.ts).
   Two rows with one ID stop the interface from starting. The episodes of a series follow the same rule.
-- If the small list leaves no channel, Home, Live and Sources [offer every channel](../../windows/src/lib/FilteredOut.svelte).
-  The [small list tests](../../windows/src/lib/reducedCatalog.test.ts) cover one source and all of them.
 
 ## Where movies and series are kept
 

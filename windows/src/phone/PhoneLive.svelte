@@ -1,5 +1,4 @@
 <script lang="ts">
-  import FilteredOut from '../lib/FilteredOut.svelte';
   import { plural, t } from '../lib/i18n.svelte';
   import { store } from '../lib/store.svelte';
   import VirtualList from '../lib/VirtualList.svelte';
@@ -41,23 +40,11 @@
   <p class="ph-note">{t('Nothing matches.')}</p>
 {:else if tabs.listId}
   <p class="ph-note">{t('No favorite here yet. Hold a channel to add it to this list.')}</p>
-{:else if store.filteredOut}
-  <div class="whole"><FilteredOut note="ph-note" button="ph-btn primary" /></div>
 {:else}
   <p class="ph-note">{store.filling ? t('Loading your sources…') : t('No channel in this list.')}</p>
 {/if}
 
 <style>
-  .whole {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-  }
-  @media (max-height: 420px) {
-    .whole :global(> div) {
-      padding-block: 8px 16px;
-    }
-  }
   .filter {
     flex: none;
     position: relative;
