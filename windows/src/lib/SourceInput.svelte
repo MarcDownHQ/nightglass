@@ -66,14 +66,12 @@
         onclick={toggleProtocol}>{server.prefix}</button>
     {/if}
     <input bind:this={input} {id} value={server?.address ?? value} {required} type={masked && !visible ? 'password' : 'text'}
-      data-reveal={masked ? '' : undefined}
-      data-protocol={server?.prefix}
       placeholder={server ? serverAddress(hint).address : hint}
       oninput={e => update(e.currentTarget.value)} onpaste={paste}
       inputmode={field?.kind === 'url' || field?.kind === 'location' ? 'url' : undefined}
       autocomplete="off" autocapitalize={field ? 'off' : 'words'} spellcheck="false"
       enterkeyhint={phone && !field ? 'next' : undefined} />
-    {#if device.form !== 'tv' && value}
+    {#if value}
       {#if masked}
         <button type="button" class="icon" aria-label={reveal} title={reveal} aria-controls={id}
           onmousedown={e => e.preventDefault()} onclick={() => { visible = !visible; input.focus(); }}>

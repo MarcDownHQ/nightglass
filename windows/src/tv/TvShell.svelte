@@ -28,7 +28,6 @@
   import TvBrowse from './TvBrowse.svelte';
   import TvGuide from './TvGuide.svelte';
   import TvHome from './TvHome.svelte';
-  import TvKeyboard from './TvKeyboard.svelte';
   import TvLive from './TvLive.svelte';
   import TvMenu from './TvMenu.svelte';
   import TvMoviePage from './TvMoviePage.svelte';
@@ -47,14 +46,6 @@
   let access = $state<Access>();
   const trial = $derived(access?.access === 'trial' ? t('Your trial ends {date}', { date: trialEnd(access.ends, dateLocale()) }) : '');
   let rail = $state<HTMLElement>();
-  /** The text field being typed into with the remote. */
-  let editing = $state.raw<HTMLInputElement | HTMLTextAreaElement | null>(null);
-
-  function onedit(e: Event) {
-    if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
-    e.preventDefault();
-    editing = e.target;
-  }
 
   /** The drawing is made for 960 px across: a computer's window is zoomed to it. */
   async function fit() {
@@ -103,7 +94,7 @@
     } else if (unlocking) return;
     else if (e.key === 'MediaPlayPause' && player.current) player.togglePause();
     else if (e.key === 'MediaStop' && player.current) player.stop();
-    else if (/^[0-9]$/.test(e.key) && !typing(e) && !editing && !foreignOnTop() && !tv.searching && !contextMenu.entries.length && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    else if (/^[0-9]$/.test(e.key) && !typing(e) && !foreignOnTop() && !tv.searching && !contextMenu.entries.length && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       dial.type(e.key, (n) => store.dialChannel(n, (item) => tv.watch(item)));
     }
@@ -111,17 +102,15 @@
 
   onMount(() => {
     if (ANDROID) device.immersive(true);
-    const stop = startFocus(ANDROID);
+    const stop = startFocus(ANDROID ? () => device.showKeyboard() : undefined);
     device.onBack = goBack;
     addEventListener('keydown', onkeydown);
-    addEventListener('tv-edit', onedit);
     void fit();
     const unlisten = ANDROID ? null : getCurrentWindow().onResized(() => void fit());
     return () => {
       stop();
       device.onBack = null;
       removeEventListener('keydown', onkeydown);
-      removeEventListener('tv-edit', onedit);
       void unlisten?.then((off) => off());
       if (ANDROID) device.immersive(false);
       else void options.applyZoom();
@@ -170,12 +159,22 @@
     opener = null;
     if (back instanceof HTMLElement) void tick().then(() => { if (back.isConnected && back !== document.body && layer().contains(back)) focusOn(back); });
   });
+  // Docked, the keyboard moves the page by itself. Floating, it covers the lower part of it and does not say how much.
+  $effect(() => {
+    const field = document.activeElement;
+    const root = document.documentElement;
+    if (!device.keyboard || !(field instanceof HTMLInputElement) || parseFloat(root.style.getPropertyValue('--inset-keyboard'))) return;
+    const hidden = Math.ceil(field.getBoundingClientRect().bottom - innerHeight * 0.52);
+    if (hidden <= 0) return;
+    document.body.style.translate = `0 ${-hidden}px`;
+    return () => (document.body.style.translate = '');
+  });
   // The remote does not leave what is on top: a card or a reminder under it could not be reached.
   $effect(() => {
-    if (contextMenu.entries.length || editing || unlocking || (!player.expanded && (tv.page || tv.searching))) return player.reserve();
+    if (contextMenu.entries.length || device.keyboard || unlocking || (!player.expanded && (tv.page || tv.searching))) return player.reserve();
   });
   $effect(() => {
-    void [unlocking, nav.section, tv.page, tv.searching, panels.settings, contextMenu.entries, player.expanded, editing, sync.joinOpen];
+    void [unlocking, nav.section, tv.page, tv.searching, panels.settings, contextMenu.entries, player.expanded, device.keyboard, sync.joinOpen];
     dial.cancel();
   });
   onDestroy(() => dial.cancel());
@@ -226,7 +225,6 @@
 {#if player.expanded}<TvPlayer />{/if}
 <TvMenu />
 {#if device.playStore}<TvUnlock bind:open={unlocking} bind:current={access} />{/if}
-{#if editing}<TvKeyboard field={editing} close={() => (editing = null)} />{/if}
 
 {#if dial.digits}
   <div class="dial mono">

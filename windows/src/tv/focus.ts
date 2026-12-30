@@ -10,6 +10,7 @@
  * - `data-focus-above`: what Up reaches when nothing else lies that way, walls or not (a reminder over the screen).
  * - `data-focus-keys`: the control handles the arrows itself while they have somewhere to go (a slider, a grid).
  */
+import { device } from '../lib/device.svelte';
 import { flushSync } from 'svelte';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
@@ -34,9 +35,7 @@ function visible(el: HTMLElement): boolean {
 
 /** The topmost layer, or the page. */
 export function layer(): HTMLElement {
-  const layers = [...document.querySelectorAll<HTMLElement>(LAYER)].filter(visible);
-  // A keyboard opened from a shared dialog sits above it, regardless of component order.
-  return layers.find((el) => el.hasAttribute('data-tv-keyboard')) ?? layers.at(-1) ?? document.body;
+  return [...document.querySelectorAll<HTMLElement>(LAYER)].filter(visible).at(-1) ?? document.body;
 }
 
 function candidates(root: HTMLElement): HTMLElement[] {
@@ -203,24 +202,81 @@ function arrive() {
   flushSync(open);
 }
 
-function typingIn(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
+type Field = HTMLInputElement | HTMLTextAreaElement;
+
+function typingIn(el: Element | null): el is Field {
   return el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'button'].includes(el.type));
 }
 
 /** A text field keeps Left and Right while its caret has somewhere to go. */
-function caretMoves(field: HTMLInputElement | HTMLTextAreaElement, dir: Direction): boolean {
+function caretMoves(field: Field, dir: Direction): boolean {
   if (field.readOnly || !field.value || (dir !== 'left' && dir !== 'right')) return false;
   const { selectionStart: from, selectionEnd: to } = field;
   return from !== to || from === null || from !== (dir === 'left' ? 0 : field.value.length);
 }
 
+let openKeyboard: (() => void) | undefined;
+/** The field the system's keyboard types into. */
+let editing: Field | null = null;
+
+const locked = (field: Field) => 'tvField' in field.dataset;
+
+function lock(field: Field) {
+  if (editing === field) editing = null;
+  field.readOnly = true;
+  field.dataset.tvField = '';
+}
+
+function unlock(field: Field) {
+  editing = field;
+  field.readOnly = false;
+  delete field.dataset.tvField;
+}
+
+/** Opens the system's keyboard for the field holding the focus. */
+export function edit(field: Field) {
+  if (!openKeyboard) return;
+  if (field instanceof HTMLInputElement && field.type !== 'password') {
+    // Gboard only keeps its row of digits on screen for a password. A field that was one still counts, its text readable.
+    field.type = 'password';
+    field.type = 'text';
+  }
+  // For an address, the keyboard would drop that row.
+  field.removeAttribute('inputmode');
+  field.enterKeyHint ||= 'done';
+  unlock(field);
+  // New words replace the last ones looked for.
+  if (field.enterKeyHint === 'search') field.select();
+  openKeyboard();
+}
+
 /**
- * Installs the remote on the page; returns the stop function. `ownKeyboard`: text fields are typed into with the
- * app's keyboard (the `tv-edit` event). They are read-only while they hold the focus: on an editable one, OK goes to
- * the system's keyboard, which not every box has. Only that keyboard's own entry (`data-tv-entry`) stays editable.
+ * Installs the remote on the page; returns the stop function. `keyboard` opens the system's keyboard, on a set. A text
+ * field is then read-only until OK: the arrows would open it on every field they pass. It stays editable once its
+ * keyboard is hidden or another window comes over the page, or what is dictated there would be lost.
  */
-export function startFocus(ownKeyboard = false): () => void {
+export function startFocus(keyboard?: () => void): () => void {
+  openKeyboard = keyboard;
   let held: { el: HTMLElement; menu: boolean; timer: number } | null = null;
+
+  // Before the field's own keys: the OK that opens the keyboard is not an answer.
+  const onfieldkey = (e: KeyboardEvent) => {
+    const field = document.activeElement;
+    if (!openKeyboard || !typingIn(field) || e.ctrlKey || e.altKey || e.metaKey) return;
+    // With the keyboard shown, an arrow is one of its keys: it moves the caret and never leaves the field.
+    const dir = KEYS[e.key];
+    if (device.keyboard && dir) {
+      if (!caretMoves(field, dir)) e.preventDefault();
+      return e.stopImmediatePropagation();
+    }
+    if (e.key === 'Enter') {
+      // The keyboard's own Done or Search, which can come with the word still being composed.
+      if (!locked(field)) return lock(field);
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) edit(field);
+    } else if (locked(field) && (e.key.length === 1 || e.key === 'Backspace')) unlock(field);
+  };
 
   const onkeydown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -235,10 +291,9 @@ export function startFocus(ownKeyboard = false): () => void {
       return;
     }
     if (e.key !== 'Enter' || !active || active === document.body || active instanceof HTMLSelectElement) return;
-    // OK on a text field asks for the keyboard on the screen.
     if (typingIn(active)) {
-      if (!e.repeat && active.dispatchEvent(new CustomEvent('tv-edit', { bubbles: true, cancelable: true }))) return;
-      e.preventDefault();
+      // On a set it only closes the keyboard: a form with more fields is not sent yet.
+      if (openKeyboard) e.preventDefault();
       return;
     }
     // The click waits for the key to come up: held, it is the control's menu instead.
@@ -272,17 +327,15 @@ export function startFocus(ownKeyboard = false): () => void {
   const onfocusin = (e: FocusEvent) => {
     if (!(e.target instanceof HTMLElement)) return;
     for (const g of groupsOf(e.target)) remembered.set(g, e.target);
-    if (ownKeyboard && typingIn(e.target) && !e.target.readOnly && !('tvEntry' in e.target.dataset)) {
-      e.target.readOnly = true;
-      e.target.dataset.tvField = '';
-    }
+    if (openKeyboard && typingIn(e.target) && e.target !== editing && !e.target.readOnly) lock(e.target);
   };
 
   const release = (e: FocusEvent) => {
     const field = e.target instanceof Element && typingIn(e.target) ? e.target : null;
-    if (!field || !('tvField' in field.dataset)) return;
-    field.readOnly = false;
-    delete field.dataset.tvField;
+    // Another window took the focus from the page: the field still holds it here.
+    if (!field || field === document.activeElement) return;
+    if (locked(field)) unlock(field);
+    if (editing === field) editing = null;
   };
 
   // What held the focus went away (a list reloaded, a panel closed): the remote must not be left with nothing.
@@ -302,13 +355,17 @@ export function startFocus(ownKeyboard = false): () => void {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 
+  addEventListener('keydown', onfieldkey, true);
   addEventListener('keydown', onkeydown);
   addEventListener('keyup', onkeyup);
   addEventListener('focusin', onfocusin);
   addEventListener('focusout', onfocusout);
   return () => {
+    openKeyboard = undefined;
+    editing = null;
     clearTimeout(held?.timer);
     observer.disconnect();
+    removeEventListener('keydown', onfieldkey, true);
     removeEventListener('keydown', onkeydown);
     removeEventListener('keyup', onkeyup);
     removeEventListener('focusin', onfocusin);

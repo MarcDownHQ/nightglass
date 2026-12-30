@@ -1,19 +1,17 @@
 <script lang="ts">
   import { artwork } from '../lib/artwork.svelte';
   import { fades } from '../lib/fades';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
+  import { device } from '../lib/device.svelte';
   import { ANDROID, t } from '../lib/i18n.svelte';
   import { player } from '../lib/player.svelte';
   import { rateHit, Searcher, type Hit } from '../lib/searcher.svelte';
   import { closes } from './back';
-  import TvEntry from './TvEntry.svelte';
-  import { wrapKeys } from './wrapKeys';
-  import { focusOn, layer, takesFocus } from './focus';
+  import { edit, focusOn, layer, takesFocus } from './focus';
   import { tv } from './state.svelte';
 
-  /** Search with a remote: letters picked on the screen, results beside them as they come. */
-  const KEYS = [...'abcdefghijklmnopqrstuvwxyz1234567890'];
+  /** Search with a remote: one field, and the results under it stay in view above the system's keyboard. */
   const HEADINGS = { Live: 'Channels', TV: 'Programs', Movie: 'Movies', Series: 'Series' } as const;
 
   const search = new Searcher(tv.searching ?? 'all');
@@ -26,8 +24,16 @@
   $effect(() => search.watch());
   onDestroy(() => search.close());
 
-  let native = $state(ANDROID);
-  let entry = $state<TvEntry>();
+  let input: HTMLInputElement;
+  let typing = $state(false);
+  onMount(() => {
+    if (focusOn(input)) edit(input);
+  });
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    search.enter(results);
+  }
   const results = () => focusOn(layer().querySelector<HTMLElement>('[data-hit="0"]'));
 
   let expanding = $state<{ index: number; query: string; kind: string } | null>(null);
@@ -68,43 +74,24 @@
     else if (hit.kind === 'Series') tv.titleMenu(e, { kind: 'series', item: hit.item });
   }
 
-  /** A keyboard plugged into the set types straight in. */
-  function onkeydown(e: KeyboardEvent) {
-    if (e.ctrlKey || e.altKey || e.metaKey || (e.target instanceof HTMLInputElement && !e.target.readOnly)) return;
-    if (e.key === 'Backspace') entry?.erase();
-    else if (e.key.length === 1) entry?.insert(e.key);
-    else return;
-    e.preventDefault();
+  /** Back goes up to the field first: the list can be long. */
+  function back() {
+    if (document.activeElement === input || !focusOn(input)) tv.searching = null;
   }
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="page" role="search" data-layer use:takesFocus use:closes={() => { tv.searching = null; }} {onkeydown}>
-  <div class="entry" use:wrapKeys>
-    <div class="title">
-      <h1 class="tv-screen-title display">{t('Search')}</h1>
-      {#if search.hits.length}
-        <button class="tv-pill" onclick={results}>{t('Results')}<span aria-hidden="true" class="icon">&#xE76C;</span></button>
-      {/if}
-    </div>
-    <TvEntry bind:native bind:this={entry} value={search.query} write={(query) => (search.query = query)} enter={() => search.enter(results)} label={t('Search')} {placeholder} mode="search" action="search" />
-    <div class="keys" class:hidden={native} data-focus-group data-focus-nearest data-focus-wall="left up down">
-      {#each KEYS as key, i (key)}
-        <button class="tv-key" data-focus-default={i === 0 ? '' : undefined} onclick={() => entry?.insert(key)}>{key}</button>
-      {/each}
-      <button class="tv-key wide" onclick={() => entry?.insert(' ')}>{t('Space')}</button>
-      <button class="tv-key wide" aria-label={t('Erase')} onclick={() => entry?.erase()}><span aria-hidden="true" class="icon">&#xE72B;</span></button>
-      <button class="tv-key wide" onclick={() => (search.query = '')}>{t('Clear')}</button>
-    </div>
+<div class="page" role="search" data-layer use:takesFocus use:closes={back}>
+  <div class="entry">
+    <span class="icon" aria-hidden="true">&#xE721;</span>
+    <input bind:this={input} bind:value={search.query} data-focus-default aria-label={t('Search')} {placeholder}
+      enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"
+      onfocus={() => (typing = true)} onblur={() => (typing = false)} {onkeydown} />
+    {#if ANDROID && typing && !device.keyboard}<small>{t('OK: open the keyboard')}</small>{/if}
   </div>
 
   <div class="results" data-focus-group data-focus-nearest use:fades>
     {#if !search.query.trim()}
-      {#if native}
-        <p class="none">{t('Press Back to use the Nightglass keyboard.')}</p>
-      {:else}
-        <p class="none">{t('Pick letters: results show here as you go.')}</p>
-      {/if}
+      <p class="none">{t('Type or dictate a title or a channel.')}</p>
     {:else if !search.hits.length}
       <p class="none">{search.busy ? t('Searching…') : t('Nothing found.')}</p>
     {:else}
@@ -135,53 +122,73 @@
     inset: 0;
     z-index: 15;
     display: flex;
-    gap: 34px;
+    flex-direction: column;
+    gap: 14px;
     padding: var(--safe-y) var(--safe-x) 0 calc(var(--safe-x) + 20px);
     background: var(--bg);
   }
   .entry {
     flex: none;
-    width: 330px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  .title .icon {
-    font-size: 12px;
-  }
-  .title {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    height: 42px;
-  }
-  .keys.hidden { display: none; }
-  .keys {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 6px;
-  }
-  .tv-key {
-    height: 42px;
-    border-radius: var(--r-s);
+    gap: 14px;
+    height: 52px;
+    box-sizing: border-box;
+    padding: 0 18px;
+    border-radius: var(--r-m);
     background: var(--surface);
-    font-size: 18px;
-    font-weight: 600;
-    text-transform: uppercase;
+    border: 1px solid var(--border-strong);
   }
-  .tv-key.wide {
-    grid-column: span 2;
-    font-size: 14px;
-    text-transform: none;
+  .entry:focus-within {
+    outline: 3px solid var(--lit);
+    outline-offset: 2px;
+  }
+  .entry .icon {
+    font-size: 18px;
+    color: var(--muted);
+  }
+  .entry small {
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    caret-color: var(--accent);
+    font: inherit;
+    font-size: 20px;
+    font-weight: 600;
+    user-select: text;
+  }
+  .entry input:focus {
+    outline: none;
+  }
+  input::placeholder {
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--faint);
   }
   .results {
     flex: 1;
-    min-width: 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 14px;
+    align-content: start;
     overflow-y: auto;
     scrollbar-width: none;
     scroll-padding: 60px 0;
     margin-bottom: var(--safe-y);
-    padding: 46px 0 6px;
+    padding: 6px 0;
+  }
+  .heading,
+  .none {
+    grid-column: 1 / -1;
   }
   .heading {
     margin: 14px 14px 4px;

@@ -55,9 +55,8 @@ To change an account, choose the pencil beside the source on TV or desktop. On a
 enter the password or MAC address again. **Save and refresh**
 saves the changes before connecting. If sign-in fails, reopen the editor to correct the account.
 
-On desktop and phone, use the cross to clear a field or the eye to check a newly typed password.
-On TV, press OK on a field and use **Clear all** or **Show** above the keyboard. Closing the keyboard
-hides the password. Clearing a replacement password keeps the saved one.
+Use the cross to clear a field or the eye to check a newly typed password. On TV, press OK on a field
+to type, then Right to reach them. Clearing a replacement password keeps the saved one.
 
 ### Settings backups
 
@@ -238,9 +237,8 @@ selects the interface for the device. On a phone you can also choose Television 
   follow the original channel list. Press Left to browse channels and their schedules alongside
   the video. Bars mark the playing channel and **Previous** marks the last one watched. Artwork
   comes from the guide or source catalog. Dial a channel with the number keys. Change sources
-  from the sidebar or the top of the Live category list. Search and text fields open the TV’s keyboard first.
-  Press Back to use the Nightglass keys. They also appear if the TV’s keyboard fails to open.
-  Press OK in the text box to bring the TV’s keyboard back.
+  from the sidebar or the top of the Live category list. Search and text fields use the TV’s keyboard, with its
+  digits on top. Press Back to close it and OK in the text box to bring it back.
   **Search** in Live includes channels and guide programs. In Movies or Series it searches that
   section. For all results, use Search on Home or in the side menu. Back returns to the button.
   Press OK during a movie or episode to open **Audio**, **Subtitles** or, when available,
