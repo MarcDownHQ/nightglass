@@ -18,8 +18,8 @@ build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
 - **Home** shows recent channels, favorites, current and upcoming programs, replays, movies, series,
   reminders and local recordings. Recent additions appear when the provider supplies dates.
   Removing a title from Continue watching keeps its playback position. At launch, the app displays
-  the last catalog and guide for each source while refreshing them in the background. Automatic
-  refresh defaults to every 12 hours.
+  the last catalog and guide for each source and refreshes in the background those older than the
+  refresh interval, 12 hours by default, or that failed.
 - **Live** has a channel list, preview and now/next information. Choose Recent for the last ten
   channels or Hidden for channels you hid. Right-click a channel to add it to favorites, open the
   guide, copy its stream URL or hide it or its category. Right-click a category tab to hide it.
@@ -44,7 +44,9 @@ build instructions for [Windows](#windows), [macOS](#macos), [Linux](#linux) or
   correct a missing or incorrect match.
 - **Search** (`Ctrl+K`) finds channels, guide programs, movies and series. Choose Show all for
   more results of a given type.
-- **Sources** shows Xtream account expiration, connection details and [backup controls](#settings-backups).
+- **Sources** shows Xtream account expiration, connection details, when each list was last updated and
+  [backup controls](#settings-backups). A source can be turned off without deleting it. **Connection
+  report…** saves the latest requests to your providers without any address, account or title.
 
 ### Edit a source
 
