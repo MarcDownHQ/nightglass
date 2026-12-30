@@ -346,6 +346,8 @@ class Store {
 
   async init() {
     this.tick();
+    // Before any source is known: whatever asks for one from here on must find why it was left alone.
+    this.failures = restored(prefs.json('refusals', {}));
     [this.providers, this.sources] = await Promise.all([
       invoke<ProviderInfo[]>('providers'),
       invoke<Source[]>('sources_load').catch((e) => {
@@ -356,11 +358,12 @@ class Store {
     this.loadingSources = false;
     // Last launch's catalogs and guides first, so the screens fill at once; then the network.
     await Promise.all(this.sources.map((s) => this.restore(s)));
-    this.failures = restored(prefs.json('refusals', {}));
     for (const { id } of this.sources) if (held(this.failures[id])) this.errors[id] = said(this.failures[id]);
     this.renew(this.sources.filter((s) => !this.recent(s.id)));
+    this.ready = true;
     // While the app stays open (a TV left on), catalogs and guides reload on their own.
     setInterval(() => this.refreshStale(), 10 * 60_000);
+    setInterval(() => this.retryDue(), 60_000);
   }
 
   /** Unix ms of each source's last successful load. */
@@ -380,18 +383,21 @@ class Store {
     return held(failure) && failure.kind !== 'network' && failure.kind !== 'server';
   }
 
-  /** Keeps why `key` failed, or that it no longer does. A prompt or a plugin's own error says nothing about its server. */
+  /** Keeps why `key` failed, or that it no longer does. A prompt or a plugin's own error is not one to wait after. */
   private note(key: string, error: unknown) {
     const trouble = error === null ? null : troubleOf(error);
-    if (error !== null && !trouble) return;
     if (!trouble && !this.failures[key]) return;
     if (trouble) this.failures[key] = failed(trouble, this.failures[key]);
     else delete this.failures[key];
     prefs.setJson('refusals', this.failures);
   }
 
+  /** The sources of a launch were asked for, but for those still fresh or left alone. */
+  private ready = false;
+
   /** The network is back: what was out of reach is worth asking for again. */
   online() {
+    if (!this.ready) return;
     for (const [key, { kind }] of Object.entries(this.failures)) if (kind === 'network') this.note(key, null);
     this.refreshStale();
   }
@@ -461,6 +467,11 @@ class Store {
   /** Whether the source's only connection is taken by what plays: its list and guide load after. */
   waits(id: string): boolean {
     return this.single(id) && this.playingFrom === id;
+  }
+
+  /** Asks for the sources whose wait after a failure is over, at the time `waitLine` said. */
+  retryDue() {
+    this.renew(this.sources.filter((s) => !this.loading.has(s.id) && this.failures[s.id]));
   }
 
   refreshStale() {
@@ -765,6 +776,10 @@ class Store {
     const sources = [...this.sources.filter((s) => !ids.has(s.id)), ...list];
     await invoke('sources_save', { sources });
     this.sources = sources;
+    for (const id of ids) {
+      this.note(id, null);
+      this.note(guideOf(id), null);
+    }
   }
 
   async editSource(original: Source, name: string, fields: Record<string, string>) {

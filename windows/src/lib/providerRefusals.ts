@@ -6,7 +6,7 @@ export interface Failure {
   status: number | null;
   /** Unix ms. */
   at: number;
-  /** Failures in a row, of any kind. */
+  /** Failures in a row, of any kind; for a missing address, of that kind. */
   count: number;
   /** Unix ms; null until the viewer asks. */
   until: number | null;
@@ -38,7 +38,8 @@ function pause({ kind, retryAfter }: Trouble, count: number): number | null {
 }
 
 export function failed(trouble: Trouble, before: Failure | undefined, now = Date.now()): Failure {
-  const count = (before?.count ?? 0) + 1;
+  // An address that answers nothing is given up after three such answers, whatever came before.
+  const count = trouble.kind === 'missing' && before?.kind !== 'missing' ? 1 : (before?.count ?? 0) + 1;
   const wait = pause(trouble, count);
   return { kind: trouble.kind, status: trouble.status ?? null, at: now, count, until: wait === null ? null : now + wait };
 }

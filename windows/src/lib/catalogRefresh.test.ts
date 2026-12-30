@@ -9,6 +9,7 @@ vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({}) }));
 import { library } from './library.svelte';
 import { LiveTabs } from './liveTabs.svelte';
 import { Searcher } from './searcher.svelte';
+import { options } from './options.svelte';
 import { player } from './player.svelte';
 import { prefs } from './prefs';
 import { store } from './store.svelte';
@@ -324,6 +325,7 @@ describe('installing and loading a provider', () => {
       expect(await asked(0.2)).toBe(1);
       expect(await asked(0.1)).toBe(0);
       expect(store.refused('s')).toBe(false);
+      (store as unknown as { ready: boolean }).ready = true;
       store.online();
       await vi.advanceTimersByTimeAsync(5_000);
       expect(await asked(1.3)).toBe(1);
@@ -401,6 +403,47 @@ describe('installing and loading a provider', () => {
       set.mockRestore();
       vi.useRealTimers();
     }
+  });
+
+  it('asks again when the time it said comes, even for a list still fresh or never reloaded by itself', async () => {
+    vi.useFakeTimers();
+    const hours = options.refreshHours;
+    try {
+      store.sources = [source];
+      invoke.mockImplementation(async (cmd) => (cmd === 'catalog' ? catalog() : null));
+      await store.refresh(source);
+      invoke.mockImplementation(async (cmd) => {
+        if (cmd === 'catalog') throw { message: 'The server answered 429.', provider: { kind: 'busy', status: 429, retryAfter: 600 } };
+        return null;
+      });
+      await store.refresh(source);
+      invoke.mockClear();
+      options.refreshHours = 0;
+      store.retryDue();
+      await vi.advanceTimersByTimeAsync(590_000);
+      expect(invoke).not.toHaveBeenCalledWith('catalog', expect.anything());
+      vi.setSystemTime(Date.now() + 11_000);
+      store.retryDue();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(invoke).toHaveBeenCalledWith('catalog', expect.objectContaining({ automatic: true }));
+    } finally {
+      options.refreshHours = hours;
+      store.remove(source);
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks for an imported source whatever was held against it here', async () => {
+    store.sources = [source];
+    invoke.mockImplementation(async (cmd) => {
+      if (cmd === 'catalog') throw 'The server refused the credentials.';
+      return null;
+    });
+    await store.refresh(source);
+    expect(store.refused('s')).toBe(true);
+    await store.importSources([{ ...source, config: { username: 'right' } }]);
+    expect(store.refused('s')).toBe(false);
+    for (const s of [...store.sources]) store.remove(s);
   });
 
   it('signs in to one source at a time, with a pause after a refusal, and one account at several addresses last', async () => {

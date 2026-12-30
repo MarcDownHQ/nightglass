@@ -8,7 +8,7 @@ import { store } from './store.svelte';
 const filename = 'nightglass-settings.json';
 const filters = () => [{ name: t('Nightglass settings'), extensions: ['json'] }];
 const reportName = 'nightglass-connection-report.txt';
-const localOnly = new Set(['nearby', 'movedAway', 'imdbRatings', 'onlineSubtitles']);
+const localOnly = new Set(['nearby', 'movedAway', 'imdbRatings', 'onlineSubtitles', 'refusals']);
 type Inbox = { dir?: string; picker: boolean; savePicker: boolean; settingsFile: boolean };
 type Preview = { id: string; sources: number; plugins: string[] };
 type Imported = [Source[], Record<string, string> | null, string[]];

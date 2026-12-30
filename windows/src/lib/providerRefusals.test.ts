@@ -42,6 +42,12 @@ describe('when a provider may be asked again', () => {
     expect([held(failure, now), held(failure, now - 1), held(failure, now + HOUR), held(undefined)]).toEqual([true, false, false, false]);
   });
 
+  it('gives up on a missing address after three such answers, not after other failures', () => {
+    let failure = failed({ kind: 'server', status: 502 }, failed({ kind: 'network' }, undefined, now), now);
+    const waits = [1, 2, 3].map(() => (failure = failed({ kind: 'missing', status: 404 }, failure, now)).until);
+    expect(waits).toEqual([now + HOUR, now + 2 * HOUR, null]);
+  });
+
   it('keeps answers between launches, not a server out of reach, and reads what 0.31 kept', () => {
     const kept = { a: failed({ kind: 'missing', status: 404 }, undefined, now), b: failed({ kind: 'network' }, undefined, now), c: { status: 403, at: now }, d: { status: 429, at: now }, e: null };
     const back = restored(JSON.parse(JSON.stringify(kept)));

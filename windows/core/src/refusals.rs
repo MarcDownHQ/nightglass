@@ -20,13 +20,40 @@ pub fn refuses(status: u16) -> bool {
 #[derive(Default)]
 struct Server {
     turn: Arc<tokio::sync::Mutex<()>>,
+    mood: Mutex<Mood>,
+}
+
+#[derive(Default)]
+struct Mood {
     /// None once it accepted something again.
-    refused: Mutex<Option<Instant>>,
+    refused: Option<Instant>,
+    /// When it was last asked for something while it refused.
+    asked: Option<Instant>,
 }
 
 impl Server {
-    fn refused(&self) -> Option<Instant> {
-        *self.refused.lock().unwrap_or_else(|e| e.into_inner())
+    fn mood(&self) -> std::sync::MutexGuard<'_, Mood> {
+        self.mood.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Until `SPACING` after the last refusal and the last request, as long as it is `wanted`. False when it accepts again.
+    async fn spaced(&self, wanted: impl Fn() -> bool) -> bool {
+        loop {
+            let at = {
+                let mut mood = self.mood();
+                let Some(refused) = mood.refused else { return false };
+                let (at, now) = (mood.asked.map_or(refused, |asked| asked.max(refused)) + SPACING, Instant::now());
+                if at <= now {
+                    mood.asked = Some(now);
+                    return true;
+                }
+                at
+            };
+            tokio::time::sleep_until(at).await;
+            if !wanted() {
+                return true;
+            }
+        }
     }
 }
 
@@ -43,27 +70,33 @@ impl Refusals {
     /// returns until it is answered. None for a server that refuses nothing.
     pub async fn turn(&self, url: &Url) -> Option<OwnedMutexGuard<()>> {
         let server = self.find(url)?;
-        server.refused()?;
+        server.mood().refused?;
         let turn = server.turn.clone().lock_owned().await;
-        // A video can be refused meanwhile, without a turn.
-        loop {
-            let at = server.refused()? + SPACING;
-            if at <= Instant::now() {
-                return Some(turn);
-            }
-            tokio::time::sleep_until(at).await;
+        server.spaced(|| true).await.then_some(turn)
+    }
+
+    /// For a video, which waits for no answer to another request: only until none follows a refusal too closely. Returns
+    /// early once it is not `wanted` any more.
+    pub async fn spaced(&self, url: &Url, wanted: impl Fn() -> bool) {
+        if let Some(server) = self.find(url) {
+            server.spaced(wanted).await;
         }
     }
 
-    pub fn note(&self, url: &Url, refused: bool) {
-        let server = if refused {
-            let Some(host) = url.host_str() else { return };
-            self.0.lock().unwrap_or_else(|e| e.into_inner()).entry(host.into()).or_default().clone()
-        } else {
-            let Some(server) = self.find(url) else { return };
-            server
-        };
-        *server.refused.lock().unwrap_or_else(|e| e.into_inner()) = refused.then(Instant::now);
+    pub fn refused(&self, url: &Url) {
+        let Some(host) = url.host_str() else { return };
+        let server = self.0.lock().unwrap_or_else(|e| e.into_inner()).entry(host.into()).or_default().clone();
+        server.mood().refused = Some(Instant::now());
+    }
+
+    /// A request sent at `sent` was accepted, which says nothing about a refusal since.
+    pub fn accepted(&self, url: &Url, sent: Instant) {
+        if let Some(server) = self.find(url) {
+            let mut mood = server.mood();
+            if mood.refused.is_some_and(|refused| refused <= sent) {
+                *mood = Mood::default();
+            }
+        }
     }
 }
 
@@ -77,7 +110,7 @@ mod tests {
         let at = |url: &str| Url::parse(url).unwrap();
         let (panel, port, other) = (at("http://panel.test/a"), at("http://panel.test:8080/b"), at("http://other.test/"));
         assert!(refusals.turn(&panel).await.is_none());
-        refusals.note(&panel, true);
+        refusals.refused(&panel);
         assert!(refusals.turn(&other).await.is_none());
 
         let started = Instant::now();
@@ -85,7 +118,7 @@ mod tests {
             let (refusals, port) = (&refusals, &port);
             async move {
                 let turn = refusals.turn(port).await;
-                refusals.note(port, refused);
+                if refused { refusals.refused(port) } else { refusals.accepted(port, Instant::now()) }
                 (turn.is_some(), started.elapsed())
             }
         };
@@ -93,6 +126,35 @@ mod tests {
         assert!(first.0 && first.1 >= SPACING - Duration::from_millis(5));
         assert!(second.0 && second.1 >= SPACING * 2 - Duration::from_millis(5), "{second:?}");
         assert!(!third.0 && third.1 < SPACING * 3, "the server accepts again: no more waiting");
+    }
+
+    #[tokio::test]
+    async fn an_answer_to_an_earlier_request_does_not_undo_a_refusal() {
+        let (refusals, panel) = (Refusals::default(), Url::parse("http://panel.test/a").unwrap());
+        let sent = Instant::now();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        refusals.refused(&panel);
+        refusals.accepted(&panel, sent);
+        assert!(refusals.turn(&panel).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn videos_are_spaced_without_waiting_for_an_answer() {
+        let (refusals, panel) = (Refusals::default(), Url::parse("http://panel.test/a").unwrap());
+        refusals.refused(&panel);
+        let _unanswered = refusals.turn(&panel).await;
+        let started = Instant::now();
+        let video = |wanted: bool| {
+            let (refusals, panel) = (&refusals, &panel);
+            async move {
+                refusals.spaced(panel, || wanted).await;
+                started.elapsed()
+            }
+        };
+        let mut times = tokio::time::timeout(SPACING * 5, async { <[Duration; 3]>::from(tokio::join!(video(true), video(true), video(false))) }).await.unwrap();
+        assert!(times[2] < SPACING * 2, "one no longer wanted takes no turn");
+        times[..2].sort();
+        assert!(times[0] >= SPACING - Duration::from_millis(5) && times[1] >= SPACING * 2 - Duration::from_millis(5), "{times:?}");
     }
 
     #[test]

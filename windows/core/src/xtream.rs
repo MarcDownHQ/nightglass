@@ -86,6 +86,19 @@ fn parse_info(info: Option<&Value>) -> Info {
 /// AVPlayer cannot open a raw transport stream, so iOS asks the panel for HLS.
 const LIVE_FORMAT: &str = if cfg!(target_os = "ios") { "m3u8" } else { "ts" };
 
+/// Whether the answer to a sign-in lets the account in.
+fn judge(answer: &Value) -> Result<()> {
+    let field = |name: &str| answer.get("user_info").and_then(|u| u.get(name));
+    if int(field("auth")) != Some(1) {
+        return Err(IptvError::AuthFailed);
+    }
+    // Panels name other states too, and an unknown one may well play.
+    match str(field("status")) {
+        Some(status) if ["expired", "banned", "disabled"].contains(&status.trim().to_lowercase().as_str()) => Err(IptvError::Inactive(status.trim().into())),
+        _ => Ok(()),
+    }
+}
+
 impl XtreamClient {
     pub fn new(server: Url, username: &str, password: &str, http: Http) -> Self {
         XtreamClient { server, username: username.to_string(), password: password.to_string(), reduced: cfg!(target_os = "android"), http }
@@ -136,7 +149,9 @@ impl XtreamClient {
     }
 
     async fn ask(&self, action: Option<&str>, extra: &[(&str, &str)]) -> Result<Value> {
-        let answer = self.http.json(self.api(action, extra), &[]).await;
+        // A panel can answer anything with the sign-in that failed.
+        let refusal = |answer: &Value| if action.is_none() || answer.get("user_info").is_some_and(|u| u.get("auth").is_some()) { judge(answer) } else { Ok(()) };
+        let answer = self.http.of_account(self.api(action, extra), refusal).await;
         outcome(action.unwrap_or("account"), &answer);
         answer
     }
@@ -212,18 +227,7 @@ impl XtreamClient {
     pub async fn account(&self) -> Result<Account> {
         let root = self.get_aside(None, &[]).await?;
         let info = root.get("user_info");
-        let refused = |why| {
-            self.http.refused(&self.with_credentials("player_api.php"));
-            Err(why)
-        };
-        if int(info.and_then(|u| u.get("auth"))) != Some(1) {
-            return refused(IptvError::AuthFailed);
-        }
         let field = |name: &str| info.and_then(|u| u.get(name));
-        // Panels name other states too, and an unknown one may well play.
-        if let Some(status) = str(field("status")).filter(|s| ["expired", "banned", "disabled"].contains(&s.trim().to_lowercase().as_str())) {
-            return refused(IptvError::Inactive(status.trim().into()));
-        }
         self.lane().set_parallel(int(field("max_connections")) != Some(1));
         Ok(Account {
             status: str(field("status")),
@@ -706,7 +710,7 @@ mod tests {
     /// A panel that blocks an address after refusals too close together, as those with flood protection do.
     #[tokio::test]
     async fn pages_opened_on_a_refused_account_never_send_a_burst() {
-        for answer in [ResponseTemplate::new(403), ResponseTemplate::new(404)] {
+        for answer in [ResponseTemplate::new(403), ResponseTemplate::new(404), ResponseTemplate::new(200).set_body_string(r#"{"user_info":{"auth":0}}"#)] {
             let s = MockServer::start().await;
             let times = Arc::new(std::sync::Mutex::new(Vec::new()));
             let seen = times.clone();

@@ -183,9 +183,10 @@ impl Player {
 #[cfg(target_os = "ios")]
 tauri::ios_plugin_binding!(init_nightglass_player);
 
-/// The status a video was refused with, as Media3 words it: `Response code: 403`.
+/// The status a video was refused with: `Response code: 403` from Media3, `HTTP 403` from Player.swift.
 fn refused(event: &Value) -> Option<u16> {
-    event["error"].as_str()?.split_once("Response code: ")?.1.get(..3)?.parse().ok()
+    let error = event["error"].as_str()?;
+    ["Response code: ", "HTTP "].iter().find_map(|before| error.split_once(before)?.1.get(..3)?.parse().ok())
 }
 
 pub fn plugin() -> TauriPlugin<Wry> {

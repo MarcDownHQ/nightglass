@@ -61,30 +61,35 @@ struct Asked<'a> {
     url: Url,
     turn: Option<OwnedMutexGuard<()>>,
     auto: bool,
-    started: std::time::Instant,
+    started: tokio::time::Instant,
     open: usize,
     bytes: u64,
     outcome: Option<String>,
 }
 
 impl Asked<'_> {
-    /// The server answered: whoever waits for its mood can go on while the body arrives.
+    /// The server answered. Its mood is known before the body arrives, except for a sign-in: see `accepted`.
     fn answered(&mut self, response: &reqwest::Response) -> Result<()> {
         let status = response.status().as_u16();
-        let refused = refuses(status);
-        if refused || response.status().is_success() {
-            self.http.refusals.note(&self.url, refused);
-        }
-        self.turn = None;
         if response.status().is_success() {
             return Ok(());
         }
+        if refuses(status) {
+            self.http.refusals.refused(&self.url);
+        }
+        self.turn = None;
         self.outcome = Some(status.to_string());
         let after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(retry_after);
         Err(match after {
             Some(seconds) => IptvError::Later { status, seconds },
             None => IptvError::Http(status),
         })
+    }
+
+    /// The answer is no refusal: whoever waits for the server can go on.
+    fn accepted(&mut self) {
+        self.http.refusals.accepted(&self.url, self.started);
+        self.turn = None;
     }
 
     fn lost(&mut self, e: reqwest::Error) -> IptvError {
@@ -290,19 +295,13 @@ impl Http {
     /// A request to a provider, once its server can be asked.
     async fn ask(&self, url: &Url) -> Asked<'_> {
         let turn = self.refusals.turn(url).await;
-        Asked { http: self, url: url.clone(), turn, auto: chosen_by_app(), started: std::time::Instant::now(), open: self.journal.opens(url), bytes: 0, outcome: None }
-    }
-
-    /// The account `url` signs in to was refused by an answer that says so rather than by a status.
-    pub(crate) fn refused(&self, url: &Url) {
-        self.refusals.note(url, true);
-        self.journal.note(url, Entry { what: journal::kind(url), auto: chosen_by_app(), outcome: "refused".into(), ..Default::default() });
+        Asked { http: self, url: url.clone(), turn, auto: chosen_by_app(), started: tokio::time::Instant::now(), open: self.journal.opens(url), bytes: 0, outcome: None }
     }
 
     /// The player could not open `url`, an address of an account known here: what comes next waits as after any refusal.
     pub fn video_refused(&self, url: &Url, status: u16) {
         if refuses(status) && self.lanes.lock().unwrap_or_else(|e| e.into_inner()).keys().any(|account| account.streams(url)) {
-            self.refusals.note(url, true);
+            self.refusals.refused(url);
             self.journal.note(url, Entry { what: "video".into(), outcome: status.to_string(), ..Default::default() });
         }
     }
@@ -328,10 +327,11 @@ impl Http {
             let free = tokio::time::timeout(GIVE_WAY, lane.turn.lock()).await.is_ok();
             log::info!(target: ACCOUNT_LOG, "video opens{}", if free { "" } else { ", with a request still running" });
         }
+        let current = || self.playing.borrow().0 == told;
         if let Some(url) = &url {
-            drop(self.refusals.turn(url).await);
+            self.refusals.spaced(url, current).await;
         }
-        let opens = self.playing.borrow().0 == told;
+        let opens = current();
         if opens && let Some(url) = &url {
             self.journal.note(url, Entry { what: "video".into(), outcome: "opens".into(), ..Default::default() });
         }
@@ -435,6 +435,7 @@ impl Http {
         let mut asked = self.ask(url).await;
         let mut response = self.get(url.clone()).send().await.map_err(|e| asked.lost(e))?;
         asked.answered(&response)?;
+        asked.accepted();
         while let Some(chunk) = response.chunk().await.map_err(|e| asked.lost(e))? {
             asked.bytes += chunk.len() as u64;
             f(&chunk);
@@ -514,6 +515,11 @@ impl Http {
     }
 
     pub(crate) async fn data(&self, url: Url, headers: &[(&str, &str)]) -> Result<Vec<u8>> {
+        self.data_if(url, headers, |_| Ok(())).await
+    }
+
+    /// `data`, refused by its server when `judge` says so: a sign-in is answered with a 200 either way.
+    async fn data_if(&self, url: Url, headers: &[(&str, &str)], judge: impl FnOnce(&[u8]) -> Result<()>) -> Result<Vec<u8>> {
         let mut asked = self.ask(&url).await;
         let mut request = self.get(url);
         for (name, value) in headers {
@@ -523,15 +529,31 @@ impl Http {
         asked.answered(&response)?;
         let body = response.bytes().await.map_err(|e| asked.lost(e))?.to_vec();
         asked.bytes = body.len() as u64;
+        if let Err(e) = judge(&body) {
+            self.refusals.refused(&asked.url);
+            asked.outcome = Some("refused".into());
+            return Err(e);
+        }
+        asked.accepted();
         asked.done();
         Ok(body)
     }
 
-    pub(crate) async fn json(&self, url: Url, headers: &[(&str, &str)]) -> Result<Value> {
-        let data = self.data(url, headers).await?;
-        serde_json::from_slice(&data)
-            .map_err(|_| IptvError::BadResponse(String::from_utf8_lossy(&data[..data.len().min(120)]).into_owned()))
+    /// The answer of an account, which `judge` tells from a refusal.
+    pub(crate) async fn of_account(&self, url: Url, judge: impl Fn(&Value) -> Result<()>) -> Result<Value> {
+        // A refusal is short, and a list of channels long to read twice.
+        let refusal = |data: &[u8]| if data.len() > 1 << 16 { Ok(()) } else { serde_json::from_slice(data).map_or(Ok(()), |answer| judge(&answer)) };
+        let data = self.data_if(url, &[], refusal).await?;
+        parsed(&data)
     }
+
+    pub(crate) async fn json(&self, url: Url, headers: &[(&str, &str)]) -> Result<Value> {
+        parsed(&self.data(url, headers).await?)
+    }
+}
+
+fn parsed(data: &[u8]) -> Result<Value> {
+    serde_json::from_slice(data).map_err(|_| IptvError::BadResponse(String::from_utf8_lossy(&data[..data.len().min(120)]).into_owned()))
 }
 
 pub struct Response {
