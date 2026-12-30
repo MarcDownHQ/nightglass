@@ -14,6 +14,7 @@
   import { clock, displayName, duration, hm, qualityTag } from './theme';
   import TrackMenus from './TrackMenus.svelte';
   import OnlineCaptions from './OnlineCaptions.svelte';
+  import UpNext from './UpNext.svelte';
   import Menu from './Menu.svelte';
   import { videoHole } from './video.svelte';
   import ChannelPicker from './ChannelPicker.svelte';
@@ -354,7 +355,7 @@
           <span class="mono time">{clock(player.duration)}</span>
           {/if}
           <Volume />
-          {#if player.current?.next}
+          {#if player.current?.next && !player.upNext}
             <button class="pill next" onclick={() => player.current?.next?.play()} title={t('Next episode (N)')}>
               <span>{t('Next episode')} · {player.current.next.title}</span><span aria-hidden="true" class="icon">&#xE893;</span>
             </button>
@@ -363,6 +364,7 @@
       {/if}
     </footer>
   </div>
+  <UpNext />
 </div>
 
 <style>

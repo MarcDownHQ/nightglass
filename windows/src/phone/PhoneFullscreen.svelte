@@ -7,6 +7,7 @@
   import { playPrompt } from '../lib/playPrompt.svelte';
   import { store } from '../lib/store.svelte';
   import { clock, displayName } from '../lib/theme';
+  import UpNext from '../lib/UpNext.svelte';
   import PhoneVideo from './PhoneVideo.svelte';
   import { hasTracks, phone, same, tracksSheet } from './state.svelte';
 
@@ -214,6 +215,8 @@
         {/if}
       </footer>
     </div>
+  {:else}
+    <UpNext />
   {/if}
 </div>
 

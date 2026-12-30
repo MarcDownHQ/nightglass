@@ -5,6 +5,7 @@
   import TvStation from './TvStation.svelte';
   import TvSubtitleLookup from './TvSubtitleLookup.svelte';
   import OnlineCaptions from '../lib/OnlineCaptions.svelte';
+  import UpNext from '../lib/UpNext.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { friendly } from '../lib/errors';
   import { plural, t } from '../lib/i18n.svelte';
@@ -161,6 +162,7 @@
       else if (from === 'feeds' || from === 'together') void open('more').then(() => focusOn(root.querySelector<HTMLElement>(`[data-opens=${from}]`)));
       else void controls(from);
     } else if (hud === 'controls' && !player.error) hud = 'hidden';
+    else if (player.upNext) player.dismissNext();
     else if (live && nav.section === 'live') void player.collapse();
     else player.stop();
   }
@@ -189,6 +191,8 @@
       // The focus moves among what is shown, which stays while it does.
       if (hud === 'controls') show('controls');
       return;
+    } else if (e.key === 'Enter' && !e.repeat && player.upNext) {
+      player.upNext.play();
     } else if (e.key === 'Enter') {
       if (!e.repeat) void controls();
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -411,6 +415,7 @@
       {/if}
     </div>
   {/if}
+  {#if hud !== 'controls' && !panel}<UpNext />{/if}
   {#if panel==='more'}
     <div class="panel right" role="menu" data-tv-back data-focus-group data-focus-wall="up down left right">
       <h2 class="display">{t('More')}</h2>
