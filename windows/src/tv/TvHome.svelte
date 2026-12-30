@@ -6,6 +6,7 @@
   import { nearby } from '../lib/nearby.svelte';
   import TvHandoff from './TvHandoff.svelte';
   import ContinueHere from '../lib/ContinueHere.svelte';
+  import { artwork } from '../lib/artwork.svelte';
   import Crossfade from '../lib/Crossfade.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { HomeFeed, type Continuing } from '../lib/homeFeed.svelte';
@@ -55,9 +56,8 @@
   const featured = $derived(stage?.kind === 'channel' ? stage.item : !stage ? primary : undefined);
   const np = $derived(featured ? store.nowNext(featured.channel) : {});
   const airing = $derived(feed.personal.filter(c => store.nowNext(c.channel).now && !favorites.includes(c) && !recent.includes(c)).slice(0, 16));
-  let failed = $state('');
-  const artwork = $derived((featured ? np.now?.artwork : stage?.kind === 'title' ? stage.art : null) ?? null);
-  const art = $derived(artwork !== failed ? artwork : null);
+  const picture = $derived((featured ? np.now?.artwork : stage?.kind === 'title' ? stage.art : null) ?? null);
+  const art = $derived(artwork.shows(picture) ? picture : null);
 </script>
 
 <section class="home">
@@ -108,7 +108,7 @@
         <h1 class="display">{feed.greeting}</h1>
       </div>
     {/if}
-    {#if art}<div class="art"><Crossfade src={art} onfail={(url) => (failed = url)} /></div>{/if}
+    {#if art}<div class="art"><Crossfade src={art} /></div>{/if}
     <span class="clock mono">{hm(store.now)}</span>
   </header>
   {/if}

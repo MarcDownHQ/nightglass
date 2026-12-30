@@ -26,6 +26,7 @@
   let error = $state<string | null>(null);
   let info = $state.raw<Info | null>(null);
   let body: HTMLDivElement;
+  const poster = $derived(item.series.poster);
   const plot = $derived(info?.plot ?? item.series.plot);
   const rating = $derived(ratings.value(item.series, info?.rating));
   const meta = $derived(metaParts(info));
@@ -33,7 +34,6 @@
   const seasons = $derived([...new Set(episodes.map((e) => e.season))].sort(bySeason));
   const list = $derived(episodes.filter((e) => e.season === season));
   const stills = $derived(list.some((e) => e.thumbnail));
-  let missing = $state<string[]>([]);
   const next = $derived(nextEpisode(item, episodes));
   const resuming = $derived(!!next && library.startAt(episodeKey(item.id, next)) > 0);
   const saved = $derived(library.myList.has(item.id));
@@ -122,10 +122,10 @@
 <svelte:window {onkeydown} />
 
 <div class="detail" transition:fade={{ duration: 200 }}>
-  {#if item.series.poster}<img class="blur" src={artwork.src(item.series.poster)} alt="" referrerpolicy="no-referrer" />{/if}
+  {#if artwork.shows(poster)}<img class="blur" src={artwork.src(poster)} alt="" referrerpolicy="no-referrer" onerror={() => artwork.fail(poster)} />{/if}
   <div class="body" bind:this={body}>
     <div class="cover">
-      {#if item.series.poster}<img src={artwork.src(item.series.poster)} alt="" referrerpolicy="no-referrer" />{/if}
+      {#if artwork.shows(poster)}<img src={artwork.src(poster)} alt="" referrerpolicy="no-referrer" onerror={() => artwork.fail(poster)} />{/if}
     </div>
     <div class="info">
       <button class="back" onclick={close}><span aria-hidden="true" class="icon">&#xE76B;</span> {t('Back')}</button>
@@ -172,9 +172,9 @@
               <button class="main" onclick={() => store.playEpisode(item, e)} oncontextmenu={(ev) => menu(ev, e)}>
                 {#if stills}
                   <span class="still">
-                    {#if e.thumbnail && !missing.includes(e.thumbnail)}
+                    {#if artwork.shows(e.thumbnail)}
                       {@const url = e.thumbnail}
-                      <img src={artwork.src(url)} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => missing.push(url)} />
+                      <img src={artwork.src(url)} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => artwork.fail(url)} />
                     {:else}
                       <span aria-hidden="true" class="icon">&#xE768;</span>
                     {/if}

@@ -2,14 +2,14 @@
   import { artwork } from './artwork.svelte';
   import { fade } from 'svelte/transition';
 
-  let { src, onfail }: { src: string | null; onfail?: (src: string) => void } = $props();
+  let { src }: { src: string | null } = $props();
 
   let shown = $state<string | null>(null);
   const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180;
 
   $effect(() => {
     const next = src;
-    if (!next) {
+    if (!artwork.shows(next)) {
       shown = null;
       return;
     }
@@ -20,7 +20,7 @@
     image.src = artwork.src(next);
     image.decode().then(
       () => live && (clearTimeout(late), (shown = next)),
-      () => live && (clearTimeout(late), (shown = null), onfail?.(next)),
+      () => live && artwork.fail(next),
     );
     return () => {
       live = false;

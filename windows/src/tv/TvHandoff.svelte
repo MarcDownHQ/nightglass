@@ -14,7 +14,6 @@
   const token = $derived(offer.token);
   const replay = $derived(offer.kind === 'replay');
   let media = $state.raw<Media>();
-  let failed = $state('');
 
   // Refreshes change the position every two seconds. Resolve the local artwork
   // once per offer and never use an image address supplied by another device.
@@ -61,8 +60,8 @@
 
 <section class="feature" class:home data-focus-group>
   <div class="art">
-    {#if art && failed !== art}
-      {#key art}<img src={artwork.src(art)} alt="" referrerpolicy="no-referrer" onerror={() => failed = art} />{/key}
+    {#if artwork.shows(art)}
+      {#key art}<img src={artwork.src(art)} alt="" referrerpolicy="no-referrer" onerror={() => artwork.fail(art)} />{/key}
     {:else if channel}
       <ChannelLogo {channel} size={116} />
     {:else}

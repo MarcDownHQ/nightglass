@@ -25,19 +25,17 @@
     children: Snippet;
   } = $props();
 
-  let noBackdrop = $state(false);
-  let noPoster = $state(false);
-  const wide = $derived(backdrop && !noBackdrop ? backdrop : null);
+  const wide = $derived(artwork.shows(backdrop) ? backdrop : null);
 </script>
 
 <PhonePage {title} floating>
   <div class="banner">
-    {#if poster && !noPoster}<img class="blurred" src={artwork.src(poster)} alt="" referrerpolicy="no-referrer" onerror={() => (noPoster = true)} />{/if}
-    <Crossfade src={wide} onfail={() => (noBackdrop = true)} />
+    {#if artwork.shows(poster)}<img class="blurred" src={artwork.src(poster)} alt="" referrerpolicy="no-referrer" onerror={() => artwork.fail(poster)} />{/if}
+    <Crossfade src={wide} />
   </div>
   <div class="head">
-    {#if poster && !noPoster}
-      <img class="cover" src={artwork.src(poster)} alt="" referrerpolicy="no-referrer" onerror={() => (noPoster = true)} />
+    {#if artwork.shows(poster)}
+      <img class="cover" src={artwork.src(poster)} alt="" referrerpolicy="no-referrer" onerror={() => artwork.fail(poster)} />
     {/if}
     <div class="names">
       <h1 class="display">{title}</h1>

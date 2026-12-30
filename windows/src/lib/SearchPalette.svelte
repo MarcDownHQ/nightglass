@@ -137,7 +137,7 @@
                 <ChannelLogo channel={hit.item.channel} size={40} />
               {:else if hit.kind !== 'More'}
                 {@const poster = hit.kind === 'Movie' ? hit.item.movie.poster : hit.item.series.poster}
-                <span class="art">{#if poster}<img src={artwork.src(poster)} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={(e) => ((e.currentTarget as HTMLElement).hidden = true)} />{/if}</span>
+                <span class="art">{#if artwork.shows(poster)}<img src={artwork.src(poster)} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => artwork.fail(poster)} />{/if}</span>
               {/if}
               <span class="text">
                 <span class="title">{hit.title}</span>

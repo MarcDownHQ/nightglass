@@ -37,7 +37,6 @@
   const playingId = $derived(player.current?.live && !player.stopped && !player.expanded && !player.pip ? player.current.item?.id : undefined);
   const live = $derived(!!last && !!playingId && (last.id === playingId || !!last.variants?.some((v) => v.id === playingId)));
   const waiting = $derived(store.filling && !store.lineup.length && !store.movies.length && !store.series.length);
-  let missing = $state('');
   let scroller = $state<HTMLElement>();
   let screen = $state<HTMLElement>();
   /** Only while the whole picture is in view: the video window can't be cut by the scroll area's edge. */
@@ -124,9 +123,9 @@
             <span class="hero-top" bind:this={screen}>
               {#if live && inView}
                 <span class="screen" use:videoHole={13}></span>
-              {:else if np.now?.artwork && missing !== np.now.artwork}
+              {:else if np.now?.artwork && artwork.shows(np.now.artwork)}
                 {@const url = np.now.artwork}
-                {#key url}<img class="artwork" src={artwork.src(url)} alt="" referrerpolicy="no-referrer" onerror={() => (missing = url)} />{/key}
+                {#key url}<img class="artwork" src={artwork.src(url)} alt="" referrerpolicy="no-referrer" onerror={() => artwork.fail(url)} />{/key}
               {:else}
                 <ChannelLogo channel={last.channel} size={104} />
               {/if}

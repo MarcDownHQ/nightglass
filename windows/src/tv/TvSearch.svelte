@@ -116,7 +116,7 @@
           {#if hit.kind === 'Live' || hit.kind === 'TV'}<ChannelLogo channel={hit.item.channel} size={34} />
           {:else if hit.kind === 'Movie' || hit.kind === 'Series'}
             {@const poster = hit.kind === 'Movie' ? hit.item.movie.poster : hit.item.series.poster}
-            <span class="poster">{#if poster}<img src={artwork.src(poster)} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={(e) => ((e.currentTarget as HTMLElement).hidden = true)} />{/if}</span>
+            <span class="poster">{#if artwork.shows(poster)}<img src={artwork.src(poster)} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => artwork.fail(poster)} />{/if}</span>
           {/if}
           <span class="text">
             <b>{hit.title}</b>
