@@ -1,6 +1,6 @@
 [package]
 name = "nightglass"
-version = "0.30.1"
+version = "0.31.0"
 description = "Nightglass IPTV player for Windows"
 authors = ["MarcDownHQ"]
 edition = "2024"
