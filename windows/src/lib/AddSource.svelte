@@ -17,8 +17,7 @@
   let name = $state('');
   /** What was typed, per provider and field. */
   let typed = $state<Record<string, Record<string, string>>>({});
-  let message = $state<{ text: string; error: boolean; id?: string } | null>(null);
-  const emptied = $derived(!!message?.id && store.emptied(message.id));
+  let message = $state<{ text: string; error: boolean } | null>(null);
   let options = $state({ agent: '', liveOnly: false });
   let busy = $state(false);
   let generation = 0;
@@ -74,7 +73,7 @@
       source = { id: crypto.randomUUID(), name: name.trim() || host || p.name, provider: p.id, config };
       const catalog = await store.connect(source, active);
       if (!active() || !catalog) return;
-      message = { text: store.addedMessage(source.id, catalog), error: false, id: source.id };
+      message = { text: store.addedMessage(source.id, catalog), error: false };
       name = '';
       typed[p.id] = {};
       options = { agent: '', liveOnly: false };
@@ -120,9 +119,7 @@
       <button type="submit" class="connect" aria-disabled={busy || missing}>{busy ? t('Connecting…') : t('Connect')}</button>
     </div>
     {#if message}
-      <p class="message" class:error={message.error} role="status" use:shown>
-        {emptied && message.id ? t('Added · {what}', { what: store.contents(message.id) }) : message.text}
-      </p>
+      <p class="message" class:error={message.error} role="status" use:shown>{message.text}</p>
     {/if}
   </form>
 </HudPanel>

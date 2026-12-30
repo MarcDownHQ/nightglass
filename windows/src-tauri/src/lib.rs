@@ -538,22 +538,15 @@ impl From<IptvError> for Failure {
 }
 
 // shortcut: off Android, whole catalogs cross the IPC bridge as JSON; page them as in titles.rs if a provider's tens of thousands of entries get slow.
-#[expect(clippy::too_many_arguments, reason = "the page's own few, and what they act on")]
 #[tauri::command]
-/// `reduced` turns the small channel list (French, known US and Spanish ones) on or off; only Xtream filters, and it
-/// is on by default on Android.
-async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_, Titles>, details: State<'_, Details>, source: Source, reduced: Option<bool>, automatic: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Shown, Failure> {
+async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_, Titles>, details: State<'_, Details>, source: Source, automatic: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Shown, Failure> {
     let mut refresh = cache::Refresh::start(source.cache_key(), "catalog");
-    let mut config = source.config.clone();
-    if let Some(on) = reduced {
-        config.insert(nightglass_core::REDUCED.into(), on.to_string());
-    }
     let provider = registry.get(&source.provider).await?;
-    provider.recall(&config, None);
+    provider.recall(&source.config, None);
     let report = |update| {
         let _ = progress.send(update);
     };
-    let asked = provider.catalog_with_progress(&config, &report);
+    let asked = provider.catalog_with_progress(&source.config, &report);
     let catalog = tokio::select! {
         result = async { if automatic == Some(true) { nightglass_core::by_app(asked).await } else { asked.await } } => result?,
         _ = &mut refresh.cancelled => return Err(Failure::Message("Catalog refresh cancelled".into())),

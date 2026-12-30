@@ -312,8 +312,7 @@
     outline: 3px solid var(--lit);
     outline-offset: 2px;
   }
-  .shared :global(.sources .row .toggle:focus),
-  .shared :global(.sources .reduced input:focus) {
+  .shared :global(.sources .row .toggle:focus) {
     outline: none;
   }
   .shared :global(.sources .kinds) {

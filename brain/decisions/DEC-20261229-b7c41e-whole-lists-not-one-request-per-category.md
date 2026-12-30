@@ -14,7 +14,7 @@
 
 **Where** `windows/core/src/xtream.rs#titles` `windows/core/src/xtream.rs#load_catalog` `windows/core/src/http.rs#each_object` `windows/core/src/http.rs#download`
 
-**Tests** `windows/core/src/xtream.rs#a_small_list_of_channels_keeps_every_title_each_list_asked_once` `windows/core/src/xtream.rs#a_list_that_fails_is_an_error_after_live` `windows/core/src/http.rs#a_list_is_read_one_object_at_a_time`
+**Tests** `windows/core/src/xtream.rs#every_channel_and_title_is_kept_each_list_asked_once` `windows/core/src/xtream.rs#a_list_that_fails_is_an_error_after_live` `windows/core/src/http.rs#a_list_is_read_one_object_at_a_time`
 
 **Evidence** The TV's system log of 2026-12-29 counts 714 movie and series requests in one load, all answered. The refusal came over an hour later, so the link is likely, not proven. In a 64-bit Linux container the real client loaded a made-up list of 240,000 movies from a local server with 149 MB at its peak. The Android app has not run with this change.
 

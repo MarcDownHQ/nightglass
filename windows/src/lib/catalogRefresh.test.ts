@@ -36,6 +36,16 @@ describe('catalogue and guide changes', () => {
     vi.useRealTimers();
   });
 
+  it('keeps one of the titles and channels a source lists twice', async () => {
+    const twice = (id: string) => [{ id, name: 'First' }, { id, name: 'Second' }];
+    invoke.mockImplementation(async (command) =>
+      command === 'catalog' ? { channels: twice('/c'), movies: twice('/m'), series: twice('/s') } : null,
+    );
+    await store.connect({ ...source, id: 'twice' });
+    const { channels, movies, series } = store.catalogs.twice;
+    for (const list of [channels, movies, series]) expect(list.map((x) => x.name)).toEqual(['First']);
+  });
+
   it('keeps hidden channels out of handoff results even outside the browsing filter', () => {
     const other = { ...source, id: 'other' };
     store.sources = [source, other];

@@ -21,7 +21,7 @@ pub use http::{ACCOUNT_LOG, BodyReader, Browser, Http, OnDisk, Opened, Opening, 
 pub use journal::Journal;
 pub use m3u::M3uSource;
 pub use models::*;
-pub use provider::{BoxFuture, CatalogProgress, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, AGENT, LIVE_ONLY, REDUCED};
+pub use provider::{BoxFuture, CatalogProgress, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, AGENT, LIVE_ONLY};
 pub use refusals::refuses;
 pub use relay::{Held, Pool, RelayServer, Repair, Restream, Retirement, Sharing, StreamClock, decoded, lock, poolable, widevine_helper};
 pub use stalker::StalkerClient;
