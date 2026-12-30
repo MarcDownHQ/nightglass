@@ -15,7 +15,7 @@ pub mod xmltv;
 mod xtream;
 
 pub use decrypt::{Decryptor, Unavailable};
-pub use http::{ACCOUNT_LOG, BodyReader, Browser, Http, OnDisk, Opened, Request, Response};
+pub use http::{ACCOUNT_LOG, BodyReader, Browser, Http, OnDisk, Opened, Request, Response, USER_AGENT};
 pub use m3u::M3uSource;
 pub use models::*;
 pub use provider::{BoxFuture, CatalogProgress, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, REDUCED};

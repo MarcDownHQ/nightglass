@@ -8,6 +8,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 - Nightglass no longer insists when a provider refuses access or the password, as repeated refusals can get your home's connection blocked. A source that refused is not loaded again by itself, even after a restart: press **Refresh** in Sources, or edit its address.
 - The same account saved at several addresses is now loaded at one address after another, not at all of them together.
+- Nightglass now gives providers the same name, `Nightglass`, for lists and videos on every device. Until now, videos on a computer were asked for as `libmpv`.
 
 ### Fixed
 

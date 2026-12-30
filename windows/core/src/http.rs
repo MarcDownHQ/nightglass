@@ -21,6 +21,8 @@ const AFTER_VIDEO: Duration = Duration::from_secs(2);
 /// How long an idle connection to an Xtream account stays open for the next request, twice that at most. A provider may
 /// count it beside the video that starts next.
 const ACCOUNT_IDLE: Duration = Duration::from_secs(1);
+/// The name every request gives, lists and videos alike. A provider that sorts players by name sees one, in every version.
+pub const USER_AGENT: &str = "Nightglass";
 /// Log target of what is asked of an Xtream account: kinds of requests and outcomes, never an address.
 pub const ACCOUNT_LOG: &str = "nightglass::account";
 
@@ -184,7 +186,7 @@ impl Http {
     pub fn new() -> Self {
         let client = || {
             reqwest::Client::builder()
-                .user_agent(concat!("Nightglass/", env!("CARGO_PKG_VERSION")))
+                .user_agent(USER_AGENT)
                 .connect_timeout(CONNECT_TIMEOUT)
                 .read_timeout(READ_TIMEOUT)
         };
@@ -632,7 +634,7 @@ mod tests {
         let url = Url::parse(&format!("{}/ua", server.uri())).unwrap();
         let http = Http::new();
         let app = http.send(Request::get(url.clone())).await.unwrap();
-        assert!(String::from_utf8(app.body).unwrap().starts_with("Nightglass/"));
+        assert_eq!(app.body, b"Nightglass");
         let chrome = http.send(Request { browser: Some(Browser::Chrome), ..Request::get(url.clone()) }).await.unwrap();
         assert!(String::from_utf8(chrome.body).unwrap().contains("Chrome/"));
         let own = http.send(Request { browser: Some(Browser::Firefox), headers: vec![("User-Agent".into(), "mine".into())], ..Request::get(url) }).await.unwrap();
