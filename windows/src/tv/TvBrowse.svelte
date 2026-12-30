@@ -6,7 +6,7 @@
   import { categoryLabel } from '../lib/lineup';
   import { library } from '../lib/library.svelte';
   import { store } from '../lib/store.svelte';
-  import { ratings } from '../lib/ratings.svelte';
+  import { byRating, ratings } from '../lib/ratings.svelte';
   import { about, ALL, MINE, TitleList, type TitleItem as Item } from '../lib/titleList.svelte';
   import RatingControls from '../lib/RatingControls.svelte';
   import VirtualList from '../lib/VirtualList.svelte';
@@ -39,8 +39,7 @@
   });
 
   $effect(() => {
-    void titles.order;
-    void titles.minimum;
+    void titles.key;
     list?.reveal(0);
   });
 
@@ -61,9 +60,9 @@
     <h1 class="tv-screen-title display">{kind === 'movies' ? t('Movies') : t('Series')}</h1>
     <TvSearchButton scope={kind} />
     <div class="scroll" use:fades>
-      <RatingControls bind:order={titles.order} bind:minimum={titles.minimum} items={titles.selected} info={about} tv />
+      <RatingControls bind:order={titles.order} bind:minimum={titles.minimum} bind:picks={titles.picks} options={titles.options} items={titles.selected} info={about} tv />
       {#snippet tab(id: string, label: string, count: number)}
-        <button class="tv-row tab" aria-current={titles.category === id ? 'true' : undefined} onfocus={() => { if (!ratings.enabled || (!titles.minimum && titles.order === 'source')) onRest(() => open(id)); }} onclick={() => open(id)}>
+        <button class="tv-row tab" aria-current={titles.category === id ? 'true' : undefined} onfocus={() => { if (!ratings.enabled || !byRating(titles.order, titles.minimum)) onRest(() => open(id)); }} onclick={() => open(id)}>
           <span class="name">{label}</span>
           <span class="mono count">{count}</span>
         </button>
@@ -77,7 +76,7 @@
 
   <div class="wall" bind:clientWidth={width} data-focus-group data-focus-nearest data-focus-default>
     {#if !shown.length}
-      <p class="none">{titles.busy ? t('Loading…') : titles.minimum ? t('Nothing matches.') : titles.category === MINE ? t('Nothing in your list yet. Hold OK on a poster to add it.') : store.filling ? t('Loading your sources…') : t('Nothing here yet.')}</p>
+      <p class="none">{titles.busy ? t('Loading…') : titles.narrowed ? t('Nothing matches.') : titles.category === MINE ? t('Nothing in your list yet. Hold OK on a poster to add it.') : store.filling ? t('Loading your sources…') : t('Nothing here yet.')}</p>
     {:else if width}
       <VirtualList bind:this={list} items={rows} {rowHeight} key={(row) => String(row.r)} row={posters} />
     {/if}
@@ -98,7 +97,7 @@
           watched={s.watched}
           dimmed={'movie' in x && locked(x.movie)}
           onfocus={() => {
-            if (titles.order === 'source' && !titles.minimum) return;
+            if (!byRating(titles.order, titles.minimum)) return;
             titles.held = true;
             if (browsing?.source !== titles.selected) browsing = { source: titles.selected, rows: shown };
           }}

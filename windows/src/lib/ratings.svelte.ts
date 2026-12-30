@@ -87,15 +87,20 @@ class Ratings {
 }
 
 export const ratings = new Ratings();
-export type RatingOrder = 'source' | 'high' | 'low';
+export type RatingOrder = 'source' | 'recent' | 'high' | 'low';
+/** Whether the list depends on the ratings, which can still be on their way. */
+export const byRating = (order: RatingOrder, minimum: number) => minimum > 0 || order === 'high' || order === 'low';
+/** When it was added or, for a series, last changed. */
+const recent = (title: Title) => ('updated' in title ? title.updated : null) ?? title.added ?? 0;
 
 export function rated<T>(items: T[], info: (item: T) => Title, order: RatingOrder, minimum: number): T[] {
-  if (!minimum && order === 'source') return items;
+  if (order === 'recent') items = [...items].sort((a, b) => recent(info(b)) - recent(info(a)));
+  if (!byRating(order, minimum)) return items;
   void ratings.revision;
   void ratings.enabled;
   const rows = untrack(() => items.map(item => ({ item, rating: ratings.value(info(item)) })));
   const shown = minimum ? rows.filter(row => row.rating !== null && row.rating >= minimum) : rows;
-  if (order !== 'source') {
+  if (order === 'high' || order === 'low') {
     shown.sort((a, b) => {
       if (a.rating === null || b.rating === null) return Number(a.rating === null) - Number(b.rating === null);
       return (order === 'high' ? -1 : 1) * (a.rating - b.rating);

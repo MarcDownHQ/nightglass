@@ -25,7 +25,9 @@ export interface ContinueCard {
   import { toggleCategoryLock } from './parental';
   import Poster from './Poster.svelte';
   import { rated, type RatingOrder } from './ratings.svelte';
+  import type { TitlePicks } from './models';
   import RatingControls from './RatingControls.svelte';
+  import { NO_PICKS, picked as narrows, pickTitles, titleOptions } from './titleFilters';
   import VirtualList from './VirtualList.svelte';
   import { locked } from './widevine.svelte';
 
@@ -99,7 +101,10 @@ export interface ContinueCard {
 
   let order = $state<RatingOrder>('source');
   let minimum = $state(0);
-  const selected = $derived(category === ALL ? items : category === MINE ? mine : items.filter((i) => `cat:${info(i).group}` === category));
+  let picks = $state<TitlePicks>({ ...NO_PICKS });
+  const listed = $derived(category === ALL ? items : category === MINE ? mine : items.filter((i) => `cat:${info(i).group}` === category));
+  const options = $derived(titleOptions(listed, info));
+  const selected = $derived(pickTitles(listed, info, picks));
   const shown = $derived(rated(selected, info, order, minimum));
   const caption = $derived(category === ALL ? t('All') : category === MINE ? t('My list') : category.slice(4));
   // Room for the scrollbar and the hover zoom at the edges.
@@ -109,7 +114,7 @@ export interface ContinueCard {
   const card = $derived(Math.floor(Math.max(minimumWidth, (inner - GAP * (columns - 1)) / columns)));
   // Poster (2:3), two lines of title, then the gap to the next row.
   const rowHeight = $derived(Math.round(card * 1.5 + 8 + 44 + GAP));
-  const header = $derived(category === ALL && !minimum && order === 'source' && continuing.length ? 40 + rowHeight + CONTINUE_EXTRA : 0);
+  const header = $derived(category === ALL && !minimum && !narrows(picks) && order === 'source' && continuing.length ? 40 + rowHeight + CONTINUE_EXTRA : 0);
   const rows = $derived(
     Array.from({ length: Math.ceil(shown.length / columns) }, (_, r) => ({ r, cells: shown.slice(r * columns, (r + 1) * columns) })),
   );
@@ -178,16 +183,16 @@ export interface ContinueCard {
           <h2>{caption}</h2>
         {/if}
         <span class="count mono">{plural(shown.length, '{n} title', '{n} titles')}</span>
-        <RatingControls bind:order bind:minimum items={selected} {info} />
+        <RatingControls bind:order bind:minimum bind:picks {options} items={selected} {info} />
       </header>
       {#if shown.length}
         <div class="grid" bind:this={grid} bind:clientWidth={width}>
-          {#key [category, order, minimum].join(':')}
+          {#key JSON.stringify([category, order, minimum, picks])}
             <VirtualList bind:this={list} items={rows} {rowHeight} key={(row) => String(row.r)} row={posterRow} header={header ? continueRow : undefined} headerHeight={header} />
           {/key}
         </div>
       {:else}
-        <p class="none">{!minimum && category === MINE ? t('Your list is empty. Use “My list” on a title to keep it here.') : t('Nothing matches.')}</p>
+        <p class="none">{!minimum && !narrows(picks) && category === MINE ? t('Your list is empty. Use “My list” on a title to keep it here.') : t('Nothing matches.')}</p>
       {/if}
     </section>
     {#if details && picked}

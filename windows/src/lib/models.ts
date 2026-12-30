@@ -45,10 +45,31 @@ export interface Chapter {
   title: string;
 }
 
+export type Genre =
+  | 'action' | 'adventure' | 'animation' | 'biography' | 'comedy' | 'crime' | 'documentary' | 'drama' | 'family' | 'fantasy' | 'history'
+  | 'horror' | 'music' | 'mystery' | 'reality' | 'romance' | 'scifi' | 'sport' | 'thriller' | 'war' | 'western';
+
+/** What the viewer narrows a list of films or series to. */
+export interface TitlePicks {
+  genre: Genre | null;
+  year: number | null;
+  country: string | null;
+}
+
+/** What there is to pick from. */
+export interface TitleOptions {
+  genres: Genre[];
+  years: number[];
+  countries: string[];
+}
+
 export interface Movie {
   imdbId?: string | null;
   year?: number | null;
   added?: number | null;
+  genres?: Genre[];
+  /** The country or language the provider files it under: "FR". */
+  country?: string | null;
   id: string;
   name: string;
   group: string | null;
@@ -68,6 +89,11 @@ export interface Series {
   imdbId?: string | null;
   year?: number | null;
   added?: number | null;
+  /** Unix seconds: when it last changed at the provider, such as for a new episode. */
+  updated?: number | null;
+  genres?: Genre[];
+  /** The country or language the provider files it under: "FR". */
+  country?: string | null;
   id: string;
   name: string;
   group: string | null;
@@ -131,15 +157,17 @@ export interface Catalog {
 export type TitleGroup = [name: string | null, count: number];
 
 /** What to look for among the titles the backend keeps. */
-export interface TitleQuery {
+export interface TitleQuery extends Partial<TitlePicks> {
   text?: string;
   /** The exact name. */
   name?: string;
   group?: string;
   /** Ratings looked up online, by `store.titleKey`. */
   scores?: Record<string, number>;
-  order?: 'source' | 'high' | 'low';
+  order?: 'source' | 'recent' | 'high' | 'low';
   minimum?: number;
+  /** Asks for the `TitleOptions` too. */
+  options?: boolean;
   offset?: number;
   limit?: number;
 }

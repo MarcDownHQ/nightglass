@@ -80,13 +80,13 @@
 {:else}
   <div class="narrow">
   <PhoneChips label={t('Categories')} entries={chips} selected={titles.category} onpick={(id) => (titles.category = id)} />
-  <RatingControls bind:order={titles.order} bind:minimum={titles.minimum} items={titles.selected} info={about} />
+  <RatingControls bind:order={titles.order} bind:minimum={titles.minimum} bind:picks={titles.picks} options={titles.options} items={titles.selected} info={about} choose={(_, title, entries) => (phone.sheet = { title, entries })} />
   </div>
   <div class="grid" bind:clientWidth={width}>
     {#if !shown.length}
       <p class="ph-note">{titles.busy ? t('Loading…') : t('Nothing matches.')}</p>
     {:else if width}
-      {#key [titles.category, titles.order, titles.minimum].join(':')}
+      {#key titles.key}
         <VirtualList items={rows} {rowHeight} key={(row) => String(row.r)}>
           {#snippet row(line)}
             <div class="line" {@attach () => untrack(() => titles.near(line.r * columns))}>
@@ -144,8 +144,8 @@
       min-width: 0;
     }
     .narrow :global(.filters) {
-      flex-wrap: nowrap;
-      white-space: nowrap;
+      flex: 1;
+      min-width: 0;
       padding-top: 2px;
     }
   }
