@@ -25,6 +25,10 @@ const AFTER_VIDEO: Duration = Duration::from_secs(2);
 const HANDOVER: Duration = Duration::from_millis(if cfg!(test) { 60 } else { 400 });
 /// Between a refused video and its next attempt, the question whether a connection is free included.
 const RETRY: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 15 });
+/// Pictures asked of one server at once.
+const PICTURES: usize = 4;
+/// How long pictures leave a provider alone after it refused something that matters more.
+const NO_PICTURES: Duration = Duration::from_secs(60);
 /// The view of the main player, where `Http::plays` opens videos.
 const MAIN: &str = "main";
 /// How long an idle connection to an Xtream account stays open for the next request, twice that at most. A provider may
@@ -47,6 +51,9 @@ pub struct Http {
     /// By view, what its player was last given. Held while it is given something else.
     doors: Arc<Mutex<HashMap<String, Door>>>,
     refusals: Arc<Refusals>,
+    /// Pictures missing on a provider's server, which space the next pictures and nothing else.
+    missing: Arc<Refusals>,
+    pictures: Arc<Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>>,
     journal: Arc<Journal>,
 }
 
@@ -362,7 +369,7 @@ impl Http {
         };
         let account = client().pool_idle_timeout(ACCOUNT_IDLE).build().expect("HTTP client");
         let client = client().build().expect("HTTP client");
-        Http { client, account, browsers: Default::default(), lanes: Default::default(), playing: Arc::new(watch::channel(Playing::default()).0), doors: Default::default(), refusals: Default::default(), journal: Default::default() }
+        Http { client, account, browsers: Default::default(), lanes: Default::default(), playing: Arc::new(watch::channel(Playing::default()).0), doors: Default::default(), refusals: Default::default(), missing: Default::default(), pictures: Default::default(), journal: Default::default() }
     }
 
     fn get(&self, url: Url) -> reqwest::RequestBuilder {
@@ -682,6 +689,72 @@ impl Http {
         Ok(body)
     }
 
+    /// A picture of `limit` bytes at most. Its server is asked for few at a time, and a provider's own server for the next one
+    /// only a while after one was missing: a list of channels can hold hundreds of dead logos.
+    pub async fn picture(&self, url: &Url, limit: usize) -> Result<Vec<u8>> {
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(IptvError::Network(format!("{} addresses can't be fetched", url.scheme())));
+        }
+        let host = url.host_str().unwrap_or_default().to_owned();
+        let gate = self.pictures.lock().unwrap_or_else(|e| e.into_inner()).entry(host).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(PICTURES))).clone();
+        let _place = gate.acquire_owned().await;
+        if !self.provides(url) {
+            return match self.picture_from(self.client.get(url.clone()), limit).await {
+                // Servers of logos that sort visitors by their browser.
+                Err(IptvError::Http(403 | 503)) => {
+                    let answer = self.open(Request { browser: Some(Browser::Chrome), ..Request::get(url.clone()) }).await?;
+                    if !(200..300).contains(&answer.status) {
+                        return Err(IptvError::Http(answer.status));
+                    }
+                    let mut answer = answer;
+                    let mut data = Vec::new();
+                    while let Some(chunk) = answer.chunk().await? {
+                        grow(&mut data, &chunk, limit)?;
+                    }
+                    Ok(data)
+                }
+                answer => answer,
+            };
+        }
+        let _turn = self.missing.turn(url).await;
+        if self.refusals.recently(url, NO_PICTURES) {
+            return Err(IptvError::Network("pictures wait after a refusal".into()));
+        }
+        let sent = tokio::time::Instant::now();
+        let answer = self.picture_from(self.client.get(url.clone()), limit).await;
+        match &answer {
+            Ok(_) => self.missing.accepted(url, sent),
+            Err(IptvError::Http(status) | IptvError::Later { status, .. }) => {
+                if matches!(status, 404 | 410) {
+                    self.missing.refused(url);
+                } else if refuses(*status) {
+                    self.refusals.refused(url);
+                }
+                self.journal.note(url, Entry { what: "picture".into(), auto: true, outcome: status.to_string(), ms: sent.elapsed().as_millis() as u64, ..Default::default() });
+            }
+            Err(_) => {}
+        }
+        answer
+    }
+
+    async fn picture_from(&self, request: reqwest::RequestBuilder, limit: usize) -> Result<Vec<u8>> {
+        let mut response = request.send().await.map_err(network)?;
+        if !response.status().is_success() {
+            return Err(IptvError::Http(response.status().as_u16()));
+        }
+        let mut data = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(network)? {
+            grow(&mut data, &chunk, limit)?;
+        }
+        Ok(data)
+    }
+
+    /// Whether the server of `url` is that of an account known here, whatever the port.
+    fn provides(&self, url: &Url) -> bool {
+        let lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        lanes.keys().any(|AccountKey(origin, _)| Url::parse(origin).is_ok_and(|origin| origin.host_str() == url.host_str()))
+    }
+
     /// The answer of an account, which `judge` tells from a refusal.
     pub(crate) async fn of_account(&self, url: Url, judge: impl Fn(&Value) -> Result<()>) -> Result<Value> {
         // A refusal is short, and a list of channels long to read twice.
@@ -693,6 +766,14 @@ impl Http {
     pub(crate) async fn json(&self, url: Url, headers: &[(&str, &str)]) -> Result<Value> {
         parsed(&self.data(url, headers).await?)
     }
+}
+
+fn grow(data: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<()> {
+    if data.len() + chunk.len() > limit {
+        return Err(IptvError::BadResponse("a picture too large".into()));
+    }
+    data.extend_from_slice(chunk);
+    Ok(())
 }
 
 fn parsed(data: &[u8]) -> Result<Value> {

@@ -79,6 +79,11 @@ impl Refusals {
         }
     }
 
+    /// Whether the server of `url` refused something less than `within` ago.
+    pub fn recently(&self, url: &Url, within: Duration) -> bool {
+        self.find(url).and_then(|server| server.mood().refused).is_some_and(|at| at.elapsed() < within)
+    }
+
     pub fn refused(&self, url: &Url) {
         let Some(host) = url.host_str() else { return };
         let server = self.0.lock().unwrap_or_else(|e| e.into_inner()).entry(host.into()).or_default().clone();

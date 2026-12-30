@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from '../lib/artwork.svelte';
   import Crossfade from '../lib/Crossfade.svelte';
   import { decimal } from '../lib/theme';
   import type { Snippet } from 'svelte';
@@ -31,12 +32,12 @@
 
 <PhonePage {title} floating>
   <div class="banner">
-    {#if poster && !noPoster}<img class="blurred" src={poster} alt="" referrerpolicy="no-referrer" onerror={() => (noPoster = true)} />{/if}
+    {#if poster && !noPoster}<img class="blurred" src={artwork.src(poster)} alt="" referrerpolicy="no-referrer" onerror={() => (noPoster = true)} />{/if}
     <Crossfade src={wide} onfail={() => (noBackdrop = true)} />
   </div>
   <div class="head">
     {#if poster && !noPoster}
-      <img class="cover" src={poster} alt="" referrerpolicy="no-referrer" onerror={() => (noPoster = true)} />
+      <img class="cover" src={artwork.src(poster)} alt="" referrerpolicy="no-referrer" onerror={() => (noPoster = true)} />
     {/if}
     <div class="names">
       <h1 class="display">{title}</h1>

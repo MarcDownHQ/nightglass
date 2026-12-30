@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from './artwork.svelte';
   import { ratings } from './ratings.svelte';
   import { untrack, onMount } from 'svelte';
   import { fade } from 'svelte/transition';
@@ -55,9 +56,9 @@
 <svelte:window {onkeydown} />
 
 <div class="detail" transition:fade={{ duration: 200 }}>
-  {#if backdrop}<img class="blur" src={backdrop} alt="" referrerpolicy="no-referrer" />{/if}
+  {#if backdrop}<img class="blur" src={artwork.src(backdrop)} alt="" referrerpolicy="no-referrer" />{/if}
   <div class="body">
-    <div class="cover">{#if item.movie.poster}<img src={item.movie.poster} alt="" referrerpolicy="no-referrer" />{/if}</div>
+    <div class="cover">{#if item.movie.poster}<img src={artwork.src(item.movie.poster)} alt="" referrerpolicy="no-referrer" />{/if}</div>
     <div class="info">
       <button class="back" onclick={close}><span aria-hidden="true" class="icon">&#xE76B;</span> {t('Back')}</button>
       <h1 class="display">{item.movie.name}</h1>

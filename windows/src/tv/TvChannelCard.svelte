@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from '../lib/artwork.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import type { LiveItem } from '../lib/models';
   import { player } from '../lib/player.svelte';
@@ -20,7 +21,7 @@
   <span class="art">
     {#if now?.artwork && failed !== now.artwork}
       {@const url = now.artwork}
-      {#key url}<img src={url} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => failed = url} />{/key}
+      {#key url}<img src={artwork.src(url)} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => failed = url} />{/key}
       <span class="bug"><ChannelLogo channel={item.channel} size={28} /></span>
     {:else}
       <ChannelLogo channel={item.channel} size={54} />

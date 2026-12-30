@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from './artwork.svelte';
   import { fade } from 'svelte/transition';
 
   let { src, onfail }: { src: string | null; onfail?: (src: string) => void } = $props();
@@ -16,7 +17,7 @@
     const late = setTimeout(() => (shown = null), 400);
     const image = new Image();
     image.referrerPolicy = 'no-referrer';
-    image.src = next;
+    image.src = artwork.src(next);
     image.decode().then(
       () => live && (clearTimeout(late), (shown = next)),
       () => live && (clearTimeout(late), (shown = null), onfail?.(next)),
@@ -29,7 +30,7 @@
 </script>
 
 {#key shown}
-  {#if shown}<img src={shown} alt="" referrerpolicy="no-referrer" transition:fade={{ duration }} />{/if}
+  {#if shown}<img src={artwork.src(shown)} alt="" referrerpolicy="no-referrer" transition:fade={{ duration }} />{/if}
 {/key}
 
 <style>

@@ -2,6 +2,7 @@
 mod mobile;
 #[cfg(any(target_os = "android", test))]
 mod apk_update;
+mod artwork;
 mod cache;
 mod details;
 #[cfg(target_os = "linux")]
@@ -1085,6 +1086,7 @@ pub fn run() {
         .manage(settings::Pending::default())
         .manage(Titles::default())
         .manage(Details::default())
+        .register_asynchronous_uri_scheme_protocol(artwork::SCHEME, artwork::serve)
         .manage(plugin_transfer::Transfers::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -1113,6 +1115,7 @@ pub fn run() {
             app.manage(Widevine::new(app_data.join("widevine"), Arc::new(relay.clone())));
             #[cfg(mobile)]
             app.manage(Widevine(relay.clone()));
+            app.manage(artwork::Artwork::new(http.clone(), app.path().app_cache_dir()?.join("artwork")));
             app.manage(http);
             sync::setup(app.handle(), relay, opened);
             access::setup(app.handle())?;

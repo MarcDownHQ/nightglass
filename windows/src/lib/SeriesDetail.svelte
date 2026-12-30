@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from './artwork.svelte';
   import { ratings } from './ratings.svelte';
   import { covered } from './dialogs.svelte';
   import { ANDROID, t } from './i18n.svelte';
@@ -121,10 +122,10 @@
 <svelte:window {onkeydown} />
 
 <div class="detail" transition:fade={{ duration: 200 }}>
-  {#if item.series.poster}<img class="blur" src={item.series.poster} alt="" referrerpolicy="no-referrer" />{/if}
+  {#if item.series.poster}<img class="blur" src={artwork.src(item.series.poster)} alt="" referrerpolicy="no-referrer" />{/if}
   <div class="body" bind:this={body}>
     <div class="cover">
-      {#if item.series.poster}<img src={item.series.poster} alt="" referrerpolicy="no-referrer" />{/if}
+      {#if item.series.poster}<img src={artwork.src(item.series.poster)} alt="" referrerpolicy="no-referrer" />{/if}
     </div>
     <div class="info">
       <button class="back" onclick={close}><span aria-hidden="true" class="icon">&#xE76B;</span> {t('Back')}</button>
@@ -173,7 +174,7 @@
                   <span class="still">
                     {#if e.thumbnail && !missing.includes(e.thumbnail)}
                       {@const url = e.thumbnail}
-                      <img src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => missing.push(url)} />
+                      <img src={artwork.src(url)} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => missing.push(url)} />
                     {:else}
                       <span aria-hidden="true" class="icon">&#xE768;</span>
                     {/if}

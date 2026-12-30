@@ -13,7 +13,7 @@
 
 <div class="logo" style:width="{size}px" style:height="{size}px" style:background={artwork.shows(channel.logo) ? null : tone} style:border-radius="{Math.round(size * 0.24)}px">
   {#if artwork.shows(channel.logo)}
-    <img style:padding="{Math.max(2, Math.round(size * 0.12))}px" src={channel.logo} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => artwork.fail(channel.logo!)} />
+    <img style:padding="{Math.max(2, Math.round(size * 0.12))}px" src={artwork.src(channel.logo)} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => artwork.fail(channel.logo!)} />
   {:else}
     <span style:font-size="{Math.round(size * 0.3)}px">{initials(channel.name)}</span>
   {/if}

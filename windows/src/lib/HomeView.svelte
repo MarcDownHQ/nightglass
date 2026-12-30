@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from './artwork.svelte';
   import Highlights from './Highlights.svelte';
   import { openChannelMenu } from './channelMenu';
   import { programmeMenu } from './programmeMenu';
@@ -125,7 +126,7 @@
                 <span class="screen" use:videoHole={13}></span>
               {:else if np.now?.artwork && missing !== np.now.artwork}
                 {@const url = np.now.artwork}
-                {#key url}<img class="artwork" src={url} alt="" referrerpolicy="no-referrer" onerror={() => (missing = url)} />{/key}
+                {#key url}<img class="artwork" src={artwork.src(url)} alt="" referrerpolicy="no-referrer" onerror={() => (missing = url)} />{/key}
               {:else}
                 <ChannelLogo channel={last.channel} size={104} />
               {/if}

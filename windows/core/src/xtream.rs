@@ -999,6 +999,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pictures_missing_on_a_provider_s_server_are_spaced_and_hold_nothing_else_back() {
+        use crate::refusals::SPACING;
+        let s = server(1).await;
+        Mock::given(path("/logo.png")).respond_with(ResponseTemplate::new(200).set_body_bytes(vec![7; 100])).mount(&s).await;
+        let c = client(&s, "p");
+        c.account().await.unwrap();
+        let picture = async |name: &str, limit: usize| c.http.picture(&Url::parse(&format!("{}/{name}.png", s.uri())).unwrap(), limit).await;
+        let started = std::time::Instant::now();
+        assert_eq!(picture("logo", 100).await.unwrap().len(), 100);
+        assert!(matches!(picture("logo", 99).await, Err(IptvError::BadResponse(_))));
+        assert!(matches!(picture("gone", 100).await, Err(IptvError::Http(404))));
+        c.account().await.unwrap();
+        assert!(started.elapsed() < SPACING, "an account is asked at once whatever pictures are missing");
+        let (first, second) = tokio::join!(picture("gone", 100), picture("gone", 100));
+        assert!(first.is_err() && second.is_err());
+        assert!(started.elapsed() >= SPACING * 2 - Duration::from_millis(10));
+        assert!(picture("logo", 100).await.is_ok());
+        c.http.video_refused(&c.media("live", "1", "ts"), 403);
+        assert!(matches!(picture("logo", 100).await, Err(IptvError::Network(_))), "after a refusal, nothing but what matters");
+        let report = c.http.journal().report("");
+        assert!(report.contains("picture") && !report.contains("gone"), "{report}");
+    }
+
+    #[tokio::test]
+    async fn pictures_of_other_servers_are_asked_for_four_at_a_time() {
+        let s = MockServer::start().await;
+        Mock::given(wiremock::matchers::method("GET")).respond_with(ResponseTemplate::new(200).set_delay(Duration::from_millis(60))).mount(&s).await;
+        let (http, url) = (Http::new(), Url::parse(&s.uri()).unwrap());
+        let started = std::time::Instant::now();
+        let asked: Vec<_> = (0..9).map(|_| tokio::spawn({ let (http, url) = (http.clone(), url.clone()); async move { http.picture(&url, 10).await } })).collect();
+        for one in asked {
+            one.await.unwrap().unwrap();
+        }
+        assert!(started.elapsed() >= Duration::from_millis(180));
+    }
+
+    #[tokio::test]
     async fn a_list_leaves_a_refused_video_the_time_to_be_asked_for_again() {
         let s = server(1).await;
         let c = client(&s, "p");

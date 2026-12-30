@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from '../lib/artwork.svelte';
   import FilteredOut from '../lib/FilteredOut.svelte';
   import TvSearchButton from './TvSearchButton.svelte';
   import { tick, untrack } from 'svelte';
@@ -143,7 +144,7 @@
         <div class="picture still">
           {#if np.now?.artwork && failed !== np.now.artwork}
             {@const url = np.now.artwork}
-            {#key url}<img src={url} alt="" referrerpolicy="no-referrer" onerror={() => failed = url} />{/key}
+            {#key url}<img src={artwork.src(url)} alt="" referrerpolicy="no-referrer" onerror={() => failed = url} />{/key}
           {:else}
             <ChannelLogo channel={shown.channel} size={72} />
           {/if}
