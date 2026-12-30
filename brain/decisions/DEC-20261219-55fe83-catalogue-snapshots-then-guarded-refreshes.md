@@ -8,7 +8,7 @@
 
 **When** 2026-11-07
 
-**What** At launch the store restores each source's cached catalogue and guide, then refreshes every source in the background. Each source's catalogue and guide requests carry their own token, so an answer for a superseded request or a removed source is dropped. A progressive plugin's first batch makes live channels playable while CatalogProgress shows the services still loading.
+**What** At launch the store restores each source's cached catalogue and guide, then refreshes in the background [what is out of date](DEC-20261230-65c94a-provider-lists-guides-details-and-pictures-are-kept.md). Each source's catalogue and guide requests carry their own token, so an answer for a superseded request or a removed source is dropped. A progressive plugin's first batch makes live channels playable while CatalogProgress shows the services still loading.
 
 **Why** cf246ef keeps catalogues and guides on disk to show them at launch before refreshing. c017430 guards catalogue changes so a late response cannot replace a newer request's result, as brain/architecture/storage.md explains.
 

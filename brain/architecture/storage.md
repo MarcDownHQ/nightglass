@@ -5,6 +5,9 @@
 | Source configurations | App data, normally `sources.bin`. The entire list is encrypted and saved by writing a temporary file and renaming it. |
 | Catalogue, guide and guide channel names | App cache, keyed by source ID and optional configuration revision. The same encryption protects cached stream URLs that can include credentials. |
 | Favourites, hidden groups, progress and settings | WebView local storage through `prefs`. Use stable IDs here and keep credentials out. An episode keeps its ID and labels, never its address: entries from before that rule are stripped at launch, and damaged ones ignored. An ID that is itself an address, as for an M3U channel, [is still kept](../../TODO.md#sources). |
+| Title details | App cache, `details-…`: what an Xtream panel said about the titles last opened, episodes and their addresses included. Encrypted, and deleted with the source's other files. |
+| Pictures | App cache, `artwork/`: logos and posters, each encrypted and named by a digest of its address. They outlive their source until newer ones [push them out](../decisions/DEC-20261230-65c94a-provider-lists-guides-details-and-pictures-are-kept.md) or 30 days pass and they are shown again. |
+| Dates of lists and guides | WebView local storage, `refreshed`: when each source's list and guide last came, by source ID. Left out of exports: they date the files of this device. |
 | Plugin keys | Separate space per provider ID, with optional expiry. Persistent entries go in the plugin's JSON file. Treat this storage as distinct from the encrypted source list. |
 | Request journal | App data, `requests.log`: the last 3,000 requests to providers, plain text. Servers appear as a digest salted per installation, with the kind of request and its outcome, never an address, account or title. The connection report is made from it. |
 | Provider refusals | WebView local storage, `refusals`: why each source and guide last failed and when it may be asked again, by source ID. |
@@ -33,8 +36,8 @@ a different key.
 
 A catalogue can reach 100 MB, so [encryption](../../windows/src-tauri/src/sources.rs) works in place instead of copying it. On Android
 the last catalogue also stays in memory for [titles by page](../features/sources.md#where-movies-and-series-are-kept).
-A missing or unreadable cache entry is a miss. `store.init` restores the available snapshots, then starts
-refreshes in the background. The store tracks the current catalogue and guide requests separately per
+A missing or unreadable cache entry is a miss. `store.init` restores the available snapshots, then refreshes
+in the background those [out of date](../decisions/DEC-20261230-65c94a-provider-lists-guides-details-and-pictures-are-kept.md). The store tracks the current catalogue and guide requests separately per
 source so that a late response cannot replace a newer request's result. Check those guards when
 changing source removal, reconnects or manual guide matching.
 
