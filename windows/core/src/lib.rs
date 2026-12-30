@@ -4,9 +4,11 @@
 mod builtin;
 mod decrypt;
 mod http;
+mod journal;
 pub mod m3u;
 mod models;
 mod provider;
+mod refusals;
 mod relay;
 mod stalker;
 pub mod widevine;
@@ -15,10 +17,12 @@ pub mod xmltv;
 mod xtream;
 
 pub use decrypt::{Decryptor, Unavailable};
-pub use http::{ACCOUNT_LOG, BodyReader, Browser, Http, OnDisk, Opened, Request, Response, USER_AGENT};
+pub use http::{ACCOUNT_LOG, BodyReader, Browser, Http, OnDisk, Opened, Request, Response, USER_AGENT, by_app};
+pub use journal::Journal;
 pub use m3u::M3uSource;
 pub use models::*;
 pub use provider::{BoxFuture, CatalogProgress, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, REDUCED};
+pub use refusals::refuses;
 pub use relay::{Held, Pool, RelayServer, Repair, Restream, Retirement, Sharing, StreamClock, decoded, lock, poolable, widevine_helper};
 pub use stalker::StalkerClient;
 pub use xtream::XtreamClient;

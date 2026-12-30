@@ -253,7 +253,7 @@ pub fn from_wit_error(e: wit::Error) -> IptvError {
 
 pub fn to_wit_error(e: IptvError) -> wit::Error {
     match e {
-        IptvError::Http(status) => wit::Error::Http(status),
+        IptvError::Http(status) | IptvError::Later { status, .. } => wit::Error::Http(status),
         IptvError::AuthFailed => wit::Error::AuthFailed,
         IptvError::BadResponse(m) => wit::Error::BadResponse(m),
         IptvError::Setting(m) => wit::Error::Setting(m),

@@ -212,10 +212,18 @@ impl XtreamClient {
     pub async fn account(&self) -> Result<Account> {
         let root = self.get_aside(None, &[]).await?;
         let info = root.get("user_info");
+        let refused = |why| {
+            self.http.refused(&self.with_credentials("player_api.php"));
+            Err(why)
+        };
         if int(info.and_then(|u| u.get("auth"))) != Some(1) {
-            return Err(IptvError::AuthFailed);
+            return refused(IptvError::AuthFailed);
         }
         let field = |name: &str| info.and_then(|u| u.get(name));
+        // Panels name other states too, and an unknown one may well play.
+        if let Some(status) = str(field("status")).filter(|s| ["expired", "banned", "disabled"].contains(&s.trim().to_lowercase().as_str())) {
+            return refused(IptvError::Inactive(status.trim().into()));
+        }
         self.lane().set_parallel(int(field("max_connections")) != Some(1));
         Ok(Account {
             status: str(field("status")),
@@ -663,6 +671,85 @@ mod tests {
         let s = server(0).await;
         let result = client(&s, "bad").catalog_with_progress(Some(&|_| panic!("unauthenticated catalogue"))).await;
         assert_eq!(result, Err(IptvError::AuthFailed));
+    }
+
+    #[tokio::test]
+    async fn an_account_that_is_over_is_asked_for_nothing_more() {
+        for (status, over) in [("Expired", true), ("banned", true), ("Disabled", true), ("Active", false), ("Trial", false), ("", false)] {
+            let s = server(1).await;
+            Mock::given(query_param_is_missing("action"))
+                .respond_with(ok(&format!(r#"{{"user_info":{{"auth":1,"status":"{status}"}}}}"#)))
+                .with_priority(1).mount(&s).await;
+            let result = client(&s, "p").catalog().await;
+            assert_eq!(result.is_err(), over, "{status}");
+            if over {
+                assert_eq!(result, Err(IptvError::Inactive(status.into())));
+                assert_eq!(s.received_requests().await.unwrap().len(), 1);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_busy_server_says_how_long_to_wait() {
+        for (after, error) in [
+            ("120", IptvError::Later { status: 429, seconds: 120 }),
+            ("9999999", IptvError::Later { status: 429, seconds: 86_400 }),
+            ("Sun, 06 Nov 1994 08:49:37 GMT", IptvError::Later { status: 429, seconds: 0 }),
+            ("soon", IptvError::Http(429)),
+        ] {
+            let s = MockServer::start().await;
+            Mock::given(path("/player_api.php")).respond_with(ResponseTemplate::new(429).insert_header("retry-after", after)).mount(&s).await;
+            assert_eq!(client(&s, "p").catalog().await, Err(error));
+        }
+    }
+
+    /// A panel that blocks an address after refusals too close together, as those with flood protection do.
+    #[tokio::test]
+    async fn pages_opened_on_a_refused_account_never_send_a_burst() {
+        for answer in [ResponseTemplate::new(403), ResponseTemplate::new(404)] {
+            let s = MockServer::start().await;
+            let times = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen = times.clone();
+            Mock::given(path("/player_api.php"))
+                .respond_with(move |_: &wiremock::Request| {
+                    seen.lock().unwrap().push(std::time::Instant::now());
+                    answer.clone()
+                })
+                .mount(&s).await;
+            let http = Http::new();
+            let account = |user: &str| XtreamClient::new(Url::parse(&s.uri()).unwrap(), user, "p", http.clone());
+            assert!(account("old").catalog().await.is_err());
+            let movie = |id: u32| Movie { id: format!("xt-vod-{id}"), ..serde_json::from_str(r#"{"id":"","name":"","stream":""}"#).unwrap() };
+            let (a, b, c) = (account("old"), account("older"), account("oldest"));
+            let (first, second) = (movie(1), movie(2));
+            let _ = tokio::join!(a.movie_info(&first), b.catalog(), c.movie_info(&second));
+            let times = times.lock().unwrap();
+            assert_eq!(times.len(), 4);
+            let close = times.windows(2).filter(|pair| pair[1] - pair[0] < crate::refusals::SPACING - Duration::from_millis(5)).count();
+            assert_eq!(close, 0, "{times:?}");
+            let report = http.journal().report("");
+            assert!(report.contains("4 requests") && report.contains("4 refused") && !report.contains("old"), "{report}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_video_holds_back_the_next_one_of_its_account_only() {
+        let s = server(1).await;
+        let c = client(&s, "p");
+        c.account().await.unwrap();
+        let film = c.media("movie", "7", "mkv");
+        let opens = async |url: &Url| {
+            let started = std::time::Instant::now();
+            assert!(c.http.plays(Some(url.clone())).await);
+            started.elapsed()
+        };
+        let elsewhere = Url::parse(&format!("{}/a/dead/channel.ts", s.uri())).unwrap();
+        c.http.video_refused(&elsewhere, 404);
+        assert!(opens(&film).await < Duration::from_millis(100), "a dead link of a playlist is no refusal of an account");
+        c.http.video_refused(&film, 500);
+        assert!(opens(&film).await < Duration::from_millis(100));
+        c.http.video_refused(&film, 403);
+        assert!(opens(&film).await > Duration::from_millis(250));
     }
 
     fn show() -> Series {
