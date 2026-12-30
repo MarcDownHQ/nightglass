@@ -4,8 +4,13 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- On TV, the player controls have a **Stop** button next to Pause.
+
 ### Changed
 
+- On TV, Back now stops the channel you are watching. Its sound no longer goes on after the picture is gone.
 - On TV, every text field uses the system keyboard, with its digits always on top, and the Nightglass keyboard is gone. Search shows its results in two columns above it, and the keyboard's search key goes to the first one. In TV mode on a computer, type with a physical keyboard.
 - On TV, source fields have their own buttons to show a password and to clear the field.
 
