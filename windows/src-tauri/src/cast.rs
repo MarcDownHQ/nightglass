@@ -12,7 +12,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
-use crate::{Registry, access, merge_headers};
+use crate::{Registry, access, dress};
 
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -85,7 +85,7 @@ async fn resolve(provider: Arc<dyn Provider>, config: Config, channel: Channel) 
     if !poolable(&playback) {
         return Err("blocked");
     }
-    merge_headers(&mut playback, &channel.headers);
+    dress(&mut playback, &channel.headers, &config);
     Ok(Input { provider, config, playback })
 }
 

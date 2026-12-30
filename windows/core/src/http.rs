@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -11,7 +11,7 @@ use url::Url;
 
 use crate::journal::{self, Entry, Journal};
 use crate::refusals::{Refusals, refuses};
-use crate::{IptvError, Result, xmltv};
+use crate::{AGENT, Config, IptvError, Result, xmltv};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
@@ -54,9 +54,11 @@ pub struct Http {
     /// Pictures missing on a provider's server, which space the next pictures and nothing else.
     missing: Arc<Refusals>,
     pictures: Arc<Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>>,
-    /// The servers of the sources that have no account.
-    homes: Arc<Mutex<HashSet<String>>>,
+    /// The servers of the sources, and the name each is given when it is not the app's own.
+    homes: Arc<Mutex<HashMap<String, Option<Arc<str>>>>>,
     journal: Arc<Journal>,
+    /// What this handle says instead of `USER_AGENT`.
+    agent: Option<Arc<str>>,
 }
 
 type Door = Arc<tokio::sync::Mutex<Option<Url>>>;
@@ -371,11 +373,17 @@ impl Http {
         };
         let account = client().pool_idle_timeout(ACCOUNT_IDLE).build().expect("HTTP client");
         let client = client().build().expect("HTTP client");
-        Http { client, account, browsers: Default::default(), lanes: Default::default(), playing: Arc::new(watch::channel(Playing::default()).0), doors: Default::default(), refusals: Default::default(), missing: Default::default(), pictures: Default::default(), homes: Default::default(), journal: Default::default() }
+        Http { client, account, browsers: Default::default(), lanes: Default::default(), playing: Arc::new(watch::channel(Playing::default()).0), doors: Default::default(), refusals: Default::default(), missing: Default::default(), pictures: Default::default(), homes: Default::default(), journal: Default::default(), agent: None }
     }
 
     fn get(&self, url: Url) -> reqwest::RequestBuilder {
         if AccountKey::of(&url).is_some() { self.account.get(url) } else { self.client.get(url) }
+    }
+
+    /// The same client, under the name `config` gives the app.
+    pub fn named(&self, config: &Config) -> Self {
+        let agent = config.get(AGENT).filter(|agent| !agent.is_empty() && agent.bytes().all(|b| matches!(b, b' '..=b'~')));
+        Http { agent: agent.map(|agent| agent.as_str().into()), ..self.clone() }
     }
 
     pub fn journal(&self) -> &Journal {
@@ -574,7 +582,7 @@ impl Http {
             }
         }
         let mut asked = self.ask(url).await;
-        let mut response = self.get(url.clone()).send().await.map_err(|e| asked.lost(e))?;
+        let mut response = under(self.get(url.clone()), &self.agent).send().await.map_err(|e| asked.lost(e))?;
         asked.answered(&response)?;
         asked.accepted();
         while let Some(chunk) = response.chunk().await.map_err(|e| asked.lost(e))? {
@@ -663,6 +671,9 @@ impl Http {
     async fn data_if(&self, url: Url, headers: &[(&str, &str)], judge: impl FnOnce(&[u8]) -> Result<()>) -> Result<Vec<u8>> {
         let mut asked = self.ask(&url).await;
         let mut request = self.get(url);
+        if !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("User-Agent")) {
+            request = under(request, &self.agent);
+        }
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
@@ -711,7 +722,8 @@ impl Http {
         self.refusals.calm(url, NO_PICTURES).await;
         let _turn = self.missing.turn(url).await;
         let sent = tokio::time::Instant::now();
-        let answer = self.picture_from(self.client.get(url.clone()), limit).await;
+        let agent = url.host_str().and_then(|host| self.homes.lock().unwrap_or_else(|e| e.into_inner()).get(host).cloned().flatten());
+        let answer = self.picture_from(under(self.client.get(url.clone()), &agent), limit).await;
         match &answer {
             Ok(_) => self.missing.accepted(url, sent),
             Err(IptvError::Http(status) | IptvError::Later { status, .. }) => {
@@ -746,13 +758,13 @@ impl Http {
     /// `url` is the address of a source.
     pub(crate) fn home(&self, url: &Url) {
         if let Some(host) = url.host_str() {
-            self.homes.lock().unwrap_or_else(|e| e.into_inner()).insert(host.into());
+            self.homes.lock().unwrap_or_else(|e| e.into_inner()).insert(host.into(), self.agent.clone());
         }
     }
 
     /// Whether the server of `url` is that of a source known here, whatever the port.
     fn provides(&self, url: &Url) -> bool {
-        if url.host_str().is_some_and(|host| self.homes.lock().unwrap_or_else(|e| e.into_inner()).contains(host)) {
+        if url.host_str().is_some_and(|host| self.homes.lock().unwrap_or_else(|e| e.into_inner()).contains_key(host)) {
             return true;
         }
         let lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
@@ -769,6 +781,13 @@ impl Http {
 
     pub(crate) async fn json(&self, url: Url, headers: &[(&str, &str)]) -> Result<Value> {
         parsed(&self.data(url, headers).await?)
+    }
+}
+
+fn under(request: reqwest::RequestBuilder, agent: &Option<Arc<str>>) -> reqwest::RequestBuilder {
+    match agent {
+        Some(agent) => request.header("User-Agent", &**agent),
+        None => request,
     }
 }
 

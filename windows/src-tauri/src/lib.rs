@@ -649,6 +649,14 @@ fn cache_drop(app: AppHandle, titles: State<'_, Titles>, details: State<'_, Deta
     titles.drop(&id);
 }
 
+/// The source under `id` was turned off: nothing more is asked of it, and what it brought leaves the memory, not the disk.
+#[tauri::command]
+fn source_rest(titles: State<'_, Titles>, details: State<'_, Details>, id: String) {
+    details.drop(&id);
+    cache::stop(&id);
+    titles.drop(&id);
+}
+
 fn unix_now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
@@ -691,11 +699,19 @@ fn merge_headers(playback: &mut Playback, headers: &HashMap<String, String>) {
     }
 }
 
+/// `headers` are the channel's own. The name the source gives the app comes last.
+pub(crate) fn dress(playback: &mut Playback, headers: &HashMap<String, String>, config: &nightglass_core::Config) {
+    merge_headers(playback, headers);
+    if let Some(agent) = config.get(nightglass_core::AGENT) {
+        merge_headers(playback, &HashMap::from([("User-Agent".into(), agent.clone())]));
+    }
+}
+
 /// Provider headers take precedence. Android plays encrypted media directly and sends
 /// license requests through the provider. Desktop decrypts protected streams in its relay.
 #[expect(clippy::too_many_arguments, reason = "each command passes its own few")]
 async fn playable(relay: &RelayServer, widevine: &Widevine, provider: Arc<dyn Provider>, source: Source, headers: &HashMap<String, String>, mut playback: Playback, shown: Option<u32>, sharing: Sharing) -> Result<PlayerInput, Failure> {
-    merge_headers(&mut playback, headers);
+    dress(&mut playback, headers, &source.config);
     let link = playback.url.to_string();
     let chapters = chapters_in_order(std::mem::take(&mut playback.chapters));
     #[cfg(target_os = "ios")]
@@ -784,11 +800,12 @@ fn open_url(url: Url) -> Result<(), String> {
 }
 
 /// Programmes from 3 days ago (for replay) to 2 days ahead, grouped by `xmltv::epg_key` and sorted. Only `keys` are kept when given.
-/// `cache` is the source cache key to keep the guide under for the next launch.
+/// `cache` is the source cache key to keep the guide under for the next launch, `agent` the name its source gives the app.
 #[tauri::command]
-async fn guide(app: AppHandle, http: State<'_, Http>, url: Url, keys: Vec<String>, cache: Option<String>) -> Result<Guide, Failure> {
+async fn guide(app: AppHandle, http: State<'_, Http>, url: Url, keys: Vec<String>, cache: Option<String>, agent: Option<String>) -> Result<Guide, Failure> {
     let mut refresh = cache.map(|id| cache::Refresh::start(id, "guide"));
     // Guides run to hundreds of MB: written to disk as they download, then read from there.
+    let http = http.named(&agent.map(|agent| (nightglass_core::AGENT.to_owned(), agent)).into_iter().collect());
     let asked = nightglass_core::by_app(http.to_disk(&url));
     let file = match &mut refresh {
         Some(refresh) => tokio::select! {
@@ -1184,6 +1201,7 @@ pub fn run() {
             guide_cached,
             cached_at,
             cache_drop,
+            source_rest,
             stream_url,
             #[cfg(target_os = "linux")]
             cast::cast_list,
@@ -1269,6 +1287,20 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn a_stream_keeps_its_own_name_before_the_one_its_source_gives() {
+        let config = nightglass_core::Config::from([(nightglass_core::AGENT.to_owned(), "Source".to_owned())]);
+        let agents = |own: &[(&str, &str)], channel: &[(&str, &str)]| {
+            let headers = |list: &[(&str, &str)]| list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
+            let mut playback = Playback { headers: headers(own), ..Url::parse("http://panel.test/1.ts").unwrap().into() };
+            dress(&mut playback, &headers(channel), &config);
+            playback.headers.into_iter().filter(|(name, _)| name.eq_ignore_ascii_case("User-Agent")).map(|(_, agent)| agent).collect::<Vec<_>>()
+        };
+        assert_eq!(agents(&[], &[("Referer", "r")]), ["Source"]);
+        assert_eq!(agents(&[], &[("user-agent", "Channel")]), ["Channel"]);
+        assert_eq!(agents(&[("User-Agent", "Provider")], &[("User-Agent", "Channel")]), ["Provider"]);
+    }
+
     #[test]
     fn picked_files_are_paths_or_file_addresses() {
         assert_eq!(picked_file("file:///tmp/my%20plugin.wasm"), std::path::Path::new("/tmp/my plugin.wasm"));

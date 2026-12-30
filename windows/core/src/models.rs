@@ -343,6 +343,9 @@ pub struct Source {
     /// A `ProviderInfo::id`.
     pub provider: String,
     pub config: Config,
+    /// Kept, and asked for nothing.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
 }
 
 impl Source {
@@ -354,7 +357,7 @@ impl Source {
     }
 
     pub fn new(name: impl Into<String>, provider: impl Into<String>, config: Config) -> Self {
-        Source { id: Uuid::new_v4(), cache_revision: None, name: name.into(), provider: provider.into(), config }
+        Source { id: Uuid::new_v4(), cache_revision: None, name: name.into(), provider: provider.into(), config, disabled: false }
     }
 }
 
@@ -369,6 +372,8 @@ enum StoredSource {
         name: String,
         provider: String,
         config: Config,
+        #[serde(default)]
+        disabled: bool,
     },
     Legacy { id: Uuid, name: String, kind: BTreeMap<String, BTreeMap<String, Option<String>>> },
 }
@@ -376,11 +381,11 @@ enum StoredSource {
 impl From<StoredSource> for Source {
     fn from(stored: StoredSource) -> Self {
         match stored {
-            StoredSource::Current { id, cache_revision, name, provider, config } => Source { id, cache_revision, name, provider, config },
+            StoredSource::Current { id, cache_revision, name, provider, config, disabled } => Source { id, cache_revision, name, provider, config, disabled },
             StoredSource::Legacy { id, name, kind } => {
                 let (provider, fields) = kind.into_iter().next().unwrap_or_default();
                 let config = fields.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
-                Source { id, cache_revision: None, name, provider, config }
+                Source { id, cache_revision: None, name, provider, config, disabled: false }
             }
         }
     }
@@ -454,6 +459,15 @@ mod tests {
         let saved: Source = serde_json::from_value(json).unwrap();
         assert_eq!(saved.id, source.id);
         assert_eq!(saved.cache_key(), format!("{}-{revision}", source.id));
+    }
+
+    #[test]
+    fn a_source_turned_off_says_so_and_the_others_nothing() {
+        let mut source = Source::new("Test", "xtream", Config::new());
+        assert!(serde_json::to_value(&source).unwrap().get("disabled").is_none());
+        source.disabled = true;
+        let saved: Source = serde_json::from_value(serde_json::to_value(&source).unwrap()).unwrap();
+        assert_eq!(saved, source);
     }
 
     #[test]
