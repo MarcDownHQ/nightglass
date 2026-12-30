@@ -41,27 +41,30 @@
 
   let root: HTMLElement;
   let wasExpanded = false;
+  /** The channel last on the whole screen: Back stops it, and the focus returns to it in the list. */
+  let watched: LiveItem | undefined;
   $effect(() => {
     if (player.expanded) {
       wasExpanded = true;
+      if (player.current) watched = player.current.item;
       return;
     }
     if (!wasExpanded) return;
     wasExpanded = false;
     untrack(async () => {
-      const current = player.current?.item;
+      const current = watched;
       if (!current) return;
-      if (!live.list.some((r) => live.isPlaying(r))) live.tab = 'all';
+      if (!live.list.some((r) => live.isPlaying(r, current.id))) live.tab = 'all';
       focused = live.byId.get(current.id) ?? current;
       await tick();
-      const index = live.list.findIndex((r) => live.isPlaying(r));
+      const index = live.list.findIndex((r) => live.isPlaying(r, current.id));
       if (index < 0) {
         if (root?.isConnected && document.activeElement === document.body && layer().contains(root)) focusStart(root);
         return;
       }
       list?.reveal(index);
       await tick();
-      if (root?.isConnected && layer().contains(root)) focusOn(root.querySelector<HTMLElement>('.channel[aria-current=true]'));
+      if (root?.isConnected && layer().contains(root)) focusOn(root.querySelector<HTMLElement>(`[data-row="${CSS.escape(live.list[index].id)}"]`));
     });
   });
 
@@ -125,6 +128,7 @@
   {#snippet channelRow(item: LiveItem)}
     <button
       class="tv-row channel"
+      data-row={item.id}
       aria-current={live.isPlaying(item) ? 'true' : undefined}
       onfocus={() => (focused = item)}
       onclick={() => tv.watch(item,{title:live.caption,list:live.filtered})}
