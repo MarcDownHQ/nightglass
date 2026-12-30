@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-30
+
 ### Changed
 
 - On Android TV and phones, subtitles are white with a black outline and no longer sit on a black background, as on a computer. If you turned captions on in Android's accessibility settings, the style you chose there still applies. Online subtitles lose their dark background on every device.
