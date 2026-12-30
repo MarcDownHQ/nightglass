@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-30
+
 ### Changed
 
 - Nightglass no longer insists when a provider refuses access or the password, as repeated refusals can get your home's connection blocked. A source that refused is not loaded again by itself, even after a restart: press **Refresh** in Sources, or edit its address.
