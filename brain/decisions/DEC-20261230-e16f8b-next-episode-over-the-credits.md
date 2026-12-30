@@ -12,7 +12,7 @@
 
 **Why** IPTV providers do not say where the credits start: only a plugin can, through its chapters. A minute is short enough not to cover the last scene of most episodes. Leaving once the episode is watched keeps it out of Continue watching.
 
-**Where** `windows/src/lib/player.svelte.ts#upNext` `windows/src/lib/player.svelte.ts#dismissNext` `windows/src/lib/UpNext.svelte` `windows/src/lib/PlayerScreen.svelte` `windows/src/phone/PhoneFullscreen.svelte` `windows/src/tv/TvPlayer.svelte#leave`
+**Where** `windows/src/lib/player.svelte.ts#upNext` `windows/src/lib/player.svelte.ts#dismissNext` `windows/src/lib/library.svelte.ts#WATCHED` `windows/src/lib/UpNext.svelte` `windows/src/lib/PlayerScreen.svelte` `windows/src/phone/PhoneFullscreen.svelte` `windows/src/tv/TvPlayer.svelte#leave`
 
 **Tests** `windows/src/lib/upNext.test.ts` covers when it shows, its closing and the last episode. No automated check covers the card or the remote keys.
 
