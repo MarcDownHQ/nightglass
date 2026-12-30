@@ -300,12 +300,12 @@ describe('installing and loading a provider', () => {
     }
   });
 
-  it('leaves a source that refused alone for an hour, unless asked by hand', async () => {
+  it('leaves a busy source alone for an hour, unless asked by hand', async () => {
     vi.useFakeTimers();
     try {
       store.sources = [source];
       const asked = () => invoke.mock.calls.filter(([cmd]) => cmd === 'catalog').length;
-      let answer = 'The server answered 403.';
+      let answer = 'The server answered 429.';
       invoke.mockImplementation(async (cmd) => {
         if (cmd === 'catalog') throw answer;
         return null;
@@ -323,6 +323,76 @@ describe('installing and loading a provider', () => {
       expect(asked()).toBe(3);
       await vi.advanceTimersByTimeAsync(0);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never asks a source that refused again by itself, even at the next launch', async () => {
+    vi.useFakeTimers();
+    const kept = new Map<string, string | null>();
+    const get = vi.spyOn(prefs, 'get').mockImplementation((key) => kept.get(key) ?? null);
+    const set = vi.spyOn(prefs, 'set').mockImplementation((key, value) => void kept.set(key, value));
+    let refuse = true;
+    invoke.mockImplementation(async (cmd) => {
+      if (cmd === 'sources_load') return [source];
+      if (cmd === 'providers') return [];
+      if (cmd !== 'catalog') return null;
+      if (refuse) throw 'The server answered 403.';
+      return catalog();
+    });
+    const asked = async (work: () => unknown) => {
+      invoke.mockClear();
+      await work();
+      await vi.advanceTimersByTimeAsync(5_000);
+      return invoke.mock.calls.filter(([cmd]) => cmd === 'catalog').length;
+    };
+    const launch = () => {
+      store.errors = {};
+      return store.init();
+    };
+    try {
+      expect(await asked(launch)).toBe(1);
+      vi.setSystemTime(Date.now() + 5 * 86_400_000);
+      expect(await asked(launch)).toBe(0);
+      expect(store.errors.s).toContain('403');
+      expect(store.refused('s')).toBe(true);
+      const film = { id: 'f' } as Catalog['movies'][number];
+      expect(await asked(() => store.movieInfo({ id: 'sf', source, movie: film } as never).catch(() => {}))).toBe(0);
+      refuse = false;
+      expect(await asked(() => store.refresh(source))).toBe(1);
+      expect(store.refused('s')).toBe(false);
+      expect(await asked(launch)).toBe(1);
+      expect(JSON.parse(kept.get('refusals')!)).toEqual({});
+    } finally {
+      get.mockRestore();
+      set.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks one account at several addresses in turn, with a pause after a refusal', async () => {
+    vi.useFakeTimers();
+    const at = (id: string, username: string) => ({ ...source, id, config: { username } });
+    store.sources = [at('a', 'me'), at('b', 'me'), at('c', 'you')];
+    const asked: string[] = [];
+    invoke.mockImplementation(async (cmd, args) => {
+      if (cmd !== 'catalog') return null;
+      asked.push((args as { source: { id: string } }).source.id);
+      throw 'The server answered 403.';
+    });
+    try {
+      vi.setSystemTime(Date.now() + 30 * 86_400_000);
+      store.refreshStale();
+      store.refreshStale();
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(asked).toEqual(['a', 'c']);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(asked).toEqual(['a', 'c', 'b']);
+      await vi.advanceTimersByTimeAsync(5_000);
+      store.refreshStale();
+      expect(asked).toHaveLength(3);
+    } finally {
+      for (const s of [...store.sources]) store.remove(s);
       vi.useRealTimers();
     }
   });

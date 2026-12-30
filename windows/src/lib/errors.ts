@@ -33,6 +33,11 @@ export function friendly(raw: string): string {
   return known ? t(known) : message;
 }
 
+/** The status a provider refused with, if it did. Asking again at once can get the viewer's address blocked. */
+export function refusal(raw: unknown): number | null {
+  return Number(/\b(401|403|429|458|509)\b/.exec(String(raw))?.[1]) || null;
+}
+
 /** Why something kept on screen cannot be opened any more: its source, its entry or a lock. Asking again changes nothing. */
 export class Withdrawn {
   constructor(private why: string) {}
