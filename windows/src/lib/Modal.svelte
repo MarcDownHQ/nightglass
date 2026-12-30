@@ -30,7 +30,7 @@
       }
     }
     const back = device.form === 'tv' && (e.key === 'GoBack' || e.key === 'BrowserBack');
-    if ((back || e.key === 'Escape') && onTop(e, dialog) && !document.querySelector('[data-tv-keyboard]')) {
+    if ((back || e.key === 'Escape') && onTop(e, dialog)) {
       e.preventDefault();
       e.stopPropagation();
       if (!back || !e.repeat) close();

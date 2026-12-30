@@ -14,6 +14,9 @@
     if (event.key === 'ArrowRight' && submit && !submit.disabled && input.selectionStart === input.value.length) {
       event.preventDefault();
       focusOn(submit);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      search();
     }
   }
 
@@ -35,7 +38,7 @@
   <p>{t('Online subtitles need a season and episode number.')}</p>
 {:else}
   <div class="search">
-    <input bind:value={query} onkeydown={toSearch} aria-label={t('Search by title')} placeholder={t('Search by title')} maxlength="200" autocomplete="off" spellcheck="false" />
+    <input bind:value={query} onkeydown={toSearch} aria-label={t('Search by title')} placeholder={t('Search by title')} enterkeyhint="search" maxlength="200" autocomplete="off" spellcheck="false" />
     <button bind:this={submit} class="tv-pill round" aria-label={t('Search')} disabled={!query.trim() || onlineSubs.loading} onclick={search}>
       <span aria-hidden="true" class="icon">&#xE721;</span>
     </button>

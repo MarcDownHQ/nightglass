@@ -26,7 +26,7 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Enter' || (e.currentTarget as HTMLInputElement).readOnly) return;
+    if (e.key !== 'Enter') return;
     e.preventDefault();
     join();
   }

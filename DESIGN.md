@@ -54,17 +54,15 @@ The shells render shared state and actions from `windows/src/lib`, including `li
 - **OK** activates a control. Hold OK for its menu, including favorites, guide, hide and mark as watched.
 - **Back** [closes one thing at a time](windows/src/tv/back.ts), from the top panel through player
   controls, player, page and side menu. At Home a pill asks for a second press within three seconds.
-- **Keyboard** arrows wrap across rows and between the first and last rows. Vertical movement keeps
-  the original column through wider keys. Search has a Results button above the keys.
-  Provider server addresses have a protocol button on the left. OK switches between HTTPS and HTTP.
+- **Server addresses** have a protocol button on the left. OK switches between HTTPS and HTTP.
   Right moves to the rest of the address.
 - **Playback.** Up and Down follow the channel list you started from. Left shows channels and their
   schedule alongside the video. Right or OK shows controls. **More** groups playback handoff,
   Watch together and feed selection. During a movie, Left and Right seek in increasing steps.
   Number keys dial a channel.
-- **Text input.** On Android, Search and OK on a text field open the system keyboard first. Back
-  reveals the Nightglass keys. If no keyboard appears, the keys return automatically. Press OK on
-  the entry to retry. Computers in TV mode start on the Nightglass keys.
+- **Text input** uses the system keyboard with its row of digits, the same way in every field. Search
+  opens it at once, other fields on OK. Back closes it and OK opens it again. Nightglass draws no
+  keyboard. Results sit under the search field, above the keyboard.
 - **Held arrows** move at a steady pace with the focus always in view. Tabs passed on the way stay closed.
 
 ## Moving playback between screens

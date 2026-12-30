@@ -3,89 +3,113 @@ from playwright.sync_api import expect, sync_playwright
 
 from built_app import SCENE, serve
 
-with sync_playwright() as pw:
-    browser = pw.chromium.launch(headless=True)
-    page = browser.new_page(viewport=dict(width=960, height=540), locale="fr-FR", user_agent="Android")
+READY = SCENE + """
+localStorage.interface = '"tv"';
+window.requests = 0;
+Object.defineProperty(replies, "show_keyboard", { get() { ++window.requests; } });
+window.ime = (typing, keyboard = 0) => window.__ngInsets({typing, keyboard, top:0, right:0, bottom:0, left:0});
+"""
+
+
+def search(browser, agent):
+    page = browser.new_page(viewport=dict(width=960, height=540), locale="fr-FR", user_agent=agent)
     page.set_default_timeout(4000)
     page.route("**/*", serve)
-    page.add_init_script(SCENE + """
-    localStorage.interface = '"tv"';
-    window.requests = 0;
-    Object.defineProperty(replies, "show_keyboard", { get() { ++window.requests; } });
-    window.ime = (typing, keyboard = 0) => window.__ngInsets({typing, keyboard, top:0, right:0, bottom:0, left:0});
-    """)
+    page.add_init_script(READY)
     page.goto("https://app.invalid/")
     page.locator(".rail .item").first.click()
-    entry = page.locator('[role="search"] .entry')
-    field = entry.locator("input")
-    keys = entry.locator(".keys")
+    field = page.locator('[role="search"] input')
     expect(field).to_be_focused()
     expect(field).to_be_editable()
+    return page, field, page.locator('[data-hit="0"]')
+
+
+def on_a_set(browser):
+    page, field, first = search(browser, "Android")
     page.wait_for_function("requests === 1")
-    page.evaluate("ime(true, 280)")
-    expect(keys).to_be_hidden()
-    page.keyboard.insert_text("North Coast")
-    expect(page.locator('[data-hit="0"]')).to_contain_text("North Coast")
+    page.evaluate("ime(true, 240)")
+    # The row of digits: a field that was a password, with its text in the clear.
+    expect(field).to_have_attribute("type", "text")
+    expect(field).to_have_attribute("enterkeyhint", "search")
+
+    # The keyboard's Search key while the word is still being composed.
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.imeSetComposition", dict(text="north", selectionStart=5, selectionEnd=5))
+    expect(first).to_contain_text("North Coast")
+    assert first.bounding_box()["y"] + first.bounding_box()["height"] < 300
+    page.evaluate("addEventListener('keydown', e => window.composing ??= e.isComposing, true)")
+    page.keyboard.press("Enter")
+    assert page.evaluate("composing") is True
+    expect(first).to_be_focused()
     page.evaluate("ime(false)")
+
+    # Up reaches the field without the keyboard; OK opens it on the words, to be replaced.
+    page.keyboard.press("ArrowUp")
     expect(field).to_be_focused()
     expect(field).not_to_be_editable()
-    expect(field).to_have_value("North Coast")
-    expect(keys).to_be_visible()
+    expect(page.get_by_text("OK : ouvrir le clavier")).to_be_visible()
+    assert page.evaluate("requests") == 1
     page.keyboard.press("Enter")
     page.wait_for_function("requests === 2")
+    expect(field).to_be_editable()
     page.evaluate("ime(true)")
-    expect(keys).to_be_hidden()
-    expect(field).to_have_value("North Coast")
-    field.fill("")
+    page.keyboard.insert_text("city")
+    expect(field).to_have_value("city")
+    # The keyboard has arrows for the caret: they stay in the field at its ends.
+    for key in ["ArrowRight", "ArrowDown", "ArrowRight"]:
+        page.keyboard.press(key)
+        expect(field).to_be_focused()
+
+    # Hidden keyboard, then another window: what is dictated still arrives.
     page.evaluate("ime(false)")
-    expect(keys).to_be_visible()
+    expect(field).to_be_editable()
+    page.evaluate("""() => {
+        const field = document.activeElement;
+        for (const type of ['blur', 'focusout', 'focus', 'focusin'])
+            field.dispatchEvent(new FocusEvent(type, {bubbles: type.startsWith('focus') && type !== 'focus'}));
+    }""")
+    expect(field).to_be_editable()
+    page.keyboard.insert_text(" lights")
+    expect(first).to_contain_text("City Lights")
+
+    # No match: the keyboard closes and the focus stays in the field.
+    page.keyboard.insert_text(" zzz")
+    expect(page.get_by_text("Aucun résultat.")).to_be_visible()
     page.keyboard.press("Enter")
-    page.wait_for_function("requests === 3")
-    expect(keys).to_be_visible()
-    expect(field).not_to_be_editable()
-    page.keyboard.press("ArrowDown")
-    expect(keys.locator("button:focus")).to_be_visible()
-    entry.locator("[data-focus-default]").focus()
-    for direction, text in [("Left", "f"), ("Right", "a"), ("Right", "b"), ("Up", None), ("Up", "Espace"), ("Down", None), ("Down", "b")]:
-        page.keyboard.press("Arrow" + direction)
-        if text is None:
-            expect(entry.locator("input")).to_be_focused()
-            continue
-        expect(entry.locator("button:focus")).to_have_text(text)
-    page.keyboard.type("North")
-    first = page.locator('[data-hit="0"]')
-    expect(first).to_contain_text("North Coast")
-    page.keyboard.press("ArrowUp")
     expect(field).to_be_focused()
     expect(field).not_to_be_editable()
-    page.keyboard.press("Enter")
-    expect(field).to_be_editable()
-    for _ in range(2):
-        page.keyboard.press("ArrowLeft")
-    page.keyboard.press("Backspace")
-    expect(field).to_have_value("Noth")
-    page.keyboard.type("r")
-    expect(field).to_have_value("North")
+
+    # A keyboard plugged into the set types straight in.
+    for _ in range(4):
+        page.keyboard.press("Backspace")
+    expect(first).to_contain_text("City Lights")
+
     page.keyboard.press("Enter")
     expect(first).to_be_focused()
-    page.keyboard.press("ArrowLeft")
-    field.focus()
-    page.keyboard.press("ArrowUp")
-    expect(entry.locator("button:focus")).to_contain_text("Résultats")
-    page.keyboard.press("Enter")
-    expect(first).to_be_focused()
-    page.keyboard.press("ArrowLeft")
-    expect(entry.locator("button:focus")).to_be_in_viewport(ratio=1)
     page.keyboard.press("Escape")
-    expect(entry).to_have_count(0)
+    expect(field).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(field).to_have_count(0)
     page.close()
-    page = browser.new_page(viewport=dict(width=960, height=540), user_agent="Linux")
-    page.route("**/*", serve)
-    page.add_init_script(SCENE + """localStorage.interface = '"tv"';""")
-    page.goto("https://app.invalid/")
-    page.locator(".rail .item").first.click()
-    expect(page.locator('[role="search"] button:focus')).to_have_text("a")
+
+
+def on_a_computer(browser):
+    page, field, first = search(browser, "Linux")
+    page.keyboard.type("north")
+    expect(field).to_have_value("north")
+    expect(first).to_contain_text("North Coast")
     page.keyboard.press("Enter")
-    expect(page.locator('[role="search"] input')).to_have_value("a")
+    expect(first).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("Backspace")
+    expect(field).to_have_value("nort")
+    assert page.evaluate("requests") == 0
+    page.close()
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(headless=True)
+    on_a_set(browser)
+    on_a_computer(browser)
     browser.close()
     print("TV search passed")

@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer asked for the native keyboard by default and the Nightglass keyboard as a fallback after a viewer reported trouble with dictation. The agent chose the timeout and focus behavior.
 

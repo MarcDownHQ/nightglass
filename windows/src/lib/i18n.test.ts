@@ -31,7 +31,7 @@ describe('French', () => {
     i18n.set('fr');
     const plain = Object.keys(FR).filter((en) => / [:;?!»]|« /.test(t(en)));
     expect(plain).toEqual([]);
-    expect(t('OK: TV keyboard')).toContain('OK\u00a0:');
+    expect(t('OK: open the keyboard')).toContain('OK\u00a0:');
     i18n.set('en');
   });
 
