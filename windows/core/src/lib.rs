@@ -3,6 +3,7 @@
 
 mod builtin;
 mod decrypt;
+mod facets;
 mod http;
 mod journal;
 pub mod m3u;
@@ -17,6 +18,7 @@ pub mod xmltv;
 mod xtream;
 
 pub use decrypt::{Decryptor, Unavailable};
+pub use facets::{Genre, country, genres, year_in};
 pub use http::{ACCOUNT_LOG, BodyReader, Browser, Http, OnDisk, Opened, Opening, Request, Response, USER_AGENT, by_app};
 pub use journal::Journal;
 pub use m3u::M3uSource;

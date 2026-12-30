@@ -6,7 +6,7 @@ use url::Url;
 
 use crate::http::{Errand, Lane, double, each_object, int, objects, outcome, str, url};
 use crate::xmltv::{civil_from_days, days_from_civil};
-use crate::{Account, Catalog, CatalogProgress, Channel, Connections, Episode, Http, Info, IptvError, Movie, Result, Series};
+use crate::{Account, Catalog, CatalogProgress, Channel, Connections, Episode, Http, Info, IptvError, Movie, Result, Series, country, genres, year_in};
 
 /// Makes a title of its row and category.
 type Read<T> = fn(&XtreamClient, &Map<String, Value>, Option<String>) -> Option<T>;
@@ -243,11 +243,14 @@ impl XtreamClient {
     fn movie(&self, s: &serde_json::Map<String, Value>, group: Option<String>) -> Option<Movie> {
         let id = str(s.get("stream_id"))?;
         let ext = str(s.get("container_extension")).unwrap_or_else(|| "mp4".into());
+        let name = str(s.get("name"))?;
         Some(Movie {
             added: int(s.get("added")),
             imdb_id: imdb_id(s),
-            year: release_year(s),
-            name: str(s.get("name"))?,
+            year: release_year(s).or_else(|| year_in(&name)),
+            genres: genres(str(s.get("genre")).as_deref(), group.as_deref()),
+            country: country(&name, group.as_deref()),
+            name,
             group,
             poster: url(s.get("stream_icon")),
             stream: self.media("movie", &id, &ext).into(),
@@ -261,12 +264,16 @@ impl XtreamClient {
     }
 
     fn show(&self, s: &serde_json::Map<String, Value>, group: Option<String>) -> Option<Series> {
+        let name = str(s.get("name"))?;
         Some(Series {
             added: int(s.get("added")),
+            updated: int(s.get("last_modified")),
             imdb_id: imdb_id(s),
-            year: release_year(s),
+            year: release_year(s).or_else(|| year_in(&name)),
+            genres: genres(str(s.get("genre")).as_deref(), group.as_deref()),
+            country: country(&name, group.as_deref()),
             id: str(s.get("series_id"))?,
-            name: str(s.get("name"))?,
+            name,
             group,
             poster: url(s.get("cover")),
             rating: rating(s),
@@ -444,6 +451,7 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
+    use crate::Genre;
 
     async fn server(auth: i32) -> MockServer {
         let s = MockServer::start().await;
@@ -504,12 +512,16 @@ mod tests {
         });
         let movie = c.movie(film.as_object().unwrap(), None).unwrap();
         assert_eq!((movie.imdb_id.as_deref(), movie.year, movie.rating), (Some("tt1234567"), Some(2024), Some(7.5)));
+        let filed = serde_json::json!({ "stream_id": 1, "name": "EN - Film (1999)", "year": "", "genre": "" });
+        let movie_filed = c.movie(filed.as_object().unwrap(), Some("FR | HORREUR".into())).unwrap();
+        assert_eq!((movie_filed.year, movie_filed.genres, movie_filed.country.as_deref()), (Some(1999), vec![Genre::Horror], Some("FR")));
         let show = serde_json::json!({
-            "series_id": 2, "name": "Show", "imdb_id": "tt123", "imdb": "tt7654321",
+            "series_id": 2, "genre": "Drame", "last_modified": "1700000000", "name": "Show", "imdb_id": "tt123", "imdb": "tt7654321",
             "releaseDate": "2018-06-07", "rating": "8.3", "rating_5based": 1
         });
         let series = c.show(show.as_object().unwrap(), None).unwrap();
         assert_eq!((series.imdb_id.as_deref(), series.year, series.rating), (Some("tt7654321"), Some(2018), Some(8.3)));
+        assert_eq!((series.added, series.updated, &series.genres[..]), (None, Some(1_700_000_000), &[Genre::Drama][..]));
         assert_eq!(serde_json::to_value(series).unwrap()["imdbId"], "tt7654321");
         assert_eq!(serde_json::to_value(movie).unwrap()["imdbId"], "tt1234567");
     }
@@ -747,7 +759,7 @@ mod tests {
     }
 
     fn show() -> Series {
-        Series { added: None, imdb_id: None, year: None, id: "5".into(), name: "Show".into(), group: None, poster: None, rating: None, plot: None }
+        Series { added: None, updated: None, imdb_id: None, year: None, genres: vec![], country: None, id: "5".into(), name: "Show".into(), group: None, poster: None, rating: None, plot: None }
     }
 
     #[tokio::test]
