@@ -378,6 +378,8 @@ class Store {
       }),
     ]);
     this.loadingSources = false;
+    const dates = prefs.json<Record<string, number>>('refreshed', {});
+    for (const key of this.off.flatMap(({ id }) => [id, guideOf(id)])) if (dates[key]) this.refreshed[key] = dates[key];
     // Last launch's catalogs and guides first, so the screens fill at once; then the network.
     await Promise.all(this.sources.map((s) => this.restore(s)));
     for (const { id } of this.sources) if (held(this.failures[id])) this.errors[id] = said(this.failures[id]);
@@ -538,6 +540,7 @@ class Store {
   async free(source: Source): Promise<boolean> {
     for (const wait of [0, 5_000]) {
       await pause(wait);
+      if (this.off.some((s) => s.id === source.id)) return false;
       const used = await invoke<{ active: number; max: number } | null>('connections', { source: this.sources.find((s) => s.id === source.id) ?? source });
       if (!used || used.active < used.max) return true;
     }
@@ -917,6 +920,9 @@ class Store {
           this.forgetCatalog(id);
           this.restart(id);
           void invoke('cache_drop', { id: sourceCacheKey(original) }).catch(() => {});
+        } else if (optionsOf(updated).liveOnly !== optionsOf(original).liveOnly) {
+          delete this.refreshed[id];
+          this.keepDates();
         }
         void this.refresh(updated);
       });

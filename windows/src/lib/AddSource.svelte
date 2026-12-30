@@ -101,7 +101,7 @@
       void connect();
     }}
   >
-    <div class="kinds" data-focus-group data-focus-wall="right" data-focus-default={device.form === 'tv' && !store.sources.length ? '' : undefined}>
+    <div class="kinds" data-focus-group data-focus-wall="right" data-focus-default={device.form === 'tv' && !store.saved.length ? '' : undefined}>
       {#each store.availableProviders as p (p.id)}
         <NeonTab title={t(p.name)} selected={p.id === provider?.id} onclick={() => choose(p)} />
       {/each}

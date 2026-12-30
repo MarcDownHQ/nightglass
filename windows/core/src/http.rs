@@ -11,7 +11,7 @@ use url::Url;
 
 use crate::journal::{self, Entry, Journal};
 use crate::refusals::{Refusals, refuses};
-use crate::{AGENT, Config, IptvError, Result, xmltv};
+use crate::{Config, ConfigExt, IptvError, Result, xmltv};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
@@ -382,8 +382,7 @@ impl Http {
 
     /// The same client, under the name `config` gives the app.
     pub fn named(&self, config: &Config) -> Self {
-        let agent = config.get(AGENT).filter(|agent| !agent.is_empty() && agent.bytes().all(|b| matches!(b, b' '..=b'~')));
-        Http { agent: agent.map(|agent| agent.as_str().into()), ..self.clone() }
+        Http { agent: config.agent().map(Into::into), ..self.clone() }
     }
 
     pub fn journal(&self) -> &Journal {

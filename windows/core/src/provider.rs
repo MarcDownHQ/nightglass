@@ -176,6 +176,8 @@ pub trait ConfigExt {
     fn text(&self, key: &str) -> Result<&str>;
     fn url(&self, key: &str) -> Result<Url>;
     fn optional_url(&self, key: &str) -> Result<Option<Url>>;
+    /// The name under `AGENT`, when it can be sent: a settings file may hold anything, line breaks included.
+    fn agent(&self) -> Option<&str>;
 }
 
 impl ConfigExt for Config {
@@ -192,6 +194,10 @@ impl ConfigExt for Config {
             None | Some("") => Ok(None),
             Some(_) => self.url(key).map(Some),
         }
+    }
+
+    fn agent(&self) -> Option<&str> {
+        self.get(AGENT).map(String::as_str).filter(|agent| (1..=512).contains(&agent.len()) && agent.bytes().all(|b| matches!(b, b' '..=b'~')))
     }
 }
 

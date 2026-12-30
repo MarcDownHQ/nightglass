@@ -17,6 +17,7 @@
   import { player } from './player.svelte';
   import { playPrompt } from './playPrompt.svelte';
   import StopButton from './StopButton.svelte';
+  import { noSource } from './noSource';
   import { store } from './store.svelte';
   import { displayName } from './theme';
   import { videoHole, wheelScroll } from './video.svelte';
@@ -111,9 +112,9 @@
     <ChannelPicker bind:this={picker} {live} selected={player.current?.item?.id} onpick={(item) => void store.tune(item)} onexpand={(item) => store.expand(item)} />
   {:else}
     <section class="none">
-      <h2>{t('No source yet')}</h2>
-      <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
-      <button onclick={() => (nav.section = 'sources')}>{t('Add a source')}</button>
+      <h2>{noSource().title}</h2>
+      <p>{noSource().text}</p>
+      <button onclick={() => (nav.section = 'sources')}>{noSource().action}</button>
     </section>
   {/if}
 

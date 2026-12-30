@@ -93,8 +93,8 @@
         {:else}
           <p class="counts">{store.contents(s.id)}</p>
           {#if store.emptied(s.id)}<button class="ph-btn whole" onclick={() => store.setReduced(false)}>{t('Show every channel')}</button>{/if}
-          {#if updated}<p>{updatedLine(updated)}</p>{/if}
         {/if}
+        {#if updated && !store.loading.has(s.id)}<p>{updatedLine(updated)}</p>{/if}
         {#if twin && !twin.disabled}<p>{twinLine(twin.name)}</p>{/if}
         {#if cat?.account}
           {@const a = cat.account}

@@ -155,6 +155,8 @@ export const FR: Record<string, string> = {
   'Lock the PIN categories again': 'Reverrouiller les catégories protégées',
   'Show the categories behind the PIN': 'Afficher les catégories protégées par le PIN',
   'No source yet': 'Aucune source',
+  'Your sources are turned off': 'Vos sources sont désactivées',
+  'Turn one on to watch it.': 'Activez-en une pour la regarder.',
   'No source yet.': 'Aucune source.',
   'Saved sources could not be read; changes are not saved until the next launch.': 'Impossible de lire les sources enregistrées ; les changements ne seront pas enregistrés avant le prochain lancement.',
   'Add an M3U playlist, an Xtream account or a Stalker portal.': 'Ajoutez une playlist M3U, un compte Xtream ou un portail Stalker.',

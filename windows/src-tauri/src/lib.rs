@@ -37,7 +37,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(desktop)]
 use mpv::Mpv;
-use nightglass_core::{Catalog, Channel, Chapter, Episode, Http, Info, IptvError, Movie, Playback, Programme, Prompt, Provider, ProviderInfo, Providers, RelayServer, Series, Sharing, Source, chapters_in_order, poolable, xmltv};
+use nightglass_core::{Catalog, Channel, Chapter, ConfigExt, Episode, Http, Info, IptvError, Movie, Playback, Programme, Prompt, Provider, ProviderInfo, Providers, RelayServer, Series, Sharing, Source, chapters_in_order, poolable, xmltv};
 use nightglass_plugin_host::{PluginStatus, UpdateSource};
 use qrcode::{QrCode, render::svg};
 use tauri::async_runtime::RwLock;
@@ -702,8 +702,8 @@ fn merge_headers(playback: &mut Playback, headers: &HashMap<String, String>) {
 /// `headers` are the channel's own. The name the source gives the app comes last.
 pub(crate) fn dress(playback: &mut Playback, headers: &HashMap<String, String>, config: &nightglass_core::Config) {
     merge_headers(playback, headers);
-    if let Some(agent) = config.get(nightglass_core::AGENT) {
-        merge_headers(playback, &HashMap::from([("User-Agent".into(), agent.clone())]));
+    if let Some(agent) = config.agent() {
+        merge_headers(playback, &HashMap::from([("User-Agent".into(), agent.into())]));
     }
 }
 
@@ -1286,7 +1286,6 @@ mod tests {
         assert!(store_managed());
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_stream_keeps_its_own_name_before_the_one_its_source_gives() {
         let config = nightglass_core::Config::from([(nightglass_core::AGENT.to_owned(), "Source".to_owned())]);
@@ -1299,8 +1298,15 @@ mod tests {
         assert_eq!(agents(&[], &[("Referer", "r")]), ["Source"]);
         assert_eq!(agents(&[], &[("user-agent", "Channel")]), ["Channel"]);
         assert_eq!(agents(&[("User-Agent", "Provider")], &[("User-Agent", "Channel")]), ["Provider"]);
+
+        for broken in ["x\r\nX-Other: 1".to_owned(), "x".repeat(513), String::new()] {
+            let mut playback = Playback::from(Url::parse("http://panel.test/1.ts").unwrap());
+            dress(&mut playback, &HashMap::new(), &nightglass_core::Config::from([(nightglass_core::AGENT.to_owned(), broken)]));
+            assert!(playback.headers.is_empty(), "{:?}", playback.headers);
+        }
     }
 
+    #[cfg(unix)]
     #[test]
     fn picked_files_are_paths_or_file_addresses() {
         assert_eq!(picked_file("file:///tmp/my%20plugin.wasm"), std::path::Path::new("/tmp/my plugin.wasm"));

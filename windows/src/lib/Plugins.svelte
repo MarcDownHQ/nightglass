@@ -172,7 +172,7 @@
 
   function remove(p: PluginStatus) {
     void change(async () => {
-      const using = store.sources.filter((s) => p.id && s.provider === p.id).length;
+      const using = store.saved.filter((s) => p.id && s.provider === p.id).length;
       const message = using
         ? t('{n} source(s) use {name}; they will stop loading until it is added again.', { n: using, name: p.provider ?? p.file })
         : t('{name} will be deleted from the plugins folder.', { name: p.provider ?? p.file });
@@ -216,7 +216,7 @@
     {#if busy && !panel}<small role="status">{t('Loading plugins…')}</small>{/if}
     <div class="actions">
       {#if device.form === 'tv'}
-        <button class="pair" data-focus-default={!store.sources.length && !store.availableProviders.length ? '' : undefined} aria-disabled={busy} onclick={pair}>{t('Send plugin from phone')}</button>
+        <button class="pair" data-focus-default={!store.saved.length && !store.availableProviders.length ? '' : undefined} aria-disabled={busy} onclick={pair}>{t('Send plugin from phone')}</button>
       {/if}
       <button aria-disabled={busy} onclick={add}><span aria-hidden="true" class="icon">&#xE710;</span> {t('From a file')}</button>
       <button aria-disabled={busy} onclick={askUrl}>{t('From a URL')}</button>

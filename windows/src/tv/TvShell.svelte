@@ -15,6 +15,7 @@
   import { player } from '../lib/player.svelte';
   import SourcesView from '../lib/SourcesView.svelte';
   import { sync } from '../lib/sync.svelte';
+  import { noSource } from '../lib/noSource';
   import { store } from '../lib/store.svelte';
   import { closes, foreignOnTop, goBack } from './back';
   import { focusOn, focusStart, layer, startFocus } from './focus';
@@ -197,9 +198,9 @@
       <p class="starting">{t('Loading…')}</p>
     {:else if !store.sources.length && !(nav.section === 'live' && sync.following)}
       <div class="empty">
-        <h1 class="display">{t('No source yet')}</h1>
-        <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
-        <button class="tv-pill" data-focus-default onclick={() => void go('sources')}>{t('Add a source')}</button>
+        <h1 class="display">{noSource().title}</h1>
+        <p>{noSource().text}</p>
+        <button class="tv-pill" data-focus-default onclick={() => void go('sources')}>{noSource().action}</button>
       </div>
     {:else if nav.section === 'home'}
       <TvHome />

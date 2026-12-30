@@ -4,7 +4,8 @@ import { suspended, type Failure } from './providerRefusals';
 const time = (ms: number) => {
   const at = new Date(ms);
   const today = at.toDateString() === new Date().toDateString();
-  return at.toLocaleString(dateLocale(), { weekday: today ? undefined : 'short', hour: '2-digit', minute: '2-digit' });
+  const far = Math.abs(Date.now() - ms) > 6 * 86_400_000;
+  return at.toLocaleString(dateLocale(), { ...(far ? { day: 'numeric', month: 'short' } : { weekday: today ? undefined : 'short' }), hour: '2-digit', minute: '2-digit' });
 };
 
 /** What an account saved twice costs, and when the list last came. */

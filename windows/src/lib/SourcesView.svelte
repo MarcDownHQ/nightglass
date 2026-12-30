@@ -91,8 +91,8 @@
               {:else}
                 <small>{store.contents(s.id)}</small>
                 {#if store.emptied(s.id)}<button class="whole" onclick={() => store.setReduced(false)}>{t('Show every channel')}</button>{/if}
-                {#if updated}<small>{updatedLine(updated)}</small>{/if}
               {/if}
+              {#if updated && !store.loading.has(s.id)}<small>{updatedLine(updated)}</small>{/if}
               {#if twin && !twin.disabled}<small class="twin">{twinLine(twin.name)}</small>{/if}
               {#if cat?.account}
                 {@const soon = cat.account.expires && cat.account.expires * 1000 - Date.now() < 14 * 86_400_000}
