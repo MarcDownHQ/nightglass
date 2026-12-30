@@ -452,13 +452,14 @@ class Store {
     return !!account && (account.maxConnections ?? 1) === 1;
   }
 
-  /** How many streams the source's account says it allows at once; none when it does not say or sets no limit. */
+  /** How many streams the source's account allows at once, one when it does not say; none without an account or a limit. */
   limit(id: string): number | undefined {
-    return this.catalogs[id]?.account?.maxConnections || undefined;
+    const account = this.catalogs[id]?.account;
+    return (account && (account.maxConnections ?? 1)) || undefined;
   }
 
   /** Whether an account that turned a stream away has a connection left. Asked again once: a provider can be slow to count one out. */
-  private async free(source: Source): Promise<boolean> {
+  async free(source: Source): Promise<boolean> {
     for (const wait of [0, 5_000]) {
       await pause(wait);
       const used = await invoke<{ active: number; max: number } | null>('connections', { source: this.sources.find((s) => s.id === source.id) ?? source });
@@ -996,6 +997,7 @@ class Store {
       player.play({
         ...asked,
         start: position ?? opening.from,
+        free: () => this.free(item.source),
         reopen: (from) => this.playReplay(item, p, undefined, { from, inPlace: true }),
         url,
         headers,
@@ -1132,6 +1134,7 @@ class Store {
       tracks: playback.tracks,
       live: false,
       start: position ?? opening.from ?? (fromStart ? 0 : library.startAt(id)),
+      free: () => this.free(source),
       reopen: (from) => this.playMovie(item, false, undefined, { from, inPlace: true }),
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
       chapters: playback.chapters,
@@ -1185,6 +1188,7 @@ class Store {
       tracks: playback.tracks,
       live: false,
       start: position ?? opening.from ?? (fromStart ? 0 : library.startAt(id)),
+      free: () => this.free(source),
       reopen: (from) => {
         this.listed = null;
         return this.playEpisode(item, saved, false, undefined, { from, inPlace: true });

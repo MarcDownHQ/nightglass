@@ -67,8 +67,8 @@ describe('Bubo Cast', () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
-  it('does not cast from an account whose only connection plays here', async () => {
-    store.catalogs = { local: { ...catalog, account: { maxConnections: 1 } } as typeof catalog };
+  it.each([1, null])('does not cast from an account whose only connection plays here (%s)', async (maxConnections) => {
+    store.catalogs = { local: { ...catalog, account: { maxConnections } } as typeof catalog };
     invoke.mockResolvedValueOnce([tv]);
     await cast.open();
     await cast.start(cast.tvs![0]);
