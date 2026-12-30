@@ -31,16 +31,15 @@
   span {
     margin-bottom: 5%;
     max-width: 90%;
-    padding: 0.1em 0.35em;
-    border-radius: 0.15em;
     font-size: 4.7cqh;
     font-weight: 600;
     line-height: 1.24;
     text-align: center;
-    text-shadow: 0 1px 3px #000;
     white-space: pre-line;
     overflow-wrap: anywhere;
     color: white;
-    background: rgb(0 0 0 / 0.65);
+    /* The outline mpv draws: 1.65 for 720 of height on each side, half of the stroke being under the letters. */
+    -webkit-text-stroke: 0.46cqh #000;
+    paint-order: stroke fill;
   }
 </style>
