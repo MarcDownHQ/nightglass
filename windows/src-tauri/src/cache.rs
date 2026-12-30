@@ -78,6 +78,11 @@ fn invalidate(id: &str, remove: impl FnOnce()) {
     remove();
 }
 
+/// What is being asked for `id` is no longer wanted. What is kept stays.
+pub fn stop(id: &str) {
+    invalidate(id, || {});
+}
+
 pub fn drop(app: &AppHandle, id: &str) {
     invalidate(id, || {
         for kind in ["catalog", "guide", "epgchannels", "details"] {

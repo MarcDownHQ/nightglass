@@ -26,6 +26,7 @@
   import SeriesView from './SeriesView.svelte';
   import SyncCard from './SyncCard.svelte';
   import SourcesView from './SourcesView.svelte';
+  import { noSource } from './noSource';
   import { store } from './store.svelte';
   import NavRail from './NavRail.svelte';
   import TitleBar from './TitleBar.svelte';
@@ -125,9 +126,9 @@
       <SourcesView bind:this={sources} />
     {:else if ready && !store.sources.length && !(nav.section === 'live' && sync.following)}
       <div class="empty">
-        <h1>{t('No source yet')}</h1>
-        <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
-        <button class="primary" onclick={() => (nav.section = 'sources')}>{t('Add a source')}</button>
+        <h1>{noSource().title}</h1>
+        <p>{noSource().text}</p>
+        <button class="primary" onclick={() => (nav.section = 'sources')}>{noSource().action}</button>
         {#if !sync.status}<button class="join" onclick={() => (sync.joinOpen = true)}>{t('Join a sync')}</button>{/if}
       </div>
     {:else if ready}

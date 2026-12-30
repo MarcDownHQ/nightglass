@@ -1,5 +1,7 @@
 <script lang="ts">
   import SourceInput from './SourceInput.svelte';
+  import SourceOptions from './SourceOptions.svelte';
+  import { optionsOf } from './sourceOptions';
   import { untrack } from 'svelte';
   import { t } from './i18n.svelte';
   import Modal from './Modal.svelte';
@@ -17,6 +19,7 @@
   const fields = $state<Record<string, string>>(untrack(() =>
     Object.fromEntries((provider?.fields ?? []).map(f => [f.key, hidden(f) ? '' : source.config[f.key] ?? f.default ?? '']))
   ));
+  let options = $state(untrack(() => optionsOf(source)));
   let busy = $state(false);
   let error = $state('');
   const missing = $derived(!provider || !name.trim() || provider.fields.some(f => f.required && !keep(f) && !fields[f.key]?.trim()));
@@ -28,7 +31,7 @@
     try {
       const draft = { ...fields };
       for (const field of provider?.fields ?? []) if (keep(field)) delete draft[field.key];
-      await store.editSource(source, name.trim(), draft);
+      await store.editSource(source, name.trim(), draft, options);
       close();
     } catch (e) {
       error = e instanceof Error ? e.message : t('Could not save this source.');
@@ -52,6 +55,7 @@
           </button>
         {/if}
       {/each}
+      {#if provider}<SourceOptions editing provider={provider.id} bind:options />{/if}
     </fieldset>
   </form>
   {#snippet actions()}

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::provider::{BoxFuture, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, REDUCED};
+use crate::provider::{BoxFuture, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, LIVE_ONLY, REDUCED};
 use crate::{Account, Catalog, CatalogProgress, Channel, Connections, Episode, Http, Info, M3uSource, Movie, Playback, Result, Series, StalkerClient, XtreamClient};
 
 impl Providers {
@@ -54,12 +54,12 @@ impl Provider for M3u {
     }
 
     fn catalog<'a>(&'a self, config: &'a Config) -> BoxFuture<'a, Result<Catalog>> {
-        Box::pin(async move { M3uSource::new(config.url("url")?, config.optional_url("epg")?, self.http.clone()).catalog().await })
+        Box::pin(async move { M3uSource::new(config.url("url")?, config.optional_url("epg")?, self.http.named(config)).catalog().await })
     }
 
     fn recall(&self, config: &Config, _account: Option<&Account>) {
         if let Ok(url) = config.url("url") {
-            self.http.home(&url);
+            self.http.named(config).home(&url);
         }
     }
 }
@@ -86,10 +86,11 @@ impl Xtream {
     }
 
     fn client(&self, config: &Config) -> Result<XtreamClient> {
-        let mut client = XtreamClient::new(config.url("server")?, config.text("username")?, config.text("password")?, self.http.clone());
+        let mut client = XtreamClient::new(config.url("server")?, config.text("username")?, config.text("password")?, self.http.named(config));
         if let Some(on) = config.get(REDUCED) {
             client.reduced = on == "true";
         }
+        client.live_only = config.get(LIVE_ONLY).is_some_and(|on| on == "true");
         Ok(client)
     }
 }
@@ -154,7 +155,7 @@ impl Stalker {
     }
 
     fn client(&self, config: &Config) -> Result<StalkerClient> {
-        Ok(StalkerClient::new(config.url("portal")?, config.text("mac")?, self.http.clone()))
+        Ok(StalkerClient::new(config.url("portal")?, config.text("mac")?, self.http.named(config)))
     }
 }
 
@@ -169,7 +170,7 @@ impl Provider for Stalker {
 
     fn recall(&self, config: &Config, _account: Option<&Account>) {
         if let Ok(portal) = config.url("portal") {
-            self.http.home(&portal);
+            self.http.named(config).home(&portal);
         }
     }
 
@@ -197,6 +198,47 @@ mod tests {
         let catalog = providers.get("m3u").unwrap().catalog(&config).await.unwrap();
         std::fs::remove_file(path).unwrap();
         assert_eq!(catalog.channels.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_source_gives_the_name_it_was_told_to_and_can_leave_films_out() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
+        let s = MockServer::start().await;
+        Mock::given(any()).respond_with(|r: &wiremock::Request| {
+            let body = if r.url.query().is_some_and(|q| q.contains("action=")) { "[]" } else { r#"{"user_info":{"auth":1}}"# };
+            ResponseTemplate::new(200).set_body_string(body)
+        }).mount(&s).await;
+        let http = Http::new();
+        let providers = Providers::builtin(&http);
+        let config = |fields: &[(&str, &str)]| -> Config {
+            fields.iter().chain(&[(crate::AGENT, "Set-top/1.0")]).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        };
+        let asked = async || {
+            let requests = s.received_requests().await.unwrap();
+            s.reset().await;
+            Mock::given(any()).respond_with(ResponseTemplate::new(200).set_body_string("[]")).mount(&s).await;
+            requests.iter().map(|r| (r.url.to_string(), r.headers.get_all("user-agent").iter().map(|v| v.to_str().unwrap().to_string()).collect::<Vec<_>>())).collect::<Vec<_>>()
+        };
+
+        let xtream = config(&[("server", &s.uri()), ("username", "u"), ("password", "p"), (LIVE_ONLY, "true")]);
+        assert!(providers.get("xtream").unwrap().catalog(&xtream).await.is_ok());
+        let requests = asked().await;
+        assert!(requests.len() == 3 && requests.iter().all(|(url, agents)| !url.contains("vod") && !url.contains("series") && agents == &["Set-top/1.0"]), "{requests:?}");
+
+        let logo = url::Url::parse(&format!("{}/logo.png", s.uri())).unwrap();
+        providers.get("xtream").unwrap().recall(&xtream, None);
+        http.picture(&logo, 10).await.unwrap();
+        providers.get("m3u").unwrap().catalog(&config(&[("url", &s.uri())])).await.unwrap();
+        http.named(&xtream).to_disk(&logo).await.unwrap();
+        assert!(asked().await.iter().all(|(_, agents)| agents == &["Set-top/1.0"]));
+
+        let _ = providers.get("stalker").unwrap().catalog(&config(&[("portal", &s.uri()), ("mac", "00:1A:79:00:00:01")])).await;
+        let requests = asked().await;
+        assert!(!requests.is_empty() && requests.iter().all(|(_, agents)| agents.len() == 1 && agents[0].starts_with("MAG200")), "{requests:?}");
+
+        let broken: Config = [(crate::AGENT.to_string(), "two\nlines".to_string())].into();
+        http.named(&broken).to_disk(&logo).await.unwrap();
+        assert_eq!(asked().await[0].1, [crate::USER_AGENT]);
     }
 
     #[tokio::test]

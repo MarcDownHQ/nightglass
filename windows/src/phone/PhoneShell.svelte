@@ -6,6 +6,7 @@
   import { playback } from '../lib/access.svelte';
   import { player } from '../lib/player.svelte';
   import { sync } from '../lib/sync.svelte';
+  import { noSource } from '../lib/noSource';
   import { store } from '../lib/store.svelte';
   import './phone.css';
   import PhoneAddSource from './PhoneAddSource.svelte';
@@ -149,11 +150,11 @@
     </div>
   {:else if empty && !phone.watching}
     <div class="state">
-      <h1 class="display">{t('No source yet')}</h1>
-      <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
-      <button class="ph-btn primary" onclick={() => phone.open({ kind: 'add-source' })}>{t('Add a source')}</button>
+      <h1 class="display">{noSource().title}</h1>
+      <p>{noSource().text}</p>
+      <button class="ph-btn primary" onclick={() => phone.open({ kind: noSource().off ? 'sources' : 'add-source' })}>{noSource().action}</button>
       {#if !sync.status}<button class="ph-btn quiet" onclick={() => (sync.joinOpen = true)}>{t('Join a sync')}</button>{/if}
-      <button class="ph-btn quiet" onclick={() => phone.open({ kind: 'sources' })}>{t('Plugins')}</button>
+      {#if !noSource().off}<button class="ph-btn quiet" onclick={() => phone.open({ kind: 'sources' })}>{t('Plugins')}</button>{/if}
       <button class="ph-btn quiet" onclick={() => phone.open({ kind: 'settings' })}>{t('Settings')}</button>
     </div>
     {#if mini && !phone.page}<div class="lastMini"><PhoneMini item={player.current?.item} /></div>{/if}

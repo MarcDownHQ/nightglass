@@ -14,6 +14,7 @@
   import type { LiveItem } from '../lib/models';
   import { nav } from '../lib/nav.svelte';
   import { player } from '../lib/player.svelte';
+  import { noSource } from '../lib/noSource';
   import { store } from '../lib/store.svelte';
   import { displayName, hm, progress, qualityTag, timeColumn } from '../lib/theme';
   import { videoHole } from '../lib/video.svelte';
@@ -81,10 +82,10 @@
   {#if !store.sources.length}
   <div class="nosource" data-focus-group data-focus-default>
     <h1 class="tv-screen-title display">{t('Live')}</h1>
-    <h2 class="display">{t('No source yet')}</h2>
-    <p>{t('Add an M3U playlist, an Xtream account or a Stalker portal.')}</p>
+    <h2 class="display">{noSource().title}</h2>
+    <p>{noSource().text}</p>
     {#if preview}<button class="tv-pill" data-focus-default onclick={() => void player.expand()}>{t('Full screen')}</button>{/if}
-    <button class="tv-pill" data-focus-default={preview ? undefined : ''} onclick={() => (nav.section = 'sources')}>{t('Add a source')}</button>
+    <button class="tv-pill" data-focus-default={preview ? undefined : ''} onclick={() => (nav.section = 'sources')}>{noSource().action}</button>
   </div>
   {:else}
   <div class="tabs" data-focus-group>

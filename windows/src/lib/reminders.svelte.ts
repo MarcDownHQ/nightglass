@@ -42,7 +42,7 @@ class Reminders {
     const item = store.find(r.channel);
     if (item) return this.open(r, item);
     const name = displayName(r.channelName);
-    const source = store.sources.find((s) => r.channel.startsWith(s.id));
+    const source = store.saved.find((s) => r.channel.startsWith(s.id));
     const catalog = source && store.catalogs[source.id];
     const group = catalog?.channels.find((c) => source!.id + c.id === r.channel)?.group;
     if (store.loadingSources || store.sourcesError || (source && !catalog)) this.say(r, t('{name} is not available right now', { name }));

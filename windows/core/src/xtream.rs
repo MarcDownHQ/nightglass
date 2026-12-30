@@ -19,6 +19,8 @@ pub struct XtreamClient {
     pub password: String,
     /// Fewer live channels (see `KNOWN`): on by default on Android, off elsewhere; the app's setting overrides it.
     pub reduced: bool,
+    /// Films and series are not asked for.
+    pub live_only: bool,
     http: Http,
 }
 
@@ -101,7 +103,7 @@ fn judge(answer: &Value) -> Result<()> {
 
 impl XtreamClient {
     pub fn new(server: Url, username: &str, password: &str, http: Http) -> Self {
-        XtreamClient { server, username: username.to_string(), password: password.to_string(), reduced: cfg!(target_os = "android"), http }
+        XtreamClient { server, username: username.to_string(), password: password.to_string(), reduced: cfg!(target_os = "android"), live_only: false, http }
     }
 
     /// `server` + path segments, each percent-encoded (usernames and passwords may hold anything).
@@ -238,6 +240,7 @@ impl XtreamClient {
     /// The account is known here from now on, as it last described itself.
     pub fn recall(&self, account: Option<&Account>) {
         self.lane();
+        self.http.home(&self.server);
         if let Some(account) = account {
             self.allows(account.max_connections);
         }
@@ -339,6 +342,9 @@ impl XtreamClient {
         let mut catalog = self.live_catalog().await?;
         if let Some(report) = report {
             report(CatalogProgress { live: Some(catalog.clone()), service: "Xtream".into(), completed: 0, total: 0, movies: 0, series: 0 });
+        }
+        if self.live_only {
+            return Ok(catalog);
         }
 
         let (vc, sc) = tokio::try_join!(self.categories("get_vod_categories"), self.categories("get_series_categories"))?;

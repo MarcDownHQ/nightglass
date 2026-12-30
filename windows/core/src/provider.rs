@@ -17,6 +17,10 @@ pub type Config = BTreeMap<String, String>;
 /// Set by the app, not the add form: "true" or "false" turns the small channel list (French, known US and Spanish) on or off.
 /// Absent, it is on on Android and off elsewhere; only Xtream filters.
 pub const REDUCED: &str = "nightglass.reduced";
+/// `Config` key: "true" leaves films and series out of the list.
+pub const LIVE_ONLY: &str = "nightglass.live_only";
+/// `Config` key: the name given to the provider instead of `USER_AGENT`.
+pub const AGENT: &str = "nightglass.user_agent";
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -172,6 +176,8 @@ pub trait ConfigExt {
     fn text(&self, key: &str) -> Result<&str>;
     fn url(&self, key: &str) -> Result<Url>;
     fn optional_url(&self, key: &str) -> Result<Option<Url>>;
+    /// The name under `AGENT`, when it can be sent: a settings file may hold anything, line breaks included.
+    fn agent(&self) -> Option<&str>;
 }
 
 impl ConfigExt for Config {
@@ -188,6 +194,10 @@ impl ConfigExt for Config {
             None | Some("") => Ok(None),
             Some(_) => self.url(key).map(Some),
         }
+    }
+
+    fn agent(&self) -> Option<&str> {
+        self.get(AGENT).map(String::as_str).filter(|agent| (1..=512).contains(&agent.len()) && agent.bytes().all(|b| matches!(b, b' '..=b'~')))
     }
 }
 

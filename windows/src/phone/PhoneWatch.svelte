@@ -7,6 +7,7 @@
   import { library } from '../lib/library.svelte';
   import { player } from '../lib/player.svelte';
   import { isViaHost } from '../lib/sync';
+  import { noSource } from '../lib/noSource';
   import { store } from '../lib/store.svelte';
   import { sync } from '../lib/sync.svelte';
   import SyncCard from '../lib/SyncCard.svelte';
@@ -203,8 +204,8 @@
   <div class="list" bind:this={list}>
     {#if !store.sources.length}
       <div class="none">
-        <p class="ph-note">{t('No source yet.')}</p>
-        <button class="ph-btn" onclick={() => phone.open({ kind: 'add-source' })}>{t('Add a source')}</button>
+        <p class="ph-note">{noSource().title}</p>
+        <button class="ph-btn" onclick={() => phone.open({ kind: noSource().off ? 'sources' : 'add-source' })}>{noSource().action}</button>
       </div>
     {/if}
     {#if zap.list.length}{#key zap.list}

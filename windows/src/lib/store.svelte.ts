@@ -38,6 +38,7 @@ import { ANDROID, IOS } from './platform';
 import { prefs } from './prefs';
 import { failed, held, restored, said, type Failure } from './providerRefusals';
 import { hiddenField, sameOrigin, sourceField } from './sourceField';
+import { accountOf, dressed, optionsOf, withOptions } from './sourceOptions';
 import { locked, widevine } from './widevine.svelte';
 
 /** What a film or episode is, before its address is known. */
@@ -88,13 +89,16 @@ const countOf = (catalog: Catalog, kind: 'movies' | 'series') => catalog.titles?
 
 class Store {
   providers = $state.raw<ProviderInfo[]>([]);
+  /** Those that are on. */
   sources = $state.raw<Source[]>([]);
+  /** Those the viewer turned off: kept, shown nowhere but in the list of sources. */
+  off = $state.raw<Source[]>([]);
   loadingSources = $state(true);
   catalogs = $state.raw<Record<string, Catalog>>({});
   loading = new SvelteSet<string>();
   filling = $derived(this.loadingSources || this.loading.size > 0);
   progress = $state<Record<string, Omit<CatalogProgress, 'live'>>>({});
-  availableProviders = $derived(this.providers.filter((p) => p.fields.length > 0 || !noSetup(p) || !this.sources.some((s) => s.provider === p.id)));
+  availableProviders = $derived(this.providers.filter((p) => p.fields.length > 0 || !noSetup(p) || !this.saved.some((s) => s.provider === p.id)));
   errors = $state<Record<string, string>>({});
   /** Sources whose plugin waits for the user (a sign-in on another device), by id. */
   prompts = $state<Record<string, Prompt>>({});
@@ -106,6 +110,16 @@ class Store {
   activeSource = $state<string | null>(prefs.get('activeSource'));
   /** Android: fewer live channels (French, known US and Spanish ones). On unless turned off in Sources. */
   reduced = $state(prefs.get('reducedCatalog') !== '0');
+
+  /** Every source, on or off. */
+  get saved(): Source[] {
+    return [...this.sources, ...this.off];
+  }
+
+  private set saved(sources: Source[]) {
+    this.sources = sources.filter((s) => !s.disabled);
+    this.off = sources.filter((s) => s.disabled);
+  }
 
   /** What the backend is told: nothing off Android, where it keeps every channel. */
   get reducedArg(): boolean | undefined {
@@ -356,7 +370,7 @@ class Store {
     this.tick();
     // Before any source is known: whatever asks for one from here on must find why it was left alone.
     this.failures = restored(prefs.json('refusals', {}));
-    [this.providers, this.sources] = await Promise.all([
+    [this.providers, this.saved] = await Promise.all([
       invoke<ProviderInfo[]>('providers'),
       invoke<Source[]>('sources_load').catch((e) => {
         this.sourcesError = String(e);
@@ -364,6 +378,8 @@ class Store {
       }),
     ]);
     this.loadingSources = false;
+    const dates = prefs.json<Record<string, number>>('refreshed', {});
+    for (const key of this.off.flatMap(({ id }) => [id, guideOf(id)])) if (dates[key]) this.refreshed[key] = dates[key];
     // Last launch's catalogs and guides first, so the screens fill at once; then the network.
     await Promise.all(this.sources.map((s) => this.restore(s)));
     for (const { id } of this.sources) if (held(this.failures[id])) this.errors[id] = said(this.failures[id]);
@@ -376,9 +392,14 @@ class Store {
   }
 
   /** Unix ms of the last time each source's list, and its guide (`guideOf`), came. */
-  private refreshed: Record<string, number> = {};
+  private refreshed = $state<Record<string, number>>({});
   /** The lists and guides the provider did not give when last asked. */
   private missed = new Set<string>();
+
+  /** Unix ms of the source's last list, none before the first. */
+  updated(id: string): number | undefined {
+    return this.refreshed[id];
+  }
 
   private came(key: string) {
     this.refreshed[key] = Date.now();
@@ -387,7 +408,7 @@ class Store {
   }
 
   private keepDates() {
-    const known = this.sources.flatMap(({ id }) => [id, guideOf(id)]);
+    const known = this.saved.flatMap(({ id }) => [id, guideOf(id)]);
     const dates = Object.fromEntries(known.flatMap((key) => (this.refreshed[key] ? [[key, this.refreshed[key]]] : [])));
     if (JSON.stringify(dates) !== JSON.stringify(prefs.json('refreshed', {}))) prefs.setJson('refreshed', dates);
   }
@@ -519,6 +540,7 @@ class Store {
   async free(source: Source): Promise<boolean> {
     for (const wait of [0, 5_000]) {
       await pause(wait);
+      if (this.off.some((s) => s.id === source.id)) return false;
       const used = await invoke<{ active: number; max: number } | null>('connections', { source: this.sources.find((s) => s.id === source.id) ?? source });
       if (!used || used.active < used.max) return true;
     }
@@ -773,7 +795,7 @@ class Store {
     const request = Symbol();
     this.guides.set(source.id, request);
     try {
-      const guide = await invoke<Record<string, Programme[]>>('guide', { url, keys, cache: sourceCacheKey(source) });
+      const guide = await invoke<Record<string, Programme[]>>('guide', { url, keys, cache: sourceCacheKey(source), agent: optionsOf(source).agent || null });
       if (this.guides.get(source.id) === request) {
         this.mergeGuide(source.id, guide);
         this.came(key);
@@ -846,17 +868,17 @@ class Store {
     const ids = new Set(list.map((s) => s.id));
     if (!list.length) return;
     if (this.sourcesError) throw Error(t('Saved sources could not be read; changes are not saved until the next launch.'));
-    const sources = [...this.sources.filter((s) => !ids.has(s.id)), ...list];
+    const sources = [...this.saved.filter((s) => !ids.has(s.id)), ...list];
     await invoke('sources_save', { sources });
-    this.sources = sources;
+    this.saved = sources;
     for (const id of ids) this.restart(id);
   }
 
-  async editSource(original: Source, name: string, fields: Record<string, string>) {
+  async editSource(original: Source, name: string, fields: Record<string, string>, options = optionsOf(original)) {
     const failed = () => Error(t('Could not save this source.'));
     const provider = this.provider(original);
     if (!provider || !name.trim() || this.sourcesError || !this.sources.includes(original)) throw failed();
-    const config = { ...original.config };
+    const config = withOptions(provider.id, original.config, options);
     for (const field of provider.fields) {
       if (!Object.hasOwn(fields, field.key) && original.config[field.key] && hiddenField(field, original.config[field.key])) continue;
       const raw = fields[field.key] ?? '';
@@ -885,7 +907,7 @@ class Store {
         if (!this.sources.includes(original) || this.provider(original) !== provider || this.sourcesError) throw failed();
         this.editing.add(original);
         const replace = (s: Source) => s === original ? updated : s;
-        await invoke('sources_save', { sources: this.sources.map(replace) });
+        await invoke('sources_save', { sources: this.saved.map(replace) });
         if (!this.sources.includes(original)) return;
         this.sources = this.sources.map(replace);
         this.refreshes.delete(id);
@@ -898,6 +920,9 @@ class Store {
           this.forgetCatalog(id);
           this.restart(id);
           void invoke('cache_drop', { id: sourceCacheKey(original) }).catch(() => {});
+        } else if (optionsOf(updated).liveOnly !== optionsOf(original).liveOnly) {
+          delete this.refreshed[id];
+          this.keepDates();
         }
         void this.refresh(updated);
       });
@@ -908,15 +933,15 @@ class Store {
     }
   }
 
-  remove(source: Source) {
+  /** What the source brought leaves the screens, and nothing more is asked of it. */
+  private leave(source: Source) {
     this.refreshes.delete(source.id);
     this.guides.delete(source.id);
     this.forgetGuide(source.id);
     this.loading.delete(source.id);
     delete this.progress[source.id];
     delete this.errors[source.id];
-    this.sources = this.sources.filter((s) => s.id !== source.id);
-    this.restart(source.id);
+    this.saved = this.saved.filter((s) => s.id !== source.id);
     this.forgetCatalog(source.id);
     delete this.prompts[source.id];
     playPrompt.cancelFrom(source.id);
@@ -924,8 +949,40 @@ class Store {
     if (this.activeSource === source.id) this.setActive(null);
     if (player.unopened?.item?.source.id === source.id) player.asking();
     if (this.playingFrom === source.id) player.stop(playPrompt.key !== null);
+  }
+
+  remove(source: Source) {
+    this.leave(source);
+    this.restart(source.id);
     void invoke('cache_drop', { id: sourceCacheKey(source) });
     void this.save();
+  }
+
+  /** Off, a source keeps its settings, its favorites and what it last gave. */
+  turnOff(source: Source) {
+    if (this.sourcesError || !this.sources.includes(source)) return;
+    this.leave(source);
+    this.off = [...this.off, { ...source, disabled: true }];
+    void invoke('source_rest', { id: sourceCacheKey(source) });
+    void this.save();
+  }
+
+  async turnOn(source: Source) {
+    if (this.sourcesError || !this.off.includes(source)) return;
+    const { disabled: _, ...on } = source;
+    this.off = this.off.filter((s) => s !== source);
+    this.sources = [...this.sources, on];
+    void this.save();
+    await this.restore(on);
+    if (!this.sources.includes(on)) return;
+    if (held(this.failures[on.id])) this.errors[on.id] = said(this.failures[on.id]);
+    this.renew([on]);
+  }
+
+  /** Another source that is the same account, one that is on first. */
+  twin(source: Source): Source | undefined {
+    const account = accountOf(source);
+    return account ? this.saved.find((s) => s.id !== source.id && accountOf(s) === account) : undefined;
   }
 
   private writing?: Promise<void>;
@@ -941,7 +998,7 @@ class Store {
   private async save() {
     if (this.sourcesError) return;
     try {
-      await this.writeSources(() => invoke<void>('sources_save', { sources: this.sources }));
+      await this.writeSources(() => invoke<void>('sources_save', { sources: this.saved }));
     } catch (e) {
       console.error(`sources_save: ${e}`);
     }
@@ -974,7 +1031,7 @@ class Store {
     this.providers = await invoke<ProviderInfo[]>('providers');
     if (!this.sourcesError) {
       const added = this.providers
-        .filter((p) => installed.has(p.id) && noSetup(p) && !this.sources.some((s) => s.provider === p.id))
+        .filter((p) => installed.has(p.id) && noSetup(p) && !this.saved.some((s) => s.provider === p.id))
         .map((p) => ({ id: crypto.randomUUID(), name: p.presets[0]?.name || p.name, provider: p.id, config: Object.fromEntries(p.fields.map((f) => [f.key, f.default!])) }));
       if (added.length) {
         this.sources = [...this.sources, ...added];
@@ -989,7 +1046,7 @@ class Store {
   async playback(source: Source, channel: Channel, shown?: number): Promise<Playback> {
     const share = options.restream || this.together;
     if (IOS || share || this.provider(source)?.resolvesStreams) return { ...(await invoke<Playback>('stream_url', { source, channel, shown: shown ?? null, share })), shared: share };
-    return { url: channel.stream, headers: channel.headers, shared: false };
+    return { url: channel.stream, headers: dressed(source, channel.headers), shared: false };
   }
 
   /** What a player opens for `item`: its own playback when it came with one. */
