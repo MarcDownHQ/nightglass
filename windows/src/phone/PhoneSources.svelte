@@ -71,6 +71,7 @@
           <CatalogProgress id={s.id} />
         {:else if store.errors[s.id]}
           <p class="error">{friendly(store.errors[s.id])}</p>
+          {#if store.refused(s.id)}<p>{t('Nightglass doesn’t insist, as that can get your connection blocked. Refresh to try again.')}</p>{/if}
           {#if cat}<p>{t('Previously loaded content remains available.')}</p>{/if}
         {:else}
           <p class="counts">{store.contents(s.id)}</p>

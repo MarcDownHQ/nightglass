@@ -30,7 +30,7 @@ import { options } from './options.svelte';
 import { dial, nav } from './nav.svelte';
 import { player, type Playable } from './player.svelte';
 import { withoutOverlaps } from './epg';
-import { promptOf, protectedOff, Withdrawn } from './errors';
+import { promptOf, protectedOff, refusal, Withdrawn } from './errors';
 import { displayName } from './theme';
 import { playPrompt } from './playPrompt.svelte';
 import { isViaHost } from './sync';
@@ -102,7 +102,7 @@ class Store {
   setReduced(on: boolean) {
     this.reduced = on;
     prefs.set('reducedCatalog', on ? null : '0');
-    for (const s of this.sources) void this.refresh(s);
+    this.renew(this.sources);
   }
   /** Unix seconds, ticking every 30 s for progress lines and now/next. */
   now = $state(Date.now() / 1000);
@@ -346,15 +346,59 @@ class Store {
     this.loadingSources = false;
     // Last launch's catalogs and guides first, so the screens fill at once; then the network.
     await Promise.all(this.sources.map((s) => this.restore(s)));
-    for (const s of this.sources) if (!this.recent(s.id)) void this.refresh(s);
+    this.refusals = prefs.json('refusals', {});
+    for (const { id } of this.sources) if (this.refused(id)) this.errors[id] = `The server answered ${this.refusals[id].status}.`;
+    this.renew(this.sources.filter((s) => !this.recent(s.id)));
     // While the app stays open (a TV left on), catalogs and guides reload on their own.
     setInterval(() => this.refreshStale(), 10 * 60_000);
   }
 
   /** Unix ms of each source's last successful load. */
   private refreshed: Record<string, number> = {};
-  /** Unix ms before which a source that refused is not asked again by itself: insisting can keep an account blocked. */
-  private refusedUntil: Record<string, number> = {};
+  /** What sources last refused with, and when in Unix ms. Kept between launches: insisting can get a viewer's address blocked. */
+  private refusals = $state<Record<string, { status: number; at: number }>>({});
+
+  /** Whether the source is left alone until the viewer asks for it. Too many requests or viewers only last an hour. */
+  refused(id: string): boolean {
+    const last = this.refusals[id];
+    if (!last || last.status === 401 || last.status === 403) return !!last;
+    const since = Date.now() - last.at;
+    return since >= 0 && since < 3_600_000;
+  }
+
+  private setRefusal(id: string, status: number | null) {
+    if (!status && !this.refusals[id]) return;
+    if (status) this.refusals[id] = { status, at: Date.now() };
+    else delete this.refusals[id];
+    prefs.setJson('refusals', this.refusals);
+  }
+
+  /** Sources about to be asked, and the last of each account's. */
+  private queued = new Set<string>();
+  private queues = new Map<string, Promise<void>>();
+
+  /**
+   * Loads sources by the app's own choice, except those that refused. An account saved at several addresses is asked at
+   * one after another: panels block a viewer's address after refusals less than two seconds apart.
+   */
+  private renew(sources: Source[]) {
+    for (const { id, provider, config } of sources) {
+      if (this.queued.has(id) || this.refused(id)) continue;
+      const account = config.username ? JSON.stringify([provider, config.username]) : id;
+      const turn = async () => {
+        this.queued.delete(id);
+        const source = this.sources.find((s) => s.id === id);
+        if (!source || this.loading.has(id) || this.refused(id)) return;
+        await this.refresh(source);
+        if (this.refused(id)) await new Promise((resolve) => setTimeout(resolve, 3000));
+      };
+      this.queued.add(id);
+      const work: Promise<void> = (this.queues.get(account)?.then(turn) ?? turn()).finally(() => {
+        if (this.queues.get(account) === work) this.queues.delete(account);
+      });
+      this.queues.set(account, work);
+    }
+  }
 
   /** Whether the source's account allows one connection, as far as known. */
   private single(id: string) {
@@ -384,9 +428,7 @@ class Store {
   refreshStale() {
     if (!options.refreshHours) return;
     const due = Date.now() - options.refreshHours * 3_600_000;
-    for (const s of this.sources) {
-      if (!this.loading.has(s.id) && (this.refreshed[s.id] ?? 0) < due && (this.refusedUntil[s.id] ?? 0) <= Date.now()) void this.refresh(s);
-    }
+    this.renew(this.sources.filter((s) => !this.loading.has(s.id) && (this.refreshed[s.id] ?? 0) < due));
   }
 
   private async restore(source: Source) {
@@ -456,7 +498,7 @@ class Store {
       return { source, catalog, entry };
     };
     let { source, catalog, entry } = find();
-    if (!entry && !catalog && !this.running.has(from.id)) void this.refresh(source);
+    if (!entry && !catalog && !this.running.has(from.id) && !this.refused(from.id)) void this.refresh(source);
     while (!entry && this.running.has(from.id)) {
       await this.running.get(from.id);
       ({ source, catalog, entry } = find());
@@ -499,7 +541,6 @@ class Store {
     this.loading.add(id);
     delete this.progress[id];
     delete this.errors[id];
-    delete this.refusedUntil[id];
     let guideAfter: Catalog | undefined;
     const accept = (catalog: Catalog, met?: Met, partial = false) => {
       if (!current() || (pending && !pending.active())) return false;
@@ -533,6 +574,7 @@ class Store {
         this.keep(id, catalog, met);
       } else if (!accept(catalog, met)) return;
       this.refreshed[id] = Date.now();
+      this.setRefusal(id, null);
       artwork.retry();
     } catch (e) {
       if (!current()) return;
@@ -546,7 +588,8 @@ class Store {
       else if (!prompt) {
         delete this.prompts[id];
         this.errors[id] = String(e);
-        if (/\b(401|403|429|458|509)\b/.test(String(e))) this.refusedUntil[id] = Date.now() + 3_600_000;
+        const status = refusal(e);
+        if (status) this.setRefusal(id, status);
       }
     } finally {
       if (pending && current() && !pending.active() && !this.sources.some((s) => s.id === id)) void invoke('cache_drop', { id: sourceCacheKey(source) });
@@ -555,7 +598,7 @@ class Store {
         this.refreshes.delete(id);
         this.loading.delete(id);
         delete this.progress[id];
-        if (guideAfter?.epgUrl && !this.refusedUntil[id] && this.sources.includes(source)) {
+        if (guideAfter?.epgUrl && !this.refused(id) && this.sources.includes(source)) {
           void this.loadGuide(source, guideAfter.epgUrl, guideAfter.channels).then((ok) => {
             if (ok) prefs.setJson('refreshed', Object.fromEntries(this.sources.flatMap((s) => (this.refreshed[s.id] ? [[s.id, this.refreshed[s.id]]] : []))));
           });
@@ -724,6 +767,7 @@ class Store {
           playPrompt.cancelFrom(id);
           this.forgetGuide(id);
           this.forgetCatalog(id);
+          this.setRefusal(id, null);
           void invoke('cache_drop', { id: sourceCacheKey(original) }).catch(() => {});
         }
         void this.refresh(updated);
@@ -742,6 +786,7 @@ class Store {
     this.loading.delete(source.id);
     delete this.progress[source.id];
     delete this.errors[source.id];
+    this.setRefusal(source.id, null);
     this.sources = this.sources.filter((s) => s.id !== source.id);
     this.forgetCatalog(source.id);
     delete this.prompts[source.id];
@@ -1156,12 +1201,14 @@ class Store {
   fallingBack: string | null = null;
 
   /** When a feed fails, the next one of the same channel, saying so. */
-  private fallback(item: LiveItem): (() => void) | undefined {
+  private fallback(item: LiveItem): Playable['fallback'] {
     const variants = item.variants;
     if (!variants || variants.length < 2) return undefined;
     const others = variants.slice(variants.findIndex((v) => v.id === item.id) + 1);
     if (!others.length) return undefined;
-    return () => {
+    return (error) => {
+      // Its other feeds are on the account that was just refused.
+      if (refusal(error) && item.source.config.username) return false;
       // A late failure from the previous feed must not overtake a new selection.
       if (playPrompt.key !== null || this.onFallback?.(item)) return true;
       const next = others.find((v) => this.has(v));

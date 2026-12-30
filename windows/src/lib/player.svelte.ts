@@ -1,6 +1,6 @@
 import { MOBILE } from './platform';
 import { MAC, t } from './i18n.svelte';
-import { friendly, promptOf, Withdrawn } from './errors';
+import { friendly, promptOf, refusal, Withdrawn } from './errors';
 import { displayName } from './theme';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -42,7 +42,7 @@ export interface Playable {
   /** Films and episodes: the position as it plays, then once more at the end or on stop. */
   onprogress?: (time: number, duration: number, final: boolean) => void;
   /** Live TV: another feed of the same channel, tried when this one fails. */
-  fallback?: () => void | boolean;
+  fallback?: (error?: string | null) => void | boolean;
   /** Live TV: the same channel as its source gives it now, for the app's own attempts. */
   fresh?: () => Promise<Playable>;
   /** Asks for its address again, for a retry; a film goes on from `from`. */
@@ -529,11 +529,12 @@ class Player {
 
   /** A live stream dropped, or stuck for `STALL`: tune again, then try another feed, then give up. */
   private dropped(p: Playable, error: string | null, retry: boolean) {
-    if (retry && this.reconnect(p)) return;
+    // Refused after a drop: one more try, as the server may still count the connection just lost.
+    if (retry && !(refusal(error) && this.retunes > 1) && this.reconnect(p)) return;
     this.cancelReconnect();
     this.ended = true;
     this.broke = error;
-    if (!p.transferred && p.fallback && p.fallback() !== false) return;
+    if (!p.transferred && p.fallback && p.fallback(error) !== false) return;
     this.fail(error);
   }
 

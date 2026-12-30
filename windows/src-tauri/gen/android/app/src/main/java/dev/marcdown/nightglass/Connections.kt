@@ -23,9 +23,11 @@ internal class Connections(private var previous: Connections?, private val patie
         }
     }
 
+    /** `accepted`: the server had answered, so it may count the connection a moment longer. */
     @Synchronized
-    fun leave() {
+    fun leave(accepted: Boolean) {
         open--
+        if (accepted) closedAt = System.nanoTime()
         (this as Object).notifyAll()
     }
 
@@ -45,19 +47,20 @@ internal class Connections(private var previous: Connections?, private val patie
         }
     }
 
-    /** `patient`: a refusal is asked again once, after a moment, as the server may still count the connection just closed. */
+    /** `patient`: a refusal just after a connection closed is asked again once, after a moment. Any other one is final. */
     fun over(upstream: DataSource.Factory, patient: Boolean) = DataSource.Factory { Held(upstream.createDataSource(), patient) }
 
     private inner class Held(private val upstream: DataSource, private val patient: Boolean) : DataSource by upstream {
         private var held = false
+        private var accepted = false
 
         override fun open(dataSpec: DataSpec): Long {
             if (!held) enter()
             held = true
             try {
-                return upstream.open(dataSpec)
+                return upstream.open(dataSpec).also { accepted = true }
             } catch (e: HttpDataSource.InvalidResponseCodeException) {
-                if (!patient || e.responseCode !in REFUSED) throw e
+                if (!patient || e.responseCode !in REFUSED || !justClosed()) throw e
             }
             upstream.close()
             try {
@@ -65,7 +68,7 @@ internal class Connections(private var previous: Connections?, private val patie
             } catch (_: InterruptedException) {
                 throw InterruptedIOException()
             }
-            return upstream.open(dataSpec)
+            return upstream.open(dataSpec).also { accepted = true }
         }
 
         // Kotlin does not delegate the default methods of a Java interface.
@@ -75,19 +78,29 @@ internal class Connections(private var previous: Connections?, private val patie
             try {
                 upstream.close()
             } finally {
-                if (held) leave()
+                if (held) leave(accepted)
                 held = false
+                accepted = false
             }
         }
+    }
+
+    companion object {
+        @Volatile private var closedAt: Long? = null
+
+        fun justClosed(now: Long = System.nanoTime()) = closedAt?.let { now - it < 10_000_000_000 } ?: false
     }
 }
 
 private val REFUSED = setOf(401, 403, 429, 458, 509)
 
-/** Media3 asks again three times in three seconds. A refusal was already given its second chance above. */
+/**
+ * Media3 asks again three times in three seconds. A refusal had its second chance above, if it deserved one. Panels also
+ * answer a wrong account with a 404.
+ */
 internal class StopWhenRefused : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(info: LoadErrorInfo): Long {
-        val refused = (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode in REFUSED
-        return if (refused) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+        val code = (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+        return if (code in REFUSED || code == 404) C.TIME_UNSET else super.getRetryDelayMsFor(info)
     }
 }

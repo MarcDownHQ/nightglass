@@ -207,6 +207,24 @@ describe('a plugin waiting for the user at play time', () => {
     expect(asked('stream_url')).toBe(2);
   });
 
+  it('leaves the other feeds alone when their account is refused', async () => {
+    const item = (config: Record<string, string>) => {
+      const from = { ...source, config };
+      store.sources = [from];
+      const feeds = ['M6', 'M6 SD'].map((name) => ({ ...channel(name), source: from }));
+      return { ...feeds[0], variants: feeds };
+    };
+    invoke.mockResolvedValue(answer);
+    const { fallback } = await store.playable(item({ username: 'me' }));
+    expect(fallback!('Response code: 403')).toBe(false);
+    expect(asked('stream_url')).toBe(1);
+    expect(fallback!('Response code: 500')).toBe(true);
+    await vi.waitFor(() => expect(played).toEqual(['M6 SD']));
+    // Without an account, each feed can have its own server.
+    expect((await store.playable(item({}))).fallback!('Response code: 403')).toBe(true);
+    await vi.waitFor(() => expect(played).toHaveLength(2));
+  });
+
   it('takes the “trying” message away when the next feed is refused at once', async () => {
     const first = channel('M6');
     invoke.mockResolvedValueOnce(answer);

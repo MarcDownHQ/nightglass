@@ -605,6 +605,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                 accessChanged(prompt = true)
             }
             val headers = HashMap(args.headers ?: emptyMap())
+            // Without one of its own, the name `USER_AGENT` gives in the Rust core.
             val agent = headers.remove("User-Agent")?.takeIf { it.isNotBlank() && it != "libmpv" } ?: "Nightglass"
             headers.remove("Referer")?.takeIf { it.isNotBlank() }?.let { headers["Referer"] = it }
             // One file or one endless stream: segments keep Media3's own retries.

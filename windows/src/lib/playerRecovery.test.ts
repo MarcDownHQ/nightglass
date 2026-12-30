@@ -60,6 +60,20 @@ describe('A live stream that freezes', () => {
     expect(player.reconnecting).toBe(0);
   });
 
+  it('does not insist when a stream that dropped is refused', () => {
+    player.play(channel());
+    picture();
+    ended('error', 'reset');
+    vi.advanceTimersByTime(1_000);
+    ended('error', 'Response code: 403');
+    expect(player.reconnecting).toBe(2);
+    vi.advanceTimersByTime(2_000);
+    ended('error', 'Response code: 403');
+    expect(player.error).toBe('Response code: 403');
+    vi.advanceTimersByTime(120_000);
+    expect(opened()).toBe(3);
+  });
+
   it('gives every attempt back to a stream that played steadily', () => {
     player.play(channel());
     for (let i = 0; i < 12; i++) {

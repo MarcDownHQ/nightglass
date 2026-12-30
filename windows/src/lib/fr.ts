@@ -518,6 +518,8 @@ export const FR: Record<string, string> = {
 
   // Errors (errors.ts)
   'The provider refused the username or password.': 'Le fournisseur a refusé l’identifiant ou le mot de passe.',
+  'Nightglass doesn’t insist, as that can get your connection blocked. Refresh to try again.':
+    'Nightglass n’insiste pas, car cela peut faire bloquer votre connexion. Actualisez pour réessayer.',
   'The provider refused access: the account may have expired, or too many devices are watching at once.':
     'Le fournisseur a refusé l’accès : le compte a peut-être expiré, ou trop d’appareils regardent en même temps.',
   'The server has nothing at this address: the link may have changed.':
