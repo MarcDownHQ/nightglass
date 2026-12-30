@@ -44,8 +44,23 @@ pub struct TileLoad {
 /// Whether tile `index` can open `url` now that its account had time to see what stopped. False when the tile was given
 /// something else meanwhile.
 #[tauri::command]
-pub async fn tile_opens(http: State<'_, Http>, relay: State<'_, RelayServer>, index: usize, url: String) -> Result<bool, String> {
-    Ok(http.plays_in(&nightglass_sync::tile(index), relay.origin(&url)).await)
+pub async fn tile_opens(app: AppHandle, http: State<'_, Http>, relay: State<'_, RelayServer>, index: usize, url: String) -> Result<bool, String> {
+    let stop = async move {
+        let stopped = tauri::async_runtime::spawn_blocking(move || {
+            let mpv = app.state::<Tiles>().0.lock().ok()?.get(&index)?.mpv.clone();
+            Some(mpv.stop_within(20))
+        });
+        if let Ok(Some(Err(e))) = stopped.await {
+            log::warn!("tile {index}: stopping before the next stream: {e}");
+        }
+    };
+    Ok(http.plays_in(&nightglass_sync::tile(index), relay.origin(&url), stop).await)
+}
+
+/// Tile `index` is about to close: a `tile_opens` on its way gives up at once.
+#[tauri::command]
+pub fn tile_leaves(http: State<'_, Http>, index: usize) {
+    http.stopped(&nightglass_sync::tile(index));
 }
 
 /// Plays `load` in tile `index`, made on first use, at `rect` (x, y, width, height in physical pixels).
@@ -61,6 +76,15 @@ pub fn tile_play(
     rect: [i32; 4],
     muted: bool,
 ) -> Result<(), String> {
+    let (http, origin) = (app.state::<Http>(), app.state::<RelayServer>().origin(&load.url));
+    let played = play(&app, &tiles, index, load, rect, muted);
+    if played.is_err() {
+        http.ended(&nightglass_sync::tile(index), |told| Some(told) == origin.as_ref());
+    }
+    played
+}
+
+fn play(app: &AppHandle, tiles: &Tiles, index: usize, load: TileLoad, rect: [i32; 4], muted: bool) -> Result<(), String> {
     let TileLoad { url, headers, options, volume } = load;
     if index >= MAX {
         return Err(format!("Tile {index} out of range"));

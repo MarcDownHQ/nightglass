@@ -61,6 +61,8 @@ mod tiles {
         true
     }
     #[tauri::command]
+    pub fn tile_leaves() {}
+    #[tauri::command]
     pub fn tile_rect() -> Result<(), String> {
         Ok(())
     }
@@ -160,23 +162,28 @@ async fn mpv_play(_app: AppHandle, mpv: State<'_, Mpv>, http: State<'_, Http>, r
         http.stopped(cast::VIEW);
     }
     let origin = relay.origin(&url);
-    if origin.as_ref().is_some_and(|url| http.occupied(url)) {
-        let player = _app.clone();
+    let player = _app.clone();
+    let stop = async move {
         let stopped = tauri::async_runtime::spawn_blocking(move || player.state::<Mpv>().stop_within(20)).await;
         if let Ok(Err(e)) = stopped {
             log::warn!("mpv: stopping before the next stream: {e}");
         }
-    }
-    if !http.plays(origin).await {
+    };
+    if !http.plays_in(nightglass_sync::MAIN, origin.clone(), stop).await {
         return Ok(());
     }
     opened.set(nightglass_sync::MAIN, &url);
-    mpv.headers(&headers)?;
-    mpv.set_clock(relay.new_load(&url));
     let options = mpv::with_decoded_options(&url, options.as_deref().unwrap_or(""), false);
     let options = options.as_str();
-    // mpv before 0.38 (the macOS build is 0.36) has no index argument: options come third there.
-    mpv.command(&["loadfile", &url, "replace", "-1", options]).or_else(|_| mpv.command(&["loadfile", &url, "replace", options]))
+    let loaded = mpv.headers(&headers).and_then(|()| {
+        mpv.set_clock(relay.new_load(&url));
+        // mpv before 0.38 (the macOS build is 0.36) has no index argument: options come third there.
+        mpv.command(&["loadfile", &url, "replace", "-1", options]).or_else(|_| mpv.command(&["loadfile", &url, "replace", options]))
+    });
+    if loaded.is_err() {
+        http.ended(nightglass_sync::MAIN, |told| Some(told) == origin.as_ref());
+    }
+    loaded
 }
 
 #[cfg(desktop)]
@@ -1164,6 +1171,7 @@ pub fn run() {
             settings::settings_import,
             settings::settings_finish,
             tiles::tile_opens,
+            tiles::tile_leaves,
             tiles::tile_play,
             tiles::tile_rect,
             tiles::tile_mute,

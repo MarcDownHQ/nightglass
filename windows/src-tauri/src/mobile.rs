@@ -232,20 +232,26 @@ pub async fn mpv_play(player: State<'_, Player>, http: State<'_, Http>, relay: S
     #[cfg(target_os = "ios")]
     crate::access::require_playback()?;
     let origin = relay.origin(&url);
-    if origin.as_ref().is_some_and(|url| http.occupied(url)) {
-        player.call("command", json!({ "args": ["stop"] }))?;
-    }
-    if !http.plays(origin).await {
+    let stop = async {
+        if let Err(e) = player.call("command", json!({ "args": ["stop"] })) {
+            log::warn!("player: stopping before the next stream: {e}");
+        }
+    };
+    if !http.plays_in(nightglass_sync::MAIN, origin.clone(), stop).await {
         return Ok(());
     }
     opened.set(nightglass_sync::MAIN, &url);
     let tracks = tracks.unwrap_or_default();
     *nightglass_core::lock(&player.1) = tracks.iter().map(|track| track.url.clone()).collect();
-    player.call("play", json!({
+    let played = player.call("play", json!({
         "url": url, "headers": headers, "options": options.unwrap_or_default(), "tracks": tracks,
         "licenseUrl": drm.as_ref().map(|d| &d.license),
         "manifest": drm.as_ref().map(|d| d.manifest),
-    }))
+    }));
+    if played.is_err() {
+        http.ended(nightglass_sync::MAIN, |told| Some(told) == origin.as_ref());
+    }
+    played
 }
 
 #[tauri::command]

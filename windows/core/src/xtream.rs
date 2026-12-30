@@ -913,16 +913,15 @@ mod tests {
         let c = XtreamClient::new(url, "u", "p", http.clone());
         c.account().await.unwrap();
         let (film, show) = (c.media("movie", "7", "mkv"), show());
-        let (episodes, opened, ()) = tokio::join!(c.episodes(&show), async {
-            tokio::time::sleep(Duration::from_millis(10)).await;
+        let plays = async |after: u64, film: Url| {
+            tokio::time::sleep(Duration::from_millis(after)).await;
             let started = std::time::Instant::now();
-            (http.plays(Some(film)).await, started.elapsed() > Duration::from_millis(10))
-        }, async {
-            tokio::time::sleep(Duration::from_millis(15)).await;
-            http.plays(None).await;
-        });
+            (http.plays(Some(film)).await, started.elapsed())
+        };
+        let (episodes, first, second) = tokio::join!(c.episodes(&show), plays(10, film), plays(15, c.media("movie", "8", "mkv")));
         assert!(episodes.is_ok());
-        assert_eq!(opened, (false, true));
+        assert!(!first.0 && first.1 < Duration::from_millis(30), "gives up at once: {first:?}");
+        assert!(second.0 && second.1 > Duration::from_millis(10), "{second:?}");
         assert_eq!(most.load(std::sync::atomic::Ordering::SeqCst), 1);
         // Another account's video holds nothing back.
         assert!(http.plays(Some(Url::parse("http://other.test/movie/u/p/7.mkv").unwrap())).await);
@@ -937,7 +936,6 @@ mod tests {
         c.lane().set_parallel(false);
         let channel = |n: usize| c.media("live", &n.to_string(), "ts");
         assert!(c.http.plays(Some(channel(0))).await);
-        assert!(c.http.occupied(&channel(1)));
         let zaps = (1..=5).map(|n| {
             let (http, url) = (c.http.clone(), channel(n));
             tokio::spawn(async move {
@@ -952,8 +950,56 @@ mod tests {
         }
         assert_eq!(opened.iter().map(|(opens, _)| *opens).collect::<Vec<_>>(), [false, false, false, false, true]);
         assert!(opened[4].1 - started >= Duration::from_millis(105));
+    }
+
+    #[tokio::test]
+    async fn a_stop_or_a_later_choice_wins_over_one_still_closing_the_video_before() {
+        let s = server(1).await;
+        let c = client(&s, "p");
+        c.account().await.unwrap();
+        c.lane().set_parallel(false);
+        let channel = |n: usize| c.media("live", &n.to_string(), "ts");
+        let stops = std::sync::atomic::AtomicUsize::new(0);
+        let zap = async |after: u64, url: Url| {
+            tokio::time::sleep(Duration::from_millis(after)).await;
+            c.http.plays_in("main", Some(url), async {
+                stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }).await
+        };
+        assert!(zap(0, channel(0)).await);
+        let (opens, ()) = tokio::join!(zap(0, channel(1)), async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            c.http.stopped("main");
+        });
+        assert!(!opens, "stopped while the video before was closing");
+        assert_eq!(stops.swap(0, std::sync::atomic::Ordering::SeqCst), 1);
+
+        assert!(zap(0, channel(2)).await);
+        let elsewhere = Url::parse("http://other.test/live.ts").unwrap();
+        assert_eq!(tokio::join!(zap(0, channel(3)), zap(20, elsewhere), zap(40, channel(4))), (false, false, true));
+        assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 1);
+        stops.store(0, std::sync::atomic::Ordering::SeqCst);
         c.lane().set_parallel(true);
-        assert!(!c.http.occupied(&channel(1)));
+        assert!(zap(0, channel(5)).await);
+        assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 0, "several connections: nothing to close first");
+    }
+
+    #[tokio::test]
+    async fn a_list_leaves_a_refused_video_the_time_to_be_asked_for_again() {
+        let s = server(1).await;
+        let c = client(&s, "p");
+        c.account().await.unwrap();
+        c.lane().set_parallel(false);
+        let film = c.media("movie", "7", "mkv");
+        assert!(c.http.plays(Some(film.clone())).await);
+        c.http.video_refused(&film, 458);
+        c.http.ended("main", |_| true);
+        let (list, asked) = tokio::join!(async { c.account().await.map(|_| std::time::Instant::now()) }, async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            c.connections().await.map(|_| std::time::Instant::now())
+        });
+        assert!(asked.unwrap() < list.unwrap());
     }
 
     #[tokio::test]
@@ -963,8 +1009,7 @@ mod tests {
         c.account().await.unwrap();
         c.lane().set_parallel(false);
         let film = c.media("movie", "7", "mkv");
-        assert!(c.http.plays_in("tile-1", Some(film.clone())).await);
-        assert!(!c.http.occupied(&film), "the main player has nothing to stop");
+        assert!(c.http.plays_in("tile-1", Some(film.clone()), async {}).await);
         let waits = async || tokio::time::timeout(Duration::from_millis(150), c.account()).await.is_err();
         assert!(waits().await);
         c.http.ended("tile-1", |url| url.path().ends_with("8.mkv"));
