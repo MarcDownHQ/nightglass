@@ -14,7 +14,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 ### Changed
 
 - When a provider fails, Nightglass waits longer after each attempt and as long as the server asks, and Sources says when it tries next. After a wrong password, a refusal or an expired subscription it waits for you to press **Refresh**.
-- Lists and guides are asked of each server one at a time, whatever your subscription allows and however many sources share it. Movies and series can take longer to load; live channels still come first.
+- Lists and guides are asked of each server one at a time, whatever your subscription allows and however many sources share it. Movies and series can take longer to load. A source's live channels still come first, but may wait for a list of another source on the same server.
 - Sources sign in one after another when the app starts, and nothing is asked of a server for three seconds after it refused something.
 - With a subscription that allows one connection, changing channel quickly opens the last one only, and closes the one before it first. If the provider still counts the previous channel, Nightglass waits for it and tries again, or says that every connection is in use.
 - Opening the app no longer downloads every list and guide again: only those older than the refresh interval, or that failed. A guide that failed is asked for alone, without the whole list.
