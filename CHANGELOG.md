@@ -4,6 +4,8 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-30
+
 ### Added
 
 - **Connection report…** in Sources saves the latest requests to your providers and how they ended, to send when one refuses you. It holds no address, account or title.
