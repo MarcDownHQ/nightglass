@@ -754,6 +754,10 @@ mod tests {
         assert!(opens(&film).await < Duration::from_millis(100));
         c.http.video_refused(&film, 403);
         assert!(opens(&film).await > Duration::from_millis(250));
+        c.http.video_opened(&elsewhere);
+        assert!(opens(&film).await > Duration::from_millis(250));
+        c.http.video_opened(&film);
+        assert!(opens(&film).await < Duration::from_millis(100), "zapping is quick again once a channel opened");
     }
 
     fn show() -> Series {

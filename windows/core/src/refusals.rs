@@ -98,6 +98,16 @@ impl Refusals {
             }
         }
     }
+
+    /// A video opened. It counts only when it was asked for since the last refusal.
+    pub fn opened(&self, url: &Url) {
+        if let Some(server) = self.find(url) {
+            let mut mood = server.mood();
+            if mood.asked >= mood.refused {
+                *mood = Mood::default();
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -155,6 +165,20 @@ mod tests {
         assert!(times[2] < SPACING * 2, "one no longer wanted takes no turn");
         times[..2].sort();
         assert!(times[0] >= SPACING - Duration::from_millis(5) && times[1] >= SPACING * 2 - Duration::from_millis(5), "{times:?}");
+    }
+
+    #[tokio::test]
+    async fn a_video_that_opens_ends_the_spacing_unless_it_was_asked_for_before_the_refusal() {
+        let (refusals, panel) = (Refusals::default(), Url::parse("http://panel.test/a").unwrap());
+        refusals.refused(&panel);
+        refusals.opened(&panel);
+        let started = Instant::now();
+        refusals.spaced(&panel, || true).await;
+        assert!(started.elapsed() >= SPACING - Duration::from_millis(5));
+        refusals.opened(&panel);
+        let started = Instant::now();
+        refusals.spaced(&panel, || true).await;
+        assert!(started.elapsed() < SPACING / 2);
     }
 
     #[test]

@@ -413,6 +413,10 @@ impl Mpv {
         Err(unsafe { CStr::from_ptr((self.api.error_string)(code)) }.to_string_lossy().into_owned())
     }
 
+    fn address(&self) -> Option<url::Url> {
+        self.loaded.lock().unwrap_or_else(|e| e.into_inner()).get(1)?.parse().ok()
+    }
+
     /// Forwards mpv events to the webview as `event_name` events, until mpv shuts down. A tile's carry its index.
     pub fn pump(&self, app: &AppHandle, event_name: &str, tile: Option<usize>) {
         let mut last_time = f64::NEG_INFINITY;
@@ -451,8 +455,7 @@ impl Mpv {
                     let mut error = (end.reason == 4).then(|| unsafe { CStr::from_ptr((self.api.error_string)(end.error)) }.to_string_lossy().into_owned());
                     if let (Some(error), Some(status)) = (&mut error, refused.take()) {
                         error.push_str(&format!(" (HTTP {status})"));
-                        let url = self.loaded.lock().unwrap_or_else(|e| e.into_inner()).get(1).and_then(|url| url::Url::parse(url).ok());
-                        if let (Some(http), Some(url)) = (app.try_state::<nightglass_core::Http>(), url) {
+                        if let Some((url, http)) = self.address().zip(app.try_state::<nightglass_core::Http>()) {
                             http.video_refused(&url, status);
                         }
                     }
@@ -460,6 +463,9 @@ impl Mpv {
                 }
                 8 => {
                     opened = true;
+                    if let Some((url, http)) = self.address().zip(app.try_state::<nightglass_core::Http>()) {
+                        http.video_opened(&url);
+                    }
                     json!({ "event": "file-loaded" })
                 }
                 21 => json!({ "event": "playback-restart" }),

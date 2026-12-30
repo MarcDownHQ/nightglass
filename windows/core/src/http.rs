@@ -300,10 +300,22 @@ impl Http {
 
     /// The player could not open `url`, an address of an account known here: what comes next waits as after any refusal.
     pub fn video_refused(&self, url: &Url, status: u16) {
-        if refuses(status) && self.lanes.lock().unwrap_or_else(|e| e.into_inner()).keys().any(|account| account.streams(url)) {
+        if refuses(status) && self.streams(url) {
             self.refusals.refused(url);
             self.journal.note(url, Entry { what: "video".into(), outcome: status.to_string(), ..Default::default() });
         }
+    }
+
+    /// The player opened `url`: the server of its account accepts again.
+    pub fn video_opened(&self, url: &Url) {
+        if self.streams(url) {
+            self.refusals.opened(url);
+        }
+    }
+
+    /// Whether `url` is a video of an account known here.
+    fn streams(&self, url: &Url) -> bool {
+        self.lanes.lock().unwrap_or_else(|e| e.into_inner()).keys().any(|account| account.streams(url))
     }
 
     /// The lane of the Xtream account `url` signs in to, none for any other address.

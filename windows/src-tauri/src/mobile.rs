@@ -201,9 +201,15 @@ pub fn plugin() -> TauriPlugin<Wry> {
                 if let InvokeResponseBody::Json(json) = body
                     && let Ok(payload) = serde_json::from_str::<Value>(&json)
                 {
-                    let url = emitter.try_state::<crate::Opened>().and_then(|opened| opened.get(nightglass_sync::MAIN)?.parse().ok());
-                    if let (Some(status), Some(url), Some(http)) = (refused(&payload), url, emitter.try_state::<Http>()) {
-                        http.video_refused(&url, status);
+                    let url = || emitter.try_state::<crate::Opened>()?.get(nightglass_sync::MAIN)?.parse::<url::Url>().ok();
+                    let (status, opened) = (refused(&payload), payload["event"] == "playback-restart");
+                    if (status.is_some() || opened)
+                        && let Some((url, http)) = url().zip(emitter.try_state::<Http>())
+                    {
+                        match status {
+                            Some(status) => http.video_refused(&url, status),
+                            None => http.video_opened(&url),
+                        }
                     }
                     let _ = emitter.emit("mpv", payload);
                 }
