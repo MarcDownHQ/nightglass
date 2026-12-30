@@ -4,6 +4,20 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- **Connection report…** in Sources saves the latest requests to your providers and how they ended, to send when one refuses you. It holds no address, account or title.
+
+### Changed
+
+- When a provider fails, Nightglass waits longer after each attempt and as long as the server asks, and Sources says when it tries next. After a wrong password, a refusal or an expired subscription it waits for you to press **Refresh**.
+- Sources sign in one after another when the app starts, and nothing is asked of a server for three seconds after it refused something.
+
+### Fixed
+
+- On a computer, a channel the provider refuses is tried once more instead of eight times, in multi-view too.
+- A source whose address keeps answering that there is nothing there is no longer asked every ten minutes.
+
 ## [0.31.0] - 2026-12-30
 
 ### Changed

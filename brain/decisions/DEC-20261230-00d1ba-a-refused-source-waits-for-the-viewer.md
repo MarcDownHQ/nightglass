@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** A viewer whose home address is refused by their provider asked how to stop it for good, and turned down forcing IPv4 as a workaround for one case. They approved not asking a refused source again, loading sources one after another and not repeating a refused video. The agent chose the exceptions and delays below.
 
