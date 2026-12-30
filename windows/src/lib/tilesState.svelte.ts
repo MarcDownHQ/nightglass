@@ -222,9 +222,12 @@ class MultiView {
     }
   }
 
+  /** The tiles waiting for their account. */
+  private waiting = new Set<number>();
+
   /** A start still waiting for its account gives up, so that closing the tile does not wait for it. */
   private hurry(index: number) {
-    if (this.starting.has(index)) void invoke('tile_leaves', { index });
+    if (this.waiting.has(index)) void invoke('tile_leaves', { index });
   }
 
   private silence(index: number) {
@@ -308,7 +311,9 @@ class MultiView {
     this.sent[index] = load;
     let muted = this.silent(index);
     await this.tell(index, async () => {
-      if ((await invoke<boolean>('tile_opens', { index, url: p.url })) === false || load !== this.loads[index]) return;
+      this.waiting.add(index);
+      const opens = await invoke<boolean>('tile_opens', { index, url: p.url }).finally(() => this.waiting.delete(index));
+      if (opens === false || load !== this.loads[index]) return;
       muted = this.silent(index);
       return invoke<void>('tile_play', { index, load: { url: p.url, headers: p.headers ?? {}, options, volume: library.outputVolume }, rect, muted });
     });
@@ -345,7 +350,7 @@ class MultiView {
     clearTimeout(this.retryTimers[index]);
     this.retryTimers[index] = setTimeout(async () => {
       const wanted = () => this.open && load === this.loads[index] && this.tiles[index].item?.id === item.id;
-      const why = wanted() && refusal(error) ? await this.taken(item) : null;
+      const why = wanted() && refusal(error) ? await this.taken(item, error) : null;
       if (!wanted()) return;
       if (!why) return void this.load(index, item, true);
       this.retunes[index] = Infinity;
@@ -354,11 +359,11 @@ class MultiView {
   }
 
   /** Why asking again for a channel that was turned away is pointless, null when it may open. */
-  private async taken(item: LiveItem): Promise<string | null> {
+  private async taken(item: LiveItem, error: string): Promise<string | null> {
     try {
       return (await store.free(item.source)) ? null : 'HTTP 458: all connections in use';
     } catch (e) {
-      return troubleOf(e) ? errorText(e) : null;
+      return troubleOf(e) ? errorText(e) : error;
     }
   }
 

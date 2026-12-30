@@ -109,6 +109,7 @@ describe('Live and Multi-view', () => {
       finish();
       await closing;
       expect(early).toBe(false);
+      expect(invoke.mock.calls.map(([name]) => name)).not.toContain('tile_leaves');
       expect(invoke).toHaveBeenCalledWith('tile_close', { index: null });
       expect(invoke.mock.calls.map(([name]) => name)).not.toContain('tile_rect');
     } finally {
@@ -177,7 +178,11 @@ describe('Live and Multi-view', () => {
       vi.useFakeTimers();
       try {
         let active = 1;
-        invoke.mockImplementation(async (name: string) => (name === 'connections' ? { active, max: 1 } : undefined));
+        let fails = false;
+        invoke.mockImplementation(async (name: string) => {
+          if (name === 'connections' && fails) throw 'Connection failed.';
+          return name === 'connections' ? { active, max: 1 } : undefined;
+        });
         said(0, 'end-file', { reason: 'error', error: 'HTTP 458' });
         await vi.advanceTimersByTimeAsync(10_000);
         expect(commands()).toEqual([]);
@@ -185,6 +190,15 @@ describe('Live and Multi-view', () => {
         multiview.retry(0);
         await vi.advanceTimersByTimeAsync(0);
         invoke.mockClear();
+        fails = true;
+        said(0, 'end-file', { reason: 'error', error: 'HTTP 458' });
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(commands()).toEqual([]);
+        expect(multiview.tiles[0]).toMatchObject({ loading: false, error: 'HTTP 458' });
+        multiview.retry(0);
+        await vi.advanceTimersByTimeAsync(0);
+        invoke.mockClear();
+        fails = false;
         active = 0;
         said(0, 'end-file', { reason: 'error', error: 'HTTP 458' });
         await vi.advanceTimersByTimeAsync(4_100);

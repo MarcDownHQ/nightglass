@@ -103,6 +103,8 @@ describe('Provider tracks', () => {
       await store.playEpisode({ source, id: 'series', series: show } as unknown as SeriesItem, episode);
     }
     expect(invoke).toHaveBeenCalledWith('mpv_play', expect.objectContaining({ tracks }));
+    expect(await player.current!.free!()).toBe(true);
+    expect(invoke).toHaveBeenCalledWith('connections', { source });
     report([
       { type: 'audio', id: 1, lang: 'en', selected: true },
       { type: 'audio', id: 2, lang: 'fr', selected: false },
