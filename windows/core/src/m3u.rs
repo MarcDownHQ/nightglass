@@ -142,6 +142,7 @@ impl M3uSource {
         let mut parser = Parser::default();
         // Whole lines only: a chunk may end in the middle of one.
         let mut pending: Vec<u8> = Vec::new();
+        let turn = self.http.list_turn(&self.url).await;
         self.http
             .each_chunk(&self.url, |chunk| {
                 pending.extend_from_slice(chunk);
@@ -154,6 +155,7 @@ impl M3uSource {
                 Ok(())
             })
             .await?;
+        drop(turn);
         parser.line(&String::from_utf8_lossy(&pending));
         let playlist = parser.finish();
         // shortcut: every M3U entry is treated as live TV; VOD inside M3U playlists is not split out.

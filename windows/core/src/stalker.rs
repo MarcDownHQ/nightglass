@@ -61,6 +61,7 @@ impl StalkerClient {
     }
 
     pub async fn catalog(&self) -> Result<Catalog> {
+        let _turn = self.http.list_turn(&self.portal).await;
         let token = self.handshake().await?;
         let genres: HashMap<String, String> = objects(self.js("itv", "get_genres", &[], Some(&token)).await?)
             .iter()

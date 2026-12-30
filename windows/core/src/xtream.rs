@@ -360,7 +360,7 @@ impl XtreamClient {
         };
         progress(0, 0, 0);
         let names = |list: &[(String, String)]| list.iter().cloned().collect::<HashMap<_, _>>();
-        // One after the other with one connection: a refused first list ends it before the second is asked for.
+        // They take turns: a refused first list ends it before the second is asked for.
         let (mut movies, mut series) = tokio::try_join!(
             async {
                 let list = self.titles("get_vod_streams", names(&vc), Self::movie).await?;
@@ -858,6 +858,41 @@ mod tests {
             assert_eq!((catalog.is_ok(), episodes), (true, Ok(vec![])));
             assert_eq!(most.load(Ordering::SeqCst) == 1, limited, "{max}");
         }
+    }
+
+    #[tokio::test]
+    async fn lists_and_guides_of_a_server_come_one_at_a_time_whatever_its_accounts_allow() {
+        use std::sync::atomic::Ordering;
+        let (url, most) = panel("\"3\"").await;
+        let http = Http::new();
+        let account = |user: &str| XtreamClient::new(url.clone(), user, "p", http.clone());
+        let (a, b) = (account("a"), account("b"));
+        let playlist = crate::M3uSource::new(url.join("list.m3u").unwrap(), None, http.clone());
+        let guides = [a.with_credentials("xmltv.php"), url.join("xmltv.php").unwrap()];
+        let (first, second, third, guide, other) =
+            tokio::join!(a.load_catalog(true, None), b.load_catalog(false, None), playlist.catalog(), http.to_disk(&guides[0]), http.to_disk(&guides[1]));
+        assert!(first.is_ok() && second.is_ok() && third.is_ok() && guide.is_ok() && other.is_ok());
+        assert_eq!(most.load(Ordering::SeqCst), 1);
+        let report = http.journal().report("");
+        assert!(report.contains("17 requests"), "no guide starts between two lists: {report}");
+    }
+
+    #[tokio::test]
+    async fn what_a_viewer_opens_does_not_wait_for_the_list_of_an_account_with_connections_left() {
+        let (url, most) = panel("\"3\"").await;
+        let http = Http::new();
+        let c = XtreamClient::new(url, "u", "p", http.clone());
+        c.account().await.unwrap();
+        let (guide, show) = (c.with_credentials("xmltv.php"), show());
+        let (file, waited) = tokio::join!(http.to_disk(&guide), async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let started = std::time::Instant::now();
+            c.episodes(&show).await.unwrap();
+            started.elapsed()
+        });
+        assert!(file.is_ok() && waited < Duration::from_millis(200), "{waited:?}");
+        assert_eq!(most.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert!(http.journal().report("").contains("3 requests"), "the guide goes on");
     }
 
     #[tokio::test]

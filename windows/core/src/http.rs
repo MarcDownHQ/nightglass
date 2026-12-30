@@ -23,6 +23,8 @@ const AFTER_VIDEO: Duration = Duration::from_secs(2);
 /// What the next video of an account with one connection leaves the provider to notice that the one before is over. Channels
 /// passed over in the meantime never open.
 const HANDOVER: Duration = Duration::from_millis(if cfg!(test) { 60 } else { 400 });
+/// Nothing else is asked of a server for this long before a guide starts: between two lists it would only be cut short.
+const LULL: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 500 });
 /// Between a refused video and its next attempt, the question whether a connection is free included.
 const RETRY: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 15 });
 /// Pictures asked of one server at once.
@@ -47,6 +49,8 @@ pub struct Http {
     account: reqwest::Client,
     browsers: Arc<Mutex<HashMap<Browser, wreq::Client>>>,
     lanes: Arc<Mutex<HashMap<AccountKey, Arc<Lane>>>>,
+    /// By host: a panel listens on several ports.
+    lists: Arc<Mutex<HashMap<String, Arc<Lists>>>>,
     playing: Arc<watch::Sender<Playing>>,
     /// By view, what its player was last given. Held while it is given something else.
     doors: Arc<Mutex<HashMap<String, Door>>>,
@@ -202,6 +206,14 @@ impl AccountKey {
     fn streams(&self, url: &Url) -> bool {
         url.origin().ascii_serialization() == self.0 && url.path().contains(&self.1)
     }
+}
+
+/// The lists and guides asked of a server, one at a time whatever its accounts allow.
+#[derive(Default)]
+struct Lists {
+    turn: Arc<tokio::sync::Mutex<()>>,
+    /// Told of each list, for a guide's long download to give up its turn.
+    wanted: Notify,
 }
 
 /// What an Xtream account is being asked for. Until it says it allows several connections, one thing at a time.
@@ -373,7 +385,7 @@ impl Http {
         };
         let account = client().pool_idle_timeout(ACCOUNT_IDLE).build().expect("HTTP client");
         let client = client().build().expect("HTTP client");
-        Http { client, account, browsers: Default::default(), lanes: Default::default(), playing: Arc::new(watch::channel(Playing::default()).0), doors: Default::default(), refusals: Default::default(), missing: Default::default(), pictures: Default::default(), homes: Default::default(), journal: Default::default(), agent: None }
+        Http { client, account, browsers: Default::default(), lanes: Default::default(), lists: Default::default(), playing: Arc::new(watch::channel(Playing::default()).0), doors: Default::default(), refusals: Default::default(), missing: Default::default(), pictures: Default::default(), homes: Default::default(), journal: Default::default(), agent: None }
     }
 
     fn get(&self, url: Url) -> reqwest::RequestBuilder {
@@ -497,13 +509,26 @@ impl Http {
         }
     }
 
-    /// `ask`, for what no one waits for: a list. With one connection it waits while a video of `account` plays, and is
+    fn lists(&self, url: &Url) -> Arc<Lists> {
+        self.lists.lock().unwrap_or_else(|e| e.into_inner()).entry(url.host_str().unwrap_or_default().into()).or_default().clone()
+    }
+
+    /// The turn of a list to be asked of the server of `url`, held until it has come. None for a local file.
+    pub(crate) async fn list_turn(&self, url: &Url) -> Option<OwnedMutexGuard<()>> {
+        url.host_str()?;
+        let lists = self.lists(url);
+        lists.wanted.notify_waiters();
+        Some(lists.turn.clone().lock_owned().await)
+    }
+
+    /// `ask`, for what no one waits for: a list, in its turn. With one connection it also waits while a video of `account` plays, and is
     /// asked again after one that cuts in.
     pub(crate) async fn aside<F: Future>(&self, account: &Url, ask: impl Fn() -> F) -> F::Output {
         let (Some(of), Some(lane)) = (AccountKey::of(account), self.lane(account)) else { return ask().await };
         let mut playing = self.playing.subscribe();
         loop {
             lane.quiet(&of, &mut playing).await;
+            let _list = self.list_turn(account).await;
             let _turn = lane.enter().await;
             tokio::select! {
                 biased;
@@ -529,24 +554,37 @@ impl Http {
             let path = url.to_file_path().map_err(|_| IptvError::File(url.to_string()))?;
             return Ok(OnDisk { path, temporary: false });
         }
-        let (Some(of), Some(lane)) = (AccountKey::of(url), self.lane(url)) else { return self.download(url).await };
+        let (of, lane, lists) = (AccountKey::of(url), self.lane(url).unwrap_or_default(), self.lists(url));
         let mut playing = self.playing.subscribe();
         loop {
-            lane.quiet(&of, &mut playing).await;
-            // Listening before its turn comes: a request made meanwhile goes first.
-            let wanted = lane.wanted.notified();
-            tokio::pin!(wanted);
-            wanted.as_mut().enable();
-            let _turn = if lane.parallel() { None } else { Some(lane.turn.lock().await) };
-            if lane.parallel() {
-                return self.download(url).await;
+            if let Some(of) = &of {
+                lane.quiet(of, &mut playing).await;
             }
+            // Listening before its turn comes: a list, or what the viewer asks of the account, made meanwhile goes first.
+            let (listed, wanted) = (lists.wanted.notified(), lane.wanted.notified());
+            tokio::pin!(listed, wanted);
+            listed.as_mut().enable();
+            wanted.as_mut().enable();
+            let _list = lists.turn.lock().await;
+            let _turn = if of.is_none() || lane.parallel() { None } else { Some(lane.turn.lock().await) };
+            let cut = async {
+                match &of {
+                    Some(of) => lane.cut(of, playing.clone()).await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
                 biased;
+                _ = listed => {}
                 _ = wanted => {}
-                _ = lane.cut(&of, playing.clone()) => log::info!(target: ACCOUNT_LOG, "guide waits for the video"),
-                file = self.download(url) => {
-                    outcome("guide", &file);
+                _ = cut => log::info!(target: ACCOUNT_LOG, "guide waits for the video"),
+                file = async {
+                    tokio::time::sleep(LULL).await;
+                    self.download(url).await
+                } => {
+                    if of.is_some() {
+                        outcome("guide", &file);
+                    }
                     return file;
                 }
             }
