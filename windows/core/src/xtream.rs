@@ -17,33 +17,9 @@ pub struct XtreamClient {
     pub server: Url,
     pub username: String,
     pub password: String,
-    /// Fewer live channels (see `KNOWN`): on by default on Android, off elsewhere; the app's setting overrides it.
-    pub reduced: bool,
     /// Films and series are not asked for.
     pub live_only: bool,
     http: Http,
-}
-
-/// Android keeps fewer live channels: French ones (`FR|`) whole, and of the US and Spain those of the platforms and sports
-/// people know in France. A category is known when its name holds one of these (case ignored).
-const KNOWN: [&str; 21] = [
-    "NETFLIX", "AMAZON", "PRIME", "DISNEY", "APPLE", "CANAL", "HBO", "MAX", "PARAMOUNT", "CRUNCHYROLL", "DAZN", "UFC", "WWE", "MARVEL", "OCS",
-    "SALTO", "TF1", "M6", "ARTE", "BEIN", "FRANCE",
-];
-
-fn is_known(name: &str) -> bool {
-    let upper = name.to_uppercase();
-    KNOWN.iter().any(|k| upper.contains(k))
-}
-
-/// Live categories are named "US| NEWS", "FR| CINÉMA", "AR| …": French, and the known ones of the US and Spain.
-fn keep_live_category(name: &str) -> bool {
-    !name.chars().any(is_arabic)
-        && (name.starts_with("FR|") || ((name.starts_with("US|") || name.starts_with("ES|")) && is_known(name)))
-}
-
-fn is_arabic(c: char) -> bool {
-    matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
 }
 
 fn imdb_id(row: &Map<String, Value>) -> Option<String> {
@@ -103,7 +79,7 @@ fn judge(answer: &Value) -> Result<()> {
 
 impl XtreamClient {
     pub fn new(server: Url, username: &str, password: &str, http: Http) -> Self {
-        XtreamClient { server, username: username.to_string(), password: password.to_string(), reduced: cfg!(target_os = "android"), live_only: false, http }
+        XtreamClient { server, username: username.to_string(), password: password.to_string(), live_only: false, http }
     }
 
     /// `server` + path segments, each percent-encoded (usernames and passwords may hold anything).
@@ -308,14 +284,8 @@ impl XtreamClient {
 
     async fn live_catalog(&self) -> Result<Catalog> {
         let account = self.account().await?;
-        let (lc, mut live) = tokio::try_join!(self.categories("get_live_categories"), self.list("get_live_streams"))?;
-        let mut lc: HashMap<_, _> = lc.into_iter().collect();
-        if self.reduced {
-            lc.retain(|_, name| keep_live_category(name));
-            live.retain(|s| {
-                str(s.get("category_id")).is_some_and(|id| lc.contains_key(&id)) && !str(s.get("name")).is_some_and(|n| n.chars().any(is_arabic))
-            });
-        }
+        let (lc, live) = tokio::try_join!(self.categories("get_live_categories"), self.list("get_live_streams"))?;
+        let lc: HashMap<_, _> = lc.into_iter().collect();
         let channels = live
             .into_iter()
             .filter_map(|s| {
@@ -512,16 +482,6 @@ mod tests {
     }
 
     #[test]
-    fn a_small_list_keeps_french_and_known_channels() {
-        for kept in ["FR| NEWS", "US| HBO MAX", "ES| DAZN"] {
-            assert!(keep_live_category(kept), "{kept}");
-        }
-        for dropped in ["DK| DENMARK", "US| NEWS", "AR| BEIN", "FR| قنوات"] {
-            assert!(!keep_live_category(dropped), "{dropped}");
-        }
-    }
-
-    #[test]
     fn info_reads_the_fields_panels_spell_differently() {
         let info = serde_json::json!({
             "plot": " A heist. ", "cast": "A, B", "director": "", "genre": "Action", "releasedate": "2024-05-01",
@@ -633,7 +593,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_string(format!(r#"{{"user_info":{{"auth":1,"max_connections":{max}}}}}"#)))
             .with_priority(1).mount(&s).await;
         for (action, body) in [
-            ("get_live_categories", r#"[{"category_id":"7","category_name":"DK| NEWS"}]"#),
+            ("get_live_categories", r#"[{"category_id":"1","category_name":"DK| NEWS"}]"#),
             ("get_vod_categories", r#"[{"category_id":"2","category_name":"NETFLIX"},{"category_id":"4","category_name":"DE - DISNEY"}]"#),
             ("get_series_categories", r#"[{"category_id":"5","category_name":"HBO"}]"#),
         ] {
@@ -652,16 +612,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_small_list_of_channels_keeps_every_title_each_list_asked_once() {
+    async fn every_channel_and_title_is_kept_each_list_asked_once() {
         let films = r#"[{"name":"DE - Film","stream_id":3,"category_id":4},{"name":"Lost","stream_id":9,"category_id":"8"},
             {"name":"Movie","stream_id":1,"category_id":"2"},{"name":"NF - Our House","stream_id":2,"category_id":"2"}]"#;
         for (by_category, order) in [(true, ["Movie", "NF - Our House", "DE - Film", "Lost"]), (false, ["DE - Film", "Lost", "Movie", "NF - Our House"])] {
             let s = lists(1, ok(films), ok(r#"[{"name":"Show","series_id":1,"category_id":"5"}]"#), [1, 1]).await;
-            let mut c = client(&s, "p");
-            c.reduced = true;
+            let c = client(&s, "p");
             let updates = std::sync::Mutex::new(Vec::new());
             let catalog = c.load_catalog(by_category, Some(&|update| updates.lock().unwrap().push(update))).await.unwrap();
-            assert!(catalog.channels.is_empty());
+            assert_eq!(catalog.channels.iter().map(|c| c.group.as_deref()).collect::<Vec<_>>(), [Some("DK| NEWS")]);
             assert_eq!(catalog.movies.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), order);
             let group = |name| catalog.movies.iter().find(|m| m.name == name).unwrap().group.as_deref();
             assert_eq!((group("DE - Film"), group("Movie"), group("Lost")), (Some("DE - DISNEY"), Some("NETFLIX"), None));

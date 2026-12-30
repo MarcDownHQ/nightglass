@@ -1,6 +1,5 @@
 <script lang="ts">
   import { artwork } from '../lib/artwork.svelte';
-  import FilteredOut from '../lib/FilteredOut.svelte';
   import TvSearchButton from './TvSearchButton.svelte';
   import { tick, untrack } from 'svelte';
   import { focusOn, focusStart, layer, onRest } from './focus';
@@ -116,8 +115,6 @@
   <div class="channels" data-focus-group data-focus-nearest data-focus-default>
     {#if live.list.length}
       <VirtualList bind:this={list} items={live.list} rowHeight={72} key={(c) => c.id} row={channelRow} />
-    {:else if store.filteredOut}
-      <FilteredOut note="none" button="tv-pill" />
     {:else}
       <p class="none">{store.filling ? t('Loading your sources…') : t('No channel in this list yet.')}</p>
     {/if}

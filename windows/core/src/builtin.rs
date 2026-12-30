@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::provider::{BoxFuture, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, LIVE_ONLY, REDUCED};
+use crate::provider::{BoxFuture, Config, ConfigExt, Field, FieldKind, Preset, Provider, ProviderInfo, Providers, LIVE_ONLY};
 use crate::{Account, Catalog, CatalogProgress, Channel, Connections, Episode, Http, Info, M3uSource, Movie, Playback, Result, Series, StalkerClient, XtreamClient};
 
 impl Providers {
@@ -87,9 +87,6 @@ impl Xtream {
 
     fn client(&self, config: &Config) -> Result<XtreamClient> {
         let mut client = XtreamClient::new(config.url("server")?, config.text("username")?, config.text("password")?, self.http.named(config));
-        if let Some(on) = config.get(REDUCED) {
-            client.reduced = on == "true";
-        }
         client.live_only = config.get(LIVE_ONLY).is_some_and(|on| on == "true");
         Ok(client)
     }

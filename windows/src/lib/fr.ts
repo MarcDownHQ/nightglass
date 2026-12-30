@@ -731,8 +731,6 @@ export const FR: Record<string, string> = {
   "Searching…": "Recherche…",
   // Film and series pages
   "Trailer": "Bande-annonce",
-  "Small channel list": "Liste de chaînes réduite",
-  "French channels, and known ones from the US and Spain. Off: every channel.": "Les chaînes françaises, et les plus connues des États-Unis et d’Espagne. Désactivé : toutes les chaînes.",
   "Director": "Réalisateur",
   "Cast": "Distribution",
   'It plays as soon as the provider lets it.': 'La lecture démarre dès que le fournisseur le permet.',
@@ -849,9 +847,6 @@ export const FR: Record<string, string> = {
   'Next channel': 'Chaîne suivante',
   'Next: {title}': 'Ensuite : {title}',
   'No channel in this list.': 'Aucune chaîne dans cette liste.',
-  'No channels to show: the small channel list only keeps French ones, and known ones from the US and Spain.': 'Aucune chaîne à afficher : la liste réduite ne garde que les chaînes françaises, et les plus connues des États-Unis et d’Espagne.',
-  'Show every channel': 'Afficher toutes les chaînes',
-  'Added · {what}': 'Ajoutée · {what}',
   'No favorite here yet. Hold a channel to add it to this list.': 'Aucun favori ici pour l’instant. Maintenez le doigt sur une chaîne pour l’ajouter à cette liste.',
   'No program information': 'Pas d’information sur le programme',
   'No program information for this channel.': 'Pas d’information sur les programmes de cette chaîne.',

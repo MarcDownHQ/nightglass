@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ANDROID, dateLocale, t } from './i18n.svelte';
+  import { dateLocale, t } from './i18n.svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { device } from './device.svelte';
   import EditSource from './EditSource.svelte';
@@ -90,7 +90,6 @@
                 {#if cat}<small>{t('Previously loaded content remains available.')}</small>{/if}
               {:else}
                 <small>{store.contents(s.id)}</small>
-                {#if store.emptied(s.id)}<button class="whole" onclick={() => store.setReduced(false)}>{t('Show every channel')}</button>{/if}
               {/if}
               {#if updated && !store.loading.has(s.id)}<small>{updatedLine(updated)}</small>{/if}
               {#if twin && !twin.disabled}<small class="twin">{twinLine(twin.name)}</small>{/if}
@@ -126,12 +125,6 @@
   </div>
   <div class="side" data-focus-group data-focus-wall="up down" data-focus-scroll="cards" use:fades>
     <AddSource />
-    {#if ANDROID}
-      <label class="reduced">
-        <input type="checkbox" checked={store.reduced} onchange={(e) => store.setReduced(e.currentTarget.checked)} />
-        <span>{t('Small channel list')}<small>{t('French channels, and known ones from the US and Spain. Off: every channel.')}</small></span>
-      </label>
-    {/if}
     <div class="transfer">
       <button onclick={exportSettings} title={t('Back up sources, plugins, favorites, lists, hidden categories and progress')}
         ><span aria-hidden="true" class="icon">&#xEDE1;</span> {t('Export settings…')}</button
@@ -181,35 +174,6 @@
     gap: 16px;
     padding-bottom: 24px;
     box-sizing: border-box;
-  }
-  .reduced {
-    display: flex;
-    gap: 14px;
-    align-items: flex-start;
-    padding: 14px 18px;
-    border-radius: 14px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    font-size: 16px;
-  }
-  .reduced input {
-    flex: none;
-    width: 20px;
-    height: 20px;
-    margin: 1px 0 0;
-  }
-  .reduced:has(input:focus-visible) {
-    outline: 3px solid var(--lit);
-    outline-offset: -3px;
-  }
-  .sources .reduced input:focus {
-    outline: none;
-  }
-  .reduced small {
-    display: block;
-    margin-top: 2px;
-    color: var(--muted);
-    font-size: 13px;
   }
   .transfer {
     display: flex;
@@ -318,21 +282,6 @@
   .text small {
     font-size: 14px;
     color: var(--dim);
-  }
-  .whole {
-    position: relative;
-    align-self: flex-start;
-    min-height: 34px;
-    margin: 6px 0;
-    padding: 0 14px;
-    border-radius: 9px;
-    background: var(--raised);
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text);
-  }
-  .whole:hover {
-    background: var(--hover);
   }
   .text .error {
     color: var(--live);

@@ -328,24 +328,13 @@ it uses `~/.android/debug.keystore`, creating it if needed. Android requires the
 to update an installed package. Uninstall a debug build first if switching to a published APK.
 The [Android workflow](../.github/workflows/android.yml) produces regular and migration APKs for each ARM architecture.
 
-### Small catalog
+### Large catalogs
 
 Large Xtream catalogs can contain hundreds of thousands of titles, too many for a 32-bit TV box.
 Xtream adds the source once the server returns the account and live channels. You can start
 watching while movies and series load. **Sources** shows progress and title counts.
-Android enables **Small catalog** by default for Xtream.
-
-- Live TV includes `FR|` categories and `US|` and `ES|` categories for known platforms and sports.
-- Movies and series include categories from services available in France, such as Netflix, Amazon
-  Prime, Disney+, Apple, Canal+, HBO / Max, Paramount, Crunchyroll, DAZN, Salto, UFC, WWE, Marvel,
-  TF1, M6, Arte and beIN. The filter keeps English, French and Spanish and drops Asian, Arabic and
-  other language groups.
-- Categories load individually so the whole JSON response never has to fit in memory.
-
-Clear **Small catalog** under Sources to reload the full catalog, still one category at a time.
-Desktop builds keep the full catalog. To change the filter, see `KNOWN`, `keep_live_category`,
-`keep_vod_category` and `language_ok` in [xtream.rs](core/src/xtream.rs), then run
-`cargo test -p nightglass-core`.
+On Android, movies and series [stay in Rust](src-tauri/src/titles.rs) and reach the interface by
+pages. Every live channel crosses at once, as on a computer.
 
 ## iOS
 
