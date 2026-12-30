@@ -69,6 +69,9 @@ const SIGN_IN = 10_000;
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const guideOf = (id: string) => `${id}:guide`;
+/** Whether the list kept from the last launch can stand for a new one: a plugin's links can be out of date, and a file costs nothing. */
+const keeps = ({ provider, config }: Source) => ['xtream', 'm3u', 'stalker'].includes(provider) && !Object.values(config).some(onDisk);
+const onDisk = (address: string) => /^(file:|content:|\/)/.test(address);
 
 /** What the app opens again by itself is for nobody in particular: nothing makes it over but another choice. */
 const always = () => true;
@@ -359,15 +362,53 @@ class Store {
     // Last launch's catalogs and guides first, so the screens fill at once; then the network.
     await Promise.all(this.sources.map((s) => this.restore(s)));
     for (const { id } of this.sources) if (held(this.failures[id])) this.errors[id] = said(this.failures[id]);
-    this.renew(this.sources.filter((s) => !this.recent(s.id)));
+    for (const key of Object.keys(this.failures)) this.missed.add(key);
+    this.renew(this.sources);
     this.ready = true;
     // While the app stays open (a TV left on), catalogs and guides reload on their own.
     setInterval(() => this.refreshStale(), 10 * 60_000);
     setInterval(() => this.retryDue(), 60_000);
   }
 
-  /** Unix ms of each source's last successful load. */
+  /** Unix ms of the last time each source's list, and its guide (`guideOf`), came. */
   private refreshed: Record<string, number> = {};
+  /** The lists and guides the provider did not give when last asked. */
+  private missed = new Set<string>();
+
+  private came(key: string) {
+    this.refreshed[key] = Date.now();
+    this.note(key, null);
+    this.keepDates();
+  }
+
+  private keepDates() {
+    const known = this.sources.flatMap(({ id }) => [id, guideOf(id)]);
+    const dates = Object.fromEntries(known.flatMap((key) => (this.refreshed[key] ? [[key, this.refreshed[key]]] : [])));
+    if (JSON.stringify(dates) !== JSON.stringify(prefs.json('refreshed', {}))) prefs.setJson('refreshed', dates);
+  }
+
+  private stale(key: string): boolean {
+    const now = Date.now();
+    const at = this.refreshed[key] ?? 0;
+    return this.missed.has(key) || at > now || at <= (options.refreshHours ? now - options.refreshHours * 3_600_000 : 0);
+  }
+
+  /** What to ask of `source`, when the app may: a guide that failed or is out of date does not bring the list with it. */
+  private due({ id }: Source): 'list' | 'guide' | undefined {
+    const guide = guideOf(id);
+    if (this.loading.has(id) || held(this.failures[id])) return;
+    if (this.stale(id)) return 'list';
+    if (this.catalogs[id]?.epgUrl && this.stale(guide) && !held(this.failures[guide]) && !this.guides.has(id)) return 'guide';
+  }
+
+  /** What is known of the requests for `id` is no longer true: it is another account. */
+  private restart(id: string) {
+    for (const key of [id, guideOf(id)]) {
+      delete this.refreshed[key];
+      this.note(key, null);
+    }
+    this.keepDates();
+  }
   /** What sources and guides (`guideOf`) last failed with. Kept between launches: insisting can get a viewer's address blocked. */
   private failures = $state<Record<string, Failure>>({});
 
@@ -386,6 +427,8 @@ class Store {
   /** Keeps why `key` failed, or that it no longer does. A prompt or a plugin's own error is not one to wait after. */
   private note(key: string, error: unknown) {
     const trouble = error === null ? null : troubleOf(error);
+    if (trouble) this.missed.add(key);
+    else this.missed.delete(key);
     if (!trouble && !this.failures[key]) return;
     if (trouble) this.failures[key] = failed(trouble, this.failures[key]);
     else delete this.failures[key];
@@ -399,8 +442,11 @@ class Store {
   online() {
     if (!this.ready) return;
     const back = Object.keys(this.failures).filter((key) => this.failures[key].kind === 'network');
-    for (const key of back) this.note(key, null);
-    this.renew(this.sources.filter((s) => back.includes(s.id)));
+    for (const key of back) {
+      this.note(key, null);
+      this.missed.add(key);
+    }
+    this.renew(this.sources.filter((s) => back.includes(s.id) || back.includes(guideOf(s.id))));
     this.refreshStale();
   }
 
@@ -412,13 +458,14 @@ class Store {
   private door: Promise<void> = Promise.resolve();
 
   /**
-   * Loads sources by the app's own choice, except those left alone. They sign in one after another, and an account saved at
+   * Loads what is due by the app's own choice, except what is left alone. They sign in one after another, and an account saved at
    * several addresses is asked at one after another: panels block a viewer's address after refusals less than two seconds
    * apart, whichever account or address they are for.
    */
   private renew(sources: Source[]) {
-    for (const { id, provider, config } of sources) {
-      if (this.queued.has(id) || held(this.failures[id])) continue;
+    for (const asked of sources) {
+      const { id, provider, config } = asked;
+      if (this.queued.has(id) || !this.due(asked)) continue;
       const account = config.username ? JSON.stringify([provider, config.username]) : id;
       const turn = async () => {
         const before = this.door;
@@ -427,13 +474,15 @@ class Store {
         await before;
         this.queued.delete(id);
         const source = this.sources.find((s) => s.id === id);
-        if (!source || this.loading.has(id) || held(this.failures[id])) return leave();
+        const due = source && this.due(source);
+        if (!due) return leave();
+        const { epgUrl, channels } = this.catalogs[id] ?? {};
         const signedIn = new Promise<void>((resolve) => this.signedIn.set(id, resolve));
-        const work = this.refresh(source, true);
+        const work = due === 'list' ? this.refresh(source, true) : this.loadGuide(source, epgUrl!, channels, true);
         const passed = async () => {
           await Promise.race([work, signedIn, pause(SIGN_IN)]);
           this.signedIn.delete(id);
-          if (this.refused(id)) await pause(SPACING);
+          if (this.refused(due === 'list' ? id : guideOf(id))) await pause(SPACING);
           leave();
         };
         await Promise.all([work, passed()]);
@@ -468,15 +517,6 @@ class Store {
     return false;
   }
 
-  /** With one connection, a launch does not ask again for a list and guide still in date. */
-  private recent(id: string): boolean {
-    const at = prefs.json<Record<string, number>>('refreshed', {})[id] ?? 0;
-    const now = Date.now();
-    if (!this.single(id) || at > now || at <= now - options.refreshHours * 3_600_000) return false;
-    this.refreshed[id] = at;
-    return true;
-  }
-
   /** The source of what plays. */
   private get playingFrom(): string | undefined {
     const playing = player.current;
@@ -490,16 +530,17 @@ class Store {
 
   /** Asks for the sources whose wait after a failure is over, at the time `waitLine` said. */
   retryDue() {
-    this.renew(this.sources.filter((s) => !this.loading.has(s.id) && this.failures[s.id]));
+    this.renew(this.sources.filter((s) => this.failures[s.id] || this.failures[guideOf(s.id)]));
   }
 
   refreshStale() {
-    if (!options.refreshHours) return;
-    const due = Date.now() - options.refreshHours * 3_600_000;
-    this.renew(this.sources.filter((s) => !this.loading.has(s.id) && (this.refreshed[s.id] ?? 0) < due));
+    if (options.refreshHours) this.renew(this.sources);
   }
 
   private async restore(source: Source) {
+    const { id } = source;
+    const dates = options.refreshHours ? prefs.json<Record<string, number>>('refreshed', {}) : {};
+    for (const key of [id, guideOf(id)]) delete this.refreshed[key];
     try {
       const [catalog, guide] = await Promise.all([
         invoke<Catalog | null>('catalog_cached', { id: sourceCacheKey(source) }),
@@ -510,8 +551,12 @@ class Store {
       if (catalog && !this.catalogs[source.id]) {
         this.keep(source.id, catalog, met);
         this.mergeProgrammes(source.id, catalog);
+        if (keeps(source) && dates[id]) this.refreshed[id] = dates[id];
       }
-      if (guide) this.mergeGuide(source.id, guide);
+      if (guide) {
+        this.mergeGuide(source.id, guide);
+        if (catalog?.epgUrl && !onDisk(catalog.epgUrl) && dates[guideOf(id)]) this.refreshed[guideOf(id)] = dates[guideOf(id)];
+      }
     } catch (e) {
       console.warn(`cache ${source.name}: ${e}`);
     }
@@ -643,8 +688,7 @@ class Store {
       if (this.progress[id] && !pending) {
         this.keep(id, catalog, met);
       } else if (!accept(catalog, met)) return;
-      this.refreshed[id] = Date.now();
-      this.note(id, null);
+      this.came(id);
       artwork.retry();
     } catch (e) {
       if (!current()) return;
@@ -668,9 +712,7 @@ class Store {
         this.loading.delete(id);
         delete this.progress[id];
         if (guideAfter?.epgUrl && !this.refused(id) && this.sources.includes(source)) {
-          void this.loadGuide(source, guideAfter.epgUrl, guideAfter.channels, automatic).then((ok) => {
-            if (ok) prefs.setJson('refreshed', Object.fromEntries(this.sources.flatMap((s) => (this.refreshed[s.id] ? [[s.id, this.refreshed[s.id]]] : []))));
-          });
+          void this.loadGuide(source, guideAfter.epgUrl, guideAfter.channels, automatic);
         }
       }
     }
@@ -710,26 +752,25 @@ class Store {
     if (catalog?.epgUrl) void this.loadGuide(source, catalog.epgUrl, catalog.channels);
   }
 
-  /** False when it could not be had. */
-  async loadGuide(source: Source, url: string, channels: Channel[], automatic = false): Promise<boolean> {
-    if (this.editing.has(source)) return false;
+  async loadGuide(source: Source, url: string, channels: Channel[], automatic = false) {
+    if (this.editing.has(source)) return;
     const ids = channels.map((c) => library.epgOverrides[source.id + c.id] ?? c.epgId);
     const keys = [...new Set(ids.flatMap((id) => (id ? [epgKey(id)] : [])))];
-    if (!keys.length) return true;
-    if (automatic && held(this.failures[guideOf(source.id)])) return false;
+    const key = guideOf(source.id);
+    if (!keys.length || (automatic && (held(this.failures[key]) || !this.stale(key)))) return;
     const request = Symbol();
     this.guides.set(source.id, request);
     try {
       const guide = await invoke<Record<string, Programme[]>>('guide', { url, keys, cache: sourceCacheKey(source) });
       if (this.guides.get(source.id) === request) {
         this.mergeGuide(source.id, guide);
-        this.note(guideOf(source.id), null);
+        this.came(key);
       }
-      return true;
     } catch (e) {
       console.warn(`guide ${source.name}: ${errorText(e)}`);
-      if (this.guides.get(source.id) === request) this.note(guideOf(source.id), e);
-      return false;
+      if (this.guides.get(source.id) === request) this.note(key, e);
+    } finally {
+      if (this.guides.get(source.id) === request) this.guides.delete(source.id);
     }
   }
 
@@ -795,10 +836,7 @@ class Store {
     const sources = [...this.sources.filter((s) => !ids.has(s.id)), ...list];
     await invoke('sources_save', { sources });
     this.sources = sources;
-    for (const id of ids) {
-      this.note(id, null);
-      this.note(guideOf(id), null);
-    }
+    for (const id of ids) this.restart(id);
   }
 
   async editSource(original: Source, name: string, fields: Record<string, string>) {
@@ -845,8 +883,7 @@ class Store {
           playPrompt.cancelFrom(id);
           this.forgetGuide(id);
           this.forgetCatalog(id);
-          this.note(id, null);
-          this.note(guideOf(id), null);
+          this.restart(id);
           void invoke('cache_drop', { id: sourceCacheKey(original) }).catch(() => {});
         }
         void this.refresh(updated);
@@ -865,9 +902,8 @@ class Store {
     this.loading.delete(source.id);
     delete this.progress[source.id];
     delete this.errors[source.id];
-    this.note(source.id, null);
-    this.note(guideOf(source.id), null);
     this.sources = this.sources.filter((s) => s.id !== source.id);
+    this.restart(source.id);
     this.forgetCatalog(source.id);
     delete this.prompts[source.id];
     playPrompt.cancelFrom(source.id);

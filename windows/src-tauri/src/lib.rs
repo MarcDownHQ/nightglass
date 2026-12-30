@@ -769,9 +769,16 @@ fn open_url(url: Url) -> Result<(), String> {
 /// `cache` is the source cache key to keep the guide under for the next launch.
 #[tauri::command]
 async fn guide(app: AppHandle, http: State<'_, Http>, url: Url, keys: Vec<String>, cache: Option<String>) -> Result<Guide, Failure> {
-    let refresh = cache.map(|id| cache::Refresh::start(id, "guide"));
+    let mut refresh = cache.map(|id| cache::Refresh::start(id, "guide"));
     // Guides run to hundreds of MB: written to disk as they download, then read from there.
-    let file = nightglass_core::by_app(http.to_disk(&url)).await?;
+    let asked = nightglass_core::by_app(http.to_disk(&url));
+    let file = match &mut refresh {
+        Some(refresh) => tokio::select! {
+            file = asked => file?,
+            _ = &mut refresh.cancelled => return Err(Failure::Message("Guide refresh cancelled".into())),
+        },
+        None => asked.await?,
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let now = unix_now();
         let wanted: HashSet<String> = keys.into_iter().collect();
