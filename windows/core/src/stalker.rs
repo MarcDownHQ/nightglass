@@ -4,7 +4,7 @@ use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_enco
 use serde_json::Value;
 use url::Url;
 
-use crate::http::{int, objects, str, url};
+use crate::http::{Errand, int, objects, str, url};
 use crate::{Catalog, Channel, Http, IptvError, Result};
 
 /// What a URL path may hold as is; the rest of a portal `cmd` is percent-encoded.
@@ -61,7 +61,7 @@ impl StalkerClient {
     }
 
     pub async fn catalog(&self) -> Result<Catalog> {
-        let _turn = self.http.list_turn(&self.portal).await;
+        let _turn = self.http.list_turn(&self.portal, Errand::List).await;
         let token = self.handshake().await?;
         let genres: HashMap<String, String> = objects(self.js("itv", "get_genres", &[], Some(&token)).await?)
             .iter()

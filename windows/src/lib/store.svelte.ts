@@ -706,7 +706,9 @@ class Store {
     try {
       const progress = new IpcChannel<CatalogProgress>();
       progress.onmessage = ({ live, ...status }) => {
-        if (!current() || (pending && !pending.active())) return;
+        if (!current()) return;
+        // The viewer left the form: the rest of a list nobody keeps is not worth asking for.
+        if (pending && !pending.active()) return void invoke('source_rest', { id: sourceCacheKey(source) });
         if (live) {
           this.signedIn.get(id)?.();
           const previous = this.catalogs[id];

@@ -212,8 +212,27 @@ impl AccountKey {
 #[derive(Default)]
 struct Lists {
     turn: Arc<tokio::sync::Mutex<()>>,
+    /// Held by the one list of films or series that is asked for or next, so that no other list waits behind two.
+    titles: Arc<tokio::sync::Mutex<()>>,
     /// Told of each list, for a guide's long download to give up its turn.
     wanted: Notify,
+}
+
+/// Held while a list is on its way.
+pub(crate) struct ListTurn {
+    // Released first: a short list goes before the next long one.
+    _turn: OwnedMutexGuard<()>,
+    _titles: Option<OwnedMutexGuard<()>>,
+}
+
+/// What is asked of an account for no one in particular.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Errand {
+    /// Short, and no list: a new source hears at once whether its password is right.
+    SignIn,
+    List,
+    /// Films or series, the longest lists.
+    Titles,
 }
 
 /// What an Xtream account is being asked for. Until it says it allows several connections, one thing at a time.
@@ -513,22 +532,32 @@ impl Http {
         self.lists.lock().unwrap_or_else(|e| e.into_inner()).entry(url.host_str().unwrap_or_default().into()).or_default().clone()
     }
 
-    /// The turn of a list to be asked of the server of `url`, held until it has come. None for a local file.
-    pub(crate) async fn list_turn(&self, url: &Url) -> Option<OwnedMutexGuard<()>> {
-        url.host_str()?;
+    /// The turn of a list to be asked of the server of `url`, held until it has come. None for a local file or a sign-in.
+    pub(crate) async fn list_turn(&self, url: &Url, errand: Errand) -> Option<ListTurn> {
+        if errand == Errand::SignIn || url.host_str().is_none() {
+            return None;
+        }
         let lists = self.lists(url);
         lists.wanted.notify_waiters();
-        Some(lists.turn.clone().lock_owned().await)
+        let titles = if errand == Errand::Titles { Some(lists.titles.clone().lock_owned().await) } else { None };
+        // A guide may have started meanwhile.
+        lists.wanted.notify_waiters();
+        Some(ListTurn { _turn: lists.turn.clone().lock_owned().await, _titles: titles })
     }
 
     /// `ask`, for what no one waits for: a list, in its turn. With one connection it also waits while a video of `account` plays, and is
     /// asked again after one that cuts in.
-    pub(crate) async fn aside<F: Future>(&self, account: &Url, ask: impl Fn() -> F) -> F::Output {
+    pub(crate) async fn aside<F: Future>(&self, account: &Url, errand: Errand, ask: impl Fn() -> F) -> F::Output {
         let (Some(of), Some(lane)) = (AccountKey::of(account), self.lane(account)) else { return ask().await };
         let mut playing = self.playing.subscribe();
         loop {
             lane.quiet(&of, &mut playing).await;
-            let _list = self.list_turn(account).await;
+            // A video that plays meanwhile has the account to itself, and a moment after it: back to `quiet`.
+            let _list = tokio::select! {
+                biased;
+                _ = lane.cut(&of, playing.clone()) => continue,
+                turn = self.list_turn(account, errand) => turn,
+            };
             let _turn = lane.enter().await;
             tokio::select! {
                 biased;
@@ -565,19 +594,24 @@ impl Http {
             tokio::pin!(listed, wanted);
             listed.as_mut().enable();
             wanted.as_mut().enable();
-            let _list = lists.turn.lock().await;
-            let _turn = if of.is_none() || lane.parallel() { None } else { Some(lane.turn.lock().await) };
             let cut = async {
                 match &of {
                     Some(of) => lane.cut(of, playing.clone()).await,
                     None => std::future::pending().await,
                 }
             };
+            tokio::pin!(cut);
+            let _list = tokio::select! {
+                biased;
+                _ = &mut cut => continue,
+                turn = lists.turn.lock() => turn,
+            };
+            let _turn = if of.is_none() || lane.parallel() { None } else { Some(lane.turn.lock().await) };
             tokio::select! {
                 biased;
                 _ = listed => {}
                 _ = wanted => {}
-                _ = cut => log::info!(target: ACCOUNT_LOG, "guide waits for the video"),
+                _ = &mut cut => log::info!(target: ACCOUNT_LOG, "guide waits for the video"),
                 file = async {
                     tokio::time::sleep(LULL).await;
                     self.download(url).await

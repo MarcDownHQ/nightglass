@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use url::Url;
 
+use crate::http::Errand;
 use crate::{Catalog, Channel, Http, Result};
 
 pub struct Playlist {
@@ -142,7 +143,7 @@ impl M3uSource {
         let mut parser = Parser::default();
         // Whole lines only: a chunk may end in the middle of one.
         let mut pending: Vec<u8> = Vec::new();
-        let turn = self.http.list_turn(&self.url).await;
+        let turn = self.http.list_turn(&self.url, Errand::List).await;
         self.http
             .each_chunk(&self.url, |chunk| {
                 pending.extend_from_slice(chunk);

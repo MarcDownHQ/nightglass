@@ -640,6 +640,7 @@ describe('installing and loading a provider', () => {
     const load = delayed();
     const abandoned = store.connect(source, () => false);
     load.send({ ...event, live: catalog() });
+    expect(invoke).toHaveBeenCalledWith('source_rest', { id: source.id });
     load.finish(catalog());
     expect(await abandoned).toBeUndefined();
     expect(invoke).toHaveBeenCalledWith('cache_drop', { id: source.id });
