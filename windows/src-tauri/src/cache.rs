@@ -74,7 +74,7 @@ fn invalidate(id: &str, remove: impl FnOnce()) {
 
 pub fn drop(app: &AppHandle, id: &str) {
     invalidate(id, || {
-        for kind in ["catalog", "guide", "epgchannels"] {
+        for kind in ["catalog", "guide", "epgchannels", "details"] {
             if let Ok(p) = path(app, kind, id) {
                 let _ = std::fs::remove_file(p);
             }

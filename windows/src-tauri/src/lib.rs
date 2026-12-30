@@ -3,6 +3,7 @@ mod mobile;
 #[cfg(any(target_os = "android", test))]
 mod apk_update;
 mod cache;
+mod details;
 #[cfg(target_os = "linux")]
 mod cast;
 #[cfg(target_os = "linux")]
@@ -43,6 +44,7 @@ use tauri::{AppHandle, Manager, State};
 #[cfg(desktop)]
 use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use url::Url;
+use details::Details;
 use titles::{Held, Shown, Titles};
 #[cfg(desktop)]
 use widevine::Widevine;
@@ -533,10 +535,11 @@ impl From<IptvError> for Failure {
 }
 
 // shortcut: off Android, whole catalogs cross the IPC bridge as JSON; page them as in titles.rs if a provider's tens of thousands of entries get slow.
+#[expect(clippy::too_many_arguments, reason = "the page's own few, and what they act on")]
 #[tauri::command]
 /// `reduced` turns the small channel list (French, known US and Spanish ones) on or off; only Xtream filters, and it
 /// is on by default on Android.
-async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_, Titles>, source: Source, reduced: Option<bool>, automatic: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Shown, Failure> {
+async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_, Titles>, details: State<'_, Details>, source: Source, reduced: Option<bool>, automatic: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Shown, Failure> {
     let mut refresh = cache::Refresh::start(source.cache_key(), "catalog");
     let mut config = source.config.clone();
     if let Some(on) = reduced {
@@ -551,6 +554,9 @@ async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_
         result = async { if automatic == Some(true) { nightglass_core::by_app(asked).await } else { asked.await } } => result?,
         _ = &mut refresh.cancelled => return Err(Failure::Message("Catalog refresh cancelled".into())),
     };
+    if automatic != Some(true) {
+        details.forget(app.clone(), source.cache_key());
+    }
     if titles::paged() {
         let held = Arc::new(Held::new(catalog));
         refresh.commit(|| {
@@ -619,7 +625,8 @@ async fn guide_cached(app: AppHandle, id: String) -> Result<Option<Guide>, Strin
 }
 
 #[tauri::command]
-fn cache_drop(app: AppHandle, titles: State<'_, Titles>, id: String) {
+fn cache_drop(app: AppHandle, titles: State<'_, Titles>, details: State<'_, Details>, id: String) {
+    details.drop(&id);
     cache::drop(&app, &id);
     titles.drop(&id);
 }
@@ -729,21 +736,24 @@ async fn connections(registry: State<'_, Registry>, source: Source) -> Result<Op
     Ok(nightglass_core::by_app(registry.get(&source.provider).await?.connections(&source.config)).await?)
 }
 
-/// A series' episodes, asked for when its page opens.
+/// A series' episodes, asked for when its page opens. `again`: those known did not play.
 #[tauri::command]
-async fn episodes(registry: State<'_, Registry>, source: Source, series: Series) -> Result<Vec<Episode>, Failure> {
-    Ok(registry.get(&source.provider).await?.episodes(&source.config, &series).await?)
+async fn episodes(app: AppHandle, registry: State<'_, Registry>, details: State<'_, Details>, source: Source, series: Series, again: bool) -> Result<Vec<Episode>, Failure> {
+    let provider = registry.get(&source.provider).await?;
+    Ok(details.of(app, &source, format!("episodes:{}", series.id), again, provider.episodes(&source.config, &series)).await?)
 }
 
 /// What the provider says about a film (Xtream only; other sources have nothing more than the list).
 #[tauri::command]
-async fn movie_info(registry: State<'_, Registry>, source: Source, movie: Movie) -> Result<Info, Failure> {
-    Ok(registry.get(&source.provider).await?.movie_info(&source.config, &movie).await?)
+async fn movie_info(app: AppHandle, registry: State<'_, Registry>, details: State<'_, Details>, source: Source, movie: Movie) -> Result<Info, Failure> {
+    let provider = registry.get(&source.provider).await?;
+    Ok(details.of(app, &source, format!("movie:{}", movie.id), false, provider.movie_info(&source.config, &movie)).await?)
 }
 
 #[tauri::command]
-async fn series_info(registry: State<'_, Registry>, source: Source, series: Series) -> Result<Info, Failure> {
-    Ok(registry.get(&source.provider).await?.series_info(&source.config, &series).await?)
+async fn series_info(app: AppHandle, registry: State<'_, Registry>, details: State<'_, Details>, source: Source, series: Series) -> Result<Info, Failure> {
+    let provider = registry.get(&source.provider).await?;
+    Ok(details.of(app, &source, format!("series:{}", series.id), false, provider.series_info(&source.config, &series)).await?)
 }
 
 /// Opens an address in the system's own app: on a TV, a YouTube trailer opens the YouTube app.
@@ -1067,6 +1077,7 @@ pub fn run() {
         .manage(nearby::Nearby::default())
         .manage(settings::Pending::default())
         .manage(Titles::default())
+        .manage(Details::default())
         .manage(plugin_transfer::Transfers::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())

@@ -1170,7 +1170,7 @@ class Store {
         }
       } catch (e) {
         // Refused or missing: the next attempt starts from a new list.
-        this.listed = null;
+        this.relist(item.id);
         throw e;
       }
     }, true), id, position === undefined ? again : undefined, about(saved));
@@ -1190,7 +1190,7 @@ class Store {
       start: position ?? opening.from ?? (fromStart ? 0 : library.startAt(id)),
       free: () => this.free(source),
       reopen: (from) => {
-        this.listed = null;
+        this.relist(item.id);
         return this.playEpisode(item, saved, false, undefined, { from, inPlace: true });
       },
       onprogress: (t, d, final) => library.record(id, resume, t, d, final),
@@ -1207,6 +1207,14 @@ class Store {
   private listed: { id: string; source: Source; series: Series; episodes: Episode[] } | null = null;
   private listings = 0;
 
+  /** The series whose listed episodes did not play: asked for again, whatever was kept. */
+  private doubted = new Set<string>();
+
+  private relist(id: string) {
+    this.listed = null;
+    this.doubted.add(id);
+  }
+
   private known(id: string, source: Source, series: Series): Episode[] | null {
     const { listed } = this;
     return listed?.id === id && listed.source === source && listed.series === series ? listed.episodes : null;
@@ -1216,7 +1224,7 @@ class Store {
     const before = this.known(id, source, series);
     if (!fresh && before) return before;
     const request = ++this.listings;
-    const episodes = inOrder(distinct(await invoke<Episode[]>('episodes', { source, series })));
+    const episodes = inOrder(distinct(await invoke<Episode[]>('episodes', { source, series, again: this.doubted.delete(id) })));
     // A list asked for after this one, and here before it, is the newer of the two.
     if (request !== this.listings) return this.known(id, source, series) ?? episodes;
     this.listed = { id, source, series, episodes };
