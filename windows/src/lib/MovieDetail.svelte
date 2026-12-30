@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from './artwork.svelte';
   import { ratings } from './ratings.svelte';
   import { untrack, onMount } from 'svelte';
   import { fade } from 'svelte/transition';
@@ -13,6 +14,7 @@
 
   let { item, close }: { item: MovieItem; close: () => void } = $props();
 
+  const poster = $derived(item.movie.poster);
   let info = $state.raw<Info | null>(null);
   let loading = $state(true);
   let play = $state<HTMLButtonElement>();
@@ -55,9 +57,9 @@
 <svelte:window {onkeydown} />
 
 <div class="detail" transition:fade={{ duration: 200 }}>
-  {#if backdrop}<img class="blur" src={backdrop} alt="" referrerpolicy="no-referrer" />{/if}
+  {#if artwork.shows(backdrop)}<img class="blur" src={artwork.src(backdrop)} alt="" referrerpolicy="no-referrer" onerror={() => artwork.fail(backdrop)} />{/if}
   <div class="body">
-    <div class="cover">{#if item.movie.poster}<img src={item.movie.poster} alt="" referrerpolicy="no-referrer" />{/if}</div>
+    <div class="cover">{#if artwork.shows(poster)}<img src={artwork.src(poster)} alt="" referrerpolicy="no-referrer" onerror={() => artwork.fail(poster)} />{/if}</div>
     <div class="info">
       <button class="back" onclick={close}><span aria-hidden="true" class="icon">&#xE76B;</span> {t('Back')}</button>
       <h1 class="display">{item.movie.name}</h1>

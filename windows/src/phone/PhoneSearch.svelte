@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from '../lib/artwork.svelte';
   import { onDestroy, onMount } from 'svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { t } from '../lib/i18n.svelte';
@@ -93,7 +94,7 @@
               <ChannelLogo channel={hit.item.channel} size={44} />
             {:else}
               {@const poster = hit.kind === 'Movie' ? hit.item.movie.poster : hit.item.series.poster}
-              <span class="thumb">{#if poster}<img src={poster} alt="" loading="lazy" referrerpolicy="no-referrer" />{/if}</span>
+              <span class="thumb">{#if artwork.shows(poster)}<img src={artwork.src(poster)} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => artwork.fail(poster)} />{/if}</span>
             {/if}
             <span class="text">
               <b>{hit.title}</b>

@@ -2,7 +2,9 @@
 mod mobile;
 #[cfg(any(target_os = "android", test))]
 mod apk_update;
+mod artwork;
 mod cache;
+mod details;
 #[cfg(target_os = "linux")]
 mod cast;
 #[cfg(target_os = "linux")]
@@ -43,6 +45,7 @@ use tauri::{AppHandle, Manager, State};
 #[cfg(desktop)]
 use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use url::Url;
+use details::Details;
 use titles::{Held, Shown, Titles};
 #[cfg(desktop)]
 use widevine::Widevine;
@@ -107,6 +110,8 @@ pub struct MainWindow(pub isize);
 
 /// How far back the guide keeps programmes: the replay window of most Xtream servers.
 const PAST: i64 = 3 * 86_400;
+/// A guide a day old still has a day to show.
+const AHEAD: i64 = 2 * 86_400;
 
 // mpv commands run off the main thread (`async`): on macOS and Linux, mpv's video output waits on the main thread, which would deadlock.
 /// The address each of this app's players opened last, by view id (`nightglass_sync::MAIN`, `tile(i)`).
@@ -533,16 +538,18 @@ impl From<IptvError> for Failure {
 }
 
 // shortcut: off Android, whole catalogs cross the IPC bridge as JSON; page them as in titles.rs if a provider's tens of thousands of entries get slow.
+#[expect(clippy::too_many_arguments, reason = "the page's own few, and what they act on")]
 #[tauri::command]
 /// `reduced` turns the small channel list (French, known US and Spanish ones) on or off; only Xtream filters, and it
 /// is on by default on Android.
-async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_, Titles>, source: Source, reduced: Option<bool>, automatic: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Shown, Failure> {
+async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_, Titles>, details: State<'_, Details>, source: Source, reduced: Option<bool>, automatic: Option<bool>, progress: tauri::ipc::Channel<nightglass_core::CatalogProgress>) -> Result<Shown, Failure> {
     let mut refresh = cache::Refresh::start(source.cache_key(), "catalog");
     let mut config = source.config.clone();
     if let Some(on) = reduced {
         config.insert(nightglass_core::REDUCED.into(), on.to_string());
     }
     let provider = registry.get(&source.provider).await?;
+    provider.recall(&config, None);
     let report = |update| {
         let _ = progress.send(update);
     };
@@ -551,6 +558,9 @@ async fn catalog(app: AppHandle, registry: State<'_, Registry>, titles: State<'_
         result = async { if automatic == Some(true) { nightglass_core::by_app(asked).await } else { asked.await } } => result?,
         _ = &mut refresh.cancelled => return Err(Failure::Message("Catalog refresh cancelled".into())),
     };
+    if automatic != Some(true) {
+        details.forget(app.clone(), &source);
+    }
     if titles::paged() {
         let held = Arc::new(Held::new(catalog));
         refresh.commit(|| {
@@ -579,12 +589,20 @@ fn keep_catalog(app: AppHandle, mut refresh: cache::Refresh, write: impl FnOnce(
 
 /// The catalog the source returned last time, if any.
 #[tauri::command]
-async fn catalog_cached(app: AppHandle, titles: State<'_, Titles>, id: String) -> Result<Option<Shown>, String> {
+async fn catalog_cached(app: AppHandle, registry: State<'_, Registry>, titles: State<'_, Titles>, source: Source) -> Result<Option<Shown>, String> {
+    let id = source.cache_key();
     let key = id.clone();
+    let provider = registry.get(&source.provider).await.ok();
+    if let Some(provider) = &provider {
+        provider.recall(&source.config, None);
+    }
     // A source removed during the read must not come back.
     let mut restore = cache::Refresh::start(id.clone(), "restore");
     let read = move || {
         let catalog: Catalog = cache::read(&app, "catalog", &id)?;
+        if let Some(provider) = provider {
+            provider.recall(&source.config, catalog.account.as_ref());
+        }
         if !titles::paged() {
             return Some((catalog.into(), None));
         }
@@ -600,6 +618,12 @@ async fn catalog_cached(app: AppHandle, titles: State<'_, Titles>, id: String) -
         tauri::async_runtime::spawn_blocking(move || held.fold_names());
     }
     Ok(Some(shown))
+}
+
+/// Unix ms at which the list and the guide kept under `id` were written. A date the page has can be of one that never was.
+#[tauri::command]
+fn cached_at(app: AppHandle, id: String) -> [Option<i64>; 2] {
+    ["catalog", "guide"].map(|kind| cache::written(&app, kind, &id))
 }
 
 /// The guide the source returned last time, without the programmes that have ended.
@@ -619,7 +643,8 @@ async fn guide_cached(app: AppHandle, id: String) -> Result<Option<Guide>, Strin
 }
 
 #[tauri::command]
-fn cache_drop(app: AppHandle, titles: State<'_, Titles>, id: String) {
+fn cache_drop(app: AppHandle, titles: State<'_, Titles>, details: State<'_, Details>, id: String) {
+    details.drop(&id);
     cache::drop(&app, &id);
     titles.drop(&id);
 }
@@ -729,21 +754,24 @@ async fn connections(registry: State<'_, Registry>, source: Source) -> Result<Op
     Ok(nightglass_core::by_app(registry.get(&source.provider).await?.connections(&source.config)).await?)
 }
 
-/// A series' episodes, asked for when its page opens.
+/// A series' episodes, asked for when its page opens. `again`: those known did not play.
 #[tauri::command]
-async fn episodes(registry: State<'_, Registry>, source: Source, series: Series) -> Result<Vec<Episode>, Failure> {
-    Ok(registry.get(&source.provider).await?.episodes(&source.config, &series).await?)
+async fn episodes(app: AppHandle, registry: State<'_, Registry>, details: State<'_, Details>, source: Source, series: Series, again: bool) -> Result<Vec<Episode>, Failure> {
+    let provider = registry.get(&source.provider).await?;
+    Ok(details.of(app, &source, format!("episodes:{}", series.id), again, provider.episodes(&source.config, &series)).await?)
 }
 
 /// What the provider says about a film (Xtream only; other sources have nothing more than the list).
 #[tauri::command]
-async fn movie_info(registry: State<'_, Registry>, source: Source, movie: Movie) -> Result<Info, Failure> {
-    Ok(registry.get(&source.provider).await?.movie_info(&source.config, &movie).await?)
+async fn movie_info(app: AppHandle, registry: State<'_, Registry>, details: State<'_, Details>, source: Source, movie: Movie) -> Result<Info, Failure> {
+    let provider = registry.get(&source.provider).await?;
+    Ok(details.of(app, &source, format!("movie:{}", movie.id), false, provider.movie_info(&source.config, &movie)).await?)
 }
 
 #[tauri::command]
-async fn series_info(registry: State<'_, Registry>, source: Source, series: Series) -> Result<Info, Failure> {
-    Ok(registry.get(&source.provider).await?.series_info(&source.config, &series).await?)
+async fn series_info(app: AppHandle, registry: State<'_, Registry>, details: State<'_, Details>, source: Source, series: Series) -> Result<Info, Failure> {
+    let provider = registry.get(&source.provider).await?;
+    Ok(details.of(app, &source, format!("series:{}", series.id), false, provider.series_info(&source.config, &series)).await?)
 }
 
 /// Opens an address in the system's own app: on a TV, a YouTube trailer opens the YouTube app.
@@ -755,18 +783,25 @@ fn open_url(url: Url) -> Result<(), String> {
     open_link(url)
 }
 
-/// Programmes from 3 days ago (for replay) to 24 h ahead, grouped by `xmltv::epg_key` and sorted. Only `keys` are kept when given.
+/// Programmes from 3 days ago (for replay) to 2 days ahead, grouped by `xmltv::epg_key` and sorted. Only `keys` are kept when given.
 /// `cache` is the source cache key to keep the guide under for the next launch.
 #[tauri::command]
 async fn guide(app: AppHandle, http: State<'_, Http>, url: Url, keys: Vec<String>, cache: Option<String>) -> Result<Guide, Failure> {
-    let refresh = cache.map(|id| cache::Refresh::start(id, "guide"));
+    let mut refresh = cache.map(|id| cache::Refresh::start(id, "guide"));
     // Guides run to hundreds of MB: written to disk as they download, then read from there.
-    let file = nightglass_core::by_app(http.to_disk(&url)).await?;
+    let asked = nightglass_core::by_app(http.to_disk(&url));
+    let file = match &mut refresh {
+        Some(refresh) => tokio::select! {
+            file = asked => file?,
+            _ = &mut refresh.cancelled => return Err(Failure::Message("Guide refresh cancelled".into())),
+        },
+        None => asked.await?,
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let now = unix_now();
         let wanted: HashSet<String> = keys.into_iter().collect();
         let mut out: Guide = HashMap::new();
-        let programmes = xmltv::parse_file(&file.path, now - PAST..=now + 86_400, None).map_err(|e| e.to_string())?;
+        let programmes = xmltv::parse_file(&file.path, now - PAST..=now + AHEAD, None).map_err(|e| e.to_string())?;
         for p in programmes {
             let key = xmltv::epg_key(&p.channel);
             if wanted.is_empty() || wanted.contains(&key) {
@@ -1067,6 +1102,8 @@ pub fn run() {
         .manage(nearby::Nearby::default())
         .manage(settings::Pending::default())
         .manage(Titles::default())
+        .manage(Details::default())
+        .register_asynchronous_uri_scheme_protocol(artwork::SCHEME, artwork::serve)
         .manage(plugin_transfer::Transfers::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -1095,6 +1132,7 @@ pub fn run() {
             app.manage(Widevine::new(app_data.join("widevine"), Arc::new(relay.clone())));
             #[cfg(mobile)]
             app.manage(Widevine(relay.clone()));
+            app.manage(artwork::Artwork::new(http.clone(), app.path().app_cache_dir()?.join("artwork")));
             app.manage(http);
             sync::setup(app.handle(), relay, opened);
             access::setup(app.handle())?;
@@ -1144,6 +1182,7 @@ pub fn run() {
             catalog_cached,
             titles::titles,
             guide_cached,
+            cached_at,
             cache_drop,
             stream_url,
             #[cfg(target_os = "linux")]

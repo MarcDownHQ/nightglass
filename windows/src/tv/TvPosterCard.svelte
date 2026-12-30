@@ -41,8 +41,8 @@
 <button class="tv-card card" class:wide class:dimmed {onclick} {onfocus} {oncontextmenu}>
   <span class="art" style:background={artwork.shows(url) ? null : tone}>
     {#if artwork.shows(url)}
-      {#if wide}<img class="wash" src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />{/if}
-      <img src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => artwork.fail(url)} />
+      {#if wide}<img class="wash" src={artwork.src(url)} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />{/if}
+      <img src={artwork.src(url)} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => artwork.fail(url)} />
     {:else}
       <span class="fallback">{title}</span>
     {/if}

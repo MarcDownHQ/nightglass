@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::{Catalog, Channel, Connections, Episode, Info, IptvError, LicenseRequest, Media, Movie, Playback, Result, Series};
+use crate::{Account, Catalog, Channel, Connections, Episode, Info, IptvError, LicenseRequest, Media, Movie, Playback, Result, Series};
 
 /// A source's settings, keyed by `Field::key`. Fields left empty are absent.
 pub type Config = BTreeMap<String, String>;
@@ -123,6 +123,9 @@ pub trait Provider: Send + Sync {
     fn series_info<'a>(&'a self, _config: &'a Config, _series: &'a Series) -> BoxFuture<'a, Result<Info>> {
         Box::pin(async { Ok(Info::default()) })
     }
+
+    /// Tells the provider of a source kept from an earlier launch, with the account it had, before anything is asked of it.
+    fn recall(&self, _config: &Config, _account: Option<&Account>) {}
 
     /// What the subscription's connections are used for right now, none when the provider does not say.
     fn connections<'a>(&'a self, _config: &'a Config) -> BoxFuture<'a, Result<Option<Connections>>> {

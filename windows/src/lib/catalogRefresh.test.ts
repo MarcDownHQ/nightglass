@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Catalog, CatalogProgress, Programme, ProviderInfo } from './models';
+import type { Catalog, CatalogProgress, Programme, ProviderInfo, Source } from './models';
 
 const invoke = vi.hoisted(() => vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => null));
 vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {} }));
@@ -243,46 +243,135 @@ describe('installing and loading a provider', () => {
     }
   });
 
-  it('asks a single-connection account again at launch only when its list or guide is out of date', async () => {
+  it('asks at launch only for the list or the guide that is out of date', async () => {
     vi.useFakeTimers();
-    const single = { ...catalog(), epgUrl: 'test:guide', account: { maxConnections: 1 } } as unknown as Catalog;
-    const several = { ...single, account: { maxConnections: 2 } } as unknown as Catalog;
-    let [cached, guide]: [Catalog, () => unknown] = [single, () => ({})];
-    invoke.mockImplementation(async (cmd, args) => {
-      if (cmd === 'sources_load') return [source];
+    const hours = options.refreshHours;
+    const listed = { ...catalog(), epgUrl: 'http://test.invalid/guide' };
+    const panel = { ...source, provider: 'xtream' };
+    let [asking, cached, guide]: [Source, Catalog | null, () => unknown] = [panel, listed, () => ({})];
+    let written = [Infinity, Infinity];
+    invoke.mockImplementation(async (cmd) => {
+      if (cmd === 'sources_load') return [asking];
       if (cmd === 'providers') return [];
       if (cmd === 'catalog_cached') return cached;
+      if (cmd === 'guide_cached') return {};
+      if (cmd === 'cached_at') return written;
       if (cmd === 'guide') return guide();
-      if (cmd !== 'catalog') return null;
-      (args as { progress: { onmessage: (e: CatalogProgress) => void } }).progress.onmessage({ ...event, live: cached });
-      return cached;
+      return cmd === 'catalog' ? listed : null;
     });
     const launch = async () => {
       store.catalogs = {};
       invoke.mockClear();
       await store.init();
       await vi.advanceTimersByTimeAsync(0);
-      return invoke.mock.calls.filter(([cmd]) => cmd === 'catalog').length;
+      return invoke.mock.calls.map(([cmd]) => cmd).filter((cmd) => cmd === 'catalog' || cmd === 'guide');
     };
     const kept = new Map<string, string | null>();
     const get = vi.spyOn(prefs, 'get').mockImplementation((key) => kept.get(key) ?? null);
     const set = vi.spyOn(prefs, 'set').mockImplementation((key, value) => void kept.set(key, value));
+    const both = ['catalog', 'guide'];
     try {
-      guide = () => Promise.reject('refused');
-      expect(await launch()).toBe(1);
+      guide = () => Promise.reject({ message: 'The server answered 502.', provider: { kind: 'server', status: 502 } });
+      expect(await launch()).toEqual(both);
+      expect(await launch()).toEqual([]);
       guide = () => ({});
-      expect(await launch()).toBe(1);
-      expect(await launch()).toBe(0);
-      cached = several;
-      expect(await launch()).toBe(1);
-      cached = single;
+      vi.setSystemTime(Date.now() + 3_600_000);
+      expect(await launch()).toEqual(['guide']);
+      expect(await launch()).toEqual([]);
+      cached = null;
+      expect(await launch()).toEqual(both);
+      cached = listed;
       vi.setSystemTime(Date.now() + 13 * 3_600_000);
-      expect(await launch()).toBe(1);
+      expect(await launch()).toEqual(both);
       vi.setSystemTime(Date.now() - 86_400_000);
-      expect(await launch()).toBe(1);
+      expect(await launch()).toEqual(both);
+      written = [Date.now() - 86_400_000, Infinity];
+      expect(await launch(), 'the last list was never written').toEqual(['catalog']);
+      written = [Infinity, Infinity];
+      asking = { ...panel, config: { url: 'file:///list.m3u' } };
+      expect(await launch()).toEqual(['catalog']);
+      asking = source;
+      expect(await launch()).toEqual(['catalog']);
+      asking = panel;
+      options.refreshHours = 0;
+      expect(await launch()).toEqual(both);
     } finally {
+      options.refreshHours = hours;
       get.mockRestore();
       set.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits before it downloads again a guide that could not be kept', async () => {
+    vi.useFakeTimers();
+    invoke.mockImplementation(async (cmd) => {
+      if (cmd === 'catalog') return { ...catalog(), epgUrl: 'http://test.invalid/guide' };
+      if (cmd === 'guide') throw "Can't read the file: no space left";
+      return null;
+    });
+    const guides = () => invoke.mock.calls.filter(([cmd]) => cmd === 'guide').length;
+    store.sources = [source];
+    try {
+      await store.refresh(source);
+      await vi.advanceTimersByTimeAsync(5_000);
+      store.refreshStale();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(guides()).toBe(1);
+      vi.setSystemTime(Date.now() + 3_600_000);
+      store.refreshStale();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(guides()).toBe(2);
+    } finally {
+      store.remove(source);
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks again what a title is about once the viewer refreshed its source', async () => {
+    const film = { source, movie: { id: 'm', name: 'Film' }, id: 'sm' } as unknown as Parameters<typeof store.movieInfo>[0];
+    invoke.mockImplementation(async (cmd) => (cmd === 'catalog' ? { ...catalog(), movies: [film.movie] } : cmd === 'movie_info' ? {} : null));
+    const infos = () => invoke.mock.calls.filter(([cmd]) => cmd === 'movie_info').length;
+    store.sources = [source];
+    await store.refresh(source);
+    await store.movieInfo(film);
+    await store.refresh(source, true);
+    await store.movieInfo(film);
+    expect(infos()).toBe(1);
+    await store.refresh(source);
+    await store.movieInfo(film);
+    expect(infos()).toBe(2);
+  });
+
+  it('asks again for a guide that failed without its list', async () => {
+    vi.useFakeTimers();
+    const hours = options.refreshHours;
+    let refuse = true;
+    invoke.mockImplementation(async (cmd) => {
+      if (cmd === 'catalog') return { ...catalog(), epgUrl: 'http://test.invalid/guide' };
+      if (cmd === 'guide' && refuse) throw { message: 'Connection failed.', provider: { kind: 'network' } };
+      return cmd === 'guide' ? {} : null;
+    });
+    const asked = async (work: () => unknown) => {
+      invoke.mockClear();
+      work();
+      await vi.advanceTimersByTimeAsync(5_000);
+      return invoke.mock.calls.map(([cmd]) => cmd).filter((cmd) => cmd === 'catalog' || cmd === 'guide');
+    };
+    store.sources = [source];
+    options.refreshHours = 0;
+    try {
+      expect(await asked(() => store.refresh(source))).toEqual(['catalog', 'guide']);
+      expect(await asked(() => store.retryDue())).toEqual([]);
+      (store as unknown as { ready: boolean }).ready = true;
+      expect(await asked(() => store.online())).toEqual(['guide']);
+      vi.setSystemTime(Date.now() + 3_600_000);
+      refuse = false;
+      expect(await asked(() => store.retryDue())).toEqual(['guide']);
+      expect(await asked(() => store.retryDue())).toEqual([]);
+    } finally {
+      options.refreshHours = hours;
+      store.remove(source);
       vi.useRealTimers();
     }
   });

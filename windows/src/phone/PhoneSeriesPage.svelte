@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from '../lib/artwork.svelte';
   import { t } from '../lib/i18n.svelte';
   import { episodeKey, episodeLabel, library } from '../lib/library.svelte';
   import type { Episode, SeriesItem } from '../lib/models';
@@ -80,7 +81,7 @@
     {@const p = page.progress(e)}
     <button class="episode ph-row" class:watched={p?.watched} class:locked={locked(e)} onclick={() => page.play(e)} use:longpress={() => hold(e)}>
       {#if stills}
-        <span class="still"><span aria-hidden="true" class="icon">&#xE768;</span>{#if e.thumbnail}<img src={e.thumbnail} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={(ev) => ((ev.currentTarget as HTMLElement).hidden = true)} />{/if}</span>
+        <span class="still"><span aria-hidden="true" class="icon">&#xE768;</span>{#if artwork.shows(e.thumbnail)}{@const url = e.thumbnail}<img src={artwork.src(url)} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => artwork.fail(url)} />{/if}</span>
       {:else}
         <span class="num mono">{e.number ?? ''}</span>
       {/if}

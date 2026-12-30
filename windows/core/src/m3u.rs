@@ -151,6 +151,7 @@ impl M3uSource {
                     }
                     pending.drain(..=last);
                 }
+                Ok(())
             })
             .await?;
         parser.line(&String::from_utf8_lossy(&pending));

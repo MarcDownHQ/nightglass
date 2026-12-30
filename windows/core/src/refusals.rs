@@ -29,6 +29,8 @@ struct Mood {
     refused: Option<Instant>,
     /// When it was last asked for something while it refused.
     asked: Option<Instant>,
+    /// When it last refused something else than a picture.
+    account: Option<Instant>,
 }
 
 impl Server {
@@ -79,10 +81,35 @@ impl Refusals {
         }
     }
 
+    /// Until the server of `url` accepted something, or refused nothing but pictures for `pause`.
+    pub async fn calm(&self, url: &Url, pause: Duration) {
+        let Some(server) = self.find(url) else { return };
+        loop {
+            let left = match server.mood().account {
+                Some(at) => pause.saturating_sub(at.elapsed()),
+                None => return,
+            };
+            if left.is_zero() {
+                return;
+            }
+            tokio::time::sleep(left.min(SPACING)).await;
+        }
+    }
+
     pub fn refused(&self, url: &Url) {
+        self.refuses(url, |mood| mood.account = Some(Instant::now()));
+    }
+
+    pub fn refused_picture(&self, url: &Url) {
+        self.refuses(url, |_| {});
+    }
+
+    fn refuses(&self, url: &Url, note: impl FnOnce(&mut Mood)) {
         let Some(host) = url.host_str() else { return };
         let server = self.0.lock().unwrap_or_else(|e| e.into_inner()).entry(host.into()).or_default().clone();
-        server.mood().refused = Some(Instant::now());
+        let mut mood = server.mood();
+        mood.refused = Some(Instant::now());
+        note(&mut mood);
     }
 
     /// A request sent at `sent` was accepted, which says nothing about a refusal since.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from '../lib/artwork.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import type { LiveItem } from '../lib/models';
   import { player } from '../lib/player.svelte';
@@ -9,7 +10,6 @@
   /** A channel as a picture in a row: its logo, its name, what is on. */
   let { item, onfocus, from }: { item: LiveItem; from?:{title:string;list:LiveItem[]}; onfocus?: () => void } = $props();
 
-  let failed = $state('');
   const np = $derived(store.nowNext(item.channel));
   const now = $derived(np.now);
   const soon = $derived(now ? undefined : np.next);
@@ -18,9 +18,9 @@
 
 <button class="tv-card card" class:upcoming={!!soon && !playing} {onfocus} onclick={() => tv.watch(item,from)} oncontextmenu={(e) => tv.channelMenu(e, item, from)}>
   <span class="art">
-    {#if now?.artwork && failed !== now.artwork}
+    {#if now?.artwork && artwork.shows(now.artwork)}
       {@const url = now.artwork}
-      {#key url}<img src={url} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => failed = url} />{/key}
+      {#key url}<img src={artwork.src(url)} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => artwork.fail(url)} />{/key}
       <span class="bug"><ChannelLogo channel={item.channel} size={28} /></span>
     {:else}
       <ChannelLogo channel={item.channel} size={54} />

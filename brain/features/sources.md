@@ -49,7 +49,7 @@ guide requests separately, cancels superseded catalogue loads and checks ownersh
 each encrypted file. Removal invalidates both requests and clears the guide channel index too.
 Xtream authenticates and requests live groups and channels first. The total is unknown while it
 fetches the on-demand categories, then the two full lists. An account that allows one connection is [asked one thing at a time](../decisions/DEC-20261228-3577fa-one-request-at-a-time-for-a-single-connection.md), and its guide
-starts after the whole catalogue. An account that does not say how many it allows counts as one. While a video of that account plays [in any view](../decisions/DEC-20261230-7a2566-one-account-never-opens-more-streams-than-it-allows.md), its list and guide [wait](../decisions/DEC-20261229-2fefe4-a-playing-video-has-the-only-connection.md), and a launch does not reload them before they are out of date. A source that refuses access [waits for the viewer](../decisions/DEC-20261230-70a0b6-a-provider-that-refuses-is-asked-less-and-less.md), even after a restart. Any other failure is tried again later and later. Sources sign in one after another, and a server that refused something is left alone for 3 seconds. **Connection report…** in Sources saves the last requests and how they ended, [without addresses or names](../../windows/core/src/journal.rs). A failed on-demand request can leave live channels usable. Other providers
+starts after the whole catalogue. An account that does not say how many it allows counts as one. While a video of that account plays [in any view](../decisions/DEC-20261230-7a2566-one-account-never-opens-more-streams-than-it-allows.md), its list and guide [wait](../decisions/DEC-20261229-2fefe4-a-playing-video-has-the-only-connection.md). A launch reloads a list or a guide [only when it is out of date](../decisions/DEC-20261230-65c94a-provider-lists-guides-details-and-pictures-are-kept.md), for plugins every time. A source that refuses access [waits for the viewer](../decisions/DEC-20261230-70a0b6-a-provider-that-refuses-is-asked-less-and-less.md), even after a restart. Any other failure is tried again later and later. Sources sign in one after another, and a server that refused something is left alone for 3 seconds. **Connection report…** in Sources saves the last requests and how they ended, [without addresses or names](../../windows/core/src/journal.rs). A failed on-demand request can leave live channels usable. Other providers
 return one catalogue. Live and catch-up addresses use transport streams, or HLS on
 [iOS](../decisions/DEC-20261224-c30f60-ios-streams-go-through-avplayer-and-the-relay.md).
 
@@ -99,7 +99,7 @@ the [store tests](../../windows/src/lib/titles.svelte.test.ts) and the [screen c
 The catalogue can include programmes directly. For XMLTV the store asks for the channels' EPG IDs,
 substituting any manual matches. Both sides lowercase the ID before the first `@`. Rust downloads the
 file to disk and parses it off the async runtime, including gzip input. The guide command keeps three
-days of history and 24 hours ahead. It also caches the channel list used for manual matching.
+days of history and 48 hours ahead. It also caches the channel list used for manual matching.
 
 The store merges incoming programmes into the existing guide by normalized ID. Earlier starts win
 when entries overlap by more than a minute. Check the ID, time window and overlap rule before changing
@@ -116,6 +116,7 @@ weekday when it is not today). Rows and TV cards are dimmed unless focused or pl
 
 ## Sources
 
+- [Kept title details](../../windows/src-tauri/src/details.rs), [kept pictures](../../windows/src-tauri/src/artwork.rs)
 - [Spacing after refusals](../../windows/core/src/refusals.rs), [when to ask again](../../windows/src/lib/providerRefusals.ts),
   [tests](../../windows/src/lib/providerRefusals.test.ts), [no code from other players](../decisions/DEC-20261230-81d42d-other-players-are-compared-never-copied.md)
 - [Matching](../../windows/src/lib/onlineTitles.ts), [ratings](../../windows/src/lib/ratings.svelte.ts),

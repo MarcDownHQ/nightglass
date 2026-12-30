@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from './artwork.svelte';
   import { ratings } from './ratings.svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { ANDROID, t } from './i18n.svelte';
@@ -94,8 +95,9 @@
   {@const rating = ratings.value(i.movie)}
   {@const started = library.startAt(i.id) > 0}
   {@const saved = library.myList.has(i.id)}
+  {@const poster = i.movie.poster}
   <div class="detail">
-    <div class="cover">{#if i.movie.poster}<img src={i.movie.poster} alt="" referrerpolicy="no-referrer" />{:else}<span>{i.movie.name}</span>{/if}</div>
+    <div class="cover">{#if artwork.shows(poster)}<img src={artwork.src(poster)} alt="" referrerpolicy="no-referrer" onerror={() => artwork.fail(poster)} />{:else}<span>{i.movie.name}</span>{/if}</div>
     <h2>{i.movie.name}</h2>
     <div class="meta">
       {#if rating}<span class="mono score"><span aria-hidden="true" class="icon">&#xE735;</span>{decimal(rating)}</span>{/if}

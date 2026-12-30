@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artwork } from '../lib/artwork.svelte';
   import FilteredOut from '../lib/FilteredOut.svelte';
   import TvSearchButton from './TvSearchButton.svelte';
   import { tick, untrack } from 'svelte';
@@ -21,7 +22,6 @@
 
   /** Live: the lists and categories, the channels of the one the focus is on, and the channel in full. */
   const live = new LiveTabs();
-  let failed = $state('');
   let focused = $state.raw<LiveItem | null>(null);
   let list = $state<ReturnType<typeof VirtualList<LiveItem>>>();
 
@@ -141,9 +141,9 @@
         </div>
     {:else if shown}
         <div class="picture still">
-          {#if np.now?.artwork && failed !== np.now.artwork}
+          {#if np.now?.artwork && artwork.shows(np.now.artwork)}
             {@const url = np.now.artwork}
-            {#key url}<img src={url} alt="" referrerpolicy="no-referrer" onerror={() => failed = url} />{/key}
+            {#key url}<img src={artwork.src(url)} alt="" referrerpolicy="no-referrer" onerror={() => artwork.fail(url)} />{/key}
           {:else}
             <ChannelLogo channel={shown.channel} size={72} />
           {/if}

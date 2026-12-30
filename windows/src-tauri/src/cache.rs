@@ -29,6 +29,12 @@ pub fn read<T: DeserializeOwned>(app: &AppHandle, kind: &str, id: &str) -> Optio
     serde_json::from_slice(&json).ok()
 }
 
+/// Unix ms of the last time it was written.
+pub fn written(app: &AppHandle, kind: &str, id: &str) -> Option<i64> {
+    let at = std::fs::metadata(path(app, kind, id).ok()?).ok()?.modified().ok()?;
+    Some(at.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64)
+}
+
 type Pending = HashMap<(String, &'static str), oneshot::Sender<()>>;
 static PENDING: LazyLock<Mutex<Pending>> = LazyLock::new(Mutex::default);
 
@@ -74,7 +80,7 @@ fn invalidate(id: &str, remove: impl FnOnce()) {
 
 pub fn drop(app: &AppHandle, id: &str) {
     invalidate(id, || {
-        for kind in ["catalog", "guide", "epgchannels"] {
+        for kind in ["catalog", "guide", "epgchannels", "details"] {
             if let Ok(p) = path(app, kind, id) {
                 let _ = std::fs::remove_file(p);
             }

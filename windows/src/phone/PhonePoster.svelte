@@ -38,7 +38,7 @@
 <button class="poster" class:dimmed {onclick} use:longpress={onhold}>
   <span class="art" style:background={artwork.shows(url) ? null : tone}>
     {#if artwork.shows(url)}
-      <img src={url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => artwork.fail(url)} />
+      <img src={artwork.src(url)} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={() => artwork.fail(url)} />
     {:else}
       <span class="fallback">{title}</span>
     {/if}

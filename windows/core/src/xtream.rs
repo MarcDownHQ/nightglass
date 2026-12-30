@@ -230,13 +230,25 @@ impl XtreamClient {
         Ok(field("active_cons").zip(field("max_connections").filter(|&max| max > 0)).map(|(active, max)| Connections { active, max }))
     }
 
+    /// Not said: as good as one, since a second connection may get the viewer blocked. 0 is no limit.
+    fn allows(&self, connections: Option<i64>) {
+        self.lane().set_parallel(connections.is_some_and(|max| max != 1));
+    }
+
+    /// The account is known here from now on, as it last described itself.
+    pub fn recall(&self, account: Option<&Account>) {
+        self.lane();
+        if let Some(account) = account {
+            self.allows(account.max_connections);
+        }
+    }
+
     /// Checks the credentials and reads the subscription: status, expiry, connections.
     pub async fn account(&self) -> Result<Account> {
         let root = self.get_aside(None, &[]).await?;
         let info = root.get("user_info");
         let field = |name: &str| info.and_then(|u| u.get(name));
-        // Not said: as good as one, since a second connection may get the viewer blocked. 0 is no limit.
-        self.lane().set_parallel(int(field("max_connections")).is_some_and(|max| max != 1));
+        self.allows(int(field("max_connections")));
         Ok(Account {
             status: str(field("status")),
             // "0", "" or null: never expires.
@@ -996,6 +1008,67 @@ mod tests {
         c.lane().set_parallel(true);
         assert!(zap(0, channel(5)).await);
         assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 0, "several connections: nothing to close first");
+    }
+
+    #[tokio::test]
+    async fn pictures_missing_on_a_provider_s_server_are_spaced_and_hold_nothing_else_back() {
+        use crate::refusals::SPACING;
+        let s = server(1).await;
+        Mock::given(path("/logo.png")).respond_with(ResponseTemplate::new(200).set_body_bytes(vec![7; 100])).mount(&s).await;
+        let c = client(&s, "p");
+        c.account().await.unwrap();
+        let picture = async |name: &str, limit: usize| c.http.picture(&Url::parse(&format!("{}/{name}.png", s.uri())).unwrap(), limit).await;
+        let started = std::time::Instant::now();
+        assert_eq!(picture("logo", 100).await.unwrap().len(), 100);
+        assert!(matches!(picture("logo", 99).await, Err(IptvError::BadResponse(_))));
+        assert!(matches!(picture("gone", 100).await, Err(IptvError::Http(404))));
+        c.account().await.unwrap();
+        assert!(started.elapsed() < SPACING, "an account is asked at once whatever pictures are missing");
+        let (first, second) = tokio::join!(picture("gone", 100), picture("gone", 100));
+        assert!(first.is_err() && second.is_err());
+        assert!(started.elapsed() >= SPACING * 2 - Duration::from_millis(10));
+        assert!(picture("logo", 100).await.is_ok());
+        c.http.video_refused(&c.media("live", "1", "ts"), 403);
+        assert!(tokio::time::timeout(SPACING, picture("logo", 100)).await.is_err(), "after a refusal, nothing but what matters");
+        c.account().await.unwrap();
+        assert!(tokio::time::timeout(SPACING * 2, picture("logo", 100)).await.unwrap().is_ok(), "the account is accepted again");
+        let report = c.http.journal().report("");
+        assert!(report.contains("picture") && !report.contains("gone"), "{report}");
+    }
+
+    #[tokio::test]
+    async fn a_source_kept_from_an_earlier_launch_is_known_before_it_is_asked_for_anything() {
+        use crate::refusals::SPACING;
+        let s = MockServer::start().await;
+        for name in ["/a.png", "/b.png", "/c.png"] {
+            Mock::given(path(name)).respond_with(ResponseTemplate::new(403)).expect(1).mount(&s).await;
+        }
+        let c = client(&s, "p");
+        let several = |max_connections| Account { status: None, expires: None, max_connections, active_connections: None, trial: false, message: None };
+        c.recall(Some(&several(Some(3))));
+        assert!(c.lane().parallel());
+        c.recall(None);
+        assert!(c.lane().parallel(), "nothing new about the account");
+        c.recall(Some(&several(None)));
+        assert!(!c.lane().parallel());
+        let started = std::time::Instant::now();
+        let picture = async |name: &str| c.http.picture(&Url::parse(&format!("{}/{name}.png", s.uri())).unwrap(), 10).await;
+        let (a, b, c) = tokio::join!(picture("a"), picture("b"), picture("c"));
+        assert!(a.is_err() && b.is_err() && c.is_err());
+        assert!(started.elapsed() >= SPACING * 2 - Duration::from_millis(10), "each a while after the last one was refused, once");
+    }
+
+    #[tokio::test]
+    async fn pictures_of_other_servers_are_asked_for_four_at_a_time() {
+        let s = MockServer::start().await;
+        Mock::given(wiremock::matchers::method("GET")).respond_with(ResponseTemplate::new(200).set_delay(Duration::from_millis(60))).mount(&s).await;
+        let (http, url) = (Http::new(), Url::parse(&s.uri()).unwrap());
+        let started = std::time::Instant::now();
+        let asked: Vec<_> = (0..9).map(|_| tokio::spawn({ let (http, url) = (http.clone(), url.clone()); async move { http.picture(&url, 10).await } })).collect();
+        for one in asked {
+            one.await.unwrap().unwrap();
+        }
+        assert!(started.elapsed() >= Duration::from_millis(180));
     }
 
     #[tokio::test]
