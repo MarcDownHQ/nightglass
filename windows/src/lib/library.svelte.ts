@@ -7,6 +7,7 @@ import { dateLocale, t } from './i18n.svelte';
 import { encodePin, pinAttempts, verifyPin } from './pin';
 import { prefs } from './prefs';
 import type { SubtitlePrefs } from './subtitles';
+import type { TrackPair } from './tracks';
 
 /** An episode as it is remembered: what the Continue row shows. Its address can hold an account's password, and changes with it. */
 export type SavedEpisode = Pick<Episode, 'id' | 'title' | 'season' | 'number' | 'aired' | 'duration' | 'availableUntil' | 'protected'>;
@@ -119,6 +120,8 @@ class Library {
   subLang = $state<string | null>(prefs.json('subLang', null));
   subOff = $state<boolean>(prefs.json('subOff', false));
   captions = $state<boolean>(prefs.json('captions', false));
+  /** Film or series id → the audio and subtitles picked for it, latest last: they win over the languages above. */
+  private trackPairs: Record<string, TrackPair> = prefs.json<Record<string, TrackPair> | null>('trackPairs', {}) ?? {};
   /** Height of the video track last picked, chosen again on the next file that has one. */
   videoHeight = $state<number | null>(prefs.json('videoHeight', null));
 
@@ -385,6 +388,17 @@ class Library {
   setAudioLang(lang: string | null) {
     this.audioLang = lang;
     prefs.setJson('audioLang', lang);
+  }
+
+  trackPair(title: string): TrackPair | undefined {
+    return this.trackPairs[title];
+  }
+
+  /** Without a pair, the title follows the languages last picked again. */
+  setTrackPair(title: string, pair: TrackPair | undefined) {
+    const others = Object.entries(this.trackPairs).filter(([id]) => id !== title);
+    this.trackPairs = Object.fromEntries((pair ? [...others, [title, pair] as const] : others).slice(-KEEP));
+    prefs.setJson('trackPairs', this.trackPairs);
   }
 
   setVideoHeight(height: number | null) {
