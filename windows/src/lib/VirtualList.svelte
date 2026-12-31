@@ -12,6 +12,7 @@
     remember,
     fade = 0,
     keep = -1,
+    overscan = 6,
   }: {
     items: T[];
     rowHeight: number;
@@ -24,12 +25,13 @@
     fade?: number;
     /** The row to keep in view when the list gets shorter, unless it was scrolled away. */
     keep?: number;
+    /** Rows kept ready past each edge. */
+    overscan?: number;
   } = $props();
 
   let viewport: HTMLElement;
   let scrollTop = $state(0);
   let height = $state(0);
-  const overscan = 6;
   const start = $derived(Math.max(0, Math.floor((scrollTop - headerHeight) / rowHeight) - overscan));
   const visible = $derived(items.slice(start, Math.ceil((scrollTop - headerHeight + height) / rowHeight) + overscan));
 

@@ -3,7 +3,10 @@
   import TvSearchButton from './TvSearchButton.svelte';
   import { tick, untrack } from 'svelte';
   import { focusOn, focusStart, layer, onRest } from './focus';
+  import TvChannelCard from './TvChannelCard.svelte';
+  import TvLiveRows from './TvLiveRows.svelte';
   import TvStation from './TvStation.svelte';
+  import { closes } from './back';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
   import { programmeLength } from '../lib/guideActions';
   import { fades } from '../lib/fades';
@@ -14,6 +17,7 @@
   import { nav } from '../lib/nav.svelte';
   import { player } from '../lib/player.svelte';
   import { noSource } from '../lib/noSource';
+  import { options } from '../lib/options.svelte';
   import { store } from '../lib/store.svelte';
   import { displayName, hm, progress, qualityTag, timeColumn } from '../lib/theme';
   import { videoHole } from '../lib/video.svelte';
@@ -23,7 +27,26 @@
   /** Live: the lists and categories, the channels of the one the focus is on, and the channel in full. */
   const live = new LiveTabs();
   let focused = $state.raw<LiveItem | null>(null);
-  let list = $state<ReturnType<typeof VirtualList<LiveItem>>>();
+  let list = $state<{ reveal: (index: number) => void }>();
+
+  /** As tiles, the screen is rows of channels. "See all" shows one of them as a wall, until Back. */
+  let whole = $state(false);
+  let view = $state<ReturnType<typeof TvLiveRows>>();
+  const inRows = $derived(options.liveTiles && !whole && !!store.sources.length);
+
+  async function leaveWall() {
+    whole = false;
+    await tick();
+    await view?.focusRow(live.tab, true);
+  }
+
+  const COLUMNS = 3;
+  const GAP = 14;
+  let width = $state(0);
+  const card = $derived(Math.max(60, Math.floor((width - 16 - GAP * (COLUMNS - 1)) / COLUMNS)));
+  // The picture (16:9), the name, what is on, then the gap to the next row.
+  const tileHeight = $derived(Math.round((card * 9) / 16 + 6 + 40 + 16));
+  const wall = $derived(options.liveTiles ? Array.from({ length: Math.ceil(live.list.length / COLUMNS) }, (_, r) => ({ r, cells: live.list.slice(r * COLUMNS, (r + 1) * COLUMNS) })) : []);
 
   if (library.favoriteLists[0]?.items.some((id) => live.byId.has(id))) live.tab = `list:${library.favoriteLists[0].id}`;
   $effect(() => live.settle());
@@ -38,7 +61,7 @@
     void tick().then(() => list?.reveal(0));
   });
 
-  let root: HTMLElement;
+  let root: HTMLElement = $state()!;
   let wasExpanded = false;
   /** The channel last on the whole screen: Back stops it, and the focus returns to it in the list. */
   let watched: LiveItem | undefined;
@@ -53,6 +76,11 @@
     untrack(async () => {
       const current = watched;
       if (!current) return;
+      if (inRows) {
+        await tick();
+        if (layer().contains(document.activeElement)) await view?.focusItem(current.id);
+        return;
+      }
       if (!live.list.some((r) => live.isPlaying(r, current.id))) live.tab = 'all';
       focused = live.byId.get(current.id) ?? current;
       await tick();
@@ -61,7 +89,7 @@
         if (root?.isConnected && document.activeElement === document.body && layer().contains(root)) focusStart(root);
         return;
       }
-      list?.reveal(index);
+      list?.reveal(options.liveTiles ? Math.floor(index / COLUMNS) : index);
       await tick();
       if (root?.isConnected && layer().contains(root)) focusOn(root.querySelector<HTMLElement>(`[data-row="${CSS.escape(live.list[index].id)}"]`));
     });
@@ -80,7 +108,13 @@
   }
 </script>
 
+{#if inRows}
+  {#key store.activeSource}
+    <TvLiveRows bind:this={view} {live} onall={(id) => { live.tab = id; whole = true; }} onlist={() => options.set('liveTiles', false)} />
+  {/key}
+{:else}
 <section class="screen" bind:this={root}>
+  {#if whole}<span hidden use:closes={() => void leaveWall()}></span>{/if}
   {#if !store.sources.length}
   <div class="nosource" data-focus-group data-focus-default>
     <h1 class="tv-screen-title display">{t('Live')}</h1>
@@ -92,7 +126,12 @@
   {:else}
   <div class="tabs" data-focus-group>
     <h1 class="tv-screen-title display">{t('Live')}</h1>
-    <TvSearchButton scope="live" />
+    <div class="tools">
+      <TvSearchButton scope="live" />
+      <button class="tv-row view" aria-label={options.liveTiles ? t('Show as a list') : t('Show as tiles')} onclick={() => { options.set('liveTiles', !options.liveTiles); whole = false; }}>
+        <span class="icon" aria-hidden="true">{#if options.liveTiles}&#xE8FD;{:else}&#xF0E2;{/if}</span>
+      </button>
+    </div>
     <button class="tv-row source" aria-haspopup="menu" onclick={(e) => tv.sourceMenu(e)}>
       <span class="name"><small>{t('Switch source')}</small>{store.sourceLabel}</span>
       <span aria-hidden="true" class="icon">&#xE70D;</span>
@@ -112,8 +151,10 @@
     </div>
   </div>
 
-  <div class="channels" data-focus-group data-focus-nearest data-focus-default>
-    {#if live.list.length}
+  <div class="channels" class:wall={options.liveTiles} bind:clientWidth={width} data-focus-group data-focus-wall="up down" data-focus-nearest data-focus-default>
+    {#if live.list.length && options.liveTiles}
+      <VirtualList bind:this={list} items={wall} rowHeight={tileHeight} key={(row) => String(row.r)} row={tiles} />
+    {:else if live.list.length}
       <VirtualList bind:this={list} items={live.list} rowHeight={72} key={(c) => c.id} row={channelRow} />
     {:else}
       <p class="none">{store.filling ? t('Loading your sources…') : t('No channel in this list yet.')}</p>
@@ -121,6 +162,14 @@
   </div>
 
   {/if}
+
+  {#snippet tiles(row: { r: number; cells: LiveItem[] })}
+    <div class="cells" style:--card="{card}px" style:gap="{GAP}px">
+      {#each row.cells as item (item.id)}
+        <TvChannelCard {item} marks from={{title:live.caption,list:live.filtered}} onfocus={() => (focused = item)} />
+      {/each}
+    </div>
+  {/snippet}
 
   {#snippet channelRow(item: LiveItem)}
     <button
@@ -136,6 +185,7 @@
     </button>
   {/snippet}
 
+  {#if !options.liveTiles || !store.sources.length}
   <aside class="details">
     {#if preview}
         <div class="picture" use:videoHole={12}>
@@ -177,7 +227,9 @@
       <p class="tv-hint">{t('OK to watch, hold OK for more')}</p>
     {/if}
   </aside>
+  {/if}
 </section>
+{/if}
 
 <style>
   .screen {
@@ -275,6 +327,19 @@
     min-height: 0;
     padding-top: 2px;
   }
+  .tools { display: flex; gap: 8px; }
+  .tools :global(.search) { flex: 1; }
+  .tabs .tools .view {
+    flex: none;
+    width: 42px;
+    height: 42px;
+    justify-content: center;
+    padding: 0;
+    background: var(--raised);
+    font-size: 16px;
+  }
+  .channels.wall { flex: 1; width: auto; min-width: 0; margin-right: -8px; }
+  .cells { display: flex; padding: 8px 8px 0; }
   .channels :global(.viewport) {
     scrollbar-width: none;
     scroll-padding: 72px 0;

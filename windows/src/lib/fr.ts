@@ -752,6 +752,9 @@ export const FR: Record<string, string> = {
   "Lists and categories": "Listes et catégories",
   "Logos only": "Logos seuls",
   "Show channel names": "Afficher les noms des chaînes",
+  "Show as tiles": "Afficher en tuiles",
+  "See all": "Tout voir",
+  "Show as a list": "Afficher en liste",
   // Search
   "Searching…": "Recherche…",
   // Film and series pages

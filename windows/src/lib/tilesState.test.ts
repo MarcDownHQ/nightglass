@@ -55,6 +55,20 @@ describe('Live and Multi-view', () => {
     expect(live.filtered).toHaveLength(1);
   });
 
+  it('gives every list and category with its channels, without the empty ones, and all of them last', () => {
+    const rows = () => new LiveTabs().rows.map((r) => [r.id, r.items.map((c) => c.channel.name)]);
+    const [france, news] = store.lineup;
+    library.recents = [];
+    expect(rows()).toEqual([
+      ['cat:national', ['France 3']],
+      ['cat:news', ['CNews']],
+      ['all', ['France 3', 'CNews']],
+    ]);
+    library.recents = [news.id, france.id];
+    expect(rows()[0]).toEqual(['recent', ['CNews', 'France 3']]);
+    library.recents = [];
+  });
+
   it('comes back without the channels of a removed source, on one that is left', async () => {
     store.sources = [...store.sources, { id: 'z', name: 'Backup', provider: 'p', config: {} }];
     store.catalogs = { ...store.catalogs, z: { channels: [{ id: 'z1', name: 'Arena 1', group: null, number: 1, stream: 'test:z' }] } as unknown as Catalog };

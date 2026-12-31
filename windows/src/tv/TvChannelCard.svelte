@@ -1,14 +1,16 @@
 <script lang="ts">
   import { artwork } from '../lib/artwork.svelte';
   import ChannelLogo from '../lib/ChannelLogo.svelte';
+  import { library } from '../lib/library.svelte';
   import type { LiveItem } from '../lib/models';
+  import { t } from '../lib/i18n.svelte';
   import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
   import { displayName, progress, startsLabel } from '../lib/theme';
   import { tv } from './state.svelte';
 
-  /** A channel as a picture in a row: its logo, its name, what is on. */
-  let { item, onfocus, from }: { item: LiveItem; from?:{title:string;list:LiveItem[]}; onfocus?: () => void } = $props();
+  /** A channel as a picture: its logo, its name, what is on. With `marks`, its favorite star and its number too. */
+  let { item, onfocus, from, marks = false }: { item: LiveItem; marks?: boolean; from?:{title:string;list:LiveItem[]}; onfocus?: () => void } = $props();
 
   const np = $derived(store.nowNext(item.channel));
   const now = $derived(np.now);
@@ -16,7 +18,7 @@
   const playing = $derived(!player.stopped && (player.current?.item?.id === item.id || !!item.variants?.some((v) => v.id === player.current?.item?.id)));
 </script>
 
-<button class="tv-card card" class:upcoming={!!soon && !playing} {onfocus} onclick={() => tv.watch(item,from)} oncontextmenu={(e) => tv.channelMenu(e, item, from)}>
+<button class="tv-card card" data-row={item.id} class:upcoming={!!soon && !playing} {onfocus} onclick={() => tv.watch(item,from)} oncontextmenu={(e) => tv.channelMenu(e, item, from)}>
   <span class="art">
     {#if now?.artwork && artwork.shows(now.artwork)}
       {@const url = now.artwork}
@@ -28,14 +30,18 @@
     {#if playing}<span class="on"></span>{/if}
     {#if now}<span class="tv-progress"><span style:width="{progress(now, store.now) * 100}%"></span></span>{/if}
   </span>
-  <b>{displayName(item.channel.name)}</b>
+  <span class="line">
+    <b>{displayName(item.channel.name)}</b>
+    {#if marks && library.isFavoriteRow(item)}<span class="icon star" role="img" aria-label={t('Favorite')}>&#xE735;</span>{/if}
+    {#if marks && item.channel.number !== null}<span class="mono number">{item.channel.number}</span>{/if}
+  </span>
   <small>{soon ? `${startsLabel(soon.start, store.now)} · ${soon.title}` : (now?.title ?? '')}</small>
 </button>
 
 <style>
   .card {
     flex: none;
-    width: 168px;
+    width: var(--card, 168px);
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -46,7 +52,7 @@
     position: relative;
     display: grid;
     place-items: center;
-    height: 94px;
+    aspect-ratio: 16 / 9;
     margin-bottom: 6px;
     border-radius: var(--r-m);
     background: var(--surface);
@@ -69,6 +75,10 @@
     inset: auto 0 0;
     border-radius: 0;
   }
+  .line { display: flex; align-items: baseline; gap: 6px; }
+  .line b { flex: 1; min-width: 0; }
+  .star { flex: none; font-size: 12px; color: var(--fav); }
+  .number { flex: none; font-size: 12px; color: var(--muted); }
   b,
   small {
     overflow: hidden;
