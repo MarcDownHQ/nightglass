@@ -9,6 +9,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - Nightglass now follows Thai device settings on computers, phones and TVs. Choose **ไทย** under **Settings → Language** to switch manually. Online subtitle searches list Thai first when available, and the plugin transfer page also supports Thai.
 - Each movie and series keeps the audio and subtitles you pick for it. A series set to its original audio with French subtitles opens the next episode the same way, whatever you picked on a channel or another movie since. When an episode lacks one of the two, the languages you last picked apply, as before.
 
+### Changed
+
+- Pressing forward or back several times in a movie, an episode or a replay now moves the video once, when you stop pressing. The time shown follows each press. Your provider sees fewer connections, which matters when your account allows only one.
+
 ### Fixed
 
 - Thai vowels and tone marks stay visible in programme and film titles on computers, phones and TVs. On small phones, the schedule tab and fullscreen playback controls have more room.
