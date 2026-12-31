@@ -682,6 +682,8 @@ export const TH: Record<string, string> = {
   'Show as tiles': 'แสดงเป็นไทล์',
   'See all': 'ดูทั้งหมด',
   'Show as a list': 'แสดงเป็นรายการ',
+  'Show as rows': 'แสดงเป็นแถว',
+  'Show as a grid': 'แสดงเป็นตาราง',
   'Searching…': 'กำลังค้นหา…',
   'Trailer': 'ตัวอย่าง',
   'Director': 'ผู้กำกับ',

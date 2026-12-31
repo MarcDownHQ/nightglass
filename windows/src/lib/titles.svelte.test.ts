@@ -7,10 +7,11 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {} }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({}) }));
 
-import { library } from './library.svelte';
+import { library, type Progress } from './library.svelte';
 import { Searcher } from './searcher.svelte';
 import { store } from './store.svelte';
 import { MINE, TitleList } from './titleList.svelte';
+import { LIMIT, TitleRows } from './titleRows.svelte';
 
 const source = { id: 's', name: 'Test', provider: 'xtream', config: {} };
 const movie = (n: number, group = n % 2 ? 'ODD' : 'EVEN') => ({ id: `/${n}`, name: `Film ${n}`, group, stream: 'test:', poster: null, rating: null, plot: null }) as Movie;
@@ -177,6 +178,66 @@ describe('titles the backend keeps', () => {
       library.lockedGroups.delete('odd');
       library.pinHash = null;
     }
+  });
+
+  it('gives a row for each category, and asks for the titles of one when it comes near', async () => {
+    kept[1].added = 5;
+    await store.refresh(source);
+    const feed = new TitleRows(() => 'movies', new TitleList(() => 'movies'));
+    const names = (id: string) => feed.items(id).map((i) => 'movie' in i && i.movie.name);
+    expect(feed.rows.map((r) => [r.id, r.count])).toEqual([['recent', 1], ['cat:EVEN', 250], ['cat:ODD', 250], ['all', 500]]);
+    asked.length = 0;
+    expect(names('cat:ODD')).toEqual([]);
+    await feed.load('cat:ODD');
+    await feed.load('cat:ODD');
+    expect(asked).toMatchObject([{ group: 'ODD', limit: LIMIT }]);
+    expect(names('cat:ODD')).toHaveLength(LIMIT);
+    expect(names('cat:ODD')[1]).toBe('Film 3');
+    await feed.load('recent');
+    expect(asked.at(-1)).toMatchObject({ order: 'recent', group: undefined });
+
+    // After a refresh, the titles stay until the row asks again.
+    kept = kept.map((m, i) => (i === 3 ? { ...m, name: 'Renamed' } : m));
+    await store.refresh(source);
+    expect(names('cat:ODD')[1]).toBe('Film 3');
+    await feed.load('cat:ODD');
+    expect(names('cat:ODD')[1]).toBe('Renamed');
+  });
+
+  it('asks again for a row the backend gave nothing for', async () => {
+    const feed = new TitleRows(() => 'movies', new TitleList(() => 'movies'));
+    const all = kept;
+    kept = [];
+    await feed.load('cat:ODD');
+    expect(feed.items('cat:ODD')).toEqual([]);
+    kept = all;
+    await feed.load('cat:ODD');
+    expect(feed.items('cat:ODD')).toHaveLength(LIMIT);
+  });
+
+  it('starts with what was left unfinished and My list, the latest watched first', () => {
+    const feed = new TitleRows(() => 'movies', new TitleList(() => 'movies'));
+    const [first, second] = store.movies;
+    const left = (updated: number): Progress => ({ position: 100, duration: 1000, updated, watched: false, resume: { kind: 'movie', id: '' } });
+    library.progress = { [first.id]: left(1), [second.id]: left(2) };
+    library.myList.add(first.id);
+    try {
+      expect(feed.rows.slice(0, 2).map((r) => [r.id, r.count])).toEqual([['continue', 2], ['mine', 1]]);
+      expect(feed.items('continue').map((i) => i.id)).toEqual([second.id, first.id]);
+      expect(feed.started.get(first.id)?.progress).toBe(0.1);
+      expect(new TitleRows(() => 'series', new TitleList(() => 'series')).rows).toEqual([]);
+    } finally {
+      library.progress = {};
+    }
+  });
+
+  it('fills the rows from the page where it has every title', async () => {
+    invoke.mockImplementation(async (command) => (command === 'catalog' ? { ...shown(), titles: undefined, movies: kept } : null));
+    await store.refresh(source);
+    const feed = new TitleRows(() => 'movies', new TitleList(() => 'movies'));
+    expect(feed.rows.map((r) => [r.id, r.count])).toEqual([['cat:EVEN', 250], ['cat:ODD', 250], ['all', 500]]);
+    expect(feed.items('cat:ODD')).toHaveLength(LIMIT);
+    expect(feed.items('cat:ODD').every((i) => 'movie' in i && i.movie.group === 'ODD')).toBe(true);
   });
 
   it('asks for the ratings in order, and keeps the posters in place while the remote is on them', async () => {

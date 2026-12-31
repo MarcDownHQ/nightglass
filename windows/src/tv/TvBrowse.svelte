@@ -1,19 +1,23 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import TvSearchButton from './TvSearchButton.svelte';
   import { t } from '../lib/i18n.svelte';
   import { fades } from '../lib/fades';
   import { categoryLabel } from '../lib/lineup';
   import { library } from '../lib/library.svelte';
+  import { options } from '../lib/options.svelte';
   import { store } from '../lib/store.svelte';
   import { byRating, ratings } from '../lib/ratings.svelte';
   import { about, ALL, MINE, TitleList, type TitleItem as Item } from '../lib/titleList.svelte';
+  import { TitleRows } from '../lib/titleRows.svelte';
   import RatingControls from '../lib/RatingControls.svelte';
   import VirtualList from '../lib/VirtualList.svelte';
   import { locked } from '../lib/widevine.svelte';
   import { tv, type TvPage } from './state.svelte';
-  import { onRest } from './focus';
+  import { closes } from './back';
+  import { focusOn, onRest } from './focus';
   import TvPosterCard from './TvPosterCard.svelte';
+  import TvTitleRows from './TvTitleRows.svelte';
 
   /** Films or series: their genres down the side, and a wall of posters for the one the focus is on. */
   let { kind }: { kind: 'movies' | 'series' } = $props();
@@ -25,7 +29,6 @@
   let list = $state<ReturnType<typeof VirtualList<{ r: number; cells: Item[] }>>>();
 
   const titles = new TitleList(() => kind);
-  $effect(() => titles.watch());
   const page = (x: Item): TvPage => ('movie' in x ? { kind: 'movie', item: x } : { kind: 'series', item: x });
 
   let browsing = $state.raw<{ source: Item[]; rows: Item[] } | null>(null);
@@ -33,6 +36,36 @@
   const card = $derived(Math.max(60, Math.floor((width - 16 - GAP * (COLUMNS - 1)) / COLUMNS)));
   const rowHeight = $derived(Math.round(card * 1.5 + 6 + 20 + 18));
   const rows = $derived(Array.from({ length: Math.ceil(shown.length / COLUMNS) }, (_, r) => ({ r, cells: shown.slice(r * COLUMNS, (r + 1) * COLUMNS) })));
+
+  /** As rows, "See all" shows one of them as the grid, until Back. */
+  let whole = $state(false);
+  let view = $state<ReturnType<typeof TvTitleRows>>();
+  const feed = new TitleRows(() => kind, titles);
+  const inRows = $derived(options.titleRows && !whole);
+  $effect(() => { if (!inRows) titles.watch(); });
+  let root = $state<HTMLElement>();
+  let entering = $state(false);
+  /** The posters come after the grid opens: until then the focus waits on the category. */
+  async function enter() {
+    await tick();
+    focusOn(root?.querySelector<HTMLElement>('.tab[aria-current]'));
+    entering = true;
+  }
+  $effect(() => {
+    if (!entering || !shown.length || !width) return;
+    entering = false;
+    void tick().then(() => {
+      if (document.activeElement?.matches('.tab[aria-current]')) focusOn(root?.querySelector<HTMLElement>('.wall button'));
+    });
+  });
+
+  async function showRows() {
+    options.set('titleRows', true);
+    const from = whole;
+    whole = false;
+    await tick();
+    if (from) await view?.focusAll(titles.category);
+  }
 
   $effect(() => {
     if (titles.category.startsWith('cat:') && !titles.groups.some(([g]) => 'cat:' + g === titles.category)) open(ALL);
@@ -55,10 +88,27 @@
   }
 </script>
 
-<section class="browse">
+{#if inRows}
+  {#key store.activeSource}
+    <TvTitleRows
+      bind:this={view}
+      {kind}
+      {feed}
+      onall={(id) => { titles.category = id; whole = true; void enter(); }}
+      ongrid={() => { options.set('titleRows', false); void enter(); }}
+    />
+  {/key}
+{:else}
+<section class="browse" bind:this={root}>
+  {#if whole}<span hidden use:closes={() => void showRows()}></span>{/if}
   <div class="tabs" data-focus-group onfocusin={() => { browsing = null; titles.held = false; }}>
     <h1 class="tv-screen-title display">{kind === 'movies' ? t('Movies') : t('Series')}</h1>
-    <TvSearchButton scope={kind} />
+    <div class="tools">
+      <TvSearchButton scope={kind} />
+      <button class="tv-row view" aria-label={t('Show as rows')} onclick={() => void showRows()}>
+        <span class="icon" aria-hidden="true">&#xE8FD;</span>
+      </button>
+    </div>
     <div class="scroll" use:fades>
       <RatingControls bind:order={titles.order} bind:minimum={titles.minimum} bind:picks={titles.picks} options={titles.options} items={titles.selected} info={about} tv />
       {#snippet tab(id: string, label: string, count: number)}
@@ -82,6 +132,7 @@
     {/if}
   </div>
 </section>
+{/if}
 
 {#snippet posters(row: { r: number; cells: Item[] })}
   <div class="cells" style:--card="{card}px" {@attach () => untrack(() => titles.near(row.r * COLUMNS))}>
@@ -127,6 +178,17 @@
   }
   .tabs h1 {
     padding: 2px 14px 0;
+  }
+  .tools { display: flex; gap: 8px; }
+  .tools :global(.search) { flex: 1; }
+  .tabs .tools .view {
+    flex: none;
+    width: 42px;
+    height: 42px;
+    justify-content: center;
+    padding: 0;
+    background: var(--raised);
+    font-size: 16px;
   }
   .scroll {
     flex: 1;
