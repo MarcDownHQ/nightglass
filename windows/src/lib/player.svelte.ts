@@ -7,7 +7,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { untrack } from 'svelte';
 import { prefs } from './prefs';
-import { library } from './library.svelte';
+import { library, WATCHED } from './library.svelte';
 import { chapterAt, nextChapter, previousChapter } from './chapters';
 import type { Chapter, LiveItem, Playback } from './models';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
@@ -75,6 +75,10 @@ const LINGERS = 10_000;
 const FREEING = 4_000;
 /** A live stream that played this long without buffering is steady again: its next drop gets every attempt. */
 const STEADY = 10_000;
+/** The last chapter's title when it is the end credits, in the languages of the app. */
+const CREDITS = /credits|outro|ending|g[ée]n[ée]rique/i;
+/** Without such a chapter, the credits are taken to be the last seconds. */
+const CREDITS_LAST = 60;
 
 export interface MoveSettings {
   audio?: string;
@@ -233,6 +237,23 @@ class Player {
     return chapterAt(this.chapters, this.time);
   }
 
+  /** The offer of the next episode was closed, for this episode. */
+  private nextDismissed = $state(false);
+
+  /** The next episode, to offer over the credits: never before this one counts as watched. */
+  get upNext(): Playable['next'] {
+    const next = this.current?.next;
+    if (!next || this.nextDismissed || this.loading || this.error || !(this.duration > 0)) return undefined;
+    const last = this.chapters.at(-1);
+    const credits = last && CREDITS.test(last.title) ? last.start : this.duration - CREDITS_LAST;
+    return this.time >= Math.max(credits, this.duration * WATCHED) ? next : undefined;
+  }
+
+  /** The credits go on without the offer. The next episode still follows them. */
+  dismissNext() {
+    this.nextDismissed = true;
+  }
+
   /** To the previous or the next chapter. */
   seekChapter(delta: -1 | 1) {
     const to = delta < 0 ? previousChapter(this.chapters, this.time) : nextChapter(this.chapters, this.time);
@@ -339,6 +360,7 @@ class Player {
     this.error = null;
     this.broke = null;
     this.ended = false;
+    this.nextDismissed = false;
     this.loading = true;
     this.buffering = false;
     this.started = false;

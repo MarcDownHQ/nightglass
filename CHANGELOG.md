@@ -6,6 +6,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ### Added
 
+- When an episode reaches its end credits, the player offers the next one. Press it to go on at once, or close it to watch the credits. On TV, OK plays it and Back closes it.
 - On TV, the player controls have a **Stop** button next to Pause.
 
 ### Changed
