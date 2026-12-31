@@ -332,7 +332,7 @@
   h2 {
     margin: 0;
     font-size: 21px;
-    line-height: 1.18;
+    flex: none;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;

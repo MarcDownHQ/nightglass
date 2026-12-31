@@ -126,8 +126,7 @@
   }
   h1 {
     margin: 0;
-    font-size: 40px;
-    line-height: 1.08;
+    font-size: clamp(36px, 6.5vh, 40px);
     display: -webkit-box;
     -webkit-line-clamp: 3;
     line-clamp: 3;
@@ -144,6 +143,12 @@
     line-clamp: 5;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+  @media (max-height: 600px) {
+    .plot {
+      -webkit-line-clamp: 4;
+      line-clamp: 4;
+    }
   }
   .credit {
     margin: 0;

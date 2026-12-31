@@ -46,7 +46,6 @@
   }
   h1 {
     font-size: 26px;
-    line-height: 1.15;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

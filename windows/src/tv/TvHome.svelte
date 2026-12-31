@@ -221,7 +221,7 @@
   .stage {
     position: relative;
     flex: none;
-    height: clamp(200px, 42vh, 300px);
+    min-height: clamp(250px, 42vh, 300px);
     box-sizing: border-box;
     padding: var(--safe-y) var(--safe-x) 0 14px;
     overflow: hidden;
@@ -230,11 +230,9 @@
     position: relative;
     z-index: 1;
     max-width: min(580px, 63%);
-    max-height: 100%;
-    overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 5px;
   }
   .line {
     display: flex;
@@ -245,6 +243,11 @@
     font-size: 15px;
     font-weight: 600;
     color: var(--soft);
+  }
+  .line > span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .faint {
     color: var(--faint);
@@ -264,8 +267,7 @@
   }
   h1 {
     margin: 0;
-    font-size: clamp(30px, 3.6vw, 46px);
-    line-height: 1.12;
+    font-size: clamp(28px, min(3.6vw, 5.6vh), 46px);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;

@@ -33,7 +33,7 @@
   const columns = $derived(short.current ? Math.ceil((width - 32 + GAP) / (100 + GAP)) : Math.max(3, Math.floor((width - 32 + GAP) / (150 + GAP))));
   const card = $derived(Math.max(60, Math.floor((width - 32 - GAP * (columns - 1)) / columns)));
   /** The poster (2:3), two lines of title, then the gap to the next row. */
-  const rowHeight = $derived(Math.round(card * 1.5) + 7 + 34 + 14);
+  const rowHeight = $derived(Math.round(card * 1.5) + 7 + 40 + 14);
   const rows = $derived(Array.from({ length: Math.ceil(shown.length / columns) }, (_, r) => ({ r, cells: shown.slice(r * columns, (r + 1) * columns) })));
 
   $effect(() => {

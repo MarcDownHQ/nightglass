@@ -244,7 +244,6 @@
   h2 {
     margin: 0;
     font-size: 23px;
-    line-height: 1.15;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

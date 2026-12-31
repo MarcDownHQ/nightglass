@@ -217,7 +217,6 @@
   .episode b {
     font-size: 16px;
     font-weight: 600;
-    line-height: 1.25;
   }
   small {
     font-size: 13px;

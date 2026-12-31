@@ -84,7 +84,6 @@
     padding: 10px;
     font-size: 13px;
     font-weight: 600;
-    line-height: 1.25;
     text-align: center;
     color: rgb(255 255 255 / 0.85);
     display: -webkit-box;
@@ -124,7 +123,6 @@
     margin-top: 7px;
     font-size: 13px;
     font-weight: 500;
-    line-height: 1.25;
     color: var(--soft);
     display: -webkit-box;
     -webkit-line-clamp: 2;
