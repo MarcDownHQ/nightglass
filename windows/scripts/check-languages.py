@@ -74,7 +74,7 @@ def check_labels(page, expand=False):
 def device_language(browser):
     page = browser.new_page(locale="th-TH")
     page.route("**/*", serve)
-    page.add_init_script(SCENE + """localStorage.language = '"unknown"';""")
+    page.add_init_script(SCENE + """delete Object.hasOwn; localStorage.language = '"unknown"';""")
     page.goto("https://app.invalid/")
     expect(page.locator("html")).to_have_attribute("lang", "th")
     page.evaluate("""() => {
@@ -86,10 +86,22 @@ def device_language(browser):
     page.close()
 
 
+def expiry(browser):
+    page = browser.new_page(locale="en-US", user_agent="Linux")
+    page.route("**/*", serve)
+    page.add_init_script(SCENE + """
+        replies.automation.NG_SECTION = 'SOURCES';
+        catalog.account = {expires: Math.floor(Date.now() / 1000) - 60};
+    """)
+    page.goto("https://app.invalid/")
+    expect(page.locator(".account")).to_contain_text("Expired on")
+    page.close()
+
+
 def transfer(browser):
     for locale, title in [("en-US", "Send a plugin"), ("fr-FR", "Envoyer un plugin"), ("th-TH", "ส่งปลั๊กอิน")]:
         page = browser.new_page(locale=locale)
-        page.set_content((ROOT / "src-tauri/src/send-plugin.html").read_text())
+        page.set_content((ROOT / "src-tauri/src/send-plugin.html").read_text(encoding="utf-8"))
         expect(page.locator("h1")).to_have_text(title)
         expect(page.locator("html")).to_have_attribute("lang", locale[:2])
         page.close()
@@ -108,5 +120,6 @@ with sync_playwright() as pw:
         page.close()
         print(form, "language and expanded labels passed")
     device_language(browser)
+    expiry(browser)
     transfer(browser)
     browser.close()
