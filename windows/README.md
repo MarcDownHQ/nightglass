@@ -110,8 +110,9 @@ to check another batch of up to 40 unrated titles.
   This choice applies only to the current video. Use **Off** to hide captions. Timing can vary between cuts.
   Online captions appear in the main player. Both online options start off on each device.
 - **Movies and Series** show posters, seasons and episodes. Resume where you left off from
-  Continue watching. Mark a title as watched manually or let the app do it at 92%. Start the
-  next episode from the player or let it play automatically at the end.
+  Continue watching. Mark a title as watched manually or let the app do it at 92%. The player
+  offers the next episode over the end credits: from the chapter named after them, or during the last
+  minute. Close the offer to watch them. The next episode plays automatically at the end.
 - **Xtream replay** uses `tv_archive`. The guide keeps three days of history. Select a past
   program marked ↺ or choose **Watch from the start** on a current program.
 - **Timeshift.** Pause live TV, rewind with `←` within mpv's 300 MB buffer and press `L` to go live.

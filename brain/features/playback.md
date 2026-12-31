@@ -41,6 +41,8 @@ removes cached access. A failed query preserves it. See [distribution](../archit
    position [stands still](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/Standstill.kt)
    counts as buffering, and a picture that stands still while the sound goes on reopens the video decoder. On-demand progress belongs to the library,
    which uses 92% as the watched threshold and keeps the information needed to resume.
+   `player.upNext` is the next episode [offered over the credits](../../windows/src/lib/UpNext.svelte), as the
+   [offer tests](../../windows/src/lib/upNext.test.ts) check.
    Every address, including those asked for by a retry, a reconnection, the next episode and a multi-view tile, goes through
    `Store.address`. It takes the source and the entry as they are now, waits for a missing list, and checks both and the parental lock again
    once the provider answers.

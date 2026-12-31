@@ -7,6 +7,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 ### Added
 
 - Movies and series can be filtered by genre, year and country, and sorted by **Recently added**, on computers, phones and TV. Filters add up with each other and with the minimum rating. They use what your provider says in its lists, its category names and its titles, so some titles may have no genre or year. The filters appear once your lists have been refreshed: press **Refresh** in Sources to have them at once.
+- When an episode reaches its end credits, the player offers the next one. Press it to go on at once, or close it to watch the credits. On TV, OK plays it and Back closes it.
 - On TV, the player controls have a **Stop** button next to Pause.
 
 ### Changed

@@ -41,7 +41,7 @@ function savedProgress(): Record<string, Progress> {
 }
 
 /** Past this share of the duration a film counts as watched: the credits don't need to run. */
-const WATCHED = 0.92;
+export const WATCHED = 0.92;
 const KEEP = 300;
 const RECENTS = 10;
 
