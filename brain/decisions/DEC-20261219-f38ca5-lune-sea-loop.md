@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer, on the site branch.
 

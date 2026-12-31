@@ -43,6 +43,7 @@
     "windows/src-tauri/gen/android/app/build.gradle.kts",
     "windows/src-tauri/gen/android/app/src/play/AndroidManifest.xml",
     "site/public/review.m3u",
+    "site/public/sea.mp4",
     "site/public/badges/google-play-*.png",
     "site/src/components/Get.astro",
     "site/src/scripts/downloads.ts",

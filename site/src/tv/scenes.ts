@@ -482,7 +482,7 @@ export function drawChannel(c: Ctx, n: number, w: number, h: number, ms: number,
   const t = ms / 1000;
   switch (channel(n).n) {
     case 1:
-      coastline(c, w, h, t % 86400, frame);
+      coastline(c, w, h, frame);
       bug(c, w, unit(w, h), 'Lune');
       break;
     case 2:

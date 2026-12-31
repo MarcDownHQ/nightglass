@@ -65,7 +65,7 @@ src/scripts/             Live TV, guide, multi-view and watch parties
 ## Demo channels
 
 For app review, [review.m3u](public/review.m3u) exposes the eight-second, silent
-[wave clip](public/sea.mp4) as a single channel. After deployment, add
+[coastal clip](public/sea.mp4) as a single channel. After deployment, add
 `https://nightglass.marcdown.dev/review.m3u` as an M3U source in Nightglass, leave the guide
 blank and open Lune in Live. On Google Play for TV, close the playback offer before adding the sample. Lune needs no provider account, trial or purchase.
 
@@ -73,17 +73,23 @@ Nightglass plays the viewer's own sources. The site illustrates playback with fi
 drawn on `<canvas>` elements by `src/tv/scenes.ts`. Their schedule repeats every 24 hours in the
 visitor's local time (`schedule.ts`). The demo uses no external video streams.
 
-For **Lune**, `scripts/sea.cpp` simulates the waves and the moon's reflection. Only the water loops
-every eight seconds. `lune.ts` preserves the sky and rocks in each shot, aligns the reflection with the
-moon and animates the lighthouse. Each screen plays the local video at its own pace, including
-replay and the mini player.
+**Lune** shows three shots from [Acadia B-Roll: Coastal Scenery](https://npgallery.nps.gov/AssetDetail/6fc09aec-7fc2-47ed-b8cc-e1b10861dd3e)
+(NPS Video, public domain). Each screen plays the local clip at its own pace. During startup
+or when video is unavailable, `src/tv/lune.ts` draws a still from the same sunset shot.
+Both use a centred crop to fill the screen without stretching the image.
 
-The site serves files directly from `public/`. To render the sea again, install g++, OpenMP,
-single-precision FFTW and FFmpeg with libx264, then run this from `site/`.
+Download the original 1920 × 1080 MP4 from the catalogue. From `site/`, use FFmpeg with
+libx264 and libwebp to rebuild the clip and still. The script checks the original file's SHA-256.
 
 ```sh
-bash scripts/render-sea.sh
+bash scripts/render-sea.sh /absolute/path/to/broll_coastalscenery.mp4
+ffprobe -v error -show_entries stream=codec_name,width,height,duration,nb_frames public/sea.mp4
 ```
+
+Expect a single H.264 stream, 1280 × 720, 192 frames over eight seconds. Check playback on
+wide and narrow screens, then block the MP4 and reload to check the still. The link preview
+(`public/og.png`) captures the English page with that still at 1600 × 840 and 0.75 device scale.
+Use frames from the original footage for Google Play screenshots.
 
 ## Licence service
 
