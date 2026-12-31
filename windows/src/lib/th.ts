@@ -684,6 +684,7 @@ export const TH: Record<string, string> = {
   'Show as a list': 'แสดงเป็นรายการ',
   'Show as rows': 'แสดงเป็นแถว',
   'Show as a grid': 'แสดงเป็นตาราง',
+  'New and well rated': 'มาใหม่และคะแนนดี',
   'Searching…': 'กำลังค้นหา…',
   'Trailer': 'ตัวอย่าง',
   'Director': 'ผู้กำกับ',

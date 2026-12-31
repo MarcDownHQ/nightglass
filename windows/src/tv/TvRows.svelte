@@ -112,7 +112,9 @@
     scrollbar-width: none;
     scroll-padding: 0 70px 0 14px;
   }
+  /* Over the picture of the stage. */
   .themes {
+    position: relative;
     flex: none;
     align-items: flex-start;
     gap: 8px;

@@ -4,9 +4,7 @@
   import { categoryLabel } from '../lib/lineup';
   import { library } from '../lib/library.svelte';
   import type { SideEntry } from '../lib/liveTabs.svelte';
-  import type { Info } from '../lib/models';
   import { store } from '../lib/store.svelte';
-  import { metaParts } from '../lib/titleInfo';
   import { about, MINE, type TitleItem } from '../lib/titleList.svelte';
   import { CONTINUE, LIMIT, type TitleRows } from '../lib/titleRows.svelte';
   import { locked } from '../lib/widevine.svelte';
@@ -17,8 +15,7 @@
   /** Films or series as rows of posters, and above them the one the focus is on. */
   let { kind, feed, onall, ongrid }: { kind: 'movies' | 'series'; feed: TitleRows; onall: (id: string) => void; ongrid: () => void } = $props();
 
-  /** The provider is asked about a title once the focus rests on it, not for each one it passes. */
-  const REST = 600;
+  $effect(() => feed.watch());
 
   const page = (x: TitleItem): TvPage => ('movie' in x ? { kind: 'movie', item: x } : { kind: 'series', item: x });
 
@@ -32,32 +29,17 @@
     return items.find((x) => x.id === focused) ?? items[at] ?? items[0];
   });
 
-  let details = $state.raw<{ id: string; info: Info } | null>(null);
-  $effect(() => {
-    const item = shown;
-    if (!item) return;
-    const timer = setTimeout(() => {
-      ('movie' in item ? store.movieInfo(item) : store.seriesInfo(item))
-        .then((info) => (details = { id: item.id, info }))
-        .catch((e) => console.warn(`${kind} info ${about(item).name}: ${e}`));
-    }, REST);
-    return () => clearTimeout(timer);
-  });
-
-  const stage = $derived.by(() => {
-    if (!shown) return null;
-    const a = about(shown);
-    const info = details?.id === shown.id ? details.info : null;
-    const meta = metaParts(info);
-    return {
+  const stage = $derived(
+    shown && {
       kind: 'title' as const,
-      name: a.name,
-      line: (meta.length ? meta : [a.year, a.group && categoryLabel(a.group)]).filter(Boolean).join(' · '),
-      plot: info?.plot ?? a.plot,
-      art: info?.backdrop ?? a.poster,
-      media: a,
-    };
-  });
+      item: shown,
+      name: about(shown).name,
+      line: [about(shown).year, about(shown).group && categoryLabel(about(shown).group!)].filter(Boolean).join(' · '),
+      plot: about(shown).plot,
+      art: about(shown).poster,
+      media: about(shown),
+    },
+  );
 
   let view: ReturnType<typeof TvRows>;
 
@@ -74,14 +56,14 @@
 <TvRows
   bind:this={view}
   title={kind === 'movies' ? t('Movies') : t('Series')}
-  {stage}
+  stage={stage ?? null}
   rows={feed.rows}
   {row}
   limit={LIMIT}
   height={168}
   scope={kind}
   other={{ label: t('Show as a grid'), glyph: '\uF0E2' }}
-  empty={t('Nothing here yet.')}
+  empty={feed.ready || !store.titleGroups[kind].length ? t('Nothing here yet.') : ''}
   {cards}
   onrow={(id) => (left = id)}
   onother={ongrid}
@@ -90,7 +72,7 @@
 
 {#snippet cards(r: SideEntry)}
   {@const items = feed.items(r.id)}
-  <span hidden {@attach () => { void store.titleGroups; untrack(() => void feed.load(r.id)); }}></span>
+  <span hidden {@attach () => { void store.titleGroups; void feed.ready; untrack(() => void feed.load(r.id)); }}></span>
   {#each Array.from({ length: items.length || Math.min(LIMIT, r.count) }, (_, i) => items[i]) as x, i (key(r, x, i))}
     {@const started = r.id === CONTINUE && x ? feed.started.get(x.id) : undefined}
     <div class="cell">

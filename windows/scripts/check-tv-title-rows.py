@@ -21,6 +21,7 @@ window.__TAURI_INTERNALS__.invoke = async (command, args) => {
   if (command !== 'titles') return plain(command, args);
   await new Promise((done) => setTimeout(done, 250));
   const { group, ids, order, offset = 0, limit = Infinity } = args.query;
+  if (args.query.minimum) return { count: 0, list: [] };
   const list = kept[args.kind].filter((x) => (!group || x.group === group) && (!ids || ids.includes(x.id)));
   if (order === 'recent') list.reverse();
   return { count: list.length, list: list.slice(offset, offset + limit).map((x) => [0, x]) };
@@ -89,6 +90,14 @@ with sync_playwright() as pw:
     expect(page.locator(".tab[aria-current]")).to_contain_text("Drama")
     page.keyboard.press("Escape")
     expect(page.locator(".all:focus")).to_have_text("See all30")
+
+    # So does a row of the latest, whose grid has them in that order. The next grid is on everything again.
+    page.locator("[data-group='recent'] .all").focus()
+    press(page, "Enter")
+    expect(page.locator(".wall .tv-card b").first).to_have_text("Film 72")
+    page.keyboard.press("Escape")
+    expect(page.locator(".all:focus")).to_have_text("See all73")
+    page.locator(".themes").get_by_text("Drama").click()
 
     # Back from a film returns to its poster.
     page.locator("[data-group='cat:Drama'] .tv-card").nth(3).focus()

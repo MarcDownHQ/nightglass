@@ -9,7 +9,7 @@
   import { store } from '../lib/store.svelte';
   import { byRating, ratings } from '../lib/ratings.svelte';
   import { about, ALL, MINE, TitleList, type TitleItem as Item } from '../lib/titleList.svelte';
-  import { TitleRows } from '../lib/titleRows.svelte';
+  import { titleRows } from '../lib/titleRows.svelte';
   import RatingControls from '../lib/RatingControls.svelte';
   import VirtualList from '../lib/VirtualList.svelte';
   import { locked } from '../lib/widevine.svelte';
@@ -37,10 +37,10 @@
   const rowHeight = $derived(Math.round(card * 1.5 + 6 + 20 + 18));
   const rows = $derived(Array.from({ length: Math.ceil(shown.length / COLUMNS) }, (_, r) => ({ r, cells: shown.slice(r * COLUMNS, (r + 1) * COLUMNS) })));
 
-  /** As rows, "See all" shows one of them as the grid, until Back. */
-  let whole = $state(false);
+  /** As rows, the one that "See all" shows as the grid, until Back. */
+  let whole = $state('');
   let view = $state<ReturnType<typeof TvTitleRows>>();
-  const feed = new TitleRows(() => kind, titles);
+  const feed = $derived(titleRows[kind]);
   const inRows = $derived(options.titleRows && !whole);
   $effect(() => { if (!inRows) titles.watch(); });
   let root = $state<HTMLElement>();
@@ -59,12 +59,21 @@
     });
   });
 
+  /** The grid on what a row holds, or on everything. */
+  function show(id: string) {
+    const { genre = null, country = null, order = 'source', minimum = 0 } = id ? feed.query(id) : {};
+    titles.category = id.startsWith('cat:') || id === MINE ? id : ALL;
+    Object.assign(titles, { order, minimum, picks: { genre, country, year: null } });
+  }
+
   async function showRows() {
     options.set('titleRows', true);
     const from = whole;
-    whole = false;
+    whole = '';
     await tick();
-    if (from) await view?.focusAll(titles.category);
+    if (!from) return;
+    show('');
+    await view?.focusAll(from);
   }
 
   $effect(() => {
@@ -94,7 +103,7 @@
       bind:this={view}
       {kind}
       {feed}
-      onall={(id) => { titles.category = id; whole = true; void enter(); }}
+      onall={(id) => { show(id); whole = id; void enter(); }}
       ongrid={() => { options.set('titleRows', false); void enter(); }}
     />
   {/key}

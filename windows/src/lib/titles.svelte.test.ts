@@ -7,10 +7,11 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {} }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({}) }));
 
+import { i18n } from './i18n.svelte';
 import { library, type Progress } from './library.svelte';
 import { Searcher } from './searcher.svelte';
 import { store } from './store.svelte';
-import { MINE, TitleList } from './titleList.svelte';
+import { about, MINE, TitleList } from './titleList.svelte';
 import { LIMIT, TitleRows } from './titleRows.svelte';
 
 const source = { id: 's', name: 'Test', provider: 'xtream', config: {} };
@@ -29,10 +30,12 @@ function backend(command: string, args?: unknown) {
   const found = (kind === 'movies' ? kept : []).filter(
     (m) =>
       (!q.text || m.name.toLowerCase().includes(q.text)) && (!q.name || m.name === q.name) && (!q.group || m.group === q.group) &&
-      (!q.year || m.year === q.year) && (!q.ids || q.ids.includes(m.id)) && !q.skip?.includes(m.group!),
+      (!q.year || m.year === q.year) && (!q.genre || !!m.genres?.includes(q.genre)) && (!q.country || m.country === q.country) &&
+      (!q.minimum || Number(m.rating) >= q.minimum) && (!q.ids || q.ids.includes(m.id)) && !q.skip?.includes(m.group!),
   );
+  if (q.order === 'recent') found.sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
   const offset = q.offset ?? 0;
-  const options = q.options ? { genres: [], years: [2024, 1999], countries: [] } : undefined;
+  const options = q.options ? { genres: [...new Set(kept.flatMap((m) => m.genres ?? []))], years: [2024, 1999], countries: [...new Set(kept.flatMap((m) => m.country ?? []))] } : undefined;
   return { count: found.length, options, list: found.slice(offset, offset + (q.limit ?? Infinity)).map((m) => [0, m]) };
 }
 
@@ -180,64 +183,109 @@ describe('titles the backend keeps', () => {
     }
   });
 
-  it('gives a row for each category, and asks for the titles of one when it comes near', async () => {
-    kept[1].added = 5;
-    await store.refresh(source);
-    const feed = new TitleRows(() => 'movies', new TitleList(() => 'movies'));
-    const names = (id: string) => feed.items(id).map((i) => 'movie' in i && i.movie.name);
-    expect(feed.rows.map((r) => [r.id, r.count])).toEqual([['recent', 1], ['cat:EVEN', 250], ['cat:ODD', 250], ['all', 500]]);
-    asked.length = 0;
-    expect(names('cat:ODD')).toEqual([]);
-    await feed.load('cat:ODD');
-    await feed.load('cat:ODD');
-    expect(asked).toMatchObject([{ group: 'ODD', limit: LIMIT }]);
-    expect(names('cat:ODD')).toHaveLength(LIMIT);
-    expect(names('cat:ODD')[1]).toBe('Film 3');
-    await feed.load('recent');
-    expect(asked.at(-1)).toMatchObject({ order: 'recent', group: undefined });
-
-    // After a refresh, the titles stay until the row asks again.
-    kept = kept.map((m, i) => (i === 3 ? { ...m, name: 'Renamed' } : m));
-    await store.refresh(source);
-    expect(names('cat:ODD')[1]).toBe('Film 3');
-    await feed.load('cat:ODD');
-    expect(names('cat:ODD')[1]).toBe('Renamed');
-  });
-
-  it('asks again for a row the backend gave nothing for', async () => {
-    const feed = new TitleRows(() => 'movies', new TitleList(() => 'movies'));
-    const all = kept;
-    kept = [];
-    await feed.load('cat:ODD');
-    expect(feed.items('cat:ODD')).toEqual([]);
-    kept = all;
-    await feed.load('cat:ODD');
-    expect(feed.items('cat:ODD')).toHaveLength(LIMIT);
-  });
-
-  it('starts with what was left unfinished and My list, the latest watched first', () => {
-    const feed = new TitleRows(() => 'movies', new TitleList(() => 'movies'));
-    const [first, second] = store.movies;
-    const left = (updated: number): Progress => ({ position: 100, duration: 1000, updated, watched: false, resume: { kind: 'movie', id: '' } });
-    library.progress = { [first.id]: left(1), [second.id]: left(2) };
-    library.myList.add(first.id);
-    try {
-      expect(feed.rows.slice(0, 2).map((r) => [r.id, r.count])).toEqual([['continue', 2], ['mine', 1]]);
-      expect(feed.items('continue').map((i) => i.id)).toEqual([second.id, first.id]);
-      expect(feed.started.get(first.id)?.progress).toBe(0.1);
-      expect(new TitleRows(() => 'series', new TitleList(() => 'series')).rows).toEqual([]);
-    } finally {
-      library.progress = {};
+  describe('as rows', () => {
+    const ids = (feed: TitleRows) => feed.rows.map((r) => [r.id, r.count]);
+    const names = (feed: TitleRows, id: string) => feed.items(id).map((i) => about(i).name);
+    async function opened(kind: 'movies' | 'series' = 'movies') {
+      const feed = new TitleRows(kind);
+      screen(() => feed.watch());
+      for (let i = 0; i < 10; i++) await settle();
+      return feed;
     }
-  });
 
-  it('fills the rows from the page where it has every title', async () => {
-    invoke.mockImplementation(async (command) => (command === 'catalog' ? { ...shown(), titles: undefined, movies: kept } : null));
-    await store.refresh(source);
-    const feed = new TitleRows(() => 'movies', new TitleList(() => 'movies'));
-    expect(feed.rows.map((r) => [r.id, r.count])).toEqual([['cat:EVEN', 250], ['cat:ODD', 250], ['all', 500]]);
-    expect(feed.items('cat:ODD')).toHaveLength(LIMIT);
-    expect(feed.items('cat:ODD').every((i) => 'movie' in i && i.movie.group === 'ODD')).toBe(true);
+    it('starts with the latest and the best of them, then the genres and the categories', async () => {
+      // French in one title out of two, a genre each, and a good rating for one out of five.
+      kept = kept.map((m, i) => ({ ...m, added: i + 1, country: i % 2 ? 'FR' : 'DE', genres: [i % 4 < 2 ? 'drama' : 'action'], rating: i % 5 ? 5 : 8 }) as Movie);
+      await store.refresh(source);
+      const french = vi.spyOn(i18n, 'locale', 'get').mockReturnValue('fr-FR');
+      try {
+        const feed = await opened();
+        expect(ids(feed)).toEqual([['recent', 250], ['best', 50], ['genre:action', 125], ['genre:drama', 125], ['cat:EVEN', 250], ['cat:ODD', 250], ['all', 500]]);
+        expect(names(feed, 'recent').slice(0, 2)).toEqual(['Film 499', 'Film 497']);
+        expect(names(feed, 'best')[0]).toBe('Film 495');
+        expect(names(feed, 'genre:action')).toHaveLength(LIMIT);
+        expect(feed.query('genre:action')).toEqual({ order: 'recent', genre: 'action', country: 'FR' });
+      } finally {
+        french.mockRestore();
+      }
+    });
+
+    it('puts the genres already watched first, and takes every language when the viewer\'s has none', async () => {
+      kept = kept.map((m, i) => ({ ...m, country: 'DE', genres: [i ? 'action' : 'western'] }) as Movie);
+      await store.refresh(source);
+      library.myList.add('s/0');
+      const feed = await opened();
+      expect(ids(feed)).toEqual([['mine', 1], ['genre:western', 1], ['genre:action', 499], ['cat:EVEN', 250], ['cat:ODD', 250], ['all', 500]]);
+    });
+
+    it('asks for a category when it comes near, once, and again after a refresh', async () => {
+      const feed = await opened();
+      expect(names(feed, 'cat:ODD')).toEqual([]);
+      asked.length = 0;
+      await feed.load('cat:ODD');
+      await feed.load('cat:ODD');
+      expect(asked).toMatchObject([{ group: 'ODD', limit: LIMIT }]);
+      expect(names(feed, 'cat:ODD')).toHaveLength(LIMIT);
+
+      // The titles stay until the row asks again.
+      kept = kept.map((m, i) => (i === 3 ? { ...m, name: 'Renamed' } : m));
+      await store.refresh(source);
+      for (let i = 0; i < 10; i++) await settle();
+      expect(names(feed, 'cat:ODD')[1]).toBe('Film 3');
+      await feed.load('cat:ODD');
+      expect(names(feed, 'cat:ODD')[1]).toBe('Renamed');
+    });
+
+    it('asks again for a category the backend gave nothing for', async () => {
+      const feed = await opened();
+      const all = kept;
+      kept = [];
+      await feed.load('cat:ODD');
+      expect(names(feed, 'cat:ODD')).toEqual([]);
+      kept = all;
+      await feed.load('cat:ODD');
+      expect(names(feed, 'cat:ODD')).toHaveLength(LIMIT);
+    });
+
+    it('hides what gets locked at once', async () => {
+      const feed = await opened();
+      await feed.load('cat:ODD');
+      library.pinHash = 'x';
+      library.lockedGroups.add('odd');
+      try {
+        expect(names(feed, 'cat:ODD')).toEqual([]);
+      } finally {
+        library.lockedGroups.clear();
+        library.pinHash = null;
+      }
+    });
+
+    it('starts with what was left unfinished and My list, the latest watched first', () => {
+      const feed = new TitleRows('movies');
+      const [first, second] = store.movies;
+      const left = (updated: number): Progress => ({ position: 100, duration: 1000, updated, watched: false, resume: { kind: 'movie', id: '' } });
+      library.progress = { [first.id]: left(1), [second.id]: left(2) };
+      library.myList.add(first.id);
+      try {
+        expect(ids(feed)).toEqual([['continue', 2], ['mine', 1]]);
+        expect(names(feed, 'continue')).toEqual([second.movie.name, first.movie.name]);
+        expect(feed.started.get(first.id)?.progress).toBe(0.1);
+        expect(new TitleRows('series').rows).toEqual([]);
+      } finally {
+        library.progress = {};
+      }
+    });
+
+    it('gives the same rows where the page has every title', async () => {
+      kept = kept.map((m, i) => ({ ...m, added: i + 1, genres: ['drama'], rating: i % 5 ? 5 : 8 }) as Movie);
+      invoke.mockImplementation(async (command) => (command === 'catalog' ? { ...shown(), titles: undefined, movies: kept } : null));
+      await store.refresh(source);
+      const feed = await opened();
+      expect(ids(feed)).toEqual([['recent', 500], ['best', 100], ['genre:drama', 500], ['cat:EVEN', 250], ['cat:ODD', 250], ['all', 500]]);
+      expect(names(feed, 'best')[0]).toBe('Film 495');
+      await feed.load('cat:ODD');
+      expect(names(feed, 'cat:ODD').slice(0, 2)).toEqual(['Film 1', 'Film 3']);
+    });
   });
 
   it('asks for the ratings in order, and keeps the posters in place while the remote is on them', async () => {
