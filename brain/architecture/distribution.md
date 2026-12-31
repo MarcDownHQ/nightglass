@@ -125,8 +125,11 @@ preserve the WorkManager database and worker constructors. Launch the optimized 
 Play may reconnect on a worker thread. Deliver its callbacks on the main thread and ignore them after
 the store closes. With Play signed out, start the trial and wait for a reconnect. Check the trial expiry in
 Settings and check the log for WebView thread errors.
-A Play purchase becomes a licence key only when the service can check it: set `GOOGLE_SERVICE_ACCOUNT`
-to an account that can read orders for this app.
+A buyer can choose **Settings → Playback access → Use on other devices** on the
+[TV](../../windows/src/tv/TvUnlock.svelte). The [licence service](../../site/worker/license.mjs)
+checks the token with [Google Play](../../site/worker/providers.mjs) and returns the same key
+on repeat claims. See [account setup](../../site/README.md#google-play-purchases) and
+[claim and refund tests](../../site/worker/license.test.mjs).
 
 Before sending a release for review:
 
