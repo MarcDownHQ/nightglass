@@ -108,8 +108,8 @@ separate. The sandbox price is `pri_01mapjnfbdapkb86mqga3adjhd`. Never reuse it 
 - Send `transaction.completed` to `/api/paddle` and set `PADDLE_WEBHOOK_SECRET`.
 - Set `RESEND_API_KEY` for a verified support@marcdown.dev sender. In the sandbox, set `TEST_RECIPIENT`, which
   gets every message. `MAIL_FROM` replaces the sender there. Production does not need it, since marcdown.dev is verified in Resend.
-- Set `GOOGLE_SERVICE_ACCOUNT` to the JSON key of an account that can read orders in Play Console. Without it a
-  Play purchase still unlocks the TV that bought it, but gives no key for other devices.
+- For [Play purchase verification](#google-play-purchases), set the Worker secret `GOOGLE_SERVICE_ACCOUNT`.
+  Play can restore a TV purchase independently of the licence service.
 - Set `SALES` to `sandbox` for the test host. Only use `live` after merchant approval, legal pages, checkout,
   email, activation and refund tests, and an explicit launch decision. Without it `/buy` says sales are closed.
   Trials and issued licences keep working.
@@ -117,6 +117,19 @@ separate. The sandbox price is `pri_01mapjnfbdapkb86mqga3adjhd`. Never reuse it 
 The app checks its licence at launch and hourly. A full refund, a full credit or a chargeback revokes it.
 A refund of tax alone or of part of the price does not. Service or
 store errors leave existing access alone. A license is a bearer key and has no device quota.
+
+### Google Play purchases
+
+Enable the Google Play Android Developer API in the service account's Google Cloud project.
+In Play Console, grant that account **View financial data** for Nightglass alone, with the
+associated read-only app permissions. The [purchase check](worker/providers.mjs) reads the
+`nightglass_tv_unlock` purchase. It needs no Cloud project role, release access or order management.
+
+Pass the service account JSON to `npx wrangler secret put GOOGLE_SERVICE_ACCOUNT` on standard input
+from the `site` directory. Keep it out of the checkout and logs. Verify a replacement key before
+revoking an old one. A well-formed invalid purchase token should reach Google and be rejected.
+An unavailable verifier returns HTTP 503. Check the [licence tests](worker/license.test.mjs)
+for the expected results of active, pending, refunded and test purchases.
 
 ## Local license dashboard
 
