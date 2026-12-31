@@ -4,6 +4,14 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- On TV, the player controls have a **Stop** button next to Pause.
+
+### Changed
+
+- On TV, Back now stops the channel you are watching. Its sound no longer goes on after the picture is gone.
+
 ## [0.33.0] - 2026-12-30
 
 ### Changed
