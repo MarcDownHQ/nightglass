@@ -12,7 +12,6 @@
   import { library } from '../lib/library.svelte';
   import { categoryKey, categoryLabel } from '../lib/lineup';
   import type { LiveItem } from '../lib/models';
-  import { nav } from '../lib/nav.svelte';
   import { playPrompt } from '../lib/playPrompt.svelte';
   import { player } from '../lib/player.svelte';
   import { store } from '../lib/store.svelte';
@@ -153,7 +152,7 @@
     void controls(from === 'feeds' ? 'more' : from);
   }
 
-  /** Back: live TV goes on in the Live screen's preview; anywhere else, and for a film, it stops. */
+  /** Back: once nothing covers the picture, what plays stops, so no sound goes on without it. */
   function leave() {
     if (panel) {
       const from = panel;
@@ -163,7 +162,6 @@
       else void controls(from);
     } else if (hud === 'controls' && !player.error) hud = 'hidden';
     else if (player.upNext) player.dismissNext();
-    else if (live && nav.section === 'live') void player.collapse();
     else player.stop();
   }
 
@@ -376,6 +374,7 @@
           <button class="tv-pill round" data-focus-default={listed ? undefined : ''} aria-label={player.paused ? t('Play') : t('Pause')} onclick={() => player.togglePause()}>
             <span aria-hidden="true" class="icon">{player.paused ? '' : ''}</span>
           </button>
+          <button class="tv-pill round" aria-label={t('Stop playback')} onclick={() => player.stop()}><span aria-hidden="true" class="icon">&#xE71A;</span></button>
           {#if !live}
             <button class="tv-pill round" aria-label={t('Forward 10 seconds')} onclick={() => seek(10)}><span aria-hidden="true" class="icon">&#xEB9D;</span></button>
             <button class="tv-pill" onclick={() => player.startOver()}>{t('Start over')}</button>

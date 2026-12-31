@@ -248,7 +248,8 @@ selects the interface for the device. On a phone you can also choose Television 
   the displayed code. The same interface works on a computer connected to a TV with a keyboard or
   gamepad (A to select, B to go back, Y for the selected item's menu).
 
-On Android and in TV mode, Back closes the current panel or page. At Home, press Back again
+On Android and in TV mode, Back closes the current panel or page. On a TV, leaving the player with Back
+stops playback, as does the Stop button beside Pause. At Home, press Back again
 within three seconds of the prompt to close Nightglass. Android also removes it from Recents.
 On a TV keyboard, arrows wrap at each edge. In Search, use **Results** above the keys to reach
 matches. On a provider server address, press OK on **https://** to switch to **http://** or back.

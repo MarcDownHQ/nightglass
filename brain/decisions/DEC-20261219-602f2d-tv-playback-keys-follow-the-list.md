@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer, on the ui-pass (#84) and ux-handoff (#92) branches.
 

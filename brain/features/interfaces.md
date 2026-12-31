@@ -65,7 +65,9 @@ clips fixed children. [Dialogs](../../windows/src/lib/Modal.svelte) pick their f
 top, which the [dialog tests](../../windows/src/lib/dialogs.test.ts) cover. On TV, use focusable controls. The top visible layer owns
 focus, and `data-focus-group` remembers the last control inside a row or column. Set a sensible
 `data-focus-default` for a new panel. Check that arrows can also leave it. Held OK opens a menu.
-The TV Back stack tries the last registered closer first. [Shared dialogs](../../windows/src/lib/Modal.svelte)
+The TV Back stack tries the last registered closer first. Over the bare picture, Back stops what plays, live TV
+included, and the focus returns to that channel in the Live list. The [TV Back check](../../windows/scripts/check-tv-back.py)
+covers it and the Stop button. [Shared dialogs](../../windows/src/lib/Modal.svelte)
 handle Escape and the TV keys GoBack and BrowserBack.
 On a computer, `covered()` in [dialogs](../../windows/src/lib/dialogs.svelte.ts) keeps the keys of a page from acting under
 a window or a menu: check it in every new window-level key handler. The
