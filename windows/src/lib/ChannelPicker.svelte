@@ -616,13 +616,21 @@
     .main { gap: 8px; padding-left: 2px; }
     .num { width: 34px; }
     .channels header { gap: 5px; padding-right: 6px; }
+    .pick { gap: 4px; padding-right: 5px; }
+    .caption {
+      font-size: 14px;
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
     .row { padding-right: 2px; }
   }
   @media (max-width: 640px) {
     .channels:not(.drawer, .multi, .slim) { width: clamp(190px, 42vw, 264px); }
     .channels:not(.drawer, .multi, .slim) .main :global(.logo) { display: none; }
     .channels header { padding-left: 13px; height: 43px; gap: 2px; }
-    .caption { font-size: 14px; }
     .channels :global(.viewport) { padding-inline: 4px; }
     .main { gap: 4px; }
     .name { gap: 4px; }

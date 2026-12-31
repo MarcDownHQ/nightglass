@@ -306,6 +306,9 @@
     justify-content: center;
     gap: clamp(12px, 5vw, 44px);
   }
+  @media (max-width: 360px) {
+    .centre { gap: 8px; }
+  }
   .centre .skip {
     width: 56px;
     height: 56px;

@@ -210,7 +210,6 @@
   h1 {
     margin: 0;
     font-size: 34px;
-    line-height: 1.1;
     display: -webkit-box;
     -webkit-line-clamp: 3;
     line-clamp: 3;

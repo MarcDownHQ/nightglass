@@ -156,7 +156,6 @@
     flex: 1;
     font-size: 15px;
     font-weight: 600;
-    line-height: 1.25;
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;

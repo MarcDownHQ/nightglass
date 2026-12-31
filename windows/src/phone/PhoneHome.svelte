@@ -484,10 +484,9 @@
     transition: background-color 0.12s;
   }
   .show b {
-    height: 40px;
+    min-height: 40px;
     font-size: 15.5px;
     font-weight: 600;
-    line-height: 20px;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;

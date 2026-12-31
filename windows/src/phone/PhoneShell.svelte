@@ -307,8 +307,8 @@
     border-top: 1px solid var(--border);
   }
   nav button {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 auto;
+    min-width: 44px;
     height: var(--tabbar);
     display: flex;
     flex-direction: column;

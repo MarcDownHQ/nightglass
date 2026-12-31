@@ -241,7 +241,8 @@
     overflow: hidden;
   }
   .tabs{display:flex;gap:18px;overflow-x:auto;scrollbar-width:none;flex:none;padding-inline:var(--gutter)}
-  .tabs button{flex:none;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:46px;color:var(--muted);font-weight:600;border-bottom:2px solid transparent}
+  .tabs button{flex:none;white-space:nowrap;min-height:46px;color:var(--muted);font-weight:600;border-bottom:2px solid transparent}
+  .tabs button:first-child{max-width:52%;overflow:hidden;text-overflow:ellipsis}
   .tabs .on{color:var(--text);border-color:var(--accent)}
   .schedule{overflow:auto;min-height:0}
   .schedule :is(button,.coming){width:100%;display:flex;align-items:center;gap:12px;padding:14px var(--gutter);text-align:left;border-bottom:1px solid var(--border)}

@@ -147,7 +147,6 @@
     font-size: 24px;
     font-weight: 700;
     letter-spacing: -0.015em;
-    line-height: 1.2;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;

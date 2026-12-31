@@ -260,7 +260,6 @@
   h1 {
     margin: 0;
     font-size: clamp(23px, 5cqw, 48px);
-    line-height: 1.15;
   }
   @container (max-width: 530px) or (max-height: 300px) {
     .cover { display: none; }

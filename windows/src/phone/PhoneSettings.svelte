@@ -202,6 +202,7 @@
   }
   .segments {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
     margin: 8px var(--gutter) 0;
     padding: 4px;
