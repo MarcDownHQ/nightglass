@@ -4,6 +4,10 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 ## [Unreleased]
 
+### Added
+
+- Nightglass now follows Thai device settings on computers, phones and TVs. Choose **ไทย** under **Settings → Language** to switch manually. Online subtitle searches list Thai first when available, and the plugin transfer page also supports Thai.
+
 ## [0.34.0] - 2026-12-31
 
 ### Added
