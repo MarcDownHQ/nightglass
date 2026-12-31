@@ -181,7 +181,7 @@ class OnlineSubtitles {
     const url = `https://opensubtitles-v3.strem.io/subtitles/${movie ? 'movie' : 'series'}/${key}.json`;
     const data = JSON.parse(await readText(url, 1_000_000, signal));
     if (signal.aborted) return;
-    const found = choices(data.subtitles, season, episode, i18n.lang === 'fr' ? 'fra' : 'eng');
+    const found = choices(data.subtitles, season, episode, i18n.current.subtitles);
     this.empty = !found.length;
     const retained = [this.pending, this.selected];
     this.results = found.map(choice => {

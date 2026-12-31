@@ -31,8 +31,8 @@ full repeat trials after clean installs, possible data loss and the App Store ex
 see a thank-you. The [interface checks](../../windows/scripts/check-offer.py) open it in English
 and French on desktop, phone and TV and verify focus returns after closing.
 
-Android Settings opens the [privacy policy](../../windows/src/lib/PrivacyLink.svelte) in the selected
-language. TV also shows a QR code and the address so viewers can use a phone without a TV browser.
+Android Settings opens the [privacy policy](../../windows/src/lib/PrivacyLink.svelte) in French
+for a French interface and English otherwise. The checkout link uses the same mapping. TV also shows a QR code and the address so viewers can use a phone without a TV browser.
 
 The [TV unlock dialog](../../windows/src/tv/TvUnlock.svelte) appears only when the Android
 build identifies itself as the Play distribution. Back dismisses it without starting a trial.
@@ -128,9 +128,21 @@ A remembered target must still be a focusable candidate in its group.
 The page [builds for Chrome 105](../../windows/vite.config.ts) because televisions keep an old WebView. Wrap a newer CSS
 feature in `@supports` and give it a fallback.
 
-Use `t` with the English string as the key. Keep named placeholders in the French translation.
-Check translated text at TV size and in phone portrait. The [design guide](../../DESIGN.md) covers
-the shared style and how each interface uses it.
+## Languages
+
+[All three settings screens](../../windows/src/lib/i18n.svelte.ts) share English, French
+and Thai. Automatic mode follows the device language, including changes while the app runs.
+A manual choice survives restart. Dates and numbers keep device conventions when the language
+matches. The device controls text input independently. [TV search](../../windows/scripts/check-tv-search.py)
+checks Thai composition and focus after pressing Enter.
+
+English messages are the keys and fallback for `t`. Keep named placeholders in every dictionary.
+`plural` uses Intl categories. Counts use locale formatting and channel identifiers remain strings.
+The [layout test](../../windows/scripts/check-languages.py) checks Thai and expanded labels in
+desktop, phone portrait and TV settings. It also checks the standalone
+[plugin upload page](../../windows/src-tauri/src/send-plugin.html), which uses the phone browser language.
+See the [language decision](../decisions/DEC-20261231-484bd4-app-languages.md) and
+[design guide](../../DESIGN.md).
 
 ## Offer outside Google Play
 
@@ -154,4 +166,4 @@ that starts the trial or unlocks playback, and returns there after a code is can
 - [Phone shell](../../windows/src/phone/PhoneShell.svelte), [phone state](../../windows/src/phone/state.svelte.ts)
 - [TV shell](../../windows/src/tv/TvShell.svelte), [focus](../../windows/src/tv/focus.ts), [Back](../../windows/src/tv/back.ts)
 - [Translation](../../windows/src/lib/i18n.svelte.ts), [French](../../windows/src/lib/fr.ts),
-  [translation tests](../../windows/src/lib/i18n.test.ts)
+  [Thai](../../windows/src/lib/th.ts), [translation tests](../../windows/src/lib/i18n.test.ts)

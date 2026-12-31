@@ -23,3 +23,6 @@ dc0227b9b3c7d58679642bd9029ee2d1bc5e0a3e:site/wrangler.jsonc:generic-api-key:12
 e0f6d05a2bb8d27740f1165c71c13cdba6e79d8e:windows/core/tests/widevine_decoded.rs:generic-api-key:19
 e0f6d05a2bb8d27740f1165c71c13cdba6e79d8e:windows/core/tests/widevine_decoded.rs:jwt:19
 efaede5bbff321304139e94dbd52ccb732a0087a:windows/src/lib/handoff.test.ts:generic-password:6
+ae9b8ad3ca770f12ad6d3696112f2e933acb9be9:windows/src/lib/th.ts:generic-password:386
+ae9b8ad3ca770f12ad6d3696112f2e933acb9be9:windows/src/lib/th.ts:generic-password:766
+ae9b8ad3ca770f12ad6d3696112f2e933acb9be9:windows/src/lib/th.ts:generic-password:767

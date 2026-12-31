@@ -1008,4 +1008,7 @@ export const FR: Record<string, string> = {
   'No previous channel': 'Aucune chaîne précédente',
   Switch: 'Zapper',
   Controls: 'Commandes',
+  '{m} min': '{m} min',
+  '{h} h': '{h} h',
+  '{h} h {m} min': '{h} h {m} min',
 };

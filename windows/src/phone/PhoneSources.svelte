@@ -1,6 +1,6 @@
 <script lang="ts">
   import { friendly } from '../lib/errors';
-  import { dateLocale, t } from '../lib/i18n.svelte';
+  import { dateLocale, plural, t } from '../lib/i18n.svelte';
   import type { Account, Source } from '../lib/models';
   import EditSource from '../lib/EditSource.svelte';
   import CatalogProgress from '../lib/CatalogProgress.svelte';
@@ -19,7 +19,7 @@
     const days = Math.ceil((a.expires - store.now) / 86_400);
     const date = new Date(a.expires * 1000).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
     if (a.expires <= store.now) return t('Expired on {date}', { date });
-    if (days <= 14) return t(days === 1 ? 'Expires in {n} day ({date})' : 'Expires in {n} days ({date})', { n: days, date });
+    if (days <= 14) return plural(days, 'Expires in {n} day ({date})', 'Expires in {n} days ({date})', { date });
     return t('Expires {date}', { date });
   }
 

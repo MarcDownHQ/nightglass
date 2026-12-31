@@ -11,11 +11,11 @@ window.ime = (typing, keyboard = 0) => window.__ngInsets({typing, keyboard, top:
 """
 
 
-def search(browser, agent):
-    page = browser.new_page(viewport=dict(width=960, height=540), locale="fr-FR", user_agent=agent)
+def search(browser, agent, locale="fr-FR"):
+    page = browser.new_page(viewport=dict(width=960, height=540), locale=locale, user_agent=agent)
     page.set_default_timeout(4000)
     page.route("**/*", serve)
-    page.add_init_script(READY)
+    page.add_init_script(READY + "channels[7].name = 'ข่าวไทย';")
     page.goto("https://app.invalid/")
     page.locator(".rail .item").first.click()
     field = page.locator('[role="search"] input')
@@ -93,6 +93,23 @@ def on_a_set(browser):
     page.close()
 
 
+def thai_composition(browser):
+    page, field, first = search(browser, "Android", "th-TH")
+    page.wait_for_function("requests === 1")
+    page.evaluate("ime(true, 240)")
+    text = "ข่าว"
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.imeSetComposition", dict(text=text, selectionStart=len(text), selectionEnd=len(text)))
+    expect(field).to_have_value(text)
+    expect(first).to_contain_text("ข่าวไทย")
+    page.keyboard.press("Enter")
+    expect(first).to_be_focused()
+    page.evaluate("ime(false)")
+    page.keyboard.press("ArrowUp")
+    expect(page.get_by_text("OK: เปิดแป้นพิมพ์")).to_be_visible()
+    page.close()
+
+
 def on_a_computer(browser):
     page, field, first = search(browser, "Linux")
     page.keyboard.type("north")
@@ -110,6 +127,7 @@ def on_a_computer(browser):
 with sync_playwright() as pw:
     browser = pw.chromium.launch(headless=True)
     on_a_set(browser)
+    thai_composition(browser)
     on_a_computer(browser)
     browser.close()
     print("TV search passed")

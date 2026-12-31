@@ -30,33 +30,37 @@
   <p role="status"></p>
 </main>
 <script>
-  const french = navigator.language.startsWith('fr');
-  const t = (en,fr) => french ? fr : en;
+  const language = navigator.language.split('-')[0];
+  const t = (en, fr, th) => language === 'th' ? th : language === 'fr' ? fr : en;
   const form = document.querySelector('form'), file = document.querySelector('input'), label = document.querySelector('label');
   const button = document.querySelector('button'), statusLine = document.querySelector('[role=status]');
-  document.documentElement.lang = french ? 'fr' : 'en';
-  document.querySelector('h1').textContent = t('Send a plugin','Envoyer un plugin');
-  if (french) document.querySelector('#hint').textContent = 'Choisissez un fichier .wasm de confiance de 16 Mo maximum. Il sera envoyé directement à l’autre appareil via le réseau local.';
-  label.textContent = t('Choose a file','Choisir un fichier');
-  button.textContent = t('Send plugin','Envoyer le plugin');
+  document.documentElement.lang = t('en', 'fr', 'th');
+  document.querySelector('h1').textContent = t('Send a plugin', 'Envoyer un plugin', 'ส่งปลั๊กอิน');
+  document.title = 'Nightglass · ' + document.querySelector('h1').textContent;
+  const hint = document.querySelector('#hint');
+  hint.textContent = t(hint.textContent,
+    'Choisissez un fichier .wasm de confiance de 16 Mo maximum. Il sera envoyé directement à l’autre appareil via le réseau local.',
+    'เลือกไฟล์ .wasm ที่เชื่อถือขนาดไม่เกิน 16 MB ไฟล์จะถูกส่งไปยังอีกอุปกรณ์โดยตรงผ่านเครือข่ายท้องถิ่น');
+  label.textContent = t('Choose a file', 'Choisir un fichier', 'เลือกไฟล์');
+  button.textContent = t('Send plugin', 'Envoyer le plugin', 'ส่งปลั๊กอิน');
   file.onchange = () => {
     const f = file.files[0];
-    label.textContent = f?.name || t('Choose a file','Choisir un fichier');
+    label.textContent = f?.name || t('Choose a file', 'Choisir un fichier', 'เลือกไฟล์');
     button.disabled = !f || !f.name.endsWith('.wasm') || f.size > 16777216;
-    statusLine.textContent = f && button.disabled ? t('Choose a .wasm file up to 16 MB.','Choisissez un fichier .wasm de 16 Mo maximum.') : '';
+    statusLine.textContent = f && button.disabled ? t('Choose a .wasm file up to 16 MB.', 'Choisissez un fichier .wasm de 16 Mo maximum.', 'เลือกไฟล์ .wasm ขนาดไม่เกิน 16 MB') : '';
   };
   form.onsubmit = async e => {
     e.preventDefault();
     const f = file.files[0];
     button.disabled = file.disabled = true;
-    statusLine.textContent = t('Sending…','Envoi…');
+    statusLine.textContent = t('Sending…', 'Envoi…', 'กำลังส่ง…');
     try {
       const r = await fetch(location.pathname, {method:'POST', headers:{'X-Plugin-Name':encodeURIComponent(f.name)}, body:f});
       if (!r.ok) throw Error();
       form.hidden = document.querySelector('#hint').hidden = true;
-      statusLine.textContent = t('Sent. Confirm installation on the other device.','Envoi terminé. Confirmez l’installation sur l’autre appareil.');
+      statusLine.textContent = t('Sent. Confirm installation on the other device.', 'Envoi terminé. Confirmez l’installation sur l’autre appareil.', 'ส่งแล้ว ยืนยันการติดตั้งบนอุปกรณ์อีกเครื่อง');
     } catch {
-      statusLine.textContent = t('Could not send this file. Check your network and scan a new code.','Échec de l’envoi. Vérifiez le réseau et scannez un nouveau code.');
+      statusLine.textContent = t('Could not send this file. Check your network and scan a new code.', 'Échec de l’envoi. Vérifiez le réseau et scannez un nouveau code.', 'ส่งไฟล์นี้ไม่ได้ ตรวจสอบเครือข่ายแล้วสแกนรหัสใหม่');
       button.disabled = file.disabled = false;
     }
   };

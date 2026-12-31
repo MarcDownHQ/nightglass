@@ -1364,7 +1364,7 @@ class Store {
 
   dialChannel(n: number, tune: (item: LiveItem) => void) {
     const matches = this.numberMatches(n);
-    if (!matches.length) player.notify(t('Channel {n} unavailable · {source}', { n, source: this.sourceLabel }));
+    if (!matches.length) player.notify(t('Channel {n} unavailable · {source}', { n: String(n), source: this.sourceLabel }));
     else if (matches.length === 1) tune(matches[0]);
     else dial.choice = { number: n, tune };
   }

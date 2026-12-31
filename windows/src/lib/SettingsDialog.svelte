@@ -4,7 +4,7 @@
   import { player } from './player.svelte';
   import { ratings } from './ratings.svelte';
   import { nearby } from './nearby.svelte';
-  import { i18n, t, type Language } from './i18n.svelte';
+  import { i18n, LANGUAGES, languageName, t, type Language } from './i18n.svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from './device.svelte';
   import { organizer, panels } from './dialogs.svelte';
@@ -137,9 +137,9 @@
       <h3>{t('Language')}</h3>
       <label class="select">
         <select value={i18n.choice} onchange={(e) => i18n.set(e.currentTarget.value as Language)}>
-          <option value="auto">{t('Same as the device')}</option>
-          <option value="en">English</option>
-          <option value="fr">Français</option>
+          {#each LANGUAGES as id}
+            <option value={id}>{languageName(id)}</option>
+          {/each}
         </select>
       </label>
     </section>

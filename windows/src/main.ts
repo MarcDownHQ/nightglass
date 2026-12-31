@@ -7,6 +7,10 @@ import { device } from './lib/device.svelte';
 
 // Screen readers pick their voice by it.
 document.documentElement.lang = i18n.lang;
+window.addEventListener('languagechange', () => {
+  i18n.device = navigator.language || 'en';
+  document.documentElement.lang = i18n.lang;
+});
 if (IOS) document.documentElement.classList.add('ios');
 else if (ANDROID) document.documentElement.classList.add('android');
 else if (/Linux/.test(navigator.userAgent)) document.documentElement.classList.add('linux');

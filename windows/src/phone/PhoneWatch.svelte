@@ -123,7 +123,7 @@
         <div class="names">
           <h1 class="display">{displayName(item.channel.name)}</h1>
           <p>
-            {#if item.channel.number !== null}<span class="mono">{t('Channel {n}', { n: item.channel.number })}</span>{/if}
+            {#if item.channel.number !== null}<span class="mono">{t('Channel {n}', { n: String(item.channel.number) })}</span>{/if}
             {#if quality}<span class="mono quality">{quality}</span>{/if}
           </p>
         </div>

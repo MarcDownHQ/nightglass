@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { dateLocale, t } from './i18n.svelte';
+  import { dateLocale, plural, t } from './i18n.svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { device } from './device.svelte';
   import EditSource from './EditSource.svelte';
@@ -25,10 +25,10 @@
       const days = Math.ceil((a.expires * 1000 - Date.now()) / 86_400_000);
       const date = new Date(a.expires * 1000).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
       parts.push(
-        days < 0
+        days <= 0
           ? t('Expired on {date}', { date })
           : days <= 14
-            ? t(days === 1 ? 'Expires in {n} day ({date})' : 'Expires in {n} days ({date})', { n: days, date })
+            ? plural(days, 'Expires in {n} day ({date})', 'Expires in {n} days ({date})', { date })
             : t('Expires {date}', { date }),
       );
     } else parts.push(t('No expiry'));
