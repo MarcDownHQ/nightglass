@@ -56,7 +56,7 @@ with sync_playwright() as pw:
     page.close()
 
     page = opened("phone", width=411, height=914)
-    expect(page.locator("body")).to_contain_text("1000 titles")
+    expect(page.locator("body")).to_contain_text("1,000 titles")
     page.locator(".grid .viewport").hover()
     for _ in range(80):
         page.mouse.wheel(0, 1500)

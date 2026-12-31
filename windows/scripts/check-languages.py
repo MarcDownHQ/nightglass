@@ -81,6 +81,7 @@ def content_layout(browser, form):
         const now = Math.floor(Date.now() / 1000);
         const title = 'พื้นที่น้ำท่วม เรื่องนี้ที่ทุกคนต้องรู้ การเดินทางของผู้ซื้อ '.repeat(3);
         catalog.movies = [{id:'m1', name:title, group:'Cinema', stream:'test:'}];
+        for (const channel of channels) channel.group = 'Local news and entertainment '.repeat(3);
         channels[0].epgId = 'one';
         channels[0].stream = 'test:';
         catalog.programmes = [0, 1].map(i => ({
@@ -121,6 +122,11 @@ def content_layout(browser, form):
         schedule = page.locator(".watch .tabs button").last
         expect(schedule).to_be_visible()
         assert schedule.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        tabs = page.locator(".watch .tabs")
+        assert tabs.evaluate("""el => {
+            const next = el.children[1].getBoundingClientRect();
+            return next.left + 32 <= el.getBoundingClientRect().right;
+        }""")
         page.locator(".watch .over.full").click()
         page.set_viewport_size(dict(width=320, height=568))
         controls = page.locator(".centre button")

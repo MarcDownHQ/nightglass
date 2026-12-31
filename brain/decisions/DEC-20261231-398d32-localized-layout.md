@@ -14,7 +14,7 @@
 
 **Where** `windows/src/lib/ChannelPicker.svelte` `windows/src/lib/NavRail.svelte` `windows/src/lib/LiveDetails.svelte` `windows/src/lib/MovieDetail.svelte` `windows/src/lib/Poster.svelte` `windows/src/lib/SeriesDetail.svelte` `windows/src/phone/PhoneBrowse.svelte` `windows/src/phone/PhoneFullscreen.svelte` `windows/src/phone/PhoneHome.svelte` `windows/src/phone/PhonePoster.svelte` `windows/src/phone/PhoneSchedule.svelte` `windows/src/phone/PhoneSeriesPage.svelte` `windows/src/phone/PhoneSettings.svelte` `windows/src/phone/PhoneShell.svelte` `windows/src/phone/PhoneTitle.svelte` `windows/src/phone/PhoneTopBar.svelte` `windows/src/phone/PhoneWatch.svelte` `windows/src/phone/phone.css` `windows/src/tv/TvGuide.svelte` `windows/src/tv/TvHome.svelte` `windows/src/tv/TvLive.svelte` `windows/src/tv/TvMoviePage.svelte` `windows/src/tv/TvPlayer.svelte` `windows/src/tv/TvSeriesPage.svelte`
 
-**Tests** `windows/scripts/check-languages.py`
+**Tests** `windows/scripts/check-languages.py` `windows/scripts/check-tv-titles.py`
 
 **Evidence** In a Chromium build with Thai programme data, a desktop poster reserved 37.5 pixels for a title needing 46. The schedule tab clipped in a 568 by 320 player and the five fullscreen controls extended past both sides at 320 pixels. The next programme clipped at 960 by 540 on TV.
 
