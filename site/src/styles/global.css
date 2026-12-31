@@ -1148,6 +1148,18 @@ kbd.down {
   margin-top: 6px;
 }
 
+.get .play-badge {
+  display: block;
+  width: fit-content;
+  margin-block: 12px;
+}
+
+.play-badge img {
+  display: block;
+  height: 48px;
+  width: auto;
+}
+
 .get .files {
   width: 34%;
   padding-right: 0;

@@ -1,12 +1,13 @@
 ---
-import { REPO, type Copy } from '../copy';
+import { REPO, copy, type Lang } from '../copy';
 
 interface Props {
-  t: Copy;
+  lang: Lang;
 }
 
-const { t } = Astro.props;
-const g = t.get;
+const { lang } = Astro.props;
+const g = copy[lang].get;
+const play = `https://play.google.com/store/apps/details?id=dev.marcdown.nightglass&hl=${lang}`;
 const platforms: [keyof typeof g.rows, (keyof typeof g.labels)[]][] = [
   ['windows', ['exe']],
   ['macos', ['dmg']],
@@ -40,6 +41,11 @@ const base = `${latest}/download`;
                 <th scope="row">{name}</th>
                 <td>
                   <p>{needs}</p>
+                  {os === 'android' && (
+                    <a class="play-badge" href={play}>
+                      <img src={`/badges/google-play-${lang}.png`} alt={g.play} height="48" />
+                    </a>
+                  )}
                   <p class="note">{note}</p>
                 </td>
                 <td class="files">

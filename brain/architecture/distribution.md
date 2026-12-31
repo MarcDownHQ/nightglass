@@ -59,6 +59,9 @@ alone. The first install asks the viewer to allow Nightglass to install apps.
 
 The [release skill](../../.claude/skills/release/SKILL.md) covers verification and publication.
 The [site](../../site/README.md) reads the latest published release from GitHub at page load.
+The [Android row](../../site/src/components/Get.astro) also links to Google Play for TV. Its badge
+works without JavaScript and stays separate from the [GitHub download links](../../site/src/scripts/downloads.ts)
+because Play reviews releases independently. See the [site checks](../../site/README.md#app-releases).
 A normal app release needs no site deployment.
 
 ## iOS
