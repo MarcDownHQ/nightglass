@@ -139,10 +139,12 @@ checks Thai composition and focus after pressing Enter.
 English messages are the keys and fallback for `t`. Keep named placeholders in every dictionary.
 `plural` uses Intl categories. Counts use locale formatting and channel identifiers remain strings.
 The [layout test](../../windows/scripts/check-languages.py) checks Thai and expanded labels in
-desktop, phone portrait and TV settings. It also checks the standalone
+desktop, phone portrait and TV settings. It compares clamped Thai titles with the font’s
+natural line height on each home screen. It also checks the next programme on TV, the
+phone schedule tab in landscape, fullscreen controls at 320 pixels and the standalone
 [plugin upload page](../../windows/src-tauri/src/send-plugin.html), which uses the phone browser language.
-See the [language decision](../decisions/DEC-20261231-484bd4-app-languages.md) and
-[design guide](../../DESIGN.md).
+See the [language decision](../decisions/DEC-20261231-484bd4-app-languages.md),
+[layout decision](../decisions/DEC-20261231-398d32-localized-layout.md) and [design guide](../../DESIGN.md).
 
 ## Offer outside Google Play
 

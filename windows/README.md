@@ -982,6 +982,9 @@ When a translation needs more forms, supply a message object on the plural key w
 `npm test` checks literal keys, dictionary parity and placeholders. After `npm run build`,
 run `python3 scripts/check-languages.py` and `python3 scripts/check-tv-search.py`
 with Playwright and Chromium headless shell for layout and keyboard checks.
+Include Thai content even when testing other interface languages. Allow the font to set
+the line height of clamped titles so stacked vowels and tone marks fit. Check the phone
+player in both orientations and the TV preview with a two-line programme name.
 
 ## License
 
