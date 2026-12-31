@@ -11,7 +11,7 @@ import { library, WATCHED } from './library.svelte';
 import { chapterAt, nextChapter, previousChapter } from './chapters';
 import type { Chapter, LiveItem, Playback } from './models';
 import { captionCorrection, initialSid, subtitleChoice } from './subtitles';
-import { qualityLabel, videoQualities, type Track } from './tracks';
+import { pairIds, pickedPair, qualityLabel, videoQualities, type Track, type TrackPair } from './tracks';
 import { dial } from './nav.svelte';
 import { playPrompt } from './playPrompt.svelte';
 import { onlineSubs } from './onlineSubtitles.svelte';
@@ -89,6 +89,11 @@ function sourceOf(p: Playable | null) {
   return p?.source ?? (p?.item ?? p?.media?.item)?.source.id;
 }
 
+/** The film or series `p` belongs to, whose audio and subtitles are remembered together. */
+function titleOf(p: Playable | null) {
+  return p?.media?.kind === 'movie' || p?.media?.kind === 'episode' ? p.media.item.id : undefined;
+}
+
 function trackLanguage(lang:unknown) {
   return typeof lang==='string' && /^[a-zA-Z0-9-]{2,18}$/.test(lang) ? lang.toLowerCase() : undefined;
 }
@@ -125,6 +130,8 @@ class Player {
   private quality = $state<number | 'auto'>('auto');
   /** A subtitle track was picked by hand in this file: the captions preference no longer overrides mpv. */
   private subtitleChosen = false;
+  /** The title's remembered audio and subtitles, until this file shows both or the viewer picks. */
+  private pair: TrackPair | undefined;
   private retunes = 0;
   /** Live TV dropped and is being tuned again: the attempt number, 0 otherwise. */
   reconnecting = $state(0);
@@ -195,6 +202,7 @@ class Player {
       const value = type === 'sub' && lang === 'off' ? 'no' : track?.id;
       if (value === undefined) continue;
       if (type === 'sub') this.subtitleChosen = true;
+      this.pair = undefined;
       settings[type === 'sub' ? 'subtitles' : 'audio'] = undefined;
       void invoke('mpv_set', { name: type === 'sub' ? 'sid' : 'aid', value: String(value) }).catch(() => {});
     }
@@ -368,6 +376,8 @@ class Player {
     if (this.reconnecting) this.watchStall(p);
     this.quality = 'auto';
     this.subtitleChosen = false;
+    const title = titleOf(p);
+    this.pair = title ? library.trackPair(title) : undefined;
     this.time = 0;
     this.absoluteTime = null;
     this.cacheTime = 0;
@@ -912,6 +922,7 @@ class Player {
         void onlineSubs.select(id, () => {
           this.subtitleChosen = true;
           void invoke('mpv_set', { name: 'sid', value: 'no' });
+          this.rememberPair(type, id);
           library.setSubtitles(subtitleChoice(this.tracks, id, library.subtitles));
           void this.applyLanguages();
         }, () => this.notify(t('Could not load online subtitles')));
@@ -920,6 +931,7 @@ class Player {
       onlineSubs.clear();
     }
     if (id !== 'no' && !this.tracks.some((tr) => tr.type === type && tr.id === id)) return;
+    this.rememberPair(type, id);
     void invoke('mpv_set', { name: type === 'audio' ? 'aid' : 'sid', value: String(id) });
     if (type === 'audio') {
       const lang = this.tracks.find((t) => t.type === 'audio' && t.id === id)?.lang;
@@ -929,6 +941,21 @@ class Player {
       library.setSubtitles(subtitleChoice(this.tracks, id, library.subtitles));
     }
     void this.applyLanguages();
+  }
+
+  private rememberPair(type: 'audio' | 'sub', id: number | 'no') {
+    this.pair = undefined;
+    const title = titleOf(this.current);
+    if (title) library.setTrackPair(title, pickedPair(this.tracks, type, id));
+  }
+
+  private applyPair() {
+    const ids = this.pair && pairIds(this.nativeTracks, this.pair);
+    if (!ids) return;
+    this.pair = undefined;
+    if (ids.sid) this.subtitleChosen = true;
+    if (ids.aid) void invoke('mpv_set', { name: 'aid', value: String(ids.aid) }).catch(() => {});
+    if (ids.sid) void invoke('mpv_set', { name: 'sid', value: String(ids.sid) }).catch(() => {});
   }
 
   selectQuality(id: number | 'auto') {
@@ -1113,6 +1140,7 @@ class Player {
         const previous = this.nativeTracks.find((tr) => tr.type === 'video' && tr.id === this.quality);
         this.nativeTracks = Array.isArray(value) ? (value as Track[]) : [];
         this.applyQuality(previous);
+        this.applyPair();
         this.applyCaptions();
         break;
       }
