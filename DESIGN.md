@@ -53,7 +53,8 @@ The shells render shared state and actions from `windows/src/lib`, including `li
   through a side. A layer (`data-layer`, dialog or menu) holds focus until it closes.
 - **OK** activates a control. Hold OK for its menu, including favorites, guide, hide and mark as watched.
 - **Back** [closes one thing at a time](windows/src/tv/back.ts), from the top panel through player
-  controls, player, page and side menu. At Home a pill asks for a second press within three seconds.
+  controls, player, page and side menu. Leaving the player stops what plays.
+  At Home a pill asks for a second press within three seconds.
 - **Server addresses** have a protocol button on the left. OK switches between HTTPS and HTTP.
   Right moves to the rest of the address.
 - **Playback.** Up and Down follow the channel list you started from. Left shows channels and their
