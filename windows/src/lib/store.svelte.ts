@@ -24,6 +24,7 @@ import {
   type SeriesItem,
   type Source,
   type TitleGroup,
+  type TitleOptions,
   type TitleQuery,
 } from './models';
 import { options } from './options.svelte';
@@ -282,14 +283,15 @@ class Store {
   }
 
   /** What the backend finds among the titles it keeps for `sources`, and how many there are in all. */
-  async titles(kind: 'movies' | 'series', query: TitleQuery, sources = this.visibleSources): Promise<{ list: (MovieItem | SeriesItem)[]; count: number }> {
+  async titles(kind: 'movies' | 'series', query: TitleQuery, sources = this.visibleSources): Promise<{ list: (MovieItem | SeriesItem)[]; count: number; options?: TitleOptions }> {
     const skip = sources.flatMap(({ id }) => (this.catalogs[id]?.titles?.[kind] ?? []).flatMap(([group]) => (group && this.barred({ group }) ? [group] : [])));
     try {
-      const { count, list } = await invoke<{ count: number; list: [number, Movie | Series][] }>('titles', { sources: sources.map(sourceCacheKey), kind, query: { ...query, skip } });
+      const { count, list, options } = await invoke<{ count: number; list: [number, Movie | Series][]; options?: TitleOptions }>('titles', { sources: sources.map(sourceCacheKey), kind, query: { ...query, skip } });
       const found = list.filter(([i]) => this.sources.includes(sources[i]));
       this.meet(kind, found.map(([i, title]) => [sources[i].id, title]));
       return {
         count,
+        options,
         list: found.map(([i, title]) => {
           const source = sources[i];
           const id = source.id + title.id;

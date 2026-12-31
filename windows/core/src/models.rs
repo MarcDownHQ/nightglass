@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use uuid::Uuid;
 
-use crate::{Browser, Config};
+use crate::{Browser, Config, Genre};
 
 /// A live channel, whatever protocol it came from.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -38,6 +38,11 @@ pub struct Movie {
     pub imdb_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<Genre>,
+    /// The country or language the provider files it under: "FR".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
     pub id: String,
     pub name: String,
     pub group: Option<String>,
@@ -62,10 +67,18 @@ pub struct Series {
     /// When added to this catalogue, if supplied by the provider.
     #[serde(default)]
     pub added: Option<i64>,
+    /// When it last changed there, such as for a new episode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imdb_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<Genre>,
+    /// The country or language the provider files it under: "FR".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
     pub id: String,
     pub name: String,
     pub group: Option<String>,

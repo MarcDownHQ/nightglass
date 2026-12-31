@@ -28,10 +28,11 @@ function backend(command: string, args?: unknown) {
   const found = (kind === 'movies' ? kept : []).filter(
     (m) =>
       (!q.text || m.name.toLowerCase().includes(q.text)) && (!q.name || m.name === q.name) && (!q.group || m.group === q.group) &&
-      (!q.ids || q.ids.includes(m.id)) && !q.skip?.includes(m.group!),
+      (!q.year || m.year === q.year) && (!q.ids || q.ids.includes(m.id)) && !q.skip?.includes(m.group!),
   );
   const offset = q.offset ?? 0;
-  return { count: found.length, list: found.slice(offset, offset + (q.limit ?? Infinity)).map((m) => [0, m]) };
+  const options = q.options ? { genres: [], years: [2024, 1999], countries: [] } : undefined;
+  return { count: found.length, options, list: found.slice(offset, offset + (q.limit ?? Infinity)).map((m) => [0, m]) };
 }
 
 const settle = async () => {
@@ -84,6 +85,24 @@ describe('titles the backend keeps', () => {
     flushSync();
     await settle();
     expect([titles.count, titles.shown.length, titles.shown[0].id]).toEqual([250, 200, 's/1']);
+  });
+
+  it('asks for the year picked on every page, and keeps the years to pick from meanwhile', async () => {
+    kept = kept.map((m, i) => ({ ...m, year: i < 300 ? 2024 : 1999 }));
+    const titles = new TitleList(() => 'movies');
+    screen(() => titles.watch());
+    await settle();
+    expect(titles.options.years).toEqual([2024, 1999]);
+    titles.picks.year = 2024;
+    flushSync();
+    expect([titles.shown.length, titles.options.years]).toEqual([0, [2024, 1999]]);
+    await settle();
+    expect([titles.count, titles.shown.length, titles.narrowed]).toEqual([300, 200, true]);
+    titles.near(199);
+    await settle();
+    expect(titles.shown).toHaveLength(300);
+    expect(asked.at(-1)).toMatchObject({ year: 2024, genre: null, offset: 200 });
+    expect(titles.options.years).toEqual([2024, 1999]);
   });
 
   it('stays as long after a refresh, with what the source has now', async () => {

@@ -1,7 +1,7 @@
 //! Between the WIT records and the core models. Entries a plugin sends with an unreadable stream
 //! address are dropped rather than failing the whole catalog.
 
-use nightglass_core::{Account, Browser, Catalog, Channel, Chapter, Config, Drm, Episode, Field, FieldKind, IptvError, KeySystem, LicenseKind, LicenseRequest, Manifest, Media, Movie, Playback, Preset, Programme, Prompt, ProviderInfo, Relay, Result, STREAM_SCHEMES, Series, Track};
+use nightglass_core::{Account, Browser, Catalog, Channel, Chapter, Config, Drm, Episode, Field, FieldKind, IptvError, KeySystem, LicenseKind, LicenseRequest, Manifest, Media, Movie, Playback, Preset, Programme, Prompt, ProviderInfo, Relay, Result, STREAM_SCHEMES, Series, Track, country, genres, year_in};
 use url::Url;
 
 use crate::wit;
@@ -169,11 +169,11 @@ fn channel(c: wit::Channel) -> Option<Channel> {
 }
 
 pub fn movie(m: wit::Movie, resolves: bool) -> Option<Movie> {
-    Some(Movie { added: None, imdb_id: None, year: None, stream: vod_stream(m.stream, resolves)?, id: m.id, name: m.name, group: m.group, poster: optional_url(m.poster), rating: m.rating, plot: m.plot, duration: m.duration, available_until: m.available_until, protected: m.protected })
+    Some(Movie { added: None, imdb_id: None, year: year_in(&m.name), genres: genres(None, m.group.as_deref()), country: country(&m.name, m.group.as_deref()), stream: vod_stream(m.stream, resolves)?, id: m.id, name: m.name, group: m.group, poster: optional_url(m.poster), rating: m.rating, plot: m.plot, duration: m.duration, available_until: m.available_until, protected: m.protected })
 }
 
 pub fn series(s: wit::Series) -> Series {
-    Series { added: None, imdb_id: None, year: None, id: s.id, name: s.name, group: s.group, poster: optional_url(s.poster), rating: s.rating, plot: s.plot }
+    Series { added: None, updated: None, imdb_id: None, year: year_in(&s.name), genres: genres(None, s.group.as_deref()), country: country(&s.name, s.group.as_deref()), id: s.id, name: s.name, group: s.group, poster: optional_url(s.poster), rating: s.rating, plot: s.plot }
 }
 
 pub fn episode(e: wit::Episode, resolves: bool) -> Option<Episode> {

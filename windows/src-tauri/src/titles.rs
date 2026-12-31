@@ -1,10 +1,11 @@
 //! On Android the films and series of each source stay on this side: a provider lists hundreds of thousands, more than
 //! the page of a small device can hold. The page gets the first ones and the counts, then asks for what it shows.
 
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use nightglass_core::{Catalog, Movie, Series};
+use nightglass_core::{Catalog, Genre, Movie, Series};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use unicode_normalization::UnicodeNormalization;
@@ -26,10 +27,15 @@ pub trait Title: Clone {
     fn group(&self) -> Option<&str>;
     fn rating(&self) -> Option<f64>;
     fn added(&self) -> i64;
+    /// When it was added or, for a series, last changed.
+    fn recent(&self) -> i64;
+    fn year(&self) -> Option<i64>;
+    fn genres(&self) -> &[Genre];
+    fn country(&self) -> Option<&str>;
 }
 
 macro_rules! title {
-    ($type:ty) => {
+    ($type:ty, $recent:expr) => {
         impl Title for $type {
             fn id(&self) -> &str {
                 &self.id
@@ -46,11 +52,24 @@ macro_rules! title {
             fn added(&self) -> i64 {
                 self.added.unwrap_or(0)
             }
+            fn recent(&self) -> i64 {
+                let recent: fn(&$type) -> Option<i64> = $recent;
+                recent(self).unwrap_or(0)
+            }
+            fn year(&self) -> Option<i64> {
+                self.year
+            }
+            fn genres(&self) -> &[Genre] {
+                &self.genres
+            }
+            fn country(&self) -> Option<&str> {
+                self.country.as_deref()
+            }
         }
     };
 }
-title!(Movie);
-title!(Series);
+title!(Movie, |x| x.added);
+title!(Series, |x| x.updated.or(x.added));
 
 /// Case and accents don't matter: "ete" finds "Été". The whole text at once, for the sigma that ends a Greek word.
 fn fold(s: &str) -> String {
@@ -113,7 +132,7 @@ fn distinct<T: Title>(list: &mut Vec<T>) {
 fn first<T: Title>(list: &[T]) -> Vec<T> {
     let (first, rest) = list.split_at(FIRST.min(list.len()));
     let mut newest: Vec<&T> = rest.iter().filter(|x| x.added() > 0).collect();
-    newest.sort_by_key(|x| std::cmp::Reverse(x.added()));
+    newest.sort_by_key(|x| Reverse(x.added()));
     first.iter().chain(newest.into_iter().take(NEWEST)).cloned().collect()
 }
 
@@ -185,6 +204,7 @@ pub enum Kind {
 enum Order {
     #[default]
     Source,
+    Recent,
     High,
     Low,
 }
@@ -201,6 +221,11 @@ pub struct Query {
     skip: HashSet<String>,
     /// Only these.
     ids: Option<HashSet<String>>,
+    genre: Option<Genre>,
+    year: Option<i64>,
+    country: Option<String>,
+    /// Asks for the `Options` too.
+    options: bool,
     /// Ratings the page looked up, by cache key and title ID: they win over the source's.
     scores: HashMap<String, f64>,
     order: Order,
@@ -209,11 +234,23 @@ pub struct Query {
     limit: Option<usize>,
 }
 
+/// The genres, years and countries there are to pick from, whichever are picked now.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Options {
+    genres: BTreeSet<Genre>,
+    /// Latest first.
+    years: BTreeSet<Reverse<i64>>,
+    /// Those with the most titles first.
+    countries: Vec<String>,
+}
+
 /// Some of the titles asked for, each with the position of its source in the request, and how many there are in all.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Page<T> {
     count: usize,
     list: Vec<(usize, T)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    options: Option<Options>,
 }
 
 #[derive(Serialize)]
@@ -225,7 +262,10 @@ pub enum Found {
 
 fn page<'a, T: Title + 'a>(sources: impl Iterator<Item = (usize, &'a str, &'a [T], &'a OnceLock<Vec<String>>)>, query: &Query) -> Page<T> {
     let text = fold(query.text.trim());
-    let rated = query.order != Order::Source || query.minimum > 0.0;
+    let by_rating = matches!(query.order, Order::High | Order::Low);
+    let rated = by_rating || query.minimum > 0.0;
+    let mut options = Options::default();
+    let mut countries: HashMap<&str, usize> = HashMap::new();
     let mut found: Vec<(usize, &T, Option<f64>)> = Vec::new();
     for (source, key, list, folded) in sources {
         let names = (!text.is_empty()).then(|| names(list, folded));
@@ -238,6 +278,19 @@ fn page<'a, T: Title + 'a>(sources: impl Iterator<Item = (usize, &'a str, &'a [T
             {
                 continue;
             }
+            if query.options {
+                options.genres.extend(x.genres());
+                options.years.extend(x.year().map(Reverse));
+                if let Some(country) = x.country() {
+                    *countries.entry(country).or_default() += 1;
+                }
+            }
+            if query.genre.is_some_and(|genre| !x.genres().contains(&genre))
+                || query.year.is_some_and(|year| x.year() != Some(year))
+                || query.country.as_deref().is_some_and(|country| x.country() != Some(country))
+            {
+                continue;
+            }
             let looked_up = || if query.scores.is_empty() { None } else { query.scores.get(&format!("{key}{}", x.id())).copied() };
             let rating = if rated { looked_up().or_else(|| x.rating()) } else { None };
             if query.minimum > 0.0 && rating.is_none_or(|r| r < query.minimum) {
@@ -246,7 +299,10 @@ fn page<'a, T: Title + 'a>(sources: impl Iterator<Item = (usize, &'a str, &'a [T
             found.push((source, x, rating));
         }
     }
-    if query.order != Order::Source {
+    if query.order == Order::Recent {
+        found.sort_by_key(|(_, x, _)| Reverse(x.recent()));
+    }
+    if by_rating {
         // Titles without a rating come last either way.
         found.sort_by(|(_, _, a), (_, _, b)| match (a, b) {
             (Some(a), Some(b)) if query.order == Order::High => b.total_cmp(a),
@@ -255,7 +311,10 @@ fn page<'a, T: Title + 'a>(sources: impl Iterator<Item = (usize, &'a str, &'a [T
         });
     }
     let list = found.iter().skip(query.offset).take(query.limit.unwrap_or(usize::MAX)).map(|(source, x, _)| (*source, (*x).clone())).collect();
-    Page { count: found.len(), list }
+    let mut countries: Vec<_> = countries.into_iter().collect();
+    countries.sort_unstable_by_key(|&(country, n)| (Reverse(n), country));
+    options.countries = countries.into_iter().map(|(country, _)| country.to_owned()).collect();
+    Page { count: found.len(), list, options: query.options.then_some(options) }
 }
 
 fn find(held: &[(usize, String, Arc<Held>)], kind: Kind, query: &Query) -> Found {
@@ -338,6 +397,28 @@ mod tests {
         assert_eq!(ask(&all, serde_json::json!({ "order": "low" })).1, ["0a", "0c", "2a", "0b"]);
         assert_eq!(ask(&all, serde_json::json!({ "order": "high", "scores": { "oneb": 9.5 } })).1, ["0b", "2a", "0c", "0a"]);
         assert_eq!(ask(&all, serde_json::json!({ "minimum": 8.0 })), (2, vec!["0c".into(), "2a".into()]));
+    }
+
+    #[test]
+    fn filters_by_genre_year_and_country_and_says_what_there_is_to_pick() {
+        let film = |id: &str, genres: &[&str], year: Option<i64>, country: Option<&str>, added: i64| -> Movie {
+            serde_json::from_value(serde_json::json!({ "id": id, "name": id, "group": "G", "stream": "test:", "genres": genres, "year": year, "country": country, "added": added })).unwrap()
+        };
+        let all = vec![(0, "one".into(), held(vec![
+            film("a", &["horror", "scifi"], Some(1999), Some("EN"), 5),
+            film("b", &["horror"], Some(2024), Some("FR"), 9),
+            film("c", &[], None, None, 0),
+            film("d", &["action"], Some(2024), Some("FR"), 7),
+        ]))];
+        assert_eq!(ask(&all, serde_json::json!({ "genre": "horror" })), (2, vec!["0a".into(), "0b".into()]));
+        assert_eq!(ask(&all, serde_json::json!({ "year": 2024, "country": "FR", "genre": null })).1, ["0b", "0d"]);
+        assert_eq!(ask(&all, serde_json::json!({ "genre": "horror", "year": 2024 })).1, ["0b"]);
+        assert_eq!(ask(&all, serde_json::json!({ "order": "recent" })).1, ["0b", "0d", "0a", "0c"]);
+        let Found::Movies(page) = find(&all, Kind::Movies, &serde_json::from_value(serde_json::json!({ "options": true, "year": 1999 })).unwrap()) else { panic!("series") };
+        assert_eq!(page.count, 1);
+        assert_eq!(serde_json::to_value(page.options).unwrap(), serde_json::json!({ "genres": ["action", "horror", "scifi"], "years": [2024, 1999], "countries": ["FR", "EN"] }));
+        let show: Series = serde_json::from_str(r#"{"id":"s","name":"S","added":1,"updated":8}"#).unwrap();
+        assert_eq!(show.recent(), 8, "a new episode makes a series recent");
     }
 
     #[test]
