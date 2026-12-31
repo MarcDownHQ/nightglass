@@ -139,7 +139,9 @@ Before sending a release for review:
    against distribution countries. The app displays Google's price and never consumes the purchase.
 2. Disclose the seven-day playback limit and one-time unlock in both listings and reviewer instructions.
    Close the offer without starting a trial. Import the [review playlist](../../site/public/review.m3u)
-   and play Lune. Verify a different stream still requires access.
+   and play Lune. Keep the [Acadia clip](../../site/README.md#demo-channels) at the URL that
+   [the player](../../windows/src-tauri/gen/android/app/src/main/java/dev/marcdown/nightglass/PlayerPlugin.kt) recognises.
+   Verify a different stream still requires access.
    Review the privacy policy. Declare the hashed installation identifier and purchase token in Data safety. Only the trial starts when the viewer selects it.
 3. Run `./gradlew -PnightglassPlay=true :app:testUniversalDebugUnitTest` in
    `windows/src-tauri/gen/android` after Tauri generates the Android files. On a TV with a
