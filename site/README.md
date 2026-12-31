@@ -36,9 +36,16 @@ npm run build && npx wrangler deploy
 ## App releases
 
 On page load, the browser queries GitHub for the [latest published release](https://api.github.com/repos/MarcDownHQ/nightglass/releases/latest).
-The date, download links, sizes and checksums all come from that release. If JavaScript is disabled
+The date, direct download links, sizes and checksums all come from that release. If JavaScript is disabled
 or GitHub is unavailable, the table links to the permanent latest-release page. A new app release
 requires no website edit or deployment.
+
+The [Android row](src/components/Get.astro) links to [Google Play](https://play.google.com/store/apps/details?id=dev.marcdown.nightglass)
+for Android TV and Google TV even when GitHub is unavailable. The APKs also support phones.
+Google reviews Play updates separately. The [English](public/badges/google-play-en.png) and
+[French](public/badges/google-play-fr.png) badges use Google's localized artwork with transparent
+padding trimmed. Check both locales with JavaScript disabled, then switch languages with a release
+loaded and verify that the store link and both ARM APKs remain available.
 
 Both languages use the same Astro components. Switching languages replaces only the fragments
 and attributes marked `data-i18n`. Players, reminders and the current session stay active.
