@@ -8,11 +8,16 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 - Nightglass now follows Thai device settings on computers, phones and TVs. Choose **ไทย** under **Settings → Language** to switch manually. Online subtitle searches list Thai first when available, and the plugin transfer page also supports Thai.
 - On TV, Live can show its channels as tiles, one row for each favorites list and category, with the selected channel in full above. Tiles show the channel number and the favorite star. The buttons above the rows go straight to a category, and **See all** opens a long one in full. Press **Show as tiles** beside Search in Live to switch, and **Show as a list** to go back.
-- On TV, Movies and Series can show their titles as rows of posters: what you left unfinished, My list, the latest, then each category. The selected title appears in full above, with its summary and picture. **See all** opens a category with its filters. Press **Show as rows** beside Search to switch, and **Show as a grid** to go back.
+- On TV, Movies and Series can show their titles as rows of posters: what you left unfinished, My list, the latest, the well rated ones, each genre, then each category. The selected title appears in full above, with its summary and picture. **See all** opens a category with its filters. Press **Show as rows** beside Search to switch, and **Show as a grid** to go back.
 - Each movie and series keeps the audio and subtitles you pick for it. A series set to its original audio with French subtitles opens the next episode the same way, whatever you picked on a channel or another movie since. When an episode lacks one of the two, the languages you last picked apply, as before.
+
+### Changed
+
+- On TV, the top of Home takes much less room, so the next row always shows. Movies and series are sorted: the latest, the well rated ones, then one row per genre, starting with those you watch the most. Titles in your language come first when your provider says which they are.
 
 ### Fixed
 
+- On TV, Down no longer goes sideways or stays stuck in a row of posters on Home.
 - Thai vowels and tone marks stay visible in programme and film titles on computers, phones and TVs. On small phones, the schedule tab and fullscreen playback controls have more room.
 
 ## [0.34.0] - 2026-12-31
