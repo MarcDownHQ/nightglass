@@ -89,7 +89,8 @@
     align-self: stretch;
   }
   .item {
-    width: 68px;
+    width: 76px;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     align-items: center;
