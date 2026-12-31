@@ -10,7 +10,7 @@
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from '../lib/device.svelte';
   import { fades } from '../lib/fades';
-  import { ANDROID, i18n, t, type Language } from '../lib/i18n.svelte';
+  import { ANDROID, i18n, LANGUAGES, languageName, t } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import type { SortMode } from '../lib/lineup';
   import { options, type StartScreen } from '../lib/options.svelte';
@@ -34,7 +34,6 @@
   const FORMS: Record<FormChoice, string> = { auto: 'Automatic', desktop: 'Computer', phone: 'Phone', tv: 'Television' };
   const STARTS: Record<StartScreen, string> = { home: 'Home', live: 'Live', last: 'Last channel' };
   const RELOADS: Record<number, string> = { 6: 'every 6 hours', 12: 'every 12 hours', 24: 'every day', 0: 'only at launch' };
-  const LANGUAGES: Record<Language, string> = { auto: 'Same as the device', en: 'English', fr: 'Français' };
   const SORTS: Record<SortMode, string> = { playlist: 'Playlist order', name: 'Name', number: 'Number', watched: 'Most watched' };
 
   function after<T>(list: T[], value: T): T {
@@ -86,7 +85,7 @@
       {@render line(t('Watch together'), sync.status.code ?? '', sync.hosting ? t('Stop') : t('Leave'), () => sync.stop())}
     {/if}
     {@render line(t('Nearby devices'), t('Pair on your home network to share what is playing and move it between screens.'), '', () => nearby.open('devices'))}
-    {@render line(t('Language'), '', i18n.choice === 'auto' ? t(LANGUAGES.auto) : LANGUAGES[i18n.choice], () => i18n.set(after<Language>(['auto', 'en', 'fr'], i18n.choice)))}
+    {@render line(t('Language'), '', languageName(i18n.choice), () => i18n.set(after(LANGUAGES, i18n.choice)))}
     {@render line(t('Reload catalogs and guides'), '', t(RELOADS[options.refreshHours] ?? RELOADS[12]), () => options.set('refreshHours', after([6, 12, 24, 0], options.refreshHours)))}
     {@render line(t('IMDb ratings'), t('Send movie and series titles or IMDb IDs to Cinemeta to look up ratings.'), ratings.enabled ? t('Turned on') : t('Turned off'), () => ratings.toggle())}
     {@render line(t('Online subtitles'), t('Send titles to Cinemeta and IMDb IDs and episode numbers to OpenSubtitles via Stremio.'), onlineSubs.enabled ? t('Turned on') : t('Turned off'), () => onlineSubs.toggle(player.current?.media))}

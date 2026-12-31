@@ -9,7 +9,7 @@
   import { getVersion } from '@tauri-apps/api/app';
   import { device, type FormChoice } from '../lib/device.svelte';
   import { MOBILE } from '../lib/platform';
-  import { i18n, t, type Language } from '../lib/i18n.svelte';
+  import { i18n, LANGUAGES, languageName, t } from '../lib/i18n.svelte';
   import { library } from '../lib/library.svelte';
   import type { SortMode } from '../lib/lineup';
   import { options } from '../lib/options.svelte';
@@ -39,8 +39,6 @@
     ['number', 'Number'],
     ['watched', 'Most watched'],
   ];
-  const LANGUAGES: Language[] = ['auto', 'en', 'fr'];
-  const languageName = (id: Language) => (id === 'auto' ? t('Same as the device') : id === 'en' ? 'English' : 'Français');
 
   function refresh() {
     phone.sheet = {
