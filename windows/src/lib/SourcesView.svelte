@@ -25,7 +25,7 @@
       const days = Math.ceil((a.expires * 1000 - Date.now()) / 86_400_000);
       const date = new Date(a.expires * 1000).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
       parts.push(
-        days < 0
+        days <= 0
           ? t('Expired on {date}', { date })
           : days <= 14
             ? plural(days, 'Expires in {n} day ({date})', 'Expires in {n} days ({date})', { date })

@@ -24,7 +24,7 @@ export function languageName(id: Language): string {
 }
 
 function supported(id: unknown): id is Code {
-  return typeof id === 'string' && Object.hasOwn(LOCALES, id);
+  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(LOCALES, id);
 }
 
 const saved = prefs.json<unknown>('language', 'auto');
@@ -59,11 +59,11 @@ type Vars = Record<string, string | number>;
 
 export function t(text: string, vars?: Vars, category: Intl.LDMLPluralRule = 'other'): string {
   const messages = i18n.current.messages;
-  const entry = Object.hasOwn(messages, text) ? messages[text] : text;
+  const entry = Object.prototype.hasOwnProperty.call(messages, text) ? messages[text] : text;
   let out = typeof entry === 'string' ? entry : entry[category] ?? entry.other;
   if (MAC) out = out.replace(/\bCtrl[ +]?/g, '⌘').replace(/\bAlt /g, '⌥').replace(/\bF11\b/g, '⌃⌘F');
   return vars ? out.replace(/\{(\w+)\}/g, (m, k: string) => {
-    if (!Object.hasOwn(vars, k)) return m;
+    if (!Object.prototype.hasOwnProperty.call(vars, k)) return m;
     const value = vars[k];
     return typeof value === 'number' ? i18n.numbers.format(value) : value;
   }) : out;
