@@ -12,7 +12,7 @@
 
 **Why** The generated lighthouse appeared in the store screenshots and required an AI disclosure. Real footage demonstrates playback without that artwork. Existing Play builds recognise the exact sample URL.
 
-**Where** `site/scripts/render-sea.sh` `site/public/sea.mp4` `site/public/acadia.webp` `site/public/og.png` `site/src/tv/lune.ts` `site/src/tv/schedule.ts`
+**Where** `site/scripts/*` `site/public/sea.mp4` `site/public/*.webp` `site/public/og.png` `site/src/tv/lune.ts` `site/src/tv/scenes.ts` `site/src/tv/schedule.ts`
 
 **Tests** Follow the clip checks in `site/README.md`. The Android `windows/src-tauri/gen/android/app/src/test/java/dev/marcdown/nightglass/PlaybackGateTest.kt` covers the sample URL.
 
