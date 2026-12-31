@@ -4,7 +4,7 @@ poster.src = '/acadia.webp';
 export function coastline(c: CanvasRenderingContext2D, w: number, h: number, frame?: HTMLVideoElement) {
   const width = frame?.videoWidth || poster.naturalWidth;
   const height = frame?.videoHeight || poster.naturalHeight;
-  if (!width || !height) {
+  if (!width || !height || (!frame && !poster.complete)) {
     c.fillStyle = '#071c36';
     c.fillRect(0, 0, w, h);
     return;
