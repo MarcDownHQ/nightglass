@@ -22,10 +22,10 @@ export const CHANNELS: Channel[] = [
     n: 1,
     name: 'Lune',
     loop: [
-      ['Moonrise over the bay', 'Lever de lune sur la baie', 90],
-      ['Night watch', 'Quart de nuit', 120],
+      ['Sunset over the bay', 'Soleil couchant sur la baie', 90],
+      ['The coast of Maine', 'La côte du Maine', 120],
       ['The tide comes in', 'La marée monte', 60],
-      ['Stars, no commentary', 'Les étoiles, sans commentaire', 90],
+      ['Evening in Acadia', 'Un soir en Acadie', 90],
     ],
   },
   {
