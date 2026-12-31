@@ -1,3 +1,5 @@
+import { isCaption } from './subtitles';
+
 /** One entry of mpv's `track-list`. */
 export interface Track {
   id: number;
@@ -75,6 +77,56 @@ export function qualityLabel(track: Track): string {
   return [height ? `${height}p${fps > 30 ? Math.round(fps) : ''}` : undefined, format(track.codec), bitrate ? `${(bitrate / 1e6).toFixed(1)} Mb/s` : undefined]
     .filter(Boolean)
     .join(' ');
+}
+
+type Named = Pick<Track, 'id' | 'lang' | 'title'>;
+
+/** The audio and subtitles picked together for a film or series. A side left out was not known: it asks for nothing. */
+export interface TrackPair {
+  audio?: Named;
+  sub?: Named | 'off';
+}
+
+/** "fre", "fra" and "fr" are one language; undefined when the file does not say. */
+function language(lang?: string): string | undefined {
+  if (!lang || lang === 'und') return undefined;
+  try {
+    return Intl.getCanonicalLocales(lang)[0];
+  } catch {
+    return lang;
+  }
+}
+
+/** The number alone can be another language in the next file. */
+function named(track?: Track): Named | undefined {
+  return track && (language(track.lang) || track.title) ? { id: track.id, lang: track.lang, title: track.title } : undefined;
+}
+
+const nativeSubs = (tracks: Track[]) => tracks.filter((t) => t.type === 'sub' && !isCaption(t));
+
+/** What picking track `id` makes the pair, undefined with online subtitles or closed captions: other files may not have them. */
+export function pickedPair(tracks: Track[], type: 'audio' | 'sub', id: number | 'no'): TrackPair | undefined {
+  const shown = (kind: 'audio' | 'sub') => tracks.find((t) => t.type === kind && (kind === type ? t.id === id : t.selected));
+  const sub = shown('sub');
+  if (sub && (sub.id < 0 || isCaption(sub))) return undefined;
+  return { audio: named(shown('audio')), sub: sub ? named(sub) : nativeSubs(tracks).length ? 'off' : undefined };
+}
+
+/** The track of the same language, then the same title, then the same number: full and forced subtitles can differ by that alone. */
+function matching(tracks: Track[], want: Named): Track | undefined {
+  const lang = language(want.lang);
+  const same = tracks.filter((t) => language(t.lang) === lang);
+  const titled = same.filter((t) => t.title === want.title);
+  const among = titled.length || !lang ? titled : same;
+  return among.find((t) => t.id === want.id) ?? among.find((t) => t.selected) ?? among[0];
+}
+
+/** The ids of `pair` in this file, null unless it has both. */
+export function pairIds(tracks: Track[], pair: TrackPair): { aid?: number; sid?: number | 'no' } | null {
+  if (!tracks.length) return null;
+  const aid = pair.audio && matching(tracks.filter((t) => t.type === 'audio'), pair.audio)?.id;
+  const sid = pair.sub === 'off' ? 'no' : pair.sub && matching(nativeSubs(tracks), pair.sub)?.id;
+  return (pair.audio && !aid) || (pair.sub && !sid) ? null : { aid, sid };
 }
 
 /** The video tracks to choose between, highest first. */

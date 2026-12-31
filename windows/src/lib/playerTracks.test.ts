@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Track } from './tracks';
+import { pairIds, pickedPair, type Track } from './tracks';
+import type { Media } from './handoff';
 import type { Catalog, Episode, MovieItem, SeriesItem } from './models';
 
 const { invoke, listen } = vi.hoisted(() => ({
@@ -84,6 +85,80 @@ describe('Video quality', () => {
     report(video);
     expect(selected()).toEqual([1]);
     expect(invoke).toHaveBeenCalledWith('mpv_set', { name: 'vid', value: '1' });
+  });
+});
+
+describe('Audio and subtitles of a title', () => {
+  const play = (series: string, episode: string) =>
+    player.play({ id: series + episode, live: false, url: 'test:' + episode, title: episode, subtitle: '', media: { kind: 'episode', item: { id: series }, episode: { id: episode } } as unknown as Media });
+  const track = (type: 'audio' | 'sub', id: number, lang: string, selected = false, title?: string): Track => ({ type, id, lang, selected, title });
+  const dubbed = [track('audio', 1, 'fre', true), track('audio', 2, 'eng'), track('sub', 1, 'fre', false, 'Forced'), track('sub', 2, 'fre', false, 'Full')];
+  const sets = () => invoke.mock.calls.filter(([name, args]) => name === 'mpv_set' && ['aid', 'sid'].includes((args as { name: string }).name)).map(([, args]) => Object.values(args as object).join('='));
+  const pick = () => {
+    play('show', '1');
+    report(dubbed);
+    player.selectTrack('audio', 2);
+    report([track('audio', 1, 'fre'), track('audio', 2, 'eng', true), ...dubbed.slice(2)]);
+    player.selectTrack('sub', 2);
+    invoke.mockClear();
+  };
+  afterEach(() => {
+    for (const title of ['show', 'other']) library.setTrackPair(title, undefined);
+    library.setSubtitles({ lang: null, off: false, captions: false });
+  });
+
+  it('come back in the next episode, whatever was picked elsewhere since', () => {
+    pick();
+    play('other', '1');
+    report(dubbed);
+    player.selectTrack('audio', 1);
+    player.selectTrack('sub', 'no');
+    play('show', '2');
+    invoke.mockClear();
+    const next = [track('audio', 1, 'en'), track('audio', 2, 'fr', true), track('sub', 1, 'fr', false, 'Full'), track('sub', 2, 'fr', false, 'Forced')];
+    report(next);
+    report(next);
+    expect(sets()).toEqual(['aid=1', 'sid=1']);
+    play('other', '2');
+    invoke.mockClear();
+    report(dubbed);
+    expect(sets()).toEqual(['aid=1', 'sid=no']);
+  });
+
+  it('are left alone until the file has both', () => {
+    pick();
+    play('show', '2');
+    invoke.mockClear();
+    report(dubbed.slice(0, 2));
+    expect(sets()).toEqual([]);
+    report(dubbed);
+    expect(sets()).toEqual(['aid=2', 'sid=2']);
+  });
+
+  it('do not undo a pick made before the file had both', () => {
+    pick();
+    play('show', '2');
+    report(dubbed.slice(0, 2));
+    player.selectTrack('audio', 1);
+    invoke.mockClear();
+    report(dubbed);
+    expect(sets()).toEqual([]);
+  });
+
+  it('forget a pair once online subtitles or closed captions are shown', () => {
+    const cc: Track = { type: 'sub', id: 3, codec: 'eia_608', selected: false };
+    expect(pickedPair([...dubbed, { ...cc, id: -1, codec: 'subrip' }], 'sub', -1)).toBeUndefined();
+    expect(pickedPair([...dubbed, cc], 'sub', 3)).toBeUndefined();
+  });
+
+  it('ask nothing of tracks a file does not name or have', () => {
+    expect(pickedPair([{ type: 'audio', id: 1, lang: 'und', selected: true }], 'audio', 1)).toEqual({});
+    expect(pairIds([], { sub: 'off' })).toBeNull();
+    expect(pairIds([track('sub', 1, 'eng', true)], { sub: 'off' })).toEqual({ sid: 'no' });
+    // The same language under another title, then a title alone.
+    expect(pairIds(dubbed, { sub: { id: 9, lang: 'fr', title: 'SDH' } })).toEqual({ sid: 1 });
+    expect(pairIds([track('audio', 4, 'und', false, 'VO')], { audio: { id: 1, title: 'VO' } })).toEqual({ aid: 4 });
+    expect(pairIds([track('audio', 4, 'und', false, 'VF')], { audio: { id: 4, title: 'VO' } })).toBeNull();
   });
 });
 
