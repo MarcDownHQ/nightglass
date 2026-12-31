@@ -106,7 +106,7 @@ On computers and iOS the store holds every title. On Android [Rust keeps them](.
 WebView of a television cannot. The catalogue then carries `titles`, the categories with their counts, and only some
 movies and series: the first ones and the latest added. `store.movies` and `store.series` are the titles met so far, so do not
 count or search them. Browse with [`TitleList`](../../windows/src/lib/titleList.svelte.ts), which loads pages as the
-screen scrolls, and look up others with `store.titles` or `store.named`. After a refresh the store asks again for the titles met,
+screen scrolls, or [`TitleRows`](../../windows/src/lib/titleRows.svelte.ts), which loads the start of each category, and look up others with `store.titles` or `store.named`. After a refresh the store asks again for the titles met,
 My list and unfinished playback, so an open page closes only if its title left the source.
 Every device asks an Xtream account for [two whole lists](../decisions/DEC-20261229-b7c41e-whole-lists-not-one-request-per-category.md), movies then series, kept in a
 temporary file and read title by title. Android then follows the order of the panel's categories. If either list fails,
