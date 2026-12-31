@@ -379,6 +379,72 @@ it('never seeks before the start of a film', () => {
   expect(invoke).toHaveBeenLastCalledWith('mpv_command', { args: ['seek', '0', 'absolute'] });
 });
 
+describe('Jumps in a film', () => {
+  const film = () => ({ ...channel(), id: 'film', live: false });
+  const property = (name: string, value: unknown) => receive({ payload: { event: 'property', name, value } });
+  const seeks = () => invoke.mock.calls.map(([, sent]) => (sent as { args?: string[] } | undefined)?.args).filter((args) => args?.[0] === 'seek');
+  const playing = () => {
+    player.play(film());
+    picture();
+    property('duration', 3000);
+    property('time-pos', 100);
+  };
+
+  it('make one seek however many presses, and show at once where it leads', async () => {
+    playing();
+    for (let i = 0; i < 11; i++) {
+      player.seek(10);
+      vi.advanceTimersByTime(150);
+      property('time-pos', 100 + i);
+    }
+    player.seek(-20);
+    expect(player.time).toBe(190);
+    expect(seeks()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(seeks()).toEqual([['seek', '190', 'absolute+exact']]);
+    property('time-pos', 191);
+    expect(player.time).toBe(191);
+  });
+
+  it('stay within the film', async () => {
+    playing();
+    for (let i = 0; i < 12; i++) player.seek(-10);
+    player.seek(10);
+    await vi.advanceTimersByTimeAsync(400);
+    for (let i = 0; i < 60; i++) player.seek(60);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(seeks()).toEqual([['seek', '10', 'absolute+exact'], ['seek', '3000', 'absolute+exact']]);
+  });
+
+  it.each([
+    ['another film', () => player.play({ ...film(), id: 'next' })],
+    ['Stop', () => player.stop()],
+    ['an error', () => ended('error', 'HTTP 458')],
+  ])('are forgotten after %s', async (_, happens) => {
+    playing();
+    player.seek(10);
+    happens();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(seeks()).toEqual([]);
+  });
+
+  it('give way to a place picked on the bar', async () => {
+    playing();
+    player.seek(10);
+    player.seekTo(500);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(seeks()).toEqual([['seek', '500', 'absolute']]);
+    property('time-pos', 501);
+    expect(player.time).toBe(501);
+  });
+
+  it('leave a film that has no position yet to the player', () => {
+    player.play({ ...film(), start: 900 });
+    player.seek(10);
+    expect(seeks()).toEqual([['seek', '10', 'relative+exact']]);
+  });
+});
+
 describe('A film that breaks off', () => {
   const film = () => {
     const onprogress = vi.fn();

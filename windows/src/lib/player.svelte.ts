@@ -73,6 +73,8 @@ const STALL = 20_000;
 const LINGERS = 10_000;
 /** Before asking again for a stream refused meanwhile: refusals less than two seconds apart get an address blocked. */
 const FREEING = 4_000;
+/** Presses closer than this make one jump in a film: each one outside the buffer closes a connection and opens another. */
+const GATHER = 400;
 /** A live stream that played this long without buffering is steady again: its next drop gets every attempt. */
 const STEADY = 10_000;
 /** The last chapter's title when it is the end credits, in the languages of the app. */
@@ -363,6 +365,7 @@ class Player {
     const generation = ++this.generation;
     const opened = this.current;
     this.clearMove();
+    this.dropJump();
     this.nativeTracks = [];
     onlineSubs.start(p.media);
     this.error = null;
@@ -445,6 +448,7 @@ class Player {
     this.moving = true;
     if (current.live) prefs.set('movedAway', '1');
     this.cancelReconnect();
+    this.dropJump();
     this.report(true);
     playPrompt.cancel();
     const generation = this.generation;
@@ -472,6 +476,7 @@ class Player {
   /** `opening`: what is being opened still opens. */
   stop(opening = false) {
     this.clearMove();
+    this.dropJump();
     if (!opening) playPrompt.cancel();
     this.cancelReconnect();
     this.report(true);
@@ -810,13 +815,35 @@ class Player {
     if (this.current) void invoke('mpv_command', { args: ['cycle', 'pause'] });
   }
 
+  /** Set while `time` shows where a jump leads, until the player is told. */
+  private jump: ReturnType<typeof setTimeout> | undefined;
+
+  private dropJump() {
+    clearTimeout(this.jump);
+    this.jump = undefined;
+  }
+
+  /** A film's presses add up on the time shown, then make one seek. */
+  private gather(by: number) {
+    const to = Math.max(0, this.time + by);
+    this.time = this.duration > 0 ? Math.min(to, this.duration) : to;
+    this.dropJump();
+    const jump = setTimeout(async () => {
+      if (!this.ended) await invoke('mpv_command', { args: ['seek', String(this.time), 'absolute+exact'] }).catch(() => {});
+      if (this.jump === jump) this.jump = undefined;
+    }, GATHER);
+    this.jump = jump;
+  }
+
   /** Films: anywhere. Live TV: within what the cache holds, never past the live edge. */
   seek(by: number) {
     this.resumeDelay = 0;
     if (!this.current || this.stopped) return;
     this.onUser?.();
     // Without `exact`, mpv lands on the next keyframe, which can be 10 s further.
-    if (!this.current.live) void invoke('mpv_command', { args: ['seek', String(by), 'relative+exact'] });
+    // Before the first position is known, only the player can tell where from.
+    if (!this.current.live && (this.jump || (this.started && this.time > 0))) this.gather(by);
+    else if (!this.current.live) void invoke('mpv_command', { args: ['seek', String(by), 'relative+exact'] });
     else if (by < 0 || this.behind > 0) {
       const step = Math.min(by, this.behind);
       // A rewind leaves live; catching all the way up comes back to it.
@@ -895,6 +922,7 @@ class Player {
   seekTo(seconds: number) {
     this.resumeDelay = 0;
     if (this.stopped) return;
+    this.dropJump();
     seconds = Math.max(0, seconds);
     this.onUser?.();
     if (this.current?.live) {
@@ -1110,7 +1138,7 @@ class Player {
         this.watchSteady();
         break;
       case 'time-pos':
-        if (typeof value !== 'number') break;
+        if (typeof value !== 'number' || this.jump) break;
         if (this.atLive && n < this.time - 60) this.forgetEdge();
         this.time = n;
         this.report(false);
