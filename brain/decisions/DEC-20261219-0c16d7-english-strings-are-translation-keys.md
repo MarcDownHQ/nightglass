@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** Guillaume Marchand added the French interface and its coverage test. The maintainer kept the scheme for every later screen and shell.
 

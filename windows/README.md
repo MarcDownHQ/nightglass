@@ -136,8 +136,9 @@ to check another batch of up to 40 unrated titles.
 - A parental PIN hides live, movie and series categories. Use the title bar padlock to unlock them
   for the current session.
 - In Settings, choose Home, Live or the last channel at startup, launch in full screen, and adjust
-  the interface size (`Ctrl++`, `Ctrl+-` or `Ctrl+0`). Language follows the device, with French on a
-  French system and English otherwise. You can choose either language manually.
+  the interface size (`Ctrl++`, `Ctrl+-` or `Ctrl+0`). Language follows the device for English, French or Thai and uses English otherwise.
+  Choose **Settings → Language** to switch to **English**, **Français** or **ไทย**.
+  The device controls the keyboard language separately.
 - On an Xbox-compatible gamepad, navigate with the directional pad or stick. Use A/B to select or
   go back, X to pause, Y for full screen, LB/RB for tabs and the triggers for volume.
   Press `?` or `F1` for [keyboard shortcuts](#keyboard).
@@ -971,8 +972,16 @@ If an installed copy is running, give the test build its own `WEBVIEW2_USER_DATA
 ## Translation
 
 Write UI strings in English and pass them through [`t()`](src/lib/i18n.svelte.ts).
-The [French dictionary](src/lib/fr.ts) uses the English string as its key.
-`npm test` checks for missing translations and changes to named placeholders such as `{name}`.
+Keep the same keys and named placeholders such as `{name}` in [French](src/lib/fr.ts)
+and [Thai](src/lib/th.ts). For a new translation, add its dictionary and register it in
+`LOCALES` with its native name, subtitle code and supported website language.
+Use `plural` for counts. It selects the singular key for `one` and the plural key otherwise.
+When a translation needs more forms, supply a message object on the plural key with
+`other` and the extra categories. Pass identifiers as strings to keep their digits intact.
+
+`npm test` checks literal keys, dictionary parity and placeholders. After `npm run build`,
+run `python3 scripts/check-languages.py` and `python3 scripts/check-tv-search.py`
+with Playwright and Chromium headless shell for layout and keyboard checks.
 
 ## License
 

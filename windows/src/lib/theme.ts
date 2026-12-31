@@ -57,8 +57,9 @@ export function hm(seconds: number): string {
 
 export function duration(seconds: number): string {
   const m = Math.max(0, Math.round(seconds / 60));
-  if (m < 60) return `${m} min`;
-  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
+  if (m < 60) return t('{m} min', { m });
+  const h = Math.floor(m / 60);
+  return m % 60 ? t('{h} h {m} min', { h, m: m % 60 }) : t('{h} h', { h });
 }
 
 export function whenLabel(seconds: number, now: number): string {

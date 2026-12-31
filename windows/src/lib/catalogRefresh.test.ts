@@ -131,7 +131,7 @@ describe('catalogue and guide changes', () => {
     search.expand('Live');
     expect(await run()).toEqual([400, 'Show 400 more']);
     search.expand('Live');
-    expect(await run()).toEqual([800, 'Show all 1000']);
+    expect(await run()).toEqual([800, 'Show all 1,000']);
     search.expand('Live');
     expect(await run()).toEqual([1000, undefined]);
     search.close();

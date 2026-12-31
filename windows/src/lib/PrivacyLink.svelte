@@ -5,7 +5,7 @@
   import { player } from './player.svelte';
 
   const tv = $derived(device.form === 'tv');
-  const url = $derived(`https://nightglass.marcdown.dev/${i18n.lang === 'fr' ? 'fr/' : ''}privacy/`);
+  const url = $derived(`https://nightglass.marcdown.dev/${i18n.current.site === 'fr' ? 'fr/' : ''}privacy/`);
   const qr = $derived(tv ? invoke<string | null>('link_qr', { url }).catch(() => null) : null);
 
   function open() {

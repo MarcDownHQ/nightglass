@@ -67,6 +67,13 @@ describe('times, dates and numbers in the user’s language', () => {
     expect([0, 45 * 60, 60 * 60, 90 * 60, 231 * 60, -5].map(duration)).toEqual(['0 min', '45 min', '1 h', '1 h 30 min', '3 h 51 min', '0 min']);
   });
 
+  it('uses Thai durations and the device calendar for Thai dates', () => {
+    i18n.set('th');
+    expect([60, 3600, 5400].map(duration)).toEqual(['1 นาที', '1 ชม.', '1 ชม. 30 นาที']);
+    expect(dateLabel(at(28, 12), { month: 'long', year: 'numeric' })).toContain('ธันวาคม');
+    expect(dateLabel(at(28, 12), { year: 'numeric' })).toContain('2569');
+  });
+
   it('names the day only when it is not today', () => {
     i18n.set('en');
     const now = at(26, 10);

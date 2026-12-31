@@ -16,7 +16,7 @@
   const apple = $derived(access?.channel === 'apple');
   /** A remote has no browser to pay in and types slowly: a phone does both. */
   const remote = $derived(MOBILE && device.form === 'tv');
-  const qr = $derived(buying && access ? invoke<string | null>('link_qr', { url: `https://${access.site}/buy?lang=${i18n.lang}` }).catch(() => null) : null);
+  const qr = $derived(buying && access ? invoke<string | null>('link_qr', { url: `https://${access.site}/buy?lang=${i18n.current.site}` }).catch(() => null) : null);
   let offer = $state<HTMLElement>();
   let previous: string | undefined;
 
@@ -85,7 +85,7 @@
             <button class="primary" data-focus-default disabled={playback.busy || (apple && !access.canTrial)} onclick={() => playback.run('trial')}>{t('Start 7-day trial')}</button>
           {/if}
           {#if access.price && access.status !== 'pending'}
-            <button class:primary={access.access !== 'available'} data-focus-default={access.access === 'available' ? undefined : ''} disabled={playback.busy} onclick={() => (remote ? (buying = true) : playback.run('buy', i18n.lang))}>{t('Unlock forever · {price}', { price: access.price })}</button>
+            <button class:primary={access.access !== 'available'} data-focus-default={access.access === 'available' ? undefined : ''} disabled={playback.busy} onclick={() => (remote ? (buying = true) : playback.run('buy', i18n.current.site))}>{t('Unlock forever · {price}', { price: access.price })}</button>
           {/if}
           {#if apple}
             <button disabled={playback.busy} onclick={() => playback.run('restore')}>{t('Restore purchase')}</button>

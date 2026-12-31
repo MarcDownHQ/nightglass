@@ -23,7 +23,7 @@
 <svelte:window onkeydown={move} />
 
 {#if choice}
-  <Modal title={t('Channel {n}', { n: choice.number })} close={() => dial.cancel()} width={410}>
+  <Modal title={t('Channel {n}', { n: String(choice.number) })} close={() => dial.cancel()} width={410}>
     <div class="matches">
       {#each items as item (item.id)}
         <button onclick={() => {
@@ -39,7 +39,7 @@
           <span aria-hidden="true" class="icon">&#xE768;</span>
         </button>
       {:else}
-        <p>{t('Channel {n} unavailable · {source}', { n: choice.number, source: store.sourceLabel })}</p>
+        <p>{t('Channel {n} unavailable · {source}', { n: String(choice.number), source: store.sourceLabel })}</p>
       {/each}
     </div>
   </Modal>

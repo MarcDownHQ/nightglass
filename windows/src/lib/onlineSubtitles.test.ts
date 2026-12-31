@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { captionAt, choices, followCaptions, onlineSubs, parseSrt } from './onlineSubtitles.svelte';
+import { i18n } from './i18n.svelte';
 import type { Media } from './handoff';
 import { searchTitles } from './onlineTitles';
 
@@ -17,6 +18,17 @@ afterEach(() => {
 });
 
 describe('Online subtitle tracks', () => {
+  it('lists Thai subtitles first when the app is in Thai', async () => {
+    i18n.set('th');
+    try {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ subtitles: [sub, { ...sub, lang: 'tha' }] })));
+      onlineSubs.toggle(episode);
+      await vi.waitFor(() => expect(onlineSubs.tracks([]).map(track => track.lang)).toEqual(['tha', 'eng']));
+    } finally {
+      i18n.set('auto');
+    }
+  });
+
   it('groups trusted downloads by language for this exact episode and keeps alternatives', () => {
     const results = choices([
       sub, { ...sub, url: valid + '2', g: '142' }, { ...sub, lang: 'fra' },
