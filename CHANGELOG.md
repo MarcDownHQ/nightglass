@@ -8,6 +8,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 
 - Nightglass now follows Thai device settings on computers, phones and TVs. Choose **ไทย** under **Settings → Language** to switch manually. Online subtitle searches list Thai first when available, and the plugin transfer page also supports Thai.
 - Each movie and series keeps the audio and subtitles you pick for it. A series set to its original audio with French subtitles opens the next episode the same way, whatever you picked on a channel or another movie since. When an episode lacks one of the two, the languages you last picked apply, as before.
+- On Android TV and phones, **Connection report…** in Sources also tells when each video connection ended and why: cut by the server, refused, loaded to the end or closed by Nightglass. It still holds no address, account or title.
 
 ### Fixed
 
