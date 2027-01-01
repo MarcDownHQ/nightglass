@@ -125,6 +125,11 @@ programs. Home and the side menu search the whole library. Back returns to the S
 In Sources the remote reveals a whole card when it fits, then individual rows for taller lists.
 A remembered target must still be a focusable candidate in its group.
 
+TV Live is a list or, with `options.liveTiles`, [rows of tiles](../../windows/src/tv/TvLiveRows.svelte) under the same
+[stage](../../windows/src/tv/TvStage.svelte) as Home. `LiveTabs.rows` gives the rows. Each one draws all its tiles, so it stops
+at 20 and **See all** opens the wall of [TvLive](../../windows/src/tv/TvLive.svelte). The scroll padding relies on the fixed height of a
+row's title and tiles: change them together. The [TV Live check](../../windows/scripts/check-tv-live.py) covers the remote.
+
 The page [builds for Chrome 105](../../windows/vite.config.ts) because televisions keep an old WebView. Wrap a newer CSS
 feature in `@supports` and give it a fallback.
 

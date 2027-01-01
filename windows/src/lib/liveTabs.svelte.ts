@@ -15,6 +15,11 @@ export interface SideEntry {
   tint?: string;
 }
 
+/** A list or category with its channels, for a screen that shows them all at once. */
+export interface LiveRow extends SideEntry {
+  items: LiveItem[];
+}
+
 /**
  * What a Live screen lists: the favourites lists, the recent channels, every channel, each category and the hidden
  * channels, as tabs, and the channels of the tab shown. One per screen: each keeps its own tab.
@@ -44,10 +49,16 @@ export class LiveTabs {
 
   recent = $derived([...new Set(library.recents.flatMap((id) => this.byId.get(id) ?? []))]);
 
-  /** Channels per category key, for the counts. */
+  /** The channels of each category key. */
   private perCategory = $derived.by(() => {
-    const map = new Map<string, number>();
-    for (const c of store.lineup) if (c.channel.group) map.set(categoryKey(c.channel.group), (map.get(categoryKey(c.channel.group)) ?? 0) + 1);
+    const map = new Map<string, LiveItem[]>();
+    for (const c of store.lineup) {
+      if (!c.channel.group) continue;
+      const key = categoryKey(c.channel.group);
+      const items = map.get(key);
+      if (items) items.push(c);
+      else map.set(key, [c]);
+    }
     return map;
   });
 
@@ -57,7 +68,7 @@ export class LiveTabs {
     { id: 'all', label: t('All channels'), count: store.lineup.length, glyph: '' },
   ]);
 
-  categories = $derived(store.categories.map((c): SideEntry => ({ id: `cat:${c.key}`, label: c.label, count: this.perCategory.get(c.key) ?? 0 })));
+  categories = $derived(store.categories.map((c): SideEntry => ({ id: `cat:${c.key}`, label: c.label, count: this.perCategory.get(c.key)?.length ?? 0 })));
 
   pinned = $derived(this.categories.filter((c) => library.pinnedGroups.has(c.id.slice(4))).map((c) => ({ ...c, glyph: '' })));
 
@@ -69,14 +80,22 @@ export class LiveTabs {
   /** The favourites list shown, when the tab is one. */
   listId = $derived(this.tab.startsWith('list:') ? this.tab.slice(5) : undefined);
 
-  list = $derived.by((): LiveItem[] => {
-    if (this.tab === 'all') return store.lineup;
-    if (this.tab === 'recent') return this.recent;
-    if (this.tab === 'hidden') return this.hidden;
-    if (this.listId) return this.listRows(this.listId);
-    const key = this.tab.slice(4);
-    return store.lineup.filter((c) => c.channel.group && categoryKey(c.channel.group) === key);
-  });
+  list = $derived(this.channelsOf(this.tab));
+
+  /** The lists and categories with something in them, each with its channels. Every channel comes last: the others are part of it. */
+  rows = $derived(
+    [...this.lists.filter((e) => e.id !== 'all'), ...this.categories, ...this.lists.filter((e) => e.id === 'all')]
+      .map((e): LiveRow => ({ ...e, items: this.channelsOf(e.id) }))
+      .filter((r) => r.items.length),
+  );
+
+  private channelsOf(tab: string): LiveItem[] {
+    if (tab === 'all') return store.lineup;
+    if (tab === 'recent') return this.recent;
+    if (tab === 'hidden') return this.hidden;
+    if (tab.startsWith('list:')) return this.listRows(tab.slice(5));
+    return this.perCategory.get(tab.slice(4)) ?? [];
+  }
 
   /** The text filter narrows the current category without renumbering favourites or changing the zap order. */
   query = $state('');
