@@ -10,6 +10,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 - On TV, Live can show its channels as tiles, one row for each favorites list and category, with the selected channel in full above. Tiles show the channel number and the favorite star. The buttons above the rows go straight to a category, and **See all** opens a long one in full. Press **Show as tiles** beside Search in Live to switch, and **Show as a list** to go back.
 - On TV, Movies and Series can show their titles as rows of posters: what you left unfinished, My list, the latest, the well rated ones, each genre, then each category. The selected title appears in full above, with its summary and picture. **See all** opens a category with its filters. Press **Show as rows** beside Search to switch, and **Show as a grid** to go back.
 - Each movie and series keeps the audio and subtitles you pick for it. A series set to its original audio with French subtitles opens the next episode the same way, whatever you picked on a channel or another movie since. When an episode lacks one of the two, the languages you last picked apply, as before.
+- On Android TV and phones, **Connection report…** in Sources also tells when each video connection ended and why: cut by the server, refused, loaded to the end or closed by Nightglass. It still holds no address, account or title.
 
 ### Changed
 

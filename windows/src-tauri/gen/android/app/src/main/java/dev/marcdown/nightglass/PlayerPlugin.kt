@@ -633,7 +633,12 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
                     .setReadTimeoutMs(20_000)
                     .setDefaultRequestProperties(headers),
                 patient = whole,
-            )
+            ) { url, outcome, ms, bytes ->
+                // For the connection report only: Rust keeps it from the page.
+                main.post {
+                    send(JSONObject().put("event", "connection").put("url", url).put("outcome", outcome).put("ms", ms).put("bytes", bytes))
+                }
+            }
             val extractors = TsExtractors()
             val item = MediaItem.Builder().setUri(args.url).setMediaId(mediaId)
             args.licenseUrl?.let { license ->
