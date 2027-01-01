@@ -1,5 +1,8 @@
 package dev.marcdown.nightglass
 
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -48,5 +51,22 @@ class ConnectionsTest {
         Thread.sleep(5)
         connections.leave(false)
         assertFalse(Connections.justClosed(before))
+    }
+
+    @Test
+    fun tellsOnceHowAConnectionEnded() {
+        val told = mutableListOf<Pair<String, Long>>()
+        fun course() = Course { outcome, _, bytes -> told += outcome to bytes }
+        course().apply { read(100); read(50); read(-1); end("closed") }
+        course().apply { read(10); end("cut"); end("closed") }
+        course().end("458")
+        assertEquals(listOf("complete" to 150L, "cut" to 10L, "458" to 0L), told)
+    }
+
+    @Test
+    fun tellsAServerThatCutsFromASilentOneAndFromThePlayer() {
+        assertEquals("cut", ending(IOException(IOException("unexpected end of stream")), "cut"))
+        assertEquals("timed out", ending(IOException(SocketTimeoutException()), "cut"))
+        assertEquals("closed", ending(InterruptedIOException(), "failed"))
     }
 }

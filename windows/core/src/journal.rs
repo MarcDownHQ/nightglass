@@ -16,6 +16,8 @@ use crate::refusals::refuses;
 use crate::xmltv::civil_from_days;
 
 const KEPT: usize = 3_000;
+/// What a connection of the player is called. It belongs to a `video`, counted already.
+pub(crate) const CONNECTION: &str = "connection";
 
 /// The `player_api.php` actions named in the report. Any other is `other`.
 const ACTIONS: [&str; 9] = [
@@ -146,7 +148,7 @@ impl Journal {
         }
         let mut out = format!("Nightglass connection report\n{about}\nNo address, account or title is included. Times are UTC.\n\n");
         for (i, server) in servers.iter().enumerate() {
-            let own: Vec<&Entry> = entries.iter().filter(|e| e.server == *server).collect();
+            let own: Vec<&Entry> = entries.iter().filter(|e| e.server == *server && e.what != CONNECTION).collect();
             let count = |f: &dyn Fn(&Entry) -> bool| own.iter().filter(|e| f(e)).count();
             let _ = writeln!(
                 out,
@@ -163,11 +165,11 @@ impl Journal {
                 own.iter().map(|e| e.bytes).sum::<u64>() / 1024,
             );
         }
-        out.push_str("\ntime\tserver\twhat\tasked by\toutcome\tms\tbytes\tat once\n");
+        out.push_str("\ntime\tended\tserver\twhat\tasked by\toutcome\tms\tbytes\tat once\n");
         for e in &entries {
             let server = servers.iter().position(|s| *s == e.server).unwrap_or(0) + 1;
             let by = if e.auto { "app" } else { "viewer" };
-            let _ = writeln!(out, "{}\t{server}\t{}\t{by}\t{}\t{}\t{}\t{}", clock(e.at), e.what, e.outcome, e.ms, e.bytes, e.open);
+            let _ = writeln!(out, "{}\t{}\t{server}\t{}\t{by}\t{}\t{}\t{}\t{}", clock(e.at), clock(e.at + e.ms as i64), e.what, e.outcome, e.ms, e.bytes, e.open);
         }
         out
     }
@@ -274,6 +276,20 @@ mod tests {
         for private in ["panel.test", "other.test", "secret", "username", "list.m3u"] {
             assert!(!report.contains(private), "{private}");
         }
+    }
+
+    #[test]
+    fn tells_when_and_why_a_video_lost_its_connection() {
+        let http = crate::Http::new();
+        let film = at("http://panel.test/movie/me/secret/7.mkv");
+        http.video_connection(&film, "cut", 60_000, 4096);
+        http.video_connection(&film, "458", 20, 0);
+        let report = http.journal().report("");
+        let entry = &http.journal().entries()[0];
+        let line = format!("{}\t{}\t1\tconnection\tviewer\tcut\t60000\t4096", clock(entry.at), clock(entry.at + 60_000));
+        assert!(report.contains(&line), "{report}");
+        assert!(report.contains("Server 1: 0 requests, 0 by the app itself, 0 refused"), "counted with its video: {report}");
+        assert!(!report.contains("secret") && !report.contains("panel.test"), "{report}");
     }
 
     #[test]
