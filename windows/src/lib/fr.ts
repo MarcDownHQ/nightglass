@@ -755,6 +755,9 @@ export const FR: Record<string, string> = {
   "Show as tiles": "Afficher en tuiles",
   "See all": "Tout voir",
   "Show as a list": "Afficher en liste",
+  "Show as rows": "Afficher en rangées",
+  "Show as a grid": "Afficher en grille",
+  "New and well rated": "Nouveautés bien notées",
   // Search
   "Searching…": "Recherche…",
   // Film and series pages

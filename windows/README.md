@@ -245,7 +245,8 @@ selects the interface for the device. On a phone you can also choose Television 
   the video. Bars mark the playing channel and **Previous** marks the last one watched. Artwork
   comes from the guide or source catalog. Dial a channel with the number keys. Change sources
   from the sidebar or the top of the Live category list. **Show as tiles** beside Search in Live
-  turns the list into one row of channels per category. Search and text fields use the TV’s keyboard, with its
+  turns the list into one row of channels per category, and **Show as rows** does the same for
+  posters in Movies and Series. Search and text fields use the TV’s keyboard, with its
   digits on top. Press Back to close it and OK in the text box to bring it back.
   **Search** in Live includes channels and guide programs. In Movies or Series it searches that
   section. For all results, use Search on Home or in the side menu. Back returns to the button.

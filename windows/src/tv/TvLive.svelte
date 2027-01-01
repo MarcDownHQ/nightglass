@@ -37,7 +37,7 @@
   async function leaveWall() {
     whole = false;
     await tick();
-    await view?.focusRow(live.tab, true);
+    await view?.focusAll(live.tab);
   }
 
   const COLUMNS = 3;

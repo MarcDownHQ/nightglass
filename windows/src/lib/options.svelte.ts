@@ -18,11 +18,12 @@ class Options {
   slimList = $state<boolean>(prefs.json('slimList', false));
   /** TV Live: the channels as a wall of tiles instead of a list beside the details of one. */
   liveTiles = $state<boolean>(prefs.json('liveTiles', false));
+  titleRows = $state<boolean>(prefs.json('titleRows', false));
   /** Watching together: what this app hosts is passed on to the viewers who cannot open it. Live channels then play
    * through the app, which keeps their last minute. */
   restream = $state<boolean>(prefs.json('restream', false));
 
-  set<K extends 'startScreen' | 'startFullscreen' | 'zoom' | 'refreshHours' | 'cinema' | 'slimList' | 'liveTiles' | 'restream'>(key: K, value: (typeof this)[K]) {
+  set<K extends 'startScreen' | 'startFullscreen' | 'zoom' | 'refreshHours' | 'cinema' | 'slimList' | 'liveTiles' | 'titleRows' | 'restream'>(key: K, value: (typeof this)[K]) {
     this[key] = value;
     prefs.setJson(key, value);
     if (key === 'zoom') void this.applyZoom();
