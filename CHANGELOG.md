@@ -15,6 +15,7 @@ What changed for people using Nightglass. A release's section becomes its notes 
 ### Changed
 
 - On TV, the top of Home takes much less room, so the next row always shows. Movies and series are sorted: the latest, the well rated ones, then one row per genre, starting with those you watch the most. Titles in your language come first when your provider says which they are.
+- Pressing forward or back several times in a movie, an episode or a replay now moves the video once, when you stop pressing. The time shown follows each press. Your provider sees fewer connections, which matters when your account allows only one.
 
 ### Fixed
 
