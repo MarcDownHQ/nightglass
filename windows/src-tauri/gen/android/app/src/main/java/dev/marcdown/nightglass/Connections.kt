@@ -6,7 +6,9 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
+import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 
 /**
  * The connections one playback holds. Media3 opens the next video before it lets go of the previous one, which an
@@ -47,18 +49,47 @@ internal class Connections(private var previous: Connections?, private val patie
         }
     }
 
-    /** `patient`: a refusal just after a connection closed is asked again once, after a moment. Any other one is final. */
-    fun over(upstream: DataSource.Factory, patient: Boolean) = DataSource.Factory { Held(upstream.createDataSource(), patient) }
+    /**
+     * `patient`: a refusal just after a connection closed is asked again once, after a moment. Any other one is final.
+     * Those connections are also told when they are over, by address. Segments are not: there are too many of them.
+     */
+    fun over(upstream: DataSource.Factory, patient: Boolean, tell: (String, String, Long, Long) -> Unit) =
+        DataSource.Factory { Held(upstream.createDataSource(), patient, tell) }
 
-    private inner class Held(private val upstream: DataSource, private val patient: Boolean) : DataSource by upstream {
+    private inner class Held(
+        private val upstream: DataSource,
+        private val patient: Boolean,
+        private val tell: (String, String, Long, Long) -> Unit,
+    ) : DataSource by upstream {
         private var held = false
         private var accepted = false
+        private var course: Course? = null
+
+        private fun connect(dataSpec: DataSpec): Long {
+            val course = if (patient) Course { outcome, ms, bytes -> tell(dataSpec.uri.toString(), outcome, ms, bytes) } else null
+            this.course = course
+            try {
+                return upstream.open(dataSpec).also { accepted = true }
+            } catch (e: IOException) {
+                course?.end((e as? HttpDataSource.InvalidResponseCodeException)?.responseCode?.toString() ?: ending(e, "failed"))
+                throw e
+            }
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            try {
+                return upstream.read(buffer, offset, length).also { course?.read(it) }
+            } catch (e: IOException) {
+                course?.end(ending(e, "cut"))
+                throw e
+            }
+        }
 
         override fun open(dataSpec: DataSpec): Long {
             if (!held) enter()
             held = true
             try {
-                return upstream.open(dataSpec).also { accepted = true }
+                return connect(dataSpec)
             } catch (e: HttpDataSource.InvalidResponseCodeException) {
                 if (!patient || e.responseCode !in REFUSED || !justClosed()) throw e
             }
@@ -68,7 +99,7 @@ internal class Connections(private var previous: Connections?, private val patie
             } catch (_: InterruptedException) {
                 throw InterruptedIOException()
             }
-            return upstream.open(dataSpec).also { accepted = true }
+            return connect(dataSpec)
         }
 
         // Kotlin does not delegate the default methods of a Java interface.
@@ -78,6 +109,8 @@ internal class Connections(private var previous: Connections?, private val patie
             try {
                 upstream.close()
             } finally {
+                course?.end("closed")
+                course = null
                 if (held) leave(accepted)
                 held = false
                 accepted = false
@@ -89,6 +122,33 @@ internal class Connections(private var previous: Connections?, private val patie
         @Volatile private var closedAt: Long? = null
 
         fun justClosed(now: Long = System.nanoTime()) = closedAt?.let { now - it < 10_000_000_000 } ?: false
+    }
+}
+
+/** One connection, from its request on, told once when it is over. */
+internal class Course(private val tell: (String, Long, Long) -> Unit) {
+    private val since = System.nanoTime()
+    private var bytes = 0L
+    private var over = false
+
+    fun read(count: Int) {
+        if (count == C.RESULT_END_OF_INPUT) end("complete") else bytes += count
+    }
+
+    fun end(outcome: String) {
+        if (over) return
+        over = true
+        tell(outcome, (System.nanoTime() - since) / 1_000_000, bytes)
+    }
+}
+
+/** Why a connection broke: the server went silent, the player interrupted it, or `otherwise`. */
+internal fun ending(e: IOException, otherwise: String): String {
+    val causes = generateSequence<Throwable>(e) { it.cause }
+    return when {
+        causes.any { it is SocketTimeoutException } -> "timed out"
+        causes.any { it is InterruptedIOException } -> "closed"
+        else -> otherwise
     }
 }
 

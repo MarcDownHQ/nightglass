@@ -23,6 +23,12 @@ describe('D-pad focus', () => {
     expect(distance(here, box(140, 110, 15, 15), 'right')).toBeNull();
   });
 
+  it('leaves a row whose cards have different heights', () => {
+    expect(distance(here, box(170, 100, 60, 57), 'down')).toBeNull();
+    expect(distance(here, box(170, 83, 60, 57), 'up')).toBeNull();
+    expect(distance(here, box(100, 190), 'down')).toBe(50);
+  });
+
   it('knows a column beside the focus from one it continues into', () => {
     expect(beside(here, box(0, 0, 100, 540))).toBe(true);
     expect(beside(here, box(160, 0, 100, 540))).toBe(true);

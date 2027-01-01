@@ -9,7 +9,7 @@
 | Pictures | App cache, `artwork/`: logos and posters, each encrypted and named by a digest of its address. They outlive their source until newer ones [push them out](../decisions/DEC-20261230-65c94a-provider-lists-guides-details-and-pictures-are-kept.md) or 30 days pass and they are shown again. |
 | Dates of lists and guides | WebView local storage, `refreshed`: when each source's list and guide last came, by source ID. Left out of exports: they date the files of this device. |
 | Plugin keys | Separate space per provider ID, with optional expiry. Persistent entries go in the plugin's JSON file. Treat this storage as distinct from the encrypted source list. |
-| Request journal | App data, `requests.log`: the last 3,000 requests to providers, plain text. Servers appear as a digest salted per installation, with the kind of request and its outcome, never an address, account or title. The connection report is made from it. |
+| Request journal | App data, `requests.log`: the last 3,000 requests to providers, plain text. Servers appear as a digest salted per installation, with the kind of request and its outcome, never an address, account or title. The connection report is made from it. On Android it also holds [how each video connection ended](../decisions/DEC-20270101-a93d5e-report-tells-how-each-video-connection-ended.md). |
 | Provider refusals | WebView local storage, `refusals`: why each source and guide last failed and when it may be asked again, by source ID. |
 | Manual JSON export | Can include plaintext passwords. Never use a real export as a test fixture. |
 

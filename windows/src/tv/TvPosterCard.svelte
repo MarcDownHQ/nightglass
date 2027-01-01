@@ -15,6 +15,7 @@
     saved = false,
     watched = false,
     dimmed = false,
+    bare = false,
     onclick,
     onfocus,
     oncontextmenu,
@@ -30,6 +31,8 @@
     watched?: boolean;
     /** Protected, while protected content is off. */
     dimmed?: boolean;
+    /** Without its title below: the screen says it elsewhere. */
+    bare?: boolean;
     onclick: () => void;
     onfocus?: () => void;
     oncontextmenu?: (e: MouseEvent) => void;
@@ -38,7 +41,7 @@
   const tone = $derived(TONES[[...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % TONES.length]);
 </script>
 
-<button class="tv-card card" class:wide class:dimmed {onclick} {onfocus} {oncontextmenu}>
+<button class="tv-card card" class:wide class:dimmed aria-label={bare ? title : undefined} {onclick} {onfocus} {oncontextmenu}>
   <span class="art" style:background={artwork.shows(url) ? null : tone}>
     {#if artwork.shows(url)}
       {#if wide}<img class="wash" src={artwork.src(url)} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />{/if}
@@ -50,7 +53,7 @@
     {#if watched}<span aria-hidden="true" class="mark icon">&#xE73E;</span>{:else if saved}<span aria-hidden="true" class="mark icon">&#xEB52;</span>{/if}
     {#if progress > 0}<span class="tv-progress"><span style:width="{progress * 100}%"></span></span>{/if}
   </span>
-  <b>{title}</b>
+  {#if !bare}<b>{title}</b>{/if}
   {#if subtitle !== undefined}<small>{subtitle}</small>{/if}
 </button>
 
@@ -77,6 +80,7 @@
     background: var(--surface);
     overflow: hidden;
   }
+  .art:last-child { margin-bottom: 0; }
   .wide .art {
     aspect-ratio: 16 / 9;
   }

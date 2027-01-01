@@ -438,6 +438,13 @@ impl Http {
         }
     }
 
+    /// A connection the player held to `url` is over: `complete`, `cut`, `timed out`, `closed` by the player, `failed`, or the
+    /// status it was refused with.
+    pub fn video_connection(&self, url: &Url, outcome: &str, ms: u64, bytes: u64) {
+        log::info!(target: ACCOUNT_LOG, "video connection: {outcome} after {ms} ms, {} KB", bytes / 1024);
+        self.journal.note(url, Entry { what: journal::CONNECTION.into(), outcome: outcome.into(), ms, bytes, ..Default::default() });
+    }
+
     /// The player opened `url`: the server of its account accepts again.
     pub fn video_opened(&self, url: &Url) {
         if self.streaming(url).is_some() {

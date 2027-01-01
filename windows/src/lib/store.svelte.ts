@@ -594,7 +594,7 @@ class Store {
 
   private running = new Map<string, Promise<void>>();
 
-  private barred(entry: { group?: string | null }) {
+  barred(entry: { group?: string | null }) {
     return this.locking && library.isLocked(entry.group && categoryKey(entry.group));
   }
 

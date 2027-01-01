@@ -125,6 +125,15 @@ programs. Home and the side menu search the whole library. Back returns to the S
 In Sources the remote reveals a whole card when it fits, then individual rows for taller lists.
 A remembered target must still be a focusable candidate in its group.
 
+TV Live is a list or, with `options.liveTiles`, [rows of tiles](../../windows/src/tv/TvLiveRows.svelte). Movies and Series are a
+grid or, with `options.titleRows`, [rows of posters](../../windows/src/tv/TvTitleRows.svelte). Both use [TvRows](../../windows/src/tv/TvRows.svelte)
+under the same [stage](../../windows/src/tv/TvStage.svelte) as Home. `LiveTabs.rows` and
+[`TitleRows`](../../windows/src/lib/titleRows.svelte.ts) give the rows. The second also gives [TV Home](../../windows/src/tv/TvHome.svelte) its rows of movies and series, sorted by the backend. Each one draws all its cards, so it stops at 20 and **See all** opens
+the wall of [TvLive](../../windows/src/tv/TvLive.svelte) or the grid of [TvBrowse](../../windows/src/tv/TvBrowse.svelte). The scroll
+padding relies on the fixed height of a row's title and cards: change them together. A poster whose title has not come yet
+keeps its place, because the focus can be on it. The [TV Live check](../../windows/scripts/check-tv-live.py) and the
+[title rows check](../../windows/scripts/check-tv-title-rows.py) cover the remote. The [Home check](../../windows/scripts/check-tv-home.py) presses Down from every row.
+
 The page [builds for Chrome 105](../../windows/vite.config.ts) because televisions keep an old WebView. Wrap a newer CSS
 feature in `@supports` and give it a fallback.
 

@@ -113,6 +113,8 @@ export function distance(a: Box, b: Box, dir: Direction): number | null {
   const aMid = (aStart + aEnd) / 2;
   const bMid = (bStart + bEnd) / 2;
   if (forward ? bMid <= aMid || bEnd <= aEnd : bMid >= aMid || bStart >= aStart) return null;
+  // Nor is one that starts level with it and is only longer, like a card with one more line in the same row.
+  if (forward ? bStart <= aStart : bEnd >= aEnd) return null;
   const along = Math.max(0, forward ? bStart - aEnd : aStart - bEnd);
   const overlap = Math.min(aHigh, bHigh) - Math.max(aLow, bLow);
   const across = overlap > 0 ? 0 : Math.max(aLow - bHigh, bLow - aHigh);

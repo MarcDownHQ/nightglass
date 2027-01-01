@@ -201,6 +201,14 @@ pub fn plugin() -> TauriPlugin<Wry> {
                 if let InvokeResponseBody::Json(json) = body
                     && let Ok(payload) = serde_json::from_str::<Value>(&json)
                 {
+                    if payload["event"] == "connection" {
+                        let url = payload["url"].as_str().and_then(|url| emitter.try_state::<nightglass_core::RelayServer>()?.origin(url));
+                        if let Some((url, http)) = url.zip(emitter.try_state::<Http>()) {
+                            let number = |name: &str| payload[name].as_u64().unwrap_or(0);
+                            http.video_connection(&url, payload["outcome"].as_str().unwrap_or("failed"), number("ms"), number("bytes"));
+                        }
+                        return Ok(());
+                    }
                     let (ended, opened) = (payload["event"] == "end-file", payload["event"] == "playback-restart");
                     let url = || emitter.try_state::<nightglass_core::RelayServer>()?.origin(&emitter.try_state::<crate::Opened>()?.get(nightglass_sync::MAIN)?);
                     if (ended || opened)

@@ -28,7 +28,8 @@ export class HomeFeed {
   firstList = $derived(library.favoriteLists[0]);
   favorites = $derived([...new Set((this.firstList?.items ?? []).flatMap((id) => this.byId.get(id) ?? []))]);
 
-  continuing = $derived.by(() => {
+  /** Everything left unfinished, the latest first. */
+  started = $derived.by(() => {
     const out: Continuing[] = [];
     for (const [id, p] of library.continuing) {
       const r = p.resume;
@@ -52,10 +53,10 @@ export class HomeFeed {
           series,
         });
       }
-      if (out.length === 12) break;
     }
     return out;
   });
+  continuing = $derived(this.started.slice(0, 12));
 
   /** Films and series kept in My list, films first. */
   saved = $derived<(MovieItem | SeriesItem)[]>([
